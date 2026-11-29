@@ -426,9 +426,9 @@ def _check_backlog_reconciliation(repo_root: Path) -> list[Violation]:
     noqa_sites = _scan_noqa_c901_sites(repo_root)
     # Sentinels first so authors get the clearer hint before the set-diff one.
     for (file_, func), (line_text, lineno) in sorted(noqa_sites.items()):
-        sentinel = _classify_sentinel_noqa(file_, func, line_text, lineno)
-        if sentinel is not None:
-            violations.append(sentinel)
+        sentinel_violation = _classify_sentinel_noqa(file_, func, line_text, lineno)
+        if sentinel_violation is not None:
+            violations.append(sentinel_violation)
 
     # The keys of noqa_sites are already (file, func) tuples; filter on the
     # function-name component without redundant unpacking-on-iteration.

@@ -373,8 +373,9 @@ module "redis" {
   apply_immediately   = var.redis_apply_immediately
 
   # AUTH + in-transit encryption (#938): the AUTH token secret is encrypted by
-  # the portal CMK. is_active_channel_backend rejects a live channel layer on
-  # the plaintext single-node path. redis_at_rest_kms_key_arn is the dedicated
+  # the portal CMK. is_active_channel_backend requires the encrypted
+  # replication-group path for a live channel layer; the plaintext single-node
+  # path was removed (#3034). redis_at_rest_kms_key_arn is the dedicated
   # data-at-rest CMK for the replication group (#1059).
   secrets_kms_key_arn         = aws_kms_key.secrets_manager.arn
   redis_at_rest_kms_key_arn   = aws_kms_key.redis_at_rest.arn

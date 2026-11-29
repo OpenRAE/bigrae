@@ -1,5 +1,7 @@
 """Bounded metadata pagination shared by credential management services."""
 
+from __future__ import annotations
+
 from collections.abc import Callable, Iterable
 from typing import Protocol
 
@@ -9,7 +11,7 @@ class PageQuerySet[Item](Protocol):
 
     def count(self) -> int: ...
 
-    def __getitem__(self, key: slice) -> Iterable[Item]: ...
+    def __getitem__(self, key: slice[int, int, None]) -> Iterable[Item]: ...
 
 
 def credential_page[Item](
