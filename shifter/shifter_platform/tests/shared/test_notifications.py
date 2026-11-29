@@ -21,12 +21,14 @@ from shared.models import WebSocketNotification
 
 @pytest.fixture(autouse=True)
 def clear_notification_registry():
-    """Keep notification registrations isolated between tests."""
-    from shared.notifications import clear_notification_registry
+    """Isolate notification registrations and restore the startup registrations."""
+    from shared.notifications import _registry
 
-    clear_notification_registry()
+    startup_registrations = dict(_registry)
+    _registry.clear()
     yield
-    clear_notification_registry()
+    _registry.clear()
+    _registry.update(startup_registrations)
 
 
 @pytest.fixture
