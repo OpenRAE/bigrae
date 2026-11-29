@@ -62,7 +62,7 @@ see
 
 This reference describes the retained Shifter cell and compatibility boundary.
 Current authored scenarios use the pinned RAES contract through `shared.raes`.
-`raes_gcp_apply.py` realizes the serialized RAES plan.
+`realization/gcp/apply.py` realizes the serialized RAES plan.
 Retained `RangeSpec` readers do not establish another supported authoring language.
 
 The boundary is the closed, versioned `shifter.gcp-vm-range-cell` contract in
@@ -87,7 +87,7 @@ The boundary is the closed, versioned `shifter.gcp-vm-range-cell` contract in
   setup keys, and host/bootstrap credential references never enter the closed
   access result.
 
-`gcp_range_cell_scenario.py` is the compatibility adapter for the retained
+`gcp/range_cell/scenario.py` is the compatibility adapter for the retained
 legacy `RangeSpec`; it owns role/image/host-access interpretation. A future
 scenario artifact can use a new discriminator/version adapter while retaining
 the same cell lifecycle contract. See

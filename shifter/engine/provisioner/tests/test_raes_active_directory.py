@@ -6,8 +6,8 @@ import base64
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call
 
-import gcp_guest_secrets
-from plans.raes_active_directory import (
+from gcp import guest_secrets
+from plans.raes.active_directory import (
     RaesDomainAccountPlan,
     RaesDomainControllerPlan,
     RaesDomainControllerVerificationPlan,
@@ -15,8 +15,12 @@ from plans.raes_active_directory import (
     RaesDomainMemberStatePlan,
     RaesDomainOfflineJoinProvisionPlan,
 )
-from raes_active_directory import RaesDirectorySecretOps, default_directory_secret_ops, realize_raes_active_directory
-from raes_plan import RaesPlan, RaesPlanAccount, RaesPlanDomain, RaesPlanNetwork, RaesPlanNode
+from realization.guest.active_directory import (
+    RaesDirectorySecretOps,
+    default_directory_secret_ops,
+    realize_raes_active_directory,
+)
+from realization.plan.reader import RaesPlan, RaesPlanAccount, RaesPlanDomain, RaesPlanNetwork, RaesPlanNode
 
 
 def _domain_plan() -> RaesPlan:
@@ -89,12 +93,12 @@ def _execution() -> SimpleNamespace:
 def test_default_directory_secret_ops_binds_each_secret_purpose() -> None:
     ops = default_directory_secret_ops()
 
-    assert ops.ensure_dsrm is gcp_guest_secrets.ensure_raes_domain_dsrm_secret
-    assert ops.ensure_authority is gcp_guest_secrets.ensure_raes_domain_authority_secret
-    assert ops.ensure_account is gcp_guest_secrets.ensure_raes_domain_account_password_secret
-    assert ops.delete_dsrm is gcp_guest_secrets.delete_raes_domain_dsrm_secret
-    assert ops.delete_authority is gcp_guest_secrets.delete_raes_domain_authority_secret
-    assert ops.delete_account is gcp_guest_secrets.delete_raes_domain_account_secret
+    assert ops.ensure_dsrm is guest_secrets.ensure_raes_domain_dsrm_secret
+    assert ops.ensure_authority is guest_secrets.ensure_raes_domain_authority_secret
+    assert ops.ensure_account is guest_secrets.ensure_raes_domain_account_password_secret
+    assert ops.delete_dsrm is guest_secrets.delete_raes_domain_dsrm_secret
+    assert ops.delete_authority is guest_secrets.delete_raes_domain_authority_secret
+    assert ops.delete_account is guest_secrets.delete_raes_domain_account_secret
 
 
 def test_directory_realization_orders_controller_member_account_and_closes_channels() -> None:

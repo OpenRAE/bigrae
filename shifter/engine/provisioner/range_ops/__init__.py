@@ -26,10 +26,10 @@ from __future__ import annotations
 
 import time
 
-from executors.aws_executor import AWSExecutor
+from db import get_db_connection, get_range_data_by_request_id, update_range_status
+from executors.aws import AWSExecutor
 from orchestrators.ops_orchestrator import OpsOrchestrator
-from plans.ngfw_start import NGFWStartPlan
-from provisioner_db import get_db_connection, get_range_data_by_request_id, update_range_status
+from plans.ngfw import NGFWStartPlan
 
 from ._ngfw import (
     NGFW_START_MAX_RETRIES,

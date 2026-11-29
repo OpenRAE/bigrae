@@ -40,7 +40,7 @@
         "shifter/shifter_platform/shared/raes/experiment_dispatch_inputs.py",
         "shifter/shifter_platform/engine/services/_worker_trials.py",
         "shifter/shifter_platform/shared/worker_trial.py",
-        "shifter/engine/provisioner/worker_trial_ops.py",
+        "shifter/engine/provisioner/worker_trial/ops.py",
         "shifter/shifter_adapter_sdk/trial.py"
       ]
     },
@@ -139,7 +139,7 @@
       "drift_sources": [
         "shifter/shifter_platform/pyproject.toml",
         "shifter/shifter_platform/shared/raes/backend-manifest.json",
-        "shifter/engine/provisioner/raes_plan_contract.py",
+        "shifter/engine/provisioner/realization/plan/contract.py",
         "shifter/shifter_platform/cms/scenarios/pack_validation.py"
       ]
     },
@@ -345,7 +345,7 @@
         "shifter/shifter_platform/engine/models/_gcp_range_projects.py",
         "shifter/shifter_platform/engine/services/_gcp_project*.py",
         "shifter/shifter_platform/cms/api/gcp_range_projects.py",
-        "shifter/engine/provisioner/gcp_project_*.py"
+        "shifter/engine/provisioner/gcp/project/*.py"
       ]
     }
   ]

@@ -11,9 +11,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import gce_range_cell_power
-import gdc_vmruntime_assets
 import range_ops
+from gcp.range_cell import power as range_cell_power
+from gdc.vm_runtime import assets as vm_runtime_assets
 from range_ops import _execute_instance_operation, run_range_pause, run_range_resume
 from range_ops._pause_resume import UnsupportedRangeLifecycleError
 
@@ -33,7 +33,7 @@ def _entry(mode: str, provider: str, asset_type: str) -> dict:
 class TestExecuteInstanceOperation:
     def test_gdc_vm_runtime_pause_calls_stop(self, monkeypatch):
         calls = []
-        monkeypatch.setattr(gdc_vmruntime_assets, "run_power_operation", lambda op, state: calls.append((op, state)))
+        monkeypatch.setattr(vm_runtime_assets, "run_power_operation", lambda op, state: calls.append((op, state)))
         _uuid, ok, err = _execute_instance_operation(
             None, None, None, _entry("gdc_vm_runtime", "gcp", "vm_runtime_vm"), operation="pause"
         )
@@ -42,7 +42,7 @@ class TestExecuteInstanceOperation:
 
     def test_gdc_vm_runtime_resume_calls_start(self, monkeypatch):
         calls = []
-        monkeypatch.setattr(gdc_vmruntime_assets, "run_power_operation", lambda op, state: calls.append((op, state)))
+        monkeypatch.setattr(vm_runtime_assets, "run_power_operation", lambda op, state: calls.append((op, state)))
         _execute_instance_operation(
             None, None, None, _entry("gdc_vm_runtime", "gcp", "vm_runtime_vm"), operation="resume"
         )
@@ -50,7 +50,7 @@ class TestExecuteInstanceOperation:
 
     def test_gce_vm_pause_calls_stop(self, monkeypatch):
         calls = []
-        monkeypatch.setattr(gce_range_cell_power, "run_power_operation", lambda op, state: calls.append((op, state)))
+        monkeypatch.setattr(range_cell_power, "run_power_operation", lambda op, state: calls.append((op, state)))
         _uuid, ok, err = _execute_instance_operation(
             None, None, None, _entry("gce_vm", "gcp", "gce_vm"), operation="pause"
         )
@@ -86,7 +86,7 @@ class TestCapabilityPreflight:
         ]
         appended, aws = self._stub_common(monkeypatch, instances)
         vm_calls = []
-        monkeypatch.setattr(gdc_vmruntime_assets, "run_power_operation", lambda op, state: vm_calls.append(op))
+        monkeypatch.setattr(vm_runtime_assets, "run_power_operation", lambda op, state: vm_calls.append(op))
 
         with pytest.raises(UnsupportedRangeLifecycleError):
             run_range_pause("req-1", operation_id="op-1")
@@ -120,7 +120,7 @@ class TestCapabilityPreflight:
         monkeypatch.setattr(range_ops, "_update_instance_statuses", lambda *a, **k: None)
         monkeypatch.setattr(range_ops, "pause_ngfw_for_range", lambda rid, ref=None: None)
         vm_calls = []
-        monkeypatch.setattr(gdc_vmruntime_assets, "run_power_operation", lambda op, state: vm_calls.append(op))
+        monkeypatch.setattr(vm_runtime_assets, "run_power_operation", lambda op, state: vm_calls.append(op))
 
         run_range_pause("req-1", operation_id="op-1")
 
@@ -136,7 +136,7 @@ class TestCapabilityPreflight:
         monkeypatch.setattr(range_ops, "_update_instance_statuses", lambda *a, **k: None)
         monkeypatch.setattr(range_ops, "ensure_ngfw_running", lambda rid, ref=None: None)
         vm_calls = []
-        monkeypatch.setattr(gdc_vmruntime_assets, "run_power_operation", lambda op, state: vm_calls.append(op))
+        monkeypatch.setattr(vm_runtime_assets, "run_power_operation", lambda op, state: vm_calls.append(op))
 
         run_range_resume("req-1", operation_id="op-1")
 
@@ -148,7 +148,7 @@ class TestCapabilityPreflight:
         monkeypatch.setattr(range_ops, "_update_instance_statuses", lambda *a, **k: None)
         monkeypatch.setattr(range_ops, "pause_ngfw_for_range", lambda rid, ref=None: None)
         gce_calls = []
-        monkeypatch.setattr(gce_range_cell_power, "run_power_operation", lambda op, state: gce_calls.append(op))
+        monkeypatch.setattr(range_cell_power, "run_power_operation", lambda op, state: gce_calls.append(op))
 
         run_range_pause("req-1", operation_id="op-1")
 
@@ -164,7 +164,7 @@ class TestCapabilityPreflight:
         def _boom(op, state):
             raise RuntimeError("kubectl virt stop failed")
 
-        monkeypatch.setattr(gdc_vmruntime_assets, "run_power_operation", _boom)
+        monkeypatch.setattr(vm_runtime_assets, "run_power_operation", _boom)
 
         with pytest.raises(RuntimeError, match="Failed to pause"):
             run_range_pause("req-1", operation_id="op-1")

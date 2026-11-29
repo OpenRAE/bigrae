@@ -14,8 +14,8 @@ Note: No default security policy is created. Per-range rules are
 created by NGFWConfigureSubnetsPlan during range provisioning.
 Those rules attach Alert-Group for threat detection without blocking.
 
-Note: SSH wait is handled by ngfw_terraform.py before this plan runs.
-Serial number polling is also in ngfw_terraform.py after the plan completes.
+Note: SSH wait is handled by ngfw/provisioning.py before this plan runs.
+Serial number polling is also in ngfw/provisioning.py after the plan completes.
 Commands use stdin_input for PAN-OS configure mode.
 """
 
@@ -37,7 +37,7 @@ class TestNGFWProvisionPlanStructure:
 
     def test_plan_structure(self):
         """Plan should have 8 steps with proper attributes."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
 
@@ -51,13 +51,13 @@ class TestNGFWProvisionPlanStructure:
             assert step.script or step.stdin_input, f"Step {step.name} must have content"
             assert step.timeout_seconds > 0, f"Step {step.name} must have positive timeout"
 
-        # NGFW verification is handled by poll_for_serial_and_cert() in ngfw_terraform.py,
+        # NGFW verification is handled by poll_for_serial_and_cert() in ngfw/provisioning.py,
         # not via a verify_step (serial + cert polling happens after plan completes)
         assert plan.verify_step is None
 
     def test_steps_in_correct_order(self):
         """Steps must be in correct dependency order."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         step_names = [s.name for s in plan.steps]
@@ -92,7 +92,7 @@ class TestNGFWProvisionPlanContext:
 
     def test_get_context_returns_required_fields(self):
         """get_context should return management_ip and sls_region."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         instance = MockNGFWInstance(management_ip="10.1.1.100", sls_region="americas")
@@ -103,7 +103,7 @@ class TestNGFWProvisionPlanContext:
 
     def test_get_context_missing_management_ip_raises(self):
         """get_context should raise if management_ip is missing."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         instance = MockNGFWInstance()
@@ -118,7 +118,7 @@ class TestNGFWProvisionPlanScripts:
 
     def test_cloud_logging_stdin_enables_sls(self):
         """Cloud logging stdin_input should enable Strata Logging Service."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         logging_step = next(s for s in plan.steps if "cloud_logging" in s.name)
@@ -128,7 +128,7 @@ class TestNGFWProvisionPlanScripts:
 
     def test_log_forwarding_profile_creates_xdr_forward(self):
         """Log forwarding profile step should create XDR-Forward profile."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         profile_step = next(s for s in plan.steps if "log_forwarding" in s.name)
@@ -146,7 +146,7 @@ class TestNGFWProvisionPlanScripts:
 
     def test_shared_zone_creates_ranges_zone(self):
         """Shared zone step should create 'ranges' zone with ethernet1/1."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         zone_step = next(s for s in plan.steps if "zone" in s.name)
@@ -156,7 +156,7 @@ class TestNGFWProvisionPlanScripts:
 
     def test_data_interface_includes_virtual_router(self):
         """Data interface step should assign ethernet1/1 to virtual router."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         interface_step = next(s for s in plan.steps if "data_interface" in s.name)
@@ -166,7 +166,7 @@ class TestNGFWProvisionPlanScripts:
 
     def test_delete_allow_all_rule_removes_default_rule(self):
         """Delete allow-all step should remove the default allow-all rule."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         delete_step = next(s for s in plan.steps if "allow_all" in s.name)
@@ -175,7 +175,7 @@ class TestNGFWProvisionPlanScripts:
 
     def test_configure_steps_include_commit(self):
         """Configuration steps using stdin_input must include commit command."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
 
@@ -186,7 +186,7 @@ class TestNGFWProvisionPlanScripts:
 
     def test_content_download_step_has_poll_for_job(self):
         """Content download step should have poll_for_job enabled."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         download_step = next(s for s in plan.steps if "download" in s.name)
@@ -196,7 +196,7 @@ class TestNGFWProvisionPlanScripts:
 
     def test_content_install_step_has_poll_for_job(self):
         """Content install step should have poll_for_job enabled."""
-        from plans.ngfw_provision import NGFWProvisionPlan
+        from plans.ngfw.provision import NGFWProvisionPlan
 
         plan = NGFWProvisionPlan()
         install_step = next(s for s in plan.steps if "install" in s.name)

@@ -183,7 +183,7 @@
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_aws_executor.py",
-      "target": "executors._aws_executor_vpc_endpoints.time.sleep"
+      "target": "executors.aws._vpc_endpoints.time.sleep"
     },
     {
       "count": 2,
@@ -208,172 +208,172 @@
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_range_networks.py",
-      "target": "gdc_range_networks._build_kube_api_client"
+      "target": "gdc.networks._build_kube_api_client"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_range_networks.py",
-      "target": "gdc_range_networks._import_kubernetes_modules"
+      "target": "gdc.networks._import_kubernetes_modules"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_range_networks.py",
-      "target": "gdc_range_networks.load_gdc_network_access_config"
+      "target": "gdc.networks.load_gdc_network_access_config"
     },
     {
       "count": 4,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc_scenario_pods._build_kube_api_client"
+      "target": "gdc.scenario_pods._build_kube_api_client"
     },
     {
       "count": 4,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc_scenario_pods._import_kubernetes_modules"
+      "target": "gdc.scenario_pods._import_kubernetes_modules"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc_scenario_pods._wait_for_pod_deleted"
+      "target": "gdc.scenario_pods._wait_for_pod_deleted"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc_scenario_pods._wait_for_pod_ready"
+      "target": "gdc.scenario_pods._wait_for_pod_ready"
     },
     {
       "count": 4,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc_scenario_pods.load_gdc_network_access_config"
+      "target": "gdc.scenario_pods.load_gdc_network_access_config"
     },
     {
       "count": 3,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc_scenario_pods.load_gdc_scenario_pod_config"
+      "target": "gdc.scenario_pods.load_gdc_scenario_pod_config"
     },
     {
       "count": 5,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._build_kube_api_client"
+      "target": "gdc.vm_runtime.assets._build_kube_api_client"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._collect_vmi_metadata"
+      "target": "gdc.vm_runtime.assets._collect_vmi_metadata"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._delete_rdp_password_secret"
+      "target": "gdc.vm_runtime.assets._delete_rdp_password_secret"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._delete_ssh_secret"
+      "target": "gdc.vm_runtime.assets._delete_ssh_secret"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._ensure_gcs_image_secret"
+      "target": "gdc.vm_runtime.assets._ensure_gcs_image_secret"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._ensure_rdp_password_secret"
+      "target": "gdc.vm_runtime.assets._ensure_rdp_password_secret"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._ensure_ssh_secret"
+      "target": "gdc.vm_runtime.assets._ensure_ssh_secret"
     },
     {
       "count": 5,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._import_kubernetes_modules"
+      "target": "gdc.vm_runtime.assets._import_kubernetes_modules"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._render_user_data"
+      "target": "gdc.vm_runtime.assets._render_user_data"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._wait_for_deleted"
+      "target": "gdc.vm_runtime.assets._wait_for_deleted"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._wait_for_disk_ready"
+      "target": "gdc.vm_runtime.assets._wait_for_disk_ready"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._wait_for_vm_ready"
+      "target": "gdc.vm_runtime.assets._wait_for_vm_ready"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets._wait_for_vm_stopped"
+      "target": "gdc.vm_runtime.assets._wait_for_vm_stopped"
     },
     {
       "count": 5,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets.load_gdc_network_access_config"
+      "target": "gdc.vm_runtime.assets.load_gdc_network_access_config"
     },
     {
       "count": 3,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmruntime_assets.py",
-      "target": "gdc_vmruntime_assets.load_gdc_vmruntime_config"
+      "target": "gdc.vm_runtime.assets.load_gdc_vmruntime_config"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw._apply_namespaced_custom_object"
+      "target": "gdc.vmseries.lifecycle._apply_namespaced_custom_object"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw._build_kube_api_client"
+      "target": "gdc.vmseries.lifecycle._build_kube_api_client"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw._create_bootstrap_iso"
+      "target": "gdc.vmseries.lifecycle._create_bootstrap_iso"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw._ensure_gcs_image_secret"
+      "target": "gdc.vmseries.lifecycle._ensure_gcs_image_secret"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw._ensure_ssh_secret"
+      "target": "gdc.vmseries.lifecycle._ensure_ssh_secret"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw._import_kubernetes_modules"
+      "target": "gdc.vmseries.lifecycle._import_kubernetes_modules"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw._wait_for_disk_ready"
+      "target": "gdc.vmseries.lifecycle._wait_for_disk_ready"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw._wait_for_vm_ready"
+      "target": "gdc.vmseries.lifecycle._wait_for_vm_ready"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw.load_gdc_network_access_config"
+      "target": "gdc.vmseries.lifecycle.load_gdc_network_access_config"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_gdc_vmseries_ngfw.py",
-      "target": "gdc_vmseries_ngfw.load_gdc_palo_alto_vmseries_config"
+      "target": "gdc.vmseries.lifecycle.load_gdc_palo_alto_vmseries_config"
     },
     {
       "count": 1,
@@ -453,32 +453,32 @@
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_terraform_runner.py",
-      "target": "range_terraform_runner.gdc_range_networks.apply_range_networks"
+      "target": "range_terraform.runner.gdc_networks.apply_range_networks"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_terraform_runner.py",
-      "target": "range_terraform_runner.gdc_range_networks.destroy_range_networks"
+      "target": "range_terraform.runner.gdc_networks.destroy_range_networks"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_terraform_runner.py",
-      "target": "range_terraform_runner.gdc_scenario_pods.apply_range_assets"
+      "target": "range_terraform.runner.scenario_pods.apply_range_assets"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_terraform_runner.py",
-      "target": "range_terraform_runner.gdc_scenario_pods.destroy_range_assets"
+      "target": "range_terraform.runner.scenario_pods.destroy_range_assets"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_terraform_runner.py",
-      "target": "range_terraform_runner.gdc_vmruntime_assets.apply_range_assets"
+      "target": "range_terraform.runner.vm_runtime_assets.apply_range_assets"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_terraform_runner.py",
-      "target": "range_terraform_runner.gdc_vmruntime_assets.destroy_range_assets"
+      "target": "range_terraform.runner.vm_runtime_assets.destroy_range_assets"
     },
     {
       "count": 3,
@@ -513,92 +513,92 @@
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform.NGFWExecutor"
+      "target": "ngfw.deprovision.NGFWExecutor"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform.SetupOrchestrator"
-    },
-    {
-      "count": 1,
-      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform._cleanup_failed_ngfw_provision"
-    },
-    {
-      "count": 1,
-      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform._cleanup_ngfw_bootstrap_objects"
-    },
-    {
-      "count": 1,
-      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform._run_deprovision"
-    },
-    {
-      "count": 1,
-      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform._run_gdc_deprovision"
-    },
-    {
-      "count": 1,
-      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform._run_gdc_provision"
+      "target": "ngfw.deprovision._deactivate_aws_vmseries_license"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform._run_ngfw_operation_for_provider"
+      "target": "ngfw.deprovision._deactivate_vmseries_license"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform._run_provision"
+      "target": "ngfw.deprovision.terraform_runner.cleanup_ngfw_state"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform.terraform_runner.apply_ngfw"
+      "target": "ngfw.deprovision.terraform_runner.destroy_ngfw"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform.terraform_runner.cleanup_ngfw_state"
+      "target": "ngfw.provisioning.NGFWExecutor"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform.terraform_runner.destroy_ngfw"
+      "target": "ngfw.provisioning.SetupOrchestrator"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform.time.sleep"
+      "target": "ngfw.provisioning._cleanup_failed_ngfw_provision"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform_cleanup.NGFWExecutor"
+      "target": "ngfw.provisioning._cleanup_ngfw_bootstrap_objects"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform_cleanup._deactivate_aws_vmseries_license"
+      "target": "ngfw.provisioning._run_deprovision"
+    },
+    {
+      "count": 1,
+      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
+      "target": "ngfw.provisioning._run_gdc_deprovision"
+    },
+    {
+      "count": 1,
+      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
+      "target": "ngfw.provisioning._run_gdc_provision"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform_cleanup._deactivate_vmseries_license"
+      "target": "ngfw.provisioning._run_ngfw_operation_for_provider"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform_cleanup.terraform_runner.cleanup_ngfw_state"
+      "target": "ngfw.provisioning._run_provision"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "ngfw_terraform_cleanup.terraform_runner.destroy_ngfw"
+      "target": "ngfw.provisioning.terraform_runner.apply_ngfw"
+    },
+    {
+      "count": 1,
+      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
+      "target": "ngfw.provisioning.terraform_runner.cleanup_ngfw_state"
+    },
+    {
+      "count": 1,
+      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
+      "target": "ngfw.provisioning.terraform_runner.destroy_ngfw"
+    },
+    {
+      "count": 1,
+      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
+      "target": "ngfw.provisioning.time.sleep"
     },
     {
       "count": 3,

@@ -28,7 +28,7 @@ def _get_db_connection() -> "psycopg.Connection":
     used to carry a second copy of it, which meant two places to keep the deployed
     authentication posture correct.
     """
-    from provisioner_db import get_db_connection
+    from db.core import get_db_connection
 
     return get_db_connection()
 

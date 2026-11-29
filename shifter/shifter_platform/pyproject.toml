@@ -55,7 +55,7 @@ dependencies = [
     # build when this was promoted to a runtime dep (issue #1445). RAES is a
     # deliberate, PyPI-pinned stack commitment (ADR-032-R4). Upgrade policy
     # (ADR-032-R7): this exact release is the only producer version the
-    # provisioner consumer accepts (raes_plan.SUPPORTED_RAES_VERSION, kept in
+    # provisioner consumer accepts (realization.plan.reader.SUPPORTED_RAES_VERSION, kept in
     # agreement by tests/shared/raes/test_plan_provisioner_parity.py); changing
     # it requires passing the RAES conformance gate.
     # raes-env-packs 7.2.3 requires RAES 11.0 or later.

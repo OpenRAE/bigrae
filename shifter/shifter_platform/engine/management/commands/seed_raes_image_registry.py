@@ -74,7 +74,7 @@ _IMAGE_SOURCES: tuple[tuple[str, str, str, str, str, int], ...] = (
 # mirror the legacy AWS range terraform source map (kali -> kali_ami_id,
 # ubuntu -> victim_ami_id, ...). AWS AMIs carry their own root volume, so no disk
 # size is seeded. The management SSH username is left blank: the EC2 apply then
-# uses its dedicated "raes" management login (raes_ec2_apply), which must stay
+# uses its dedicated "raes" management login (realization.ec2.apply), which must stay
 # distinct from the scenario's authored participant accounts (kali/ubuntu). Seeding
 # the AMI's own login (kali/ubuntu) collides with those accounts and the apply
 # refuses it ("Authored account conflicts with the image management login").

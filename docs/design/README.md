@@ -8,6 +8,7 @@ An approved design does not establish production activation or live qualificatio
 
 | Subject | Explanation and applicability |
 | --- | --- |
+| Provisioner packages | [Responsibility-package preflight](provisioner-packages-preflight-2864.md) records import, deployment, contract, and security boundaries for #2864 |
 | Identity | [Integrated identity cutover](identity-cutover-2321-proposal.md) records S8 approval, integration corrections, and verification limits |
 | Provider identity | [AWS integration](aws-native-identity-integration-2313.md) and [GCP integration](gcp-native-identity-integration-2320.md) state their provider-specific evidence limits |
 | Content and range authority | [Authority proposal](content-range-authority-2319-proposal.md) and [gateway revalidation](guacamole-gateway-revalidation-2319-proposal.md) describe the approved boundaries |

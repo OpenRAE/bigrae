@@ -485,7 +485,7 @@ backed by `.importlinter` and model-boundary checks. The following is its reader
 | `workspaces` | Account/organization/workspace ancestry and membership | `workspaces.services`; shared contracts |
 | `shared` | Neutral contracts, auth primitives, audit, cloud interfaces | Public contracts; no domain/model imports. Only `shared.raes` imports RAES |
 | `config` | Settings, provider adapters, root routing, composition | Explicit public composition seams; no domain model imports |
-| `shifter/engine/provisioner` | Independent provider/guest executor | Versioned immutable inputs/results and standalone plain-data RAES reader; no Django/domain ORM dependency |
+| `shifter/engine/provisioner` | Independent provider/guest executor, with one package for each responsibility | Versioned immutable inputs/results and standalone plain-data RAES reader; no Django/domain ORM dependency |
 | `shifter/environment-packs` | BigRAE-owned bootstrap and validation content | Current RAES packs registered through the same CMS validation boundary as external content |
 | `shifter/installation` | Root config, backend bundles, runtime inventories | Typed bundle validation/rendering; backend selection before mutation |
 | `shifter/shifter_client` | Native Google service transport | Renewable provider credentials and relative authenticated API calls; no application internals |

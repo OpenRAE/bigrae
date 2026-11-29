@@ -22,7 +22,7 @@ def _make_conn_mock():
 
 
 class TestAppendOperationResult:
-    """Unit tests for provisioner_db.append_operation_result (ADR-043 Phase 2, #1834)."""
+    """Unit tests for db.core.append_operation_result (ADR-043 Phase 2, #1834)."""
 
     OPERATION_ID = "11111111-1111-1111-1111-111111111111"
     REQUEST_ID = "22222222-2222-2222-2222-222222222222"
@@ -31,9 +31,9 @@ class TestAppendOperationResult:
         """Without a cursor arg, opens its own connection and commits."""
         conn_mock, cursor_mock = _make_conn_mock()
         cursor_mock.rowcount = 1
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
 
-        from provisioner_db_appends import append_operation_result
+        from db.appends import append_operation_result
 
         append_operation_result(
             operation_id=self.OPERATION_ID,
@@ -51,11 +51,11 @@ class TestAppendOperationResult:
         """The raw INSERT sets every column the model defaults ORM-side, not DB-side."""
         conn_mock, cursor_mock = _make_conn_mock()
         cursor_mock.rowcount = 1
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
 
         from shared.operation_envelope import build_operation_envelope, canonical_payload_digest
 
-        from provisioner_db_appends import append_operation_result
+        from db.appends import append_operation_result
 
         payload = {"status": "ready", "range_id": 42}
         append_operation_result(
@@ -115,9 +115,9 @@ class TestAppendOperationResult:
         """result_identity is f'{operation_id}:{result_kind}', not payload-derived."""
         conn_mock, cursor_mock = _make_conn_mock()
         cursor_mock.rowcount = 1
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
 
-        from provisioner_db_appends import append_operation_result
+        from db.appends import append_operation_result
 
         append_operation_result(
             operation_id=self.OPERATION_ID,
@@ -134,9 +134,9 @@ class TestAppendOperationResult:
     def test_caller_cursor_path_skips_own_connection_and_uses_savepoint(self, monkeypatch):
         """When cur is provided, no new connection opens and the append rides a SAVEPOINT."""
         mock_get_conn = MagicMock()
-        monkeypatch.setattr("provisioner_db.get_db_connection", mock_get_conn)
+        monkeypatch.setattr("db.core.get_db_connection", mock_get_conn)
 
-        from provisioner_db_appends import append_operation_result
+        from db.appends import append_operation_result
 
         caller_cursor = MagicMock()
         caller_cursor.rowcount = 1
@@ -158,9 +158,9 @@ class TestAppendOperationResult:
     def test_caller_cursor_path_does_not_commit(self, monkeypatch):
         """When cur is provided, commit is owned by the caller."""
         mock_get_conn = MagicMock()
-        monkeypatch.setattr("provisioner_db.get_db_connection", mock_get_conn)
+        monkeypatch.setattr("db.core.get_db_connection", mock_get_conn)
 
-        from provisioner_db_appends import append_operation_result
+        from db.appends import append_operation_result
 
         caller_cursor = MagicMock()
         caller_cursor.rowcount = 1
@@ -179,12 +179,12 @@ class TestAppendOperationResult:
 
     def test_replay_with_identical_digest_is_a_harmless_no_op(self, monkeypatch):
         """Same result_identity + same payload digest: no warning, no raise."""
-        from provisioner_db_appends import append_operation_result
+        from db.appends import append_operation_result
 
         caller_cursor = MagicMock()
         caller_cursor.rowcount = 0
         mock_warning = MagicMock()
-        monkeypatch.setattr("provisioner_db_appends.logger.warning", mock_warning)
+        monkeypatch.setattr("db.appends.logger.warning", mock_warning)
 
         append_operation_result(
             operation_id=self.OPERATION_ID,
@@ -201,7 +201,7 @@ class TestAppendOperationResult:
 
     def test_append_never_reads_the_inbox_back(self, monkeypatch):
         """The provisioner holds INSERT only on the inbox (engine migration 0036)."""
-        from provisioner_db_appends import append_operation_result
+        from db.appends import append_operation_result
 
         caller_cursor = MagicMock()
         caller_cursor.rowcount = 0
@@ -224,7 +224,7 @@ class TestAppendOperationResult:
         """Two different payloads for one step must not collapse onto one identity."""
         from shared.operation_results import ResultStep
 
-        from provisioner_db_appends import OperationRef, append_operation_step_result
+        from db.appends import OperationRef, append_operation_step_result
 
         identities = []
         for uuid in ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"):
@@ -243,12 +243,12 @@ class TestAppendOperationResult:
 
     def test_unexpected_error_is_logged_and_swallowed_not_raised(self, monkeypatch):
         """A shadow-append failure must never fail an authoritative provisioning operation."""
-        from provisioner_db_appends import append_operation_result
+        from db.appends import append_operation_result
 
         caller_cursor = MagicMock()
         caller_cursor.execute.side_effect = RuntimeError("boom")
         mock_warning = MagicMock()
-        monkeypatch.setattr("provisioner_db_appends.logger.warning", mock_warning)
+        monkeypatch.setattr("db.appends.logger.warning", mock_warning)
 
         append_operation_result(
             operation_id=self.OPERATION_ID,
@@ -265,12 +265,12 @@ class TestAppendOperationResult:
 
     def test_invalid_envelope_input_is_swallowed_not_raised(self, monkeypatch):
         """An invalid operation_id/resource/operation fails envelope validation but never raises."""
-        from provisioner_db_appends import append_operation_result
+        from db.appends import append_operation_result
 
         mock_get_conn = MagicMock()
-        monkeypatch.setattr("provisioner_db.get_db_connection", mock_get_conn)
+        monkeypatch.setattr("db.core.get_db_connection", mock_get_conn)
         mock_warning = MagicMock()
-        monkeypatch.setattr("provisioner_db_appends.logger.warning", mock_warning)
+        monkeypatch.setattr("db.appends.logger.warning", mock_warning)
 
         append_operation_result(
             operation_id="not-a-uuid",
@@ -299,14 +299,14 @@ class TestAppendOperationResultWiredIntoWriteProvisionedState:
         return conn_mock, cursor_mock
 
     def _patch_state_helpers(self, monkeypatch):
-        monkeypatch.setattr("provisioner_db._get_cloud_provider", MagicMock(return_value="aws"))
-        monkeypatch.setattr("provisioner_db._build_subnet_state", MagicMock(return_value={"cloud_provider": "aws"}))
-        monkeypatch.setattr("provisioner_db._build_instance_state", MagicMock(return_value={"cloud_provider": "aws"}))
-        monkeypatch.setattr("provisioner_db._build_provisioned_instance_payload", MagicMock(return_value={}))
+        monkeypatch.setattr("db.core._get_cloud_provider", MagicMock(return_value="aws"))
+        monkeypatch.setattr("db.core._build_subnet_state", MagicMock(return_value={"cloud_provider": "aws"}))
+        monkeypatch.setattr("db.core._build_instance_state", MagicMock(return_value={"cloud_provider": "aws"}))
+        monkeypatch.setattr("db.core._build_provisioned_instance_payload", MagicMock(return_value={}))
 
     def test_appends_when_operation_id_present(self, monkeypatch):
         conn_mock, _cursor_mock = self._make_full_conn_mock()
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
         self._patch_state_helpers(monkeypatch)
 
         append_calls: list[dict] = []
@@ -314,10 +314,10 @@ class TestAppendOperationResultWiredIntoWriteProvisionedState:
         def _capture(*, cur=None, **kwargs):
             append_calls.append({"cur": cur, **kwargs})
 
-        monkeypatch.setattr("provisioner_db_appends.append_operation_result", _capture)
+        monkeypatch.setattr("db.appends.append_operation_result", _capture)
 
-        from provisioner_db import write_provisioned_state
-        from provisioner_db_appends import OperationRef
+        from db.appends import OperationRef
+        from db.core import write_provisioned_state
 
         write_provisioned_state(
             range_id=42,
@@ -336,13 +336,13 @@ class TestAppendOperationResultWiredIntoWriteProvisionedState:
 
     def test_skips_append_when_operation_id_is_none(self, monkeypatch):
         conn_mock, _cursor_mock = self._make_full_conn_mock()
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
         self._patch_state_helpers(monkeypatch)
 
         mock_append = MagicMock()
-        monkeypatch.setattr("provisioner_db_appends.append_operation_result", mock_append)
+        monkeypatch.setattr("db.appends.append_operation_result", mock_append)
 
-        from provisioner_db import write_provisioned_state
+        from db.core import write_provisioned_state
 
         write_provisioned_state(
             range_id=42,
@@ -368,13 +368,13 @@ class TestAppendOperationResultWiredIntoMarkRangeInstancesDestroyed:
 
     def test_appends_when_operation_id_present(self, monkeypatch):
         conn_mock, _cursor_mock = self._make_conn()
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
 
         mock_append = MagicMock()
-        monkeypatch.setattr("provisioner_db_appends.append_operation_result", mock_append)
+        monkeypatch.setattr("db.appends.append_operation_result", mock_append)
 
-        from provisioner_db import mark_range_instances_destroyed
-        from provisioner_db_appends import OperationRef
+        from db.appends import OperationRef
+        from db.core import mark_range_instances_destroyed
 
         mark_range_instances_destroyed(42, operation=OperationRef(request_id="req-1", operation_id="op-1"))
 
@@ -389,12 +389,12 @@ class TestAppendOperationResultWiredIntoMarkRangeInstancesDestroyed:
 
     def test_skips_append_when_operation_id_is_none(self, monkeypatch):
         conn_mock, _cursor_mock = self._make_conn()
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
 
         mock_append = MagicMock()
-        monkeypatch.setattr("provisioner_db_appends.append_operation_result", mock_append)
+        monkeypatch.setattr("db.appends.append_operation_result", mock_append)
 
-        from provisioner_db import mark_range_instances_destroyed
+        from db.core import mark_range_instances_destroyed
 
         mark_range_instances_destroyed(42)
 

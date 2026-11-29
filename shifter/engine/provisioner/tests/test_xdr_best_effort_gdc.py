@@ -8,8 +8,8 @@ transport (log + continue), while the AWS SSM path stays strict and raises.
 
 import pytest
 
-from instance_setup import _GDC_RANGE_TRANSPORT, _install_xdr_or_raise
-from orchestrators.setup_orchestrator import SetupError
+from instances.setup import _GDC_RANGE_TRANSPORT, _install_xdr_or_raise
+from orchestrators.setup.orchestrator import SetupError
 
 
 class _FakePlan:

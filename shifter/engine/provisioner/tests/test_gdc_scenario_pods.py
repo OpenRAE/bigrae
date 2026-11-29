@@ -7,13 +7,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from config import GDCNetworkAccessConfig, GDCScenarioPodConfig, GDCScenarioPodProfile
-from gdc_scenario_pods import apply_range_assets, destroy_range_assets, run_power_operation
+from gdc.scenario_pods import apply_range_assets, destroy_range_assets, run_power_operation
 
 
 class TestApplyRangeAssets:
-    @patch("gdc_scenario_pods._build_kube_api_client", return_value=object())
-    @patch("gdc_scenario_pods.load_gdc_scenario_pod_config")
-    @patch("gdc_scenario_pods.load_gdc_network_access_config")
+    @patch("gdc.scenario_pods._build_kube_api_client", return_value=object())
+    @patch("gdc.scenario_pods.load_gdc_scenario_pod_config")
+    @patch("gdc.scenario_pods.load_gdc_network_access_config")
     def test_apply_range_assets_creates_pod_with_deterministic_network_annotation(
         self,
         mock_access,
@@ -40,10 +40,10 @@ class TestApplyRangeAssets:
 
         with (
             patch(
-                "gdc_scenario_pods._import_kubernetes_modules",
+                "gdc.scenario_pods._import_kubernetes_modules",
                 return_value=(fake_client_module, None, fake_api_exception),
             ),
-            patch("gdc_scenario_pods._wait_for_pod_ready"),
+            patch("gdc.scenario_pods._wait_for_pod_ready"),
         ):
             result = apply_range_assets(
                 "req-123",
@@ -110,8 +110,8 @@ class TestApplyRangeAssets:
 
 
 class TestDestroyRangeAssets:
-    @patch("gdc_scenario_pods._build_kube_api_client", return_value=object())
-    @patch("gdc_scenario_pods.load_gdc_network_access_config")
+    @patch("gdc.scenario_pods._build_kube_api_client", return_value=object())
+    @patch("gdc.scenario_pods.load_gdc_network_access_config")
     def test_destroy_range_assets_deletes_only_pod_backed_assets(self, mock_access, mock_client_builder):
         core_api = MagicMock()
         fake_client_module = SimpleNamespace(
@@ -128,10 +128,10 @@ class TestDestroyRangeAssets:
 
         with (
             patch(
-                "gdc_scenario_pods._import_kubernetes_modules",
+                "gdc.scenario_pods._import_kubernetes_modules",
                 return_value=(fake_client_module, None, fake_api_exception),
             ),
-            patch("gdc_scenario_pods._wait_for_pod_deleted"),
+            patch("gdc.scenario_pods._wait_for_pod_deleted"),
         ):
             destroy_range_assets(
                 "req-123",
@@ -171,9 +171,9 @@ class TestDestroyRangeAssets:
 
 
 class TestRunPowerOperation:
-    @patch("gdc_scenario_pods._build_kube_api_client", return_value=object())
-    @patch("gdc_scenario_pods.load_gdc_scenario_pod_config")
-    @patch("gdc_scenario_pods.load_gdc_network_access_config")
+    @patch("gdc.scenario_pods._build_kube_api_client", return_value=object())
+    @patch("gdc.scenario_pods.load_gdc_scenario_pod_config")
+    @patch("gdc.scenario_pods.load_gdc_network_access_config")
     def test_start_recreates_pod_from_runtime_state(self, mock_access, mock_pod_config, mock_client_builder):
         core_api = MagicMock()
         fake_client_module = SimpleNamespace(
@@ -198,10 +198,10 @@ class TestRunPowerOperation:
 
         with (
             patch(
-                "gdc_scenario_pods._import_kubernetes_modules",
+                "gdc.scenario_pods._import_kubernetes_modules",
                 return_value=(fake_client_module, None, fake_api_exception),
             ),
-            patch("gdc_scenario_pods._wait_for_pod_ready") as mock_wait,
+            patch("gdc.scenario_pods._wait_for_pod_ready") as mock_wait,
         ):
             core_api.read_namespaced_pod.side_effect = not_found
 
@@ -241,9 +241,9 @@ class TestRunPowerOperation:
             fake_api_exception,
         )
 
-    @patch("gdc_scenario_pods._build_kube_api_client", return_value=object())
-    @patch("gdc_scenario_pods.load_gdc_scenario_pod_config")
-    @patch("gdc_scenario_pods.load_gdc_network_access_config")
+    @patch("gdc.scenario_pods._build_kube_api_client", return_value=object())
+    @patch("gdc.scenario_pods.load_gdc_scenario_pod_config")
+    @patch("gdc.scenario_pods.load_gdc_network_access_config")
     def test_stop_deletes_pod_and_waits(self, mock_access, mock_pod_config, mock_client_builder):
         core_api = MagicMock()
         fake_client_module = SimpleNamespace(
@@ -266,10 +266,10 @@ class TestRunPowerOperation:
 
         with (
             patch(
-                "gdc_scenario_pods._import_kubernetes_modules",
+                "gdc.scenario_pods._import_kubernetes_modules",
                 return_value=(fake_client_module, None, fake_api_exception),
             ),
-            patch("gdc_scenario_pods._wait_for_pod_deleted") as mock_wait,
+            patch("gdc.scenario_pods._wait_for_pod_deleted") as mock_wait,
         ):
             run_power_operation(
                 "stop",

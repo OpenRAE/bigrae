@@ -77,12 +77,12 @@ _PAYLOAD_FIELD = "result payload"
 # Bounded per ADR-043: results carry summaries, never snapshots.
 MAX_INSTANCE_OUTCOMES = 256
 MAX_DIAGNOSTIC_CHARS = 512
-# The RAES runtime snapshot is already byte-bounded by ``raes_snapshot`` before
+# The RAES runtime snapshot is already byte-bounded by ``realization.plan.snapshot`` before
 # it is published; this is the transport-side count bound so an oversized
 # topology fails at the wire rather than at the sidecar's size validator.
 MAX_SNAPSHOT_RESOURCES = 512
 
-# Exactly the bounded fields ``raes_snapshot.snapshot_resources`` emits. RAES
+# Exactly the bounded fields ``realization.plan.snapshot.snapshot_resources`` emits. RAES
 # addresses are compiled handles carrying no authored values or infrastructure
 # detail, which is what makes the snapshot safe for the redacted sidecar; an IP,
 # hostname, or provider id appearing here would defeat that.
@@ -109,7 +109,7 @@ REASON_CODES = frozenset(
 )
 
 # The provider-neutral NGFW state already shaped by
-# ``ngfw_terraform_state._build_provider_state``. Raw Terraform output is not
+# ``ngfw.provider_state._build_provider_state``. Raw Terraform output is not
 # transported; only these normalized fields are.
 NGFW_STATE_KEYS = frozenset(
     {

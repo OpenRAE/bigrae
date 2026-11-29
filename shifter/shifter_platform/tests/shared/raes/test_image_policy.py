@@ -152,7 +152,7 @@ class TestSingleCanonicalImplementation:
         assert not (_PROVISIONER / "raes_image_resolver.py").exists()
 
     def test_provisioner_image_builder_imports_the_shared_policy(self) -> None:
-        source = (_PROVISIONER / "raes_gce_image.py").read_text(encoding="utf-8")
+        source = (_PROVISIONER / "realization" / "gcp" / "image.py").read_text(encoding="utf-8")
         assert "from shared.raes.image_policy import" in source
 
     def test_shared_policy_stays_dependency_light(self) -> None:

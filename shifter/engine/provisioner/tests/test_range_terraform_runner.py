@@ -1,4 +1,4 @@
-"""Tests for range_terraform_runner module.
+"""Tests for range_terraform.runner module.
 
 Covers destroy_range variable passing (mirrors test_terraform_runner.py for NGFW).
 """
@@ -31,13 +31,13 @@ class TestProviderRouting:
     """Test provider-routed module and state prefix selection."""
 
     def test_get_range_module_path_defaults_to_aws(self):
-        from range_terraform_runner import AWS_RANGE_MODULE_PATH, get_range_module_path
+        from range_terraform.runner import AWS_RANGE_MODULE_PATH, get_range_module_path
 
         with patch.dict(os.environ, {"CLOUD_PROVIDER": "aws"}, clear=True):
             assert get_range_module_path() == AWS_RANGE_MODULE_PATH
 
     def test_get_range_module_path_fails_fast_for_gcp(self):
-        from range_terraform_runner import get_range_module_path
+        from range_terraform.runner import get_range_module_path
 
         with (
             patch.dict(os.environ, {"CLOUD_PROVIDER": "gcp"}, clear=True),
@@ -49,35 +49,35 @@ class TestProviderRouting:
         """A future third backend must not silently receive the AWS Terraform
         module path (the previous ``gcp ? raise : AWS_RANGE_MODULE_PATH`` shape
         treated any non-gcp value as AWS)."""
-        import range_terraform_runner
         from cloud.exceptions import CloudProviderNotImplementedError
+        from range_terraform import runner
 
-        monkeypatch.setattr(range_terraform_runner, "resolve_cloud_provider", lambda *a, **k: "azure")
+        monkeypatch.setattr(runner, "resolve_cloud_provider", lambda *a, **k: "azure")
 
         with pytest.raises(CloudProviderNotImplementedError, match="azure"):
-            range_terraform_runner.get_range_module_path()
+            runner.get_range_module_path()
 
     def test_get_range_state_key_prefix_raises_for_unsupported_provider(self, monkeypatch):
         """A future third backend must not silently inherit the AWS ``"ranges"``
         state key prefix."""
-        import range_terraform_runner
         from cloud.exceptions import CloudProviderNotImplementedError
+        from range_terraform import runner
 
-        monkeypatch.setattr(range_terraform_runner, "resolve_cloud_provider", lambda *a, **k: "azure")
+        monkeypatch.setattr(runner, "resolve_cloud_provider", lambda *a, **k: "azure")
 
         with pytest.raises(CloudProviderNotImplementedError, match="azure"):
-            range_terraform_runner.get_range_state_key_prefix()
+            runner.get_range_state_key_prefix()
 
     @patch(
-        "range_terraform_runner.gdc_vmruntime_assets.apply_range_assets",
+        "range_terraform.runner.vm_runtime_assets.apply_range_assets",
         return_value=[{"instance_id": "range-42-attack-attacker-1234"}],
     )
     @patch(
-        "range_terraform_runner.gdc_scenario_pods.apply_range_assets",
+        "range_terraform.runner.scenario_pods.apply_range_assets",
         return_value=[{"instance_id": "range-42-attack-victim-5678-pod"}],
     )
     @patch(
-        "range_terraform_runner.gdc_range_networks.apply_range_networks",
+        "range_terraform.runner.gdc_networks.apply_range_networks",
         return_value={"subnets": {"attack": {"subnet_id": "range-42-attack"}}, "instances": []},
     )
     def test_apply_range_gdc_purpose_gate(self, mock_network_apply, mock_pod_apply, mock_vm_apply):
@@ -89,7 +89,7 @@ class TestProviderRouting:
         from shared.range_instantiation_policy import POLICY_DENIAL_CODE, InstantiationPurpose
 
         from cloud.exceptions import CloudError
-        from range_terraform_runner import apply_range
+        from range_terraform.runner import apply_range
 
         variables = {"range_id": 42, "subnets": []}
         subnets = {"attack": {"subnet_id": "range-42-attack"}}
@@ -126,16 +126,16 @@ class TestProviderRouting:
         mock_vm_apply.assert_not_called()
         mock_pod_apply.assert_not_called()
 
-    @patch("range_terraform_runner.gdc_range_networks.destroy_range_networks")
-    @patch("range_terraform_runner.gdc_vmruntime_assets.destroy_range_assets")
-    @patch("range_terraform_runner.gdc_scenario_pods.destroy_range_assets")
+    @patch("range_terraform.runner.gdc_networks.destroy_range_networks")
+    @patch("range_terraform.runner.vm_runtime_assets.destroy_range_assets")
+    @patch("range_terraform.runner.scenario_pods.destroy_range_assets")
     def test_destroy_range_dispatches_to_gdc_asset_then_network_runner(
         self,
         mock_pod_destroy,
         mock_asset_destroy,
         mock_network_destroy,
     ):
-        from range_terraform_runner import destroy_range
+        from range_terraform.runner import destroy_range
 
         order = Mock()
         order.attach_mock(mock_pod_destroy, "pod_destroy")
@@ -155,7 +155,7 @@ class TestProviderRouting:
         ]
 
     def test_get_range_state_key_prefix_uses_provider_specific_paths(self):
-        from range_terraform_runner import get_range_state_key_prefix
+        from range_terraform.runner import get_range_state_key_prefix
 
         with patch.dict(os.environ, {"CLOUD_PROVIDER": "aws"}, clear=True):
             assert get_range_state_key_prefix() == "ranges"
@@ -167,7 +167,7 @@ class TestProviderRouting:
             assert get_range_state_key_prefix() == "gcp/gce-range-cells"
 
     def test_apply_range_dispatches_to_gce_range_cell_backend(self):
-        from range_terraform_runner import apply_range
+        from range_terraform.runner import apply_range
 
         variables = _range_cell_variables()
         calls = []
@@ -183,7 +183,7 @@ class TestProviderRouting:
         assert calls == [("req-123", variables)]
 
     def test_apply_range_uses_bound_gce_backend_after_selector_flip(self):
-        from range_terraform_runner import apply_range
+        from range_terraform.runner import apply_range
 
         variables = _range_cell_variables()
 
@@ -197,7 +197,7 @@ class TestProviderRouting:
             apply_range("req-123", variables, backend="gce")
 
     def test_destroy_range_dispatches_to_gce_range_cell_backend(self):
-        from range_terraform_runner import destroy_range
+        from range_terraform.runner import destroy_range
 
         variables = _range_cell_variables()
         calls = []
@@ -211,7 +211,7 @@ class TestProviderRouting:
         assert calls == [("req-123", variables)]
 
     def test_destroy_range_uses_bound_gce_backend_after_selector_flip(self):
-        from range_terraform_runner import destroy_range
+        from range_terraform.runner import destroy_range
 
         variables = _range_cell_variables()
 
@@ -224,7 +224,7 @@ class TestProviderRouting:
             destroy_range("req-123", variables=variables, backend="gce")
 
     def test_has_terraform_state_short_circuits_provider_native_gcp_backends(self):
-        from range_terraform_runner import has_terraform_state
+        from range_terraform.runner import has_terraform_state
 
         with patch.dict(os.environ, {"CLOUD_PROVIDER": "gcp"}, clear=True):
             assert has_terraform_state("req-123") is False
@@ -247,7 +247,7 @@ class TestDestroyRange:
     @patch("terraform_base.run_terraform")
     def test_destroy_with_variables_writes_tfvars(self, mock_run, tmp_path, monkeypatch):
         """When variables are provided, destroy should write tfvars and pass -var-file."""
-        from range_terraform_runner import destroy_range
+        from range_terraform.runner import destroy_range
 
         source = tmp_path / "src" / "modules" / "range"
         source.mkdir(parents=True)
@@ -269,7 +269,7 @@ class TestDestroyRange:
     @patch("terraform_base.run_terraform")
     def test_destroy_without_variables_no_var_file(self, mock_run, tmp_path, monkeypatch):
         """When no variables provided, destroy should not pass -var-file."""
-        from range_terraform_runner import destroy_range
+        from range_terraform.runner import destroy_range
 
         source = tmp_path / "src" / "modules" / "range"
         source.mkdir(parents=True)
@@ -289,7 +289,7 @@ class TestDestroyRange:
     def test_destroy_cleans_up_workspace_on_failure(self, tmp_path, monkeypatch):
         """Staged workspace must be removed even when terraform destroy fails — otherwise
         terraform.tfvars.json (which can carry secrets) would persist on the volume."""
-        from range_terraform_runner import destroy_range
+        from range_terraform.runner import destroy_range
 
         source = tmp_path / "src" / "modules" / "range"
         source.mkdir(parents=True)

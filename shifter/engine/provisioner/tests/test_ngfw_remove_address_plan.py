@@ -22,7 +22,7 @@ class TestNGFWRemoveAddressPlanStructure:
 
     def test_plan_structure(self):
         """Plan should have 1 step with stdin_input and a verification step."""
-        from plans.ngfw_remove_address import NGFWRemoveAddressPlan
+        from plans.ngfw.remove_address import NGFWRemoveAddressPlan
 
         plan = NGFWRemoveAddressPlan()
 
@@ -42,7 +42,7 @@ class TestNGFWRemoveAddressPlanContext:
 
     def test_get_context_returns_all_fields(self):
         """get_context should return name and management_ip."""
-        from plans.ngfw_remove_address import NGFWRemoveAddressPlan
+        from plans.ngfw.remove_address import NGFWRemoveAddressPlan
 
         plan = NGFWRemoveAddressPlan()
         config = MockAddressConfig(name="servers-subnet", management_ip="10.0.4.50")
@@ -53,7 +53,7 @@ class TestNGFWRemoveAddressPlanContext:
 
     def test_get_context_missing_name_raises(self):
         """get_context should raise if name is missing."""
-        from plans.ngfw_remove_address import NGFWRemoveAddressPlan
+        from plans.ngfw.remove_address import NGFWRemoveAddressPlan
 
         plan = NGFWRemoveAddressPlan()
         config = MockAddressConfig()
@@ -64,7 +64,7 @@ class TestNGFWRemoveAddressPlanContext:
 
     def test_get_context_missing_management_ip_raises(self):
         """get_context should raise if management_ip is missing."""
-        from plans.ngfw_remove_address import NGFWRemoveAddressPlan
+        from plans.ngfw.remove_address import NGFWRemoveAddressPlan
 
         plan = NGFWRemoveAddressPlan()
         config = MockAddressConfig()
@@ -79,7 +79,7 @@ class TestNGFWRemoveAddressPlanScripts:
 
     def test_stdin_input_has_required_commands(self):
         """stdin_input should have configure mode, delete address, template, and commit."""
-        from plans.ngfw_remove_address import NGFWRemoveAddressPlan
+        from plans.ngfw.remove_address import NGFWRemoveAddressPlan
 
         plan = NGFWRemoveAddressPlan()
         content = plan.steps[0].stdin_input

@@ -216,7 +216,7 @@ def test_live_fire_gate_admits_gce(user, monkeypatch):
 @pytest.mark.django_db
 def test_policy_allowed_gdc_still_fails_unsupported_capability(user, monkeypatch):
     # Issue #1354: policy admission and adapter availability are separate gates.
-    # raes_range_ops realizes GCE only, so a non-user purpose that the policy
+    # realization.range.ops realizes GCE only, so a non-user purpose that the policy
     # permits on GDC must still fail closed before dispatch rather than binding
     # gdc and then running the hard-coded GCE adapter.
     from django.conf import settings

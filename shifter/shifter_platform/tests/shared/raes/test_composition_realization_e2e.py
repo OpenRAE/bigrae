@@ -21,7 +21,7 @@ covered by the CMS delivery-prep tests and the provisioner delivery tests.
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,25 +74,17 @@ class _Port:
         return ShifterDispatchResult(request_id=self.request_id, accepted=True, status="accepted", range_id="r1")
 
 
-def _load_provisioner_module(name: str):
-    # Provisioner modules import their siblings (e.g. raes_plan -> raes_composition),
-    # so the provisioner dir must be importable when they are loaded standalone.
+def _load_provisioner_modules():
+    # The provisioner packages use absolute imports from the provisioner dir, so it
+    # must be importable when they are loaded standalone.
     if str(_PROVISIONER_DIR) not in sys.path:
         sys.path.insert(0, str(_PROVISIONER_DIR))
-    spec = importlib.util.spec_from_file_location(name, _PROVISIONER_DIR / f"{name}.py")
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module  # so sibling `from raes_plan import ...` resolves
-    spec.loader.exec_module(module)
-    return module
+    return importlib.import_module("realization.plan.reader"), importlib.import_module("realization.plan.bootstrap")
 
 
 @pytest.fixture(scope="module")
 def provisioner():
-    raes_plan = _load_provisioner_module("raes_plan")
-    composition = _load_provisioner_module("raes_gcp_composition")
-    return raes_plan, composition
+    return _load_provisioner_modules()
 
 
 def test_authored_scenario_realizes_genuine_bootstrap(provisioner):

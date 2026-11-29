@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 from botocore.exceptions import ClientError
 
-from ec2_guest_secrets import Ec2GuestSecrets, Ec2SecretError
+from realization.ec2.guest_secrets import Ec2GuestSecrets, Ec2SecretError
 
 
 def error(code):
@@ -97,7 +97,7 @@ def test_just_created_secret_is_read_back_through_read_after_write_lag(monkeypat
     # after a successful CreateSecret can return ResourceNotFoundException (observed
     # on AWS EKS, failing participant credential setup at random).
     sleeps = []
-    monkeypatch.setattr("ec2_guest_secrets.time.sleep", sleeps.append)
+    monkeypatch.setattr("realization.ec2.guest_secrets.time.sleep", sleeps.append)
     secrets, api = store()
     name = secrets.name(7, "account-key", "node.a#0", "student")
     api.describe_secret.side_effect = [
@@ -114,7 +114,7 @@ def test_just_created_secret_is_read_back_through_read_after_write_lag(monkeypat
 
 def test_created_secret_that_never_becomes_visible_fails_closed_within_a_bound(monkeypatch):
     sleeps = []
-    monkeypatch.setattr("ec2_guest_secrets.time.sleep", sleeps.append)
+    monkeypatch.setattr("realization.ec2.guest_secrets.time.sleep", sleeps.append)
     secrets, api = store()
     api.describe_secret.side_effect = error("ResourceNotFoundException")
     with pytest.raises(Ec2SecretError) as caught:
@@ -129,7 +129,7 @@ def test_existing_secret_absence_is_not_retried(monkeypatch):
     # Only a secret this call just created gets the readback window; a describe that
     # fails for any other reason propagates on the first attempt.
     sleeps = []
-    monkeypatch.setattr("ec2_guest_secrets.time.sleep", sleeps.append)
+    monkeypatch.setattr("realization.ec2.guest_secrets.time.sleep", sleeps.append)
     secrets, api = store()
     name = secrets.name(7, "host-ssh", "node.a#0")
     api.describe_secret.return_value = description(name)

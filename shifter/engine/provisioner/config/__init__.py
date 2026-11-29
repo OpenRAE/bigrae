@@ -13,7 +13,7 @@ re-exported here so callers keep using ``from config import X`` /
 - ``_ngfw``: provider-neutral NGFW attachment resolution.
 - ``_gdc``: GDC (Google Distributed Cloud) VM Runtime / scenario-Pod configuration.
 - ``_range``: range/instance dataclasses, range-network contract, DB loading.
-- ``_gce``: GCE (Compute Engine) live-fire range-cell backend configuration.
+- ``_gce``: package for GCE (Compute Engine) range-cell configuration, image profiles, and required environment.
 
 Dependency direction is one-way (leaves first, no cycles):
 ``_env``, ``_crypto`` -> ``_gcp_backend``, ``_ngfw`` -> ``_gdc`` -> ``_range`` -> ``_gce``;
@@ -35,7 +35,7 @@ from ._crypto import (
     generate_presigned_url,
     resolve_cloud_provider,
 )
-from ._gce import (
+from ._gce.range_cell import (
     GCE_BOOTSTRAP_PRECONFIGURED_MACHINE_HOST,
     GCE_BOOTSTRAP_PREPROMOTED_DC,
     GCE_BOOTSTRAP_STANDARD,

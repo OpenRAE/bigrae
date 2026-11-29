@@ -12,7 +12,7 @@ Profile downloads return the same secret material to every authorized caller.
 The pool controller reports the common name, server and client ID; it does not
 report a certificate identity that distinguishes those callers.
 
-Relevant existing owners are `shifter/engine/provisioner/vpn_access.py`,
+Relevant existing owners are `shifter/engine/provisioner/vpn/profiles.py`,
 `vpn_secrets.py`, `shifter_openvpn/controller.py`, and Engine's `_vpn.py` and
 `_vpn_sessions.py`. Only the provisioner reads the existing tenant CA signing
 key. The portal's profile service reads participant material.

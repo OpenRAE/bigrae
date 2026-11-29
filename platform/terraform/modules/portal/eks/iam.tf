@@ -52,7 +52,7 @@ locals {
     if identity.range_participant_secret_read
   ])
   # Participant-delivery kinds the provisioner stores under
-  # shifter/<env>/range/<range_id>/raes/<kind>/<digest> (ec2_guest_secrets._KINDS).
+  # shifter/<env>/range/<range_id>/raes/<kind>/<digest> (realization.ec2.guest_secrets._KINDS).
   # host-ssh / host-identity (provisioner management) and domain-dsrm /
   # domain-authority (directory admin) are deliberately absent.
   range_participant_secret_arns = [

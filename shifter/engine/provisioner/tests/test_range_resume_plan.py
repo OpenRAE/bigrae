@@ -9,7 +9,7 @@ This plan uses AWSExecutor for AWS API calls, not bash scripts.
 
 import pytest
 
-from executors.aws_executor import AWSExecutor
+from executors.aws.api import AWSExecutor
 
 
 class TestRangeResumePlanSteps:

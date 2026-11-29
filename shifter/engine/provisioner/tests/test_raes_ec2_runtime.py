@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 
-import raes_ec2_runtime as runtime
+from realization.ec2 import runtime
 from tests.test_raes_range_ops import _open_network_plan, _projection
 
 

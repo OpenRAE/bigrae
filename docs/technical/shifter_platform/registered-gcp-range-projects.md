@@ -15,6 +15,7 @@ Provider secret-version reads accept only ASCII decimal project and version
 identities beneath an explicitly owned secret. Payload decoding retains the
 64 KiB byte limit. Scope, account, policy, payload, and restoration checks remain separate from node projection. Refactoring preserves their retained identities and custody transactions.
 
+The provisioner `gcp.project` package runs the registration operations.
 The installation-authorized API queues `range-project/register` through the
 existing `ProvisionerLaunchIntent`, immutable `OperationInput`, installed worker
 identity and result inbox. Its request correlation is the registration UUID,

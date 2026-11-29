@@ -7,11 +7,11 @@ from uuid import UUID
 
 import pytest
 
-from ec2_network_apply import Ec2NetworkResources
 from executors.base import CommandResult
-from raes_ec2_apply import RaesEc2ApplyOptions, apply_raes_ec2_range
-from raes_ec2_image import resolve_ec2_image
-from raes_plan import RaesPlanContent
+from realization.ec2.apply import RaesEc2ApplyOptions, apply_raes_ec2_range
+from realization.ec2.image import resolve_ec2_image
+from realization.ec2.network_apply import Ec2NetworkResources
+from realization.plan.reader import RaesPlanContent
 from tests.test_ec2_range_network import config, topology
 from tests.test_raes_ec2_image import candidate, client
 
@@ -28,7 +28,7 @@ def setup(monkeypatch):
             )
         )
     )
-    monkeypatch.setattr("raes_ec2_apply.ensure_ec2_network", network)
+    monkeypatch.setattr("realization.ec2.apply.ensure_ec2_network", network)
     guest = Mock(
         side_effect=lambda plan, *args: (
             order.append("guest")
@@ -43,10 +43,12 @@ def setup(monkeypatch):
             }
         )
     )
-    monkeypatch.setattr("raes_ec2_apply.ensure_ec2_guest", guest)
-    monkeypatch.setattr("raes_ec2_apply.observe_ec2_guest", Mock(side_effect=lambda *args: order.append("substrate")))
+    monkeypatch.setattr("realization.ec2.apply.ensure_ec2_guest", guest)
+    monkeypatch.setattr(
+        "realization.ec2.apply.observe_ec2_guest", Mock(side_effect=lambda *args: order.append("substrate"))
+    )
     cleanup = Mock(return_value={"outcome": "VERIFIED_ABSENT"})
-    monkeypatch.setattr("raes_ec2_apply.destroy_raes_ec2_range", cleanup)
+    monkeypatch.setattr("realization.ec2.apply.destroy_raes_ec2_range", cleanup)
     context = Mock()
     context.wait_for_ready.return_value = True
     context.executor.run_command.return_value = CommandResult(True, 0, "", "")
@@ -115,7 +117,10 @@ def test_failed_compensation_is_logged_value_free_and_keeps_launch_error(monkeyp
     options, _, cleanup, _, _ = setup(monkeypatch)
     cleanup.side_effect = RuntimeError("synthetic-provider-detail")
     options = replace(options, runtime_plugin=Mock(side_effect=ValueError("launch failure")))
-    with caplog.at_level(logging.WARNING, logger="raes_ec2_apply"), pytest.raises(ValueError, match="launch failure"):
+    with (
+        caplog.at_level(logging.WARNING, logger="realization.ec2.apply"),
+        pytest.raises(ValueError, match="launch failure"),
+    ):
         launch(options)
     cleanup.assert_called_once()
     assert "EC2 launch compensation failed range_id=7 exc_type=RuntimeError" in caplog.text

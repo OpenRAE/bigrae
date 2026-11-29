@@ -82,7 +82,7 @@ class TestBuildGuestExecutionContext:
         return secret_reader, kube_builder
 
     def test_gcp_uses_in_range_pod_transport(self, mocker, monkeypatch):
-        from executors.range_pod_ssh_executor import RangePodSSHExecutor
+        from executors.guest_ssh.range_pod import RangePodSSHExecutor
 
         secret_reader, kube_builder = self._patch_gcp_deps(mocker, monkeypatch)
 
@@ -112,7 +112,7 @@ class TestBuildGuestExecutionContext:
         assert executor._known_hosts_path is None
 
     def test_gcp_gce_output_uses_direct_ssh_transport(self, mocker, monkeypatch):
-        from executors.guest_ssh_executor import GuestSSHExecutor
+        from executors.guest_ssh.direct import GuestSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         secret_reader = mocker.Mock(return_value="PRIVATE KEY")
@@ -141,7 +141,7 @@ class TestBuildGuestExecutionContext:
 
     def test_gce_output_threads_host_mgmt_ssh_port(self, mocker, monkeypatch):
         """A Docker-host guest drives its host sshd on the management port."""
-        from executors.guest_ssh_executor import GuestSSHExecutor
+        from executors.guest_ssh.direct import GuestSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         secret_reader = mocker.Mock(return_value="PRIVATE KEY")
@@ -171,7 +171,7 @@ class TestBuildGuestExecutionContext:
 
     @pytest.mark.parametrize("metadata", [{"gcp_instance_name": "range-vm-1"}, {"gcp_zone": "us-central1-b"}])
     def test_gcp_gce_output_detects_compute_metadata_without_asset_type(self, metadata, mocker, monkeypatch):
-        from executors.guest_ssh_executor import GuestSSHExecutor
+        from executors.guest_ssh.direct import GuestSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         secret_reader = mocker.Mock(return_value="PRIVATE KEY")
@@ -193,7 +193,7 @@ class TestBuildGuestExecutionContext:
         context.close()
 
     def test_gcp_gce_output_uses_default_secret_reader(self, mocker, monkeypatch):
-        from executors.guest_ssh_executor import GuestSSHExecutor
+        from executors.guest_ssh.direct import GuestSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         secrets = mocker.Mock()
@@ -216,7 +216,7 @@ class TestBuildGuestExecutionContext:
         context.close()
 
     def test_gcp_uses_default_range_kube_client_builder(self, mocker, monkeypatch):
-        from executors.range_pod_ssh_executor import RangePodSSHExecutor
+        from executors.guest_ssh.range_pod import RangePodSSHExecutor
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
         monkeypatch.setenv("GDC_ACCESS_SECRET_ID", "projects/test/secrets/gdc-access")

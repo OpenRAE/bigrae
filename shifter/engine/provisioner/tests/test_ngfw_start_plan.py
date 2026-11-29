@@ -7,8 +7,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from executors.aws_executor import AWSExecutor
-from plans.ngfw_start import NGFWStartPlan
+from executors.aws.api import AWSExecutor
+from plans.ngfw.start import NGFWStartPlan
 
 
 @dataclass
