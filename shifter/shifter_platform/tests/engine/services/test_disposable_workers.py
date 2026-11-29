@@ -353,7 +353,7 @@ def test_optional_software_uses_apparatus_protocol_without_pack(apparatus, prepa
 
         from engine.models import DisposableWorker, OperationInput, ProvisionerLaunchIntent
         from engine.services import retire_disposable_worker
-        from engine.services._runtime_plugin.preparation import approve_invocation, retain_preparation
+        from engine.services._runtime_plugin_operations.preparation import approve_invocation, retain_preparation
         from shared.raes.operation_input import parse_raes_operation_input
 
         settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()

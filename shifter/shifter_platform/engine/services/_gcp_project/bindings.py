@@ -10,9 +10,9 @@ from pydantic import Field, TypeAdapter
 from shifter_adapter_sdk.runtime import Digest
 
 from engine.models import GcpRangeProject, GcpRangeProjectUse, InterruptState, ProvisionerLaunchIntent, Range
+from engine.services._gcp_project.registration import protected_project_ids
+from engine.services._range.authority import project_range_authority
 from shared.gcp_range_projects import MAX_PROJECTS_PER_RANGE, GcpBaselineRef, GcpProjectLease, ProjectID
-
-from .._range.authority import project_range_authority
 
 _UNAVAILABLE = "Registered project binding is unavailable"
 _PROJECTS: TypeAdapter[list[str]] = TypeAdapter(Annotated[list[ProjectID], Field(max_length=MAX_PROJECTS_PER_RANGE)])
@@ -26,7 +26,6 @@ def allocate_gcp_projects(*, range_id: int, project_ids: list[str], plan_digest:
     native launch/preparation first. Organization custody comes from the owning
     Range service, never a caller-supplied organization or scenario document.
     """
-    from .registration import protected_project_ids
 
     try:
         identifiers = _PROJECTS.validate_python(project_ids)

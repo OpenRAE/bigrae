@@ -347,6 +347,20 @@ The first slice intentionally stays small:
 
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
+  For ADR-001-R5, an `acyclic_siblings` contract rejects an import cycle between the children of any `engine` package.
+  Forbidden contracts reject a module that imports its own package facade: `engine.models`, `engine.ecs`, or `engine.handlers`.
+
+- `scripts/check_layer_imports` internal layers
+  Enforces ADR-001-R5 from the `internal_layers` section of `layer_imports.yaml`.
+  The section lists the layers of `engine` and `engine.services` from bottom to top.
+  A member may import only members of its own or a lower layer.
+  An import of a higher layer, an import of the container package, and an unclassified child fail the check.
+  The [engine import design (#2865)](../../architecture/engine-import-design-2865.md) describes the layers.
+
+- Ruff `PLC0415`
+  Enforces ADR-001-R5: every import in `shifter_platform/engine` is at module level.
+  The platform `pyproject.toml` selects the rule and ignores it outside `engine/**`.
+  `engine/apps.py` is the only engine exception, recorded in `docs/adr/exceptions.yaml`.
 
 - `makemigrations --check --dry-run`
   Fails when a model or field-choices change ships without its migration. Runs in the Quality workflow. The old `missing-migrations-shifter-platform` hook is no longer configured. Adding a `TextChoices` member alters the field, so enum

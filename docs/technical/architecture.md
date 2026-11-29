@@ -390,7 +390,7 @@ sequenceDiagram
 
 This is the authoritative path for the declared RAES, pause/resume and NGFW
 operation families. `shared.operation_results` declares supported step contracts;
-`engine.services._operation_apply` fences versions, ownership, generation,
+`engine.services._operation_apply.applier` fences versions, ownership, generation,
 digests and legal ordering. Undeclared compatibility families remain
 validation-only shadow results while their incumbent writer is retained; do not
 assume all direct provisioner SQL is gone.
@@ -481,6 +481,7 @@ See [disposable workers](shifter_platform/disposable-workers.md) for contracts, 
 The authoritative dependency map is
 [layer_imports.yaml](https://github.com/Brad-Edwards/bigrae/blob/dev/scripts/check_layer_imports/layer_imports.yaml),
 backed by `.importlinter` and model-boundary checks. The following is its reader's map.
+Inside `engine`, imports are at module level and the package has no import cycle (ADR-001-R5).
 
 | Package/root | Owns | Supported dependency seam |
 | --- | --- | --- |
@@ -503,10 +504,11 @@ Cross-domain access uses public service facades and validated scalar identifiers
 not another app's model or a private split-package module. Concrete per-symbol
 allowlists remain authoritative when a table entry is broader.
 
-`engine.services` keeps its implementation in private responsibility packages,
-for example `engine.services._range` and `engine.services._vpn`.
-Each package initializer re-exports only the names that the facade uses.
+`engine.services` keeps its implementation in private layer packages,
+for example `engine.services._range` and `engine.services._range_lifecycle`.
+Each package initializer exports nothing; Engine code imports the owning leaf module.
 The leading underscore keeps these packages inside the private-module rule.
+`scripts/check_layer_imports/layer_imports.yaml` states the package layers (ADR-001-R5).
 
 The identity-cutover command composes the tenancy-owned hierarchy verifier
 directly through `workspaces.services.verify_identity_cutover_hierarchy`.

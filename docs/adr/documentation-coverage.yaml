@@ -55,8 +55,8 @@
         "technical/shifter_platform/disposable-workers.md"
       ],
       "drift_sources": [
-        "shifter/shifter_platform/engine/services/_worker/disposable.py",
-        "shifter/shifter_platform/engine/services/_worker/retirement.py",
+        "shifter/shifter_platform/engine/services/_worker_lifecycle/disposable.py",
+        "shifter/shifter_platform/engine/services/_worker_lifecycle/retirement.py",
         "shifter/shifter_platform/engine/worker_retention.py",
         "shifter/shifter_platform/shared/disposable_workers.py",
         "shifter/shifter_platform/engine/management/commands/qualify_disposable_workers.py",

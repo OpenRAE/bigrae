@@ -10,6 +10,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from django.utils import timezone
 
+from engine.secrets import get_openvpn_profile_secret
+from engine.services._vpn.errors import VpnProfilePending, VpnProfileUnavailable
+from engine.services._vpn.profile_authority import authorize_vpn_profile
+from engine.services._vpn.profiles import request_vpn_profile
 from shared.remote_access import OPENVPN_PROFILE_VERSION, OpenVpnProfile, validate_openvpn_profile_for_endpoint
 
 if TYPE_CHECKING:
@@ -24,8 +28,6 @@ def get_individual_vpn_profile(
     credential: CredentialContext, request_id: UUID, *, participation: bool = False
 ) -> OpenVpnProfile:
     """Reauthorize the original profile and verify its delivered certificate and key."""
-    from .profile_access import VpnProfilePending, VpnProfileUnavailable, get_openvpn_profile_secret
-    from .profiles import authorize_vpn_profile, request_vpn_profile
 
     try:
         row = request_vpn_profile(credential, request_id, participation=participation)

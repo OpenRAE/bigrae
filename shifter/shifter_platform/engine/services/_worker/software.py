@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING
 
+from engine.models import RuntimePluginInstallation
+from engine.services._runtime_plugin.bindings import persist_runtime_plugin_pin
 from shared.disposable_workers import WorkerHostProfile
 from shared.runtime_plugin_binding import RuntimeApparatusPin
 
@@ -12,9 +14,6 @@ if TYPE_CHECKING:
 
 def pin_worker_software(profile: WorkerHostProfile, runtime: Range, scope: ResourceScope) -> None:
     """Retain the administrator's exact installation under its existing lock."""
-    from engine.models import RuntimePluginInstallation
-
-    from .._runtime_plugin.bindings import persist_runtime_plugin_pin
 
     selected = profile.software
     if selected is None:

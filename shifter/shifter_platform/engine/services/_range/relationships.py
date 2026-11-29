@@ -5,19 +5,17 @@ from uuid import UUID
 
 from django.db import transaction
 
+from engine.models import Range, RangeAuthorityChange
+from engine.services._range.authority import project_range_authority
+from engine.services._range.binding_digest import range_runtime_binding_digest
 from shared.authorization import HierarchyRelationshipChange
 from shared.authorization.port import configured_authorization_provider
-
-from .authority import project_range_authority
 
 _UNAVAILABLE = "Range authority publication unavailable"
 
 
 def publish_range_relationships(request_id: UUID) -> None:
     """Confirm the exact creation parent outside SQL before dispatch or recovery."""
-    from engine.models import Range, RangeAuthorityChange
-
-    from .._launch.authority import range_runtime_binding_digest
 
     if transaction.get_connection().in_atomic_block:
         raise ValueError(_UNAVAILABLE)

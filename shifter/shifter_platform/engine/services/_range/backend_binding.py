@@ -1,7 +1,7 @@
 """Write-once range-backend ownership binding helpers (#1666).
 
-Shared by the cyberscript (:mod:`engine.services._range.compatibility`) and RAES
-(:mod:`engine.services._raes.range`) create services: map the trusted CMS
+Shared by the cyberscript (:mod:`engine.services._range_lifecycle.compatibility`) and RAES
+(:mod:`engine.services._raes_range`) create services: map the trusted CMS
 ``BackendAdmission`` to the Range binding columns and enforce write-once
 ownership on an idempotent create reuse.
 """
@@ -13,14 +13,13 @@ from uuid import UUID
 
 from installation.range_egress import RangeEgressMode
 
+from engine.services._common import EngineError
 from shared.range_instantiation_policy import (
     InstantiationPurpose,
     assert_range_backend_egress_supported,
     evaluate_range_backend_admission,
     normalize_gcp_range_backend,
 )
-
-from .._common import EngineError
 
 if TYPE_CHECKING:
     from engine.models import Range
