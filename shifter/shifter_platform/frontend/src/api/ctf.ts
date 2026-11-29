@@ -27,6 +27,7 @@ import type {
   CtfSubmissionList,
   CtfSubmitFlagResult,
   CtfTeam,
+  CtfTeamRegenerateCodeRequest,
   CtfUseHintResult,
 } from "./types";
 
@@ -117,10 +118,13 @@ export function useCtfChallenges() {
   });
 }
 
-export function useCtfChallenge(challengeId: string, enabled = true) {
+export function useCtfChallenge(challengeId: string, enabled = true, poll = true) {
   return useQuery({
     queryKey: ctfKeys.challenge(challengeId),
     enabled: enabled && Boolean(challengeId),
+    // A mounted detail page refreshes statistics within the 30-second bound and
+    // discovers both directions of the per-event visibility setting (CTF-407).
+    ...(poll ? SCOREBOARD_REFRESH : {}),
     queryFn: ({ signal }) =>
       apiFetch<CtfChallengeDetail>(`${BASE}/me/challenges/${challengeId}/`, {
         signal,
@@ -307,7 +311,7 @@ export function useRenameTeam() {
 }
 
 export function useRegenerateTeamCode() {
-  return useTeamMutation<Record<string, never>>("regenerate-code");
+  return useTeamMutation<CtfTeamRegenerateCodeRequest>("regenerate-code");
 }
 
 export function useTransferCaptaincy() {

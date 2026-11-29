@@ -276,6 +276,31 @@ function RatingCard({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) 
   );
 }
 
+function StatisticsCard({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
+  const stats = challenge.statistics;
+  // The server returns null when the event does not publish statistics to
+  // participants, so the card renders only when sharing is on (CTF-407).
+  if (!stats) return null;
+  const solvePercent = Math.round(stats.solve_rate * 100);
+  return (
+    <Card className="mt-6">
+      <CardContent>
+        <h2 className="text-sm font-semibold">Challenge statistics</h2>
+        <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
+          <dt className="text-muted-foreground">Solves</dt>
+          <dd>{stats.solve_count}</dd>
+          <dt className="text-muted-foreground">Solve rate</dt>
+          <dd>{solvePercent}%</dd>
+          <dt className="text-muted-foreground">Attempts</dt>
+          <dd>{stats.total_attempts}</dd>
+          <dt className="text-muted-foreground">First blood</dt>
+          <dd>{stats.first_blood ? stats.first_blood.participant_name : "—"}</dd>
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
 function FlagSubmission({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
   const submit = useSubmitFlag(challenge.id);
   const [flag, setFlag] = useState("");
@@ -305,7 +330,13 @@ function FlagSubmission({ challenge }: Readonly<{ challenge: CtfChallengeDetail 
   return (
     <>
       {challenge.team_solved ? <TeamSolvedNotice solver={challenge.team_solved_by} /> : null}
-      <FlagForm flag={flag} setFlag={setFlag} submit={submit} disabled={disabled} />
+      <FlagForm
+        flag={flag}
+        setFlag={setFlag}
+        submit={submit}
+        disabled={disabled}
+        flagFormat={challenge.flag_format}
+      />
     </>
   );
 }
@@ -327,11 +358,13 @@ function FlagForm({
   setFlag,
   submit,
   disabled,
+  flagFormat,
 }: Readonly<{
   flag: string;
   setFlag: (value: string) => void;
   submit: ReturnType<typeof useSubmitFlag>;
   disabled: boolean;
+  flagFormat?: string;
 }>) {
   return (
     <Card className="mt-6">
@@ -344,12 +377,18 @@ function FlagForm({
           }}
         >
           <Label htmlFor="ctf-flag">Submit flag</Label>
+          {flagFormat ? (
+            <p id="ctf-flag-format" className="mt-1 text-sm text-muted-foreground">
+              Flag format: <span className="font-mono">{flagFormat}</span>
+            </p>
+          ) : null}
           <div className="mt-2 flex gap-2">
             <Input
               id="ctf-flag"
               value={flag}
               onChange={(event) => setFlag(event.target.value)}
-              placeholder="FLAG{...}"
+              placeholder={flagFormat || "FLAG{...}"}
+              aria-describedby={flagFormat ? "ctf-flag-format" : undefined}
               autoComplete="off"
             />
             <Button type="submit" disabled={disabled}>
@@ -449,6 +488,7 @@ function ChallengeBody({ challenge }: Readonly<{ challenge: CtfChallengeDetail }
 
       <ConnectionInfoCard challenge={challenge} />
       <AttachmentsCard challenge={challenge} />
+      <StatisticsCard challenge={challenge} />
       <HintsSection challenge={challenge} />
       <FlagSubmission challenge={challenge} />
       <RatingCard challenge={challenge} />

@@ -211,9 +211,10 @@ target, endpoint, profile version, and secret reference. Profile bytes are resol
 and validated in memory only after CTF provenance, participant ownership, range
 status, request generation, and target membership checks pass.
 
-The participant range-status projection exposes only
+For VPN access, the participant range-status projection exposes only
 `vpn_profile_available`; it does not expose provider, endpoint, target, or secret
-metadata. Paused and non-ready ranges cannot deliver a profile. Destroy removes the
+metadata. The projection also exposes `scenario_name`, the catalog name of the
+range's scenario. Access to the range authorizes the name and grants no other access. Paused and non-ready ranges cannot deliver a profile. Destroy removes the
 provider material.
 
 Ownership transfer is rejected while a participant VPN binding exists. Clearing a database reference cannot revoke a downloaded credential. Recovery must destroy that generation and provision a new one for the replacement owner before readiness.
@@ -316,6 +317,17 @@ the
 [layout design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-challenge-list-layout-3012.md),
 and the
 [navigation design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-challenge-navigation-2999.md).
+
+### Challenge statistics visibility
+
+The event field `participant_challenge_stats_visible` controls whether participants see per-challenge statistics (CTF-407).
+The default is off, so existing behavior is unchanged.
+The organizer challenge detail always includes the statistics; the participant challenge detail includes them only when the event enables them, and returns `statistics: null` otherwise.
+Both detail responses share one `ChallengeStatisticsSerializer` and one scoring read, `get_challenge_statistics`.
+
+The scoring read excludes disqualified solvers from the solve count and the first-blood holder (CTF-609) and keeps the full event roster as the solve-rate denominator.
+The participant challenge page polls on the 15-second interval, so an open page reflects a setting change and new solves within the 30-second bound.
+See the [design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-challenge-statistics-522.md).
 
 ### Participant scoreboard controls
 
