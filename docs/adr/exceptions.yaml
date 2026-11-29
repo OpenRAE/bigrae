@@ -57,7 +57,7 @@
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
     "reason": "CKV2_AWS_57 (Secrets Manager rotation): rotation requires a custom Lambda that knows how to update the consumer-side credential (AD Administrator password, NGFW SSH key baked into Panorama config, Cognito client secret bound to the IdP). Building one rotation Lambda per remaining consumer is out of scope for #757; manual rotation procedures are documented in each module that owns the secret. Each affected secret carries an inline `# checkov:skip=CKV2_AWS_57` pointer back to this entry. The portal Redis AUTH token is excluded: it now has an automatic rotation Lambda (portal/redis/rotation.tf, #159).",
-    "expires_on": "2026-11-26",
+    "expires_on": "2027-05-29",
     "paths": [
       "platform/terraform/modules/engine-provisioner/",
       "platform/terraform/modules/guacamole/",
@@ -162,15 +162,6 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_341 (Launch Template metadata response hop limit > 1): portal ASG containers run with Docker bridge networking, which routes IMDS calls through one extra hop. hop_limit = 2 is required for AWS SDK credential fetch inside containers. Pinning hop_limit = 1 would force a container networking redesign that is out of scope for #757.",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/modules/portal/ec2/main.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
     "reason": "CKV_AWS_157 (RDS Multi-AZ): controlled by var.db_multi_az / var.multi_az and set per-environment (dev false / prod true). The default is false in the module so Checkov sees the bare declaration as non-Multi-AZ; environments override. RDS IAM authentication is enabled separately and is no longer waived.",
     "expires_on": "2027-05-26",
     "paths": [
@@ -236,18 +227,9 @@
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
     "reason": "CKV_GCP_46 / CKV_GCP_49 on google_project_iam_member.default_compute_cloud_build in gcp/modules/portal/identity-platform/main.tf: the gen1 Identity Platform beforeCreate blocking function is built by Cloud Build, which runs as the GCP project default compute service account. New projects no longer auto-grant Editor to default SAs, so the build fails reading its gcf-sources bucket unless granted roles/cloudbuild.builds.builder explicitly. CKV_GCP_46 (default SA at project level) and CKV_GCP_49 (a role with actAs) are both intrinsic to giving Cloud Build the minimal build-worker role; the binding is gated on enable_identity_blocking_function (off where org policy forbids the allUsers invoker the function needs) and confers no SA management beyond the Cloud Build agent. Inline checkov:skip comments on the resource point back to this entry (#615).",
-    "expires_on": "2026-11-26",
+    "expires_on": "2027-05-29",
     "paths": [
       "platform/terraform/gcp/modules/portal/identity-platform/main.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "ElastiCache encryption deferral on portal Redis \u2014 single-node path only. The replication group (prod / active channel-layer path) is fully encrypted: #938 enabled in-transit encryption (CKV_AWS_30) and AUTH (CKV_AWS_31), and #1059 enabled at-rest encryption (CKV_AWS_29) under a dedicated customer-managed KMS CMK (CKV_AWS_191), so those replication-group skips are removed. Single-node path (dev-only / private-subnet, unused \u2014 dev sets enable_redis=false): retains plaintext, so CKV_AWS_30 (in transit) and CKV_AWS_31 (at rest) stay skipped with a documented threat-model acceptance block on the resource (#938). Carry the inline skips on the single-node resource itself.",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/modules/portal/redis/main.tf"
     ]
   },
   {
@@ -297,15 +279,6 @@
     "paths": [
       "platform/terraform/modules/portal/vpc/inspection.tf",
       "platform/terraform/modules/range/vpc/firewall.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_336 (ECS container read-only root filesystem) on the guacd task: guacd writes its UNIX listener socket to /var/run/ and uses /tmp/ at runtime. Making the root FS read-only requires explicit tmpfs volume mounts for both paths, which is a follow-up hardening pass.",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/modules/guacamole/ecs.tf"
     ]
   },
   {
