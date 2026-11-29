@@ -702,11 +702,6 @@
     },
     {
       "count": 1,
-      "path": "shifter/shifter_platform/tests/ctf/test_brackets.py",
-      "target": "ctf.services.scoring.CTFParticipant.objects"
-    },
-    {
-      "count": 1,
       "path": "shifter/shifter_platform/tests/ctf/test_event_deletion.py",
       "target": "ctf.models.CTFEvent.all_objects"
     },

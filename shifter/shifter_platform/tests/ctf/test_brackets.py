@@ -9,17 +9,17 @@ Tests covering:
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock, patch
-from uuid import uuid4
+from datetime import timedelta
 
 import django.db
 import pytest
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from ctf.enums import EventStatus, ParticipantStatus
-from ctf.models import CTFBracket, CTFEvent, CTFParticipant
+from ctf.enums import ChallengeCategory, ChallengeDifficulty, EventStatus, ParticipantStatus
+from ctf.models import CTFBracket, CTFChallenge, CTFEvent, CTFParticipant, CTFSubmission
+from ctf.services.scoring._maintenance import recompute_event_leaderboard
+from ctf.services.scoring._read import get_scoreboard
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -304,126 +304,76 @@ class TestBracketService:
 # ---------------------------------------------------------------------------
 
 
-_NOW = datetime(2026, 1, 15, 12, 0, 0, tzinfo=UTC)
+def _ranked(event: CTFEvent, name: str, points: int, bracket: CTFBracket | None = None) -> CTFParticipant:
+    """Create an active participant with one correct solve worth ``points``."""
+    participant = CTFParticipant.objects.create(
+        event=event,
+        email=f"{name.lower()}@example.com",
+        name=name,
+        bracket=bracket,
+        status=ParticipantStatus.ACTIVE.value,
+        registered_at=timezone.now(),
+    )
+    challenge = CTFChallenge.objects.create(
+        event=event,
+        name=f"{name} challenge",
+        description="Bracket scoring",
+        category=ChallengeCategory.WEB.value,
+        points=points,
+        difficulty=ChallengeDifficulty.EASY.value,
+    )
+    CTFSubmission.objects.create(
+        participant=participant,
+        challenge=challenge,
+        submitted_flag="FLAG{x}",
+        is_correct=True,
+        points_awarded=points,
+        attempt_number=1,
+    )
+    return participant
 
 
-def _make_participant(
-    name: str,
-    computed_score: int = 0,
-    solve_count: int = 0,
-    last_solve_time: datetime | None = None,
-    team: MagicMock | None = None,
-    bracket: MagicMock | None = None,
-    pid: str | None = None,
-) -> MagicMock:
-    """Build a mock participant with annotated attributes."""
-    p = MagicMock()
-    p.id = pid or str(uuid4())
-    p.name = name
-    p.computed_score = computed_score
-    p.solve_count = solve_count
-    p.last_solve_time = last_solve_time
-    p.team = team
-    p.bracket = bracket
-    return p
-
-
-@pytest.fixture
-def mock_participant_objects():
-    """Patch CTFParticipant.objects for scoreboard tests."""
-    with patch("ctf.services.scoring.CTFParticipant.objects") as mock_objects:
-        yield mock_objects
-
-
+@pytest.mark.django_db
 class TestBracketScoring:
     """Tests for bracket-filtered scoreboards."""
 
-    def test_get_scoreboard_with_bracket_filter(self, mock_participant_objects):
-        """get_scoreboard filters by bracket_id when provided."""
-        from ctf.services.scoring._read import get_scoreboard
+    def test_get_scoreboard_with_bracket_filter(self, ctf_event_with_brackets, brackets):
+        """get_scoreboard returns only the selected bracket, ranked by score."""
+        beginner, _intermediate, advanced = brackets
+        _ranked(ctf_event_with_brackets, "Alice", 200, beginner)
+        _ranked(ctf_event_with_brackets, "Bob", 100, beginner)
+        _ranked(ctf_event_with_brackets, "Carol", 500, advanced)
+        recompute_event_leaderboard(ctf_event_with_brackets.pk)
 
-        bracket_mock = MagicMock()
-        bracket_mock.name = "Beginner"
+        result = get_scoreboard(ctf_event_with_brackets.pk, bracket_id=beginner.pk)
 
-        p1 = _make_participant("Alice", 200, 2, _NOW, bracket=bracket_mock)
-        p2 = _make_participant("Bob", 100, 1, _NOW + timedelta(minutes=5), bracket=bracket_mock)
+        assert [(row["name"], row["rank"]) for row in result] == [("Alice", 1), ("Bob", 2)]
 
-        qs_mock = MagicMock()
-        qs_mock.annotate.return_value = qs_mock
-        qs_mock.order_by.return_value = qs_mock
-        qs_mock.select_related.return_value = qs_mock
-        qs_mock.__iter__ = lambda self: iter([p1, p2])
-        mock_participant_objects.filter.return_value = qs_mock
+    def test_get_scoreboard_without_bracket_no_filter(self, ctf_event_with_brackets, brackets):
+        """get_scoreboard without bracket_id ranks every bracket together."""
+        beginner, _intermediate, advanced = brackets
+        _ranked(ctf_event_with_brackets, "Alice", 200, beginner)
+        _ranked(ctf_event_with_brackets, "Carol", 500, advanced)
+        recompute_event_leaderboard(ctf_event_with_brackets.pk)
 
-        event_id = uuid4()
-        bracket_id = uuid4()
-        result = get_scoreboard(event_id, bracket_id=bracket_id)
+        result = get_scoreboard(ctf_event_with_brackets.pk)
 
-        # Verify bracket_id was passed to filter
-        filter_kwargs = mock_participant_objects.filter.call_args[1]
-        assert filter_kwargs["bracket_id"] == bracket_id
+        assert [row["name"] for row in result] == ["Carol", "Alice"]
 
-        assert len(result) == 2
-        assert result[0]["name"] == "Alice"
-        assert result[0]["rank"] == 1
-        assert result[1]["name"] == "Bob"
-        assert result[1]["rank"] == 2
-
-    def test_get_scoreboard_without_bracket_no_filter(self, mock_participant_objects):
-        """get_scoreboard without bracket_id does not filter by bracket."""
-        from ctf.services.scoring._read import get_scoreboard
-
-        p1 = _make_participant("Alice", 200, 2, _NOW)
-
-        qs_mock = MagicMock()
-        qs_mock.annotate.return_value = qs_mock
-        qs_mock.order_by.return_value = qs_mock
-        qs_mock.select_related.return_value = qs_mock
-        qs_mock.__iter__ = lambda self: iter([p1])
-        mock_participant_objects.filter.return_value = qs_mock
-
-        event_id = uuid4()
-        result = get_scoreboard(event_id)
-
-        # Verify bracket_id was NOT in filter kwargs
-        filter_kwargs = mock_participant_objects.filter.call_args[1]
-        assert "bracket_id" not in filter_kwargs
-        assert len(result) == 1
-
-    def test_scoreboard_includes_bracket_name(self, mock_participant_objects):
+    def test_scoreboard_includes_bracket_name(self, ctf_event_with_brackets, brackets):
         """Scoreboard entries include bracket_name field."""
-        from ctf.services.scoring._read import get_scoreboard
+        _beginner, _intermediate, advanced = brackets
+        _ranked(ctf_event_with_brackets, "Alice", 500, advanced)
+        recompute_event_leaderboard(ctf_event_with_brackets.pk)
 
-        bracket_mock = MagicMock()
-        bracket_mock.name = "Advanced"
+        assert get_scoreboard(ctf_event_with_brackets.pk)[0]["bracket_name"] == "Advanced"
 
-        p1 = _make_participant("Alice", 500, 5, _NOW, bracket=bracket_mock)
-
-        qs_mock = MagicMock()
-        qs_mock.annotate.return_value = qs_mock
-        qs_mock.order_by.return_value = qs_mock
-        qs_mock.select_related.return_value = qs_mock
-        qs_mock.__iter__ = lambda self: iter([p1])
-        mock_participant_objects.filter.return_value = qs_mock
-
-        result = get_scoreboard(uuid4())
-        assert result[0]["bracket_name"] == "Advanced"
-
-    def test_scoreboard_bracket_name_none_when_no_bracket(self, mock_participant_objects):
+    def test_scoreboard_bracket_name_none_when_no_bracket(self, ctf_event_with_brackets):
         """bracket_name is None when participant has no bracket."""
-        from ctf.services.scoring._read import get_scoreboard
+        _ranked(ctf_event_with_brackets, "Alice", 500)
+        recompute_event_leaderboard(ctf_event_with_brackets.pk)
 
-        p1 = _make_participant("Alice", 500, 5, _NOW, bracket=None)
-
-        qs_mock = MagicMock()
-        qs_mock.annotate.return_value = qs_mock
-        qs_mock.order_by.return_value = qs_mock
-        qs_mock.select_related.return_value = qs_mock
-        qs_mock.__iter__ = lambda self: iter([p1])
-        mock_participant_objects.filter.return_value = qs_mock
-
-        result = get_scoreboard(uuid4())
-        assert result[0]["bracket_name"] is None
+        assert get_scoreboard(ctf_event_with_brackets.pk)[0]["bracket_name"] is None
 
 
 # ---------------------------------------------------------------------------
