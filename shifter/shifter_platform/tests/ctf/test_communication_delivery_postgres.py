@@ -19,8 +19,9 @@ from django.utils import timezone
 from ctf.enums import EventStatus, ParticipantStatus
 from ctf.enums_communication import DeliveryStatus
 from ctf.models import CTFEvent, CTFParticipant, DeliveryAttempt
-from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
 from ctf.services.communication import delivery as delivery_svc
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
 from tests.ctf._account_scope import individual_account_uuid
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db(transaction=True)]

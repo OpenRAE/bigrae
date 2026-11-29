@@ -13,12 +13,13 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ctf.api._base import CTF_ORGANIZER_PERMISSIONS, _CtfApiError
+from ctf.api._base import CTF_ORGANIZER_PERMISSIONS, _CtfApiError, ctf_error_response
 from ctf.api.organizer._audit import (
     _audit_admin_from_request,
     _audit_admin_mutation,
@@ -34,6 +35,7 @@ from ctf.api.organizer._base import (
     _raise_not_found,
     _resolve_owned_event,
 )
+from ctf.api.organizer.communication import request_actor
 from ctf.api.serializers import (
     CleanupControlRequestSerializer,
     EventLifecycleRequestSerializer,
@@ -42,12 +44,18 @@ from ctf.api.serializers import (
     ScheduledTaskSerializer,
 )
 from ctf.enums import EventCapability
-from ctf.models import CTFScheduledTask
+from ctf.exceptions import CTFCommunicationError, CTFNotFoundError, CTFStateError, CTFValidationError
+from ctf.models import CommunicationIntent, CTFScheduledTask
+from ctf.services.authorization import admit_event_actions
+from ctf.services.communication.admission import reauthorize
+from ctf.services.event._lifecycle import apply_event_lifecycle_transition
+from ctf.services.event._lookup import get_event
+from ctf.services.event.scheduling import cancel_event_cleanup, defer_event_cleanup, list_event_tasks, run_task_now
+from shared.api_tokens.models import ApiToken
+from shared.api_tokens.scopes import CTF_COMMUNICATION_READ
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
-    from ctf.models import CTFEvent, CTFScheduledTask
+    from ctf.models import CTFEvent
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +69,6 @@ class EventLifecycleView(APIView):
     @extend_schema(request=EventLifecycleRequestSerializer, responses=EventMutationResultSerializer)
     def post(self, request: Request, event_id: UUID) -> Response:
         """Validate the action, run the state machine, and return the new status."""
-        from django.db import transaction
-
         try:
             event = _resolve_owned_event(request, event_id, capability=EventCapability.LIFECYCLE)
             source = _event_authority()
@@ -83,8 +89,6 @@ class EventLifecycleView(APIView):
     @staticmethod
     def _apply(event: CTFEvent, action: str, *, actor_id: object) -> None:
         """Run the transition via the service (asserts lifecycle capability); refusal is a 409."""
-        from ctf.services.event import apply_event_lifecycle_transition
-
         if not apply_event_lifecycle_transition(event, action, actor_id=actor_id):
             _raise_conflict(f"Event cannot {action.replace('_', ' ')} from status {event.status}")
 
@@ -104,17 +108,6 @@ def _task_payload(task: CTFScheduledTask) -> dict[str, object]:
 
 def _visible_tasks(request: Request, event_id: UUID) -> Iterator[dict[str, object]]:
     """Communication task visibility includes every campaign target's authority."""
-    from uuid import UUID
-
-    from django.db import transaction
-
-    from ctf.api.organizer.communication import request_actor
-    from ctf.exceptions import CTFCommunicationError
-    from ctf.models import CommunicationIntent
-    from ctf.services.communication.admission import reauthorize
-    from ctf.services.event.scheduling import list_event_tasks
-    from shared.api_tokens.scopes import CTF_COMMUNICATION_READ
-
     for task in list_event_tasks(event_id)[:100]:
         if task.task_type == "release_communication":
             try:
@@ -163,10 +156,6 @@ class TaskRunNowView(APIView):
     @extend_schema(request=None, responses=ScheduledTaskSerializer)
     def post(self, request: Request, event_id: UUID, task_id: UUID) -> Response:
         """Reschedule the task to now; the scheduler executes it on its next poll."""
-        from ctf.exceptions import CTFCommunicationError, CTFNotFoundError, CTFStateError
-        from ctf.services.event.scheduling import run_task_now
-        from shared.api_tokens.models import ApiToken
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.LIFECYCLE)
             # Preserve the authentication mode across the controller->service call so a
@@ -181,8 +170,6 @@ class TaskRunNowView(APIView):
             except CTFNotFoundError:
                 _raise_not_found("Scheduled task not found.")
             except CTFCommunicationError as exc:
-                from ctf.api._base import ctf_error_response
-
                 return ctf_error_response(request, exc)
             except CTFStateError:
                 _raise_conflict("Only pending tasks can be run now.")
@@ -200,8 +187,6 @@ class EventCleanupControlView(APIView):
     @extend_schema(request=CleanupControlRequestSerializer, responses=ScheduledTaskListResponseSerializer)
     def post(self, request: Request, event_id: UUID) -> Response:
         """Apply the control and return the refreshed task listing."""
-        from ctf.exceptions import CTFStateError, CTFValidationError
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.LIFECYCLE)
             serializer = CleanupControlRequestSerializer(data=request.data)
@@ -223,12 +208,6 @@ class EventCleanupControlView(APIView):
         Database-only change: the change and its override audit share one
         transaction (ADR-052-R4).
         """
-        from django.db import transaction
-
-        from ctf.services.authorization import admit_event_actions
-        from ctf.services.event import get_event
-        from ctf.services.event.scheduling import cancel_event_cleanup, defer_event_cleanup
-
         action = data["action"]
         actor_id = admit_event_actions(_credential(request), get_event(event_id), "event.manage_lifecycle")
         with transaction.atomic():

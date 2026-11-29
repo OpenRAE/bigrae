@@ -43,7 +43,7 @@ from django.db.models import (
 from django.db.models.functions import Coalesce
 
 from ctf.models import CTFAward, CTFParticipant, CTFSubmission, CTFTeam
-from ctf.services.participant import ranked_participant_q
+from ctf.services.participant.queries import ranked_participant_q
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

@@ -48,7 +48,8 @@ def test_model_keeps_static_values_canonical_on_every_write_path(ctf_challenge):
 @pytest.mark.django_db
 def test_added_flag_accepts_every_wrapper_form_end_to_end(ctf_event, organizer_user):
     from ctf.models import CTFChallenge
-    from ctf.services.challenge import add_flag, verify_flag
+    from ctf.services.challenge._flag_crud import add_flag
+    from ctf.services.challenge._flag_verify import verify_flag
 
     challenge = CTFChallenge.objects.create(
         event=ctf_event, name="Wrapped", description="x", category="web", points=100

@@ -20,7 +20,7 @@ from django.db import transaction
 from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationError
 from ctf.models import CTFEvent, CTFParticipant
 from ctf.services.participant.accounts import provision_participant_seat
-from ctf.services.range import request_event_provisioning
+from ctf.services.range.tasks import request_event_provisioning
 from shared.log_sanitize import safe_log_value
 
 logger = logging.getLogger(__name__)

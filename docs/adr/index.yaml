@@ -33,6 +33,14 @@
         "checks": [
           "layer-imports"
         ]
+      },
+      {
+        "id": "ADR-001-R6",
+        "description": "Every CTF Python module imports its dependencies at module level, migrations included. CTF has no runtime import cycle. A runtime import of `a.b.c` also runs every ancestor package `__init__` that the importer is not inside, so the cycle check counts those implicit imports and excludes `TYPE_CHECKING` imports. Package facades (`ctf.services`, `ctf.models`, `ctf.validators`) serve callers outside the package; modules inside a package import the module that defines a name. The `ctf.services.<package>` sub-packages re-export nothing. CI runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf` in the platform lint job and the `acyclic_runtime_imports` Import Linter contract in `scripts/import_contracts.py` (#2866).",
+        "checks": [
+          "ctf-import-placement",
+          "ctf-acyclic-runtime-imports"
+        ]
       }
     ],
     "exceptions": [],
@@ -50,7 +58,9 @@
       "shifter/shifter_platform/management/management/commands/check_model_fks.py",
       "docs/_deprecated/architecture/mission-control-runtime-service-boundary-preflight-994.md",
       "shifter/shifter_platform/config/credential_scope.py",
-      "shifter/shifter_platform/engine/services/_worker/disposable.py"
+      "shifter/shifter_platform/engine/services/_worker/disposable.py",
+      "shifter/shifter_platform/scripts/import_contracts.py",
+      "docs/architecture/ctf-import-boundary-design-2866.md"
     ]
   },
   {

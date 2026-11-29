@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from ctf.extensions import register_flag_validator
 from ctf.models import CTFFlag
-from ctf.services.challenge import verify_single_flag
+from ctf.services.challenge._flag_verify import verify_single_flag
 from ctf.validators import register_validator
 from shared.receipt_validation import (
     ReceiptKeyMode,

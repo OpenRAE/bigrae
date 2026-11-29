@@ -24,7 +24,9 @@ from ctf.models import (
     RecipientReceipt,
     RecipientSnapshot,
 )
-from ctf.services.communication import CampaignDraft, create_campaign, release_campaign, resolve_recipients
+from ctf.services.communication.audience import resolve_recipients
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
 from shared.principal_port import principal_for_user
 from workspaces.models import Account
 
@@ -43,7 +45,7 @@ def _account_uuid(user):
 
 
 def _release(campaign, user, occurrence_key, **kwargs):
-    from ctf.services.communication import AdmissionActor
+    from ctf.services.communication.admission import AdmissionActor
 
     return release_campaign(
         campaign,

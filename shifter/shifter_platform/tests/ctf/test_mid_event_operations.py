@@ -13,7 +13,9 @@ from ctf.enums import ChallengeCategory, ChallengeDifficulty, EventStatus, Sched
 from ctf.exceptions import CTFValidationError
 from ctf.models import CTFChallenge, CTFEvent, CTFFlag, CTFParticipant, CTFScheduledTask, CTFSpareRange
 from ctf.services import update_event
-from ctf.services.challenge import add_flag, remove_flag, update_challenge, update_flag, verify_flag
+from ctf.services.challenge._challenge_write import update_challenge
+from ctf.services.challenge._flag_crud import add_flag, remove_flag, update_flag
+from ctf.services.challenge._flag_verify import verify_flag
 from shared.audit import AuditAction
 from shared.enums import RangeSource
 from shared.models import AuditLog
@@ -515,7 +517,8 @@ class TestDisqualifyIsolatedAccount:
 
     def test_disqualify_keeps_account_but_delete_anonymizes(self, participant_user, organizer_user):
         """CTF-609: disqualify keeps the account live; removal still anonymizes it."""
-        from ctf.services.participant import delete_participant, disqualify_participant
+        from ctf.services.participant.lifecycle import delete_participant
+        from ctf.services.participant.moderation import disqualify_participant
         from management.services import configure_temporary_ctf_account, get_user_profile
         from shared.auth import is_ctf_participant
 

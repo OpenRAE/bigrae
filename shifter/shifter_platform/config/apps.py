@@ -23,6 +23,7 @@ class PortalConfig(AppConfig):
         from config.service_identity import service_proof_profile, verify_service_credential
         from config.session_credentials import register_session_assurance_signal
         from config.workspace_invitation_auth import register_workspace_invitation_login_signal
+        from ctf.services.startup import register_ctf_runtime
         from shared.audit import bind_audit_writer
         from shared.audit_adapter import audit_log_writer
         from shared.authorization import bind_authorization_provider_factory
@@ -52,3 +53,4 @@ class PortalConfig(AppConfig):
         register_organizer_authority_signals()
         register_workspace_invitation_login_signal()
         register_session_assurance_signal()
+        register_ctf_runtime()

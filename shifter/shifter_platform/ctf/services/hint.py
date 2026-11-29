@@ -15,6 +15,10 @@ from django.db.models import Q, QuerySet
 from ctf.enums import EventCapability
 from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
 from ctf.models import CTFChallenge, CTFHint, CTFHintUsage, CTFParticipant
+from ctf.services.authorization import assert_event_capability
+from ctf.services.challenge._access import assert_challenge_available_for_participant
+from ctf.services.content_hydration_drift import mark_content_hydration_drift
+from ctf.services.participant.queries import assert_participant_can_compete
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +39,6 @@ def add_hint(challenge_id: UUID, hint_data: dict[str, Any], *, actor_id: object)
         CTFPermissionError: If actor does not own the challenge's event.
         CTFStateError: If event is not content-modifiable.
     """
-    from ctf.services.authorization import assert_event_capability
-
     try:
         challenge = CTFChallenge.objects.select_related("event").get(pk=challenge_id)
     except CTFChallenge.DoesNotExist:
@@ -61,8 +63,6 @@ def add_hint(challenge_id: UUID, hint_data: dict[str, Any], *, actor_id: object)
     order = hint_data.get("order", challenge.hints.count())
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge.event_id,
             actor_id=actor_id,
@@ -95,8 +95,6 @@ def update_hint(hint_id: UUID, hint_data: dict[str, Any], *, actor_id: object) -
         CTFPermissionError: If actor does not own the hint's event.
         CTFStateError: If event is not content-modifiable.
     """
-    from ctf.services.authorization import assert_event_capability
-
     try:
         hint = CTFHint.objects.select_related("challenge__event").get(pk=hint_id)
     except CTFHint.DoesNotExist:
@@ -114,8 +112,6 @@ def update_hint(hint_id: UUID, hint_data: dict[str, Any], *, actor_id: object) -
         )
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             hint.challenge.event_id,
             actor_id=actor_id,
@@ -142,8 +138,6 @@ def remove_hint(hint_id: UUID, *, actor_id: object) -> None:
         CTFPermissionError: If actor does not own the hint's event.
         CTFStateError: If event is not content-modifiable.
     """
-    from ctf.services.authorization import assert_event_capability
-
     try:
         hint = CTFHint.objects.select_related("challenge__event").get(pk=hint_id)
     except CTFHint.DoesNotExist:
@@ -161,8 +155,6 @@ def remove_hint(hint_id: UUID, *, actor_id: object) -> None:
         )
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             hint.challenge.event_id,
             actor_id=actor_id,
@@ -268,15 +260,11 @@ def use_hint(
     # Issue #769: enforce the same participant→challenge availability policy
     # as flag submission. Hints leak the solution path; they must not be
     # easier to obtain than flags. Single source of truth lives in
-    # ctf.services.challenge.assert_challenge_available_for_participant.
-    from ctf.services.challenge import assert_challenge_available_for_participant
-
+    # ctf.services.challenge._access.assert_challenge_available_for_participant.
     assert_challenge_available_for_participant(participant, hint.challenge)
 
     # Same compete gate as flag submission (status + CTF-604 observer rule);
     # hint unlocks mutate score state, so watchers must be refused here too.
-    from ctf.services.participant.queries import assert_participant_can_compete
-
     assert_participant_can_compete(participant)
 
     # Check if already unlocked by the participant or, in team mode, the team (idempotent)

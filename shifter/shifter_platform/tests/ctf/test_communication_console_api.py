@@ -29,7 +29,7 @@ from ctf.models import (
     RecipientReceipt,
     RecipientSnapshot,
 )
-from ctf.services.event import assign_event_staff, revoke_event_staff
+from ctf.services.event.staff import assign_event_staff, revoke_event_staff
 from shared.api_tokens.models import ApiToken
 from workspaces.models import Account, Organization, Workspace
 

@@ -14,8 +14,8 @@ from django.db import transaction
 
 from ctf.enums import ScheduledTaskType
 from ctf.models import CommunicationCampaign, CommunicationIntent, CTFParticipant, CTFScheduledTask
-from ctf.services import notification
 from ctf.services.communication import delivery as delivery_svc
+from ctf.services.notification.delivery_milestones import send_range_ready, send_registration_confirmation
 from ctf.services.participant.accounts import create_participant_accounts
 from ctf.services.participant.bulk_import import bulk_import_participants
 from ctf.services.participant.lifecycle import add_participant
@@ -119,7 +119,7 @@ def test_registration_retry_returns_the_first_declaration(ctf_event, organizer_c
     (intent,) = _registration_intents(ctf_event)
 
     with transaction.atomic():
-        replay = notification.send_registration_confirmation(participant.pk)
+        replay = send_registration_confirmation(participant.pk)
 
     assert replay["intent_id"] == str(intent.pk)
     assert _registration_intents(ctf_event).count() == 1
@@ -132,7 +132,7 @@ def test_unavailable_email_keeps_the_declaration_without_runnable_work(ctf_event
     campaign = CommunicationCampaign.objects.get(notice_kind="registration")
     assert campaign.audience_spec["participant_ids"] == [str(participant.pk)]
     assert not CommunicationIntent.objects.filter(campaign=campaign).exists()
-    assert notification.send_registration_confirmation(participant.pk)["outcome"] == "channel_unavailable"
+    assert send_registration_confirmation(participant.pk)["outcome"] == "channel_unavailable"
 
 
 def test_a_legacy_inline_campaign_is_not_scheduled_again(ctf_event, organizer_credential, settings):
@@ -150,7 +150,7 @@ def test_a_legacy_inline_campaign_is_not_scheduled_again(ctf_event, organizer_cr
     )
     settings.EMAIL_DELIVERY_AVAILABLE = True
 
-    result = notification.send_range_ready(participant.pk)
+    result = send_range_ready(participant.pk)
 
     assert result == {"campaign_id": legacy["campaign_id"], "outcome": "existing"}
     assert not CommunicationIntent.objects.filter(campaign_id=legacy["campaign_id"]).exists()

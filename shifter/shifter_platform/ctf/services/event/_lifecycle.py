@@ -1,29 +1,27 @@
-"""CTF Event lifecycle transitions: start, end, and status changes.
-
-``_schedule_event_tasks`` / ``_cancel_event_tasks`` are resolved through the
-``ctf.services.event`` package at call time (``from ctf.services import
-event as _e``) rather than imported directly, so ``unittest.mock.patch``
-targets of the form ``patch("ctf.services.event.<name>")`` keep working
-after the package split -- see the package ``__init__`` docstring for the
-full rationale.
-"""
+"""CTF Event lifecycle transitions: start, end, and status changes."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.db import transaction
+from django.utils import timezone
 
-from ctf.enums import VALID_TRANSITIONS, EventStatus, validate_transition
-from ctf.exceptions import CTFNotFoundError, CTFStateError
-
-from ._crud import get_event
-
-if TYPE_CHECKING:
-    from ctf.models import CTFEvent
+from cms.services import expire_due_ranges
+from ctf.enums import VALID_TRANSITIONS, EventCapability, EventStatus, validate_transition
+from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
+from ctf.models import CTFEvent
+from ctf.services.authorization import assert_event_capability
+from ctf.services.communication.lifecycle import on_event_cancelled
+from ctf.services.content_hydration import assert_event_content_hydration_ready
+from ctf.services.event._lookup import get_event
+from ctf.services.event.scheduling import _cancel_event_tasks, _schedule_event_tasks, has_pending_cleanup_task
+from ctf.services.notification._organizer import declare_or_retain_lifecycle_alert
+from ctf.services.notification.delivery_milestones import declare_cancellation_notice, send_event_results
+from ctf.services.range.lifecycle import cleanup_event_ranges
+from ctf.services.scoring._maintenance import recompute_event_leaderboard
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +40,6 @@ def start_event(event_id: UUID) -> CTFEvent:
         CTFStateError: If event cannot be started.
     """
     logger.info("Starting CTF event %s", event_id)
-
-    from ctf.models import CTFEvent
-    from ctf.services.content_hydration import assert_event_content_hydration_ready
 
     with transaction.atomic():
         try:
@@ -118,9 +113,7 @@ def schedule_event(event: CTFEvent, *, actor: object) -> bool:
         )
         return False
 
-    from ctf.services import event as _e
-
-    _e._schedule_event_tasks(event, actor)
+    _schedule_event_tasks(event, actor)
 
     logger.info("Opened registration for CTF event %s", event.id)
     return True
@@ -142,9 +135,6 @@ def activate_event(event: CTFEvent) -> bool:
         True if transition succeeded, False otherwise.
     """
     logger.info("Activating CTF event %s", event.id)
-
-    from ctf.models import CTFEvent
-    from ctf.services.content_hydration import assert_event_content_hydration_ready
 
     with transaction.atomic():
         locked_event = CTFEvent.objects.select_for_update().get(pk=event.pk)
@@ -188,10 +178,6 @@ def complete_event(
     Returns:
         True if transition succeeded, False otherwise.
     """
-    from django.utils import timezone
-
-    from ctf.models import CTFEvent
-
     logger.info("Ending CTF event %s", event.id)
 
     with transaction.atomic():
@@ -210,8 +196,6 @@ def complete_event(
             )
             return False
         if automatic:
-            from ctf.services.notification import declare_or_retain_lifecycle_alert
-
             declare_or_retain_lifecycle_alert(locked, "event_ended", occurrence=locked.event_end, task_id=task_id)
         event.status = locked.status
 
@@ -225,34 +209,21 @@ def finish_ended_event(event: CTFEvent, *, actor: object | None = None) -> None:
     # Finalize the materialized leaderboard (issue #850) from authoritative
     # rows when the event ends, so the stored per-event scores are exact and
     # self-heal any incremental-maintenance drift before the board goes static.
-    from ctf.services.scoring import recompute_event_leaderboard
-
     recompute_event_leaderboard(event.pk)
 
     # CTF-703: when a delayed CLEANUP_RANGES task pends, the post-event review
     # window applies and that task owns the destruction; cleaning here too
     # destroyed ranges hours early and then ran the task a second time.
-    from ctf.services.event.scheduling import has_pending_cleanup_task
-
     if event.auto_cleanup and not has_pending_cleanup_task(event.pk):
-        if actor is None:
-            # A scheduler-triggered end has no interactive credential. Teardown
-            # is therefore limited to the server-owned leases that are already
-            # due; it must not manufacture organizer authority.
-            from cms.services import expire_due_ranges
-
-            result = expire_due_ranges()
-        else:
-            from ctf.services.range import cleanup_event_ranges
-
-            result = cleanup_event_ranges(event.pk, actor=actor)
+        # A scheduler-triggered end has no interactive credential. Teardown
+        # is therefore limited to the server-owned leases that are already
+        # due; it must not manufacture organizer authority.
+        result = expire_due_ranges() if actor is None else cleanup_event_ranges(event.pk, actor=actor)
         logger.info("Auto-cleanup on event end %s: %s", event.id, result)
 
     # CTF-801: final-results notice to participants; best-effort so a mail
     # outage never blocks the end transition.
     try:
-        from ctf.services.notification import send_event_results
-
         send_event_results(event.pk)
     except Exception:
         logger.exception("Failed to send results for event %s", event.id)
@@ -272,25 +243,18 @@ def cancel_event(event: CTFEvent, *, actor: object) -> bool:
     """
     logger.info("Cancelling CTF event %s", event.id)
 
-    from ctf.models import CTFEvent
-    from ctf.services import event as _e
-
     try:
         with transaction.atomic():
             locked_event = CTFEvent.objects.select_for_update().get(pk=event.pk)
             _transition_event(locked_event, EventStatus.CANCELLED)
-            _e._cancel_event_tasks(locked_event)
+            _cancel_event_tasks(locked_event)
             # Fence scoped communications in the same transaction as the cancellation
             # so a scheduled intent can never materialize new work for a cancelled
             # event and event-qualified unclaimed deliveries stop (#2099, AC3).
-            from ctf.services.communication import on_event_cancelled
-
             on_event_cancelled(locked_event)
             # CTF-706: the participant cancellation notice commits with the
             # cancellation. It follows the task cancellation and the fence above,
             # so neither removes it; a refused declaration never blocks teardown.
-            from ctf.services.notification import declare_cancellation_notice
-
             declare_cancellation_notice(locked_event)
             event.status = locked_event.status
     except CTFStateError:
@@ -302,8 +266,6 @@ def cancel_event(event: CTFEvent, *, actor: object) -> bool:
         return False
 
     # Always destroy ranges on cancel — orphaned VMs waste money
-    from ctf.services.range import cleanup_event_ranges
-
     result = cleanup_event_ranges(event.pk, actor=actor)
     logger.info("Range cleanup on event cancel %s: %s", event.id, result)
 
@@ -353,9 +315,6 @@ def resume_event(event: CTFEvent) -> bool:
         True if transition succeeded, False otherwise.
     """
     logger.info("Resuming CTF event %s", event.id)
-
-    from ctf.models import CTFEvent
-    from ctf.services.content_hydration import assert_event_content_hydration_ready
 
     with transaction.atomic():
         locked_event = CTFEvent.objects.select_for_update().get(pk=event.pk)
@@ -470,12 +429,7 @@ def apply_event_lifecycle_transition(event: CTFEvent, action: str, *, actor_id: 
         CTFValidationError: If ``action`` is not a known interactive action.
         CTFPermissionError: If ``actor_id`` lacks the ``lifecycle`` capability.
     """
-    from ctf.exceptions import CTFValidationError
-
     if actor_id is not None:
-        from ctf.enums import EventCapability
-        from ctf.services.authorization import assert_event_capability
-
         assert_event_capability(actor_id, event, EventCapability.LIFECYCLE)
     transition = _INTERACTIVE_LIFECYCLE_ACTIONS.get(action)
     if transition is None:

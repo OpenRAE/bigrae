@@ -30,6 +30,7 @@ from ctf.exceptions import CTFCommunicationError
 from ctf.models import CommunicationCampaign, CommunicationIntent, CTFEvent, CTFScheduledTask, MessageRevision
 from ctf.services.communication.admission import (
     AdmissionActor,
+    admit_session_early_release,
     assert_occurrence_ready,
     assert_source_realizable,
     prepare_campaign_admission,
@@ -45,6 +46,8 @@ from ctf.services.communication.release import (
     _resolve_revision,
     release_due_declaration,
 )
+from shared.credentials import CredentialRevoked, resolve_current_credential
+from shared.operation_authority import credential_reference_fields, credential_reference_from_record
 
 logger = logging.getLogger(__name__)
 
@@ -64,9 +67,6 @@ def _actor_for_scheduled(intent: CommunicationIntent) -> AdmissionActor:
             "Communication authority unavailable", code="CTF_COMMUNICATION_AUTHORITY_UNAVAILABLE"
         )
     try:
-        from shared.credentials import CredentialRevoked, resolve_current_credential
-        from shared.operation_authority import credential_reference_from_record
-
         return AdmissionActor(credential=resolve_current_credential(credential_reference_from_record(intent)))
     except CredentialRevoked:
         raise CTFCommunicationError("Communication credential revoked", code="CTF_COMMUNICATION_ACTOR_DENIED") from None
@@ -132,8 +132,6 @@ def schedule_declaration(
         assert_occurrence_ready(locked_campaign, target_events, now=now, immediate=False, due_at=due_at)
         _assert_release_allowed(locked_campaign, target_events)
         revision = _resolve_revision(locked_campaign, revision)
-
-        from shared.operation_authority import credential_reference_fields
 
         authority_fields = credential_reference_fields(actor.credential) if actor.credential is not None else {}
         attribution = actor_attribution(actor)
@@ -243,6 +241,4 @@ def request_early_release(intent: CommunicationIntent, *, actor: AdmissionActor)
     admission re-check (workspace mutex + per-event notification authority) still
     runs inside ``release_due_declaration``.
     """
-    from ctf.services.communication.admission import admit_session_early_release
-
     return release_due_declaration(intent, actor=admit_session_early_release(actor), allow_early=True)

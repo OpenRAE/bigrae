@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import cms.services as cms_services
+
 if TYPE_CHECKING:
     from datetime import datetime
     from uuid import UUID
@@ -27,8 +29,6 @@ def cms_declare_event_capacity(
     so capacity-aware provisioning works from declared intent (#621); range
     provisioning itself never depends on this call succeeding.
     """
-    import cms.services as cms_services
-
     signal = cms_services.EngineEventCapacitySignal(
         event_ref=event_ref,
         event_name=event_name,
@@ -49,8 +49,6 @@ def cms_assess_event_capacity(event_ref: UUID) -> CapacityAssessmentResult | Non
     reason an event cannot spin up. Returns the engine's assessment result, or
     ``None`` when the layer is disabled or no declaration exists.
     """
-    import cms.services as cms_services
-
     return cms_services.engine_assess_declared_event_capacity(event_ref)
 
 
@@ -62,8 +60,6 @@ def cms_admit_range_capacity(event_ref: UUID, draw_key: UUID) -> CapacityAssessm
     thing being provisioned (participant or spare), which is known before the
     range exists and makes a retried creation idempotent.
     """
-    import cms.services as cms_services
-
     return cms_services.engine_admit_range_capacity(event_ref, draw_key=draw_key)
 
 
@@ -73,6 +69,4 @@ def cms_release_range_capacity(draw_key: UUID) -> int:
     Must run on every teardown path: a draw that outlives its range leaks
     capacity and eventually refuses an event that would have fit.
     """
-    import cms.services as cms_services
-
     return cms_services.engine_release_range_capacity(draw_key)

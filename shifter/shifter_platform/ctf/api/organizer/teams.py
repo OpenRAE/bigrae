@@ -13,6 +13,8 @@ from ctf.api.organizer._audit import audit_admin_event_mutation
 from ctf.api.organizer._base import _EVENT_WRITE, _credential, _raise_not_found, _resolve_owned_event
 from ctf.api.serializers import TeamMemberRequestSerializer
 from ctf.exceptions import CTFError
+from ctf.models import CTFTeam
+from ctf.services.team import reassign_captain
 
 
 class OrganizerCaptainSerializer(serializers.Serializer):
@@ -32,9 +34,6 @@ class TeamCaptainView(APIView):
     @audit_admin_event_mutation("team.reassign_captain")
     def post(self, request: Request, team_id: UUID) -> Response:
         """Authorize the event and assign the requested teammate as captain."""
-        from ctf.models import CTFTeam
-        from ctf.services.team import reassign_captain
-
         try:
             team = CTFTeam.objects.filter(pk=team_id).first()
             if team is None:

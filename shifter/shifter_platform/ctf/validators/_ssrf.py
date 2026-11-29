@@ -17,7 +17,9 @@ import time
 from collections.abc import Buffer, Iterator
 from contextlib import contextmanager, suppress
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
+
+from django.conf import settings
 
 # Blocked hostnames for SSRF protection
 _BLOCKED_HOSTNAMES = frozenset(
@@ -35,6 +37,20 @@ class _BlockedDestinationError(Exception):
     "every answer in the DNS reply violates SSRF policy" from a
     "resolution failed" outcome and fail closed in either case.
     """
+
+
+def _request_target(parsed: ParseResult) -> str:
+    """Build the HTTP request-target from *parsed*.
+
+    Preserves every component http.client needs to relay: ``path``,
+    RFC 3986 path parameters (``;tenant=a``), and the existing query
+    string. The fragment is intentionally omitted — it is client-side
+    metadata and must never reach the wire.
+    """
+    path = parsed.path or "/"
+    params = f";{parsed.params}" if parsed.params else ""
+    query = f"?{parsed.query}" if parsed.query else ""
+    return f"{path}{params}{query}"
 
 
 def _is_blocked_address(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -206,8 +222,6 @@ def _build_tunnel_connection(
 
 def _egress_proxy() -> tuple[str, int] | None:
     """Return the configured ``(host, port)`` of the platform egress proxy, if any."""
-    from django.conf import settings
-
     value = getattr(settings, "CTF_EGRESS_PROXY", "")
     if not value:
         return None
@@ -364,8 +378,6 @@ def pinned_https_response(
     response, including its status line and headers, ends by the deadline, and
     a late read raises ``TimeoutError``.
     """
-    from ctf.validators._http import _request_target
-
     parsed, hostname, port = _validated_destination(url)
     pinned_ips = _resolve_and_validate(hostname, port)
     context = ssl.create_default_context()

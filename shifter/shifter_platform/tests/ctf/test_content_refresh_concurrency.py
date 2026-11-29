@@ -24,7 +24,7 @@ from ctf.content_bundle import parse_ctf_content_bundle
 from ctf.enums import EventStatus
 from ctf.exceptions import CTFError
 from ctf.models import CTFContentHydrationReceipt, CTFEvent, CTFFlag
-from ctf.services.challenge import verify_single_flag
+from ctf.services.challenge._flag_verify import verify_single_flag
 from ctf.services.content_hydration import hydrate_event_ctf_content
 from ctf.services.content_refresh import refresh_event_ctf_content
 from ctf.services.content_resolution import HydrationSourceEvidence, ResolvedCtfContent

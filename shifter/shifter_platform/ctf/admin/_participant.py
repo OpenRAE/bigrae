@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from django.contrib import admin
-from django.db.models import Count, F, Sum
+from django.db.models import Count, F, IntegerField, OuterRef, Subquery, Sum
 from django.db.models.functions import Coalesce
 
 from ctf.models import CTFAward, CTFParticipant, CTFSubmission, CTFTeam
+from ctf.models.participant_eligibility import eligible_participant_q
 
 from ._base import SoftDeleteAdminMixin
 from ._inlines import CTFAwardInline, CTFSubmissionInline
@@ -72,11 +73,6 @@ class CTFTeamAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
             admin team list — same eligibility predicate used by the
             scoreboard.
         """
-        from django.db.models import IntegerField, OuterRef, Subquery
-
-        from ctf.models import CTFAward, CTFSubmission
-        from ctf.services.participant import eligible_participant_q
-
         qs = super().get_queryset(request)
         member_eligibility_via_participant = eligible_participant_q("participant__")
         submission_subq = (
@@ -202,10 +198,6 @@ class CTFParticipantAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
         awards via subqueries so a participant with both a solve and an
         award doesn't get double-counted via the join.
         """
-        from django.db.models import IntegerField, OuterRef, Subquery
-
-        from ctf.models import CTFAward, CTFSubmission
-
         qs = super().get_queryset(request)
         submission_subq = (
             CTFSubmission.objects.filter(participant_id=OuterRef("pk"), is_correct=True)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -34,6 +35,16 @@ from ctf.api.serializers import (
     ParticipantRoleRequestSerializer,
     ParticipantUsernameRequestSerializer,
 )
+from ctf.exceptions import CTFStateError, CTFValidationError
+from ctf.services import (
+    ban_participant,
+    disqualify_participant,
+    requalify_participant,
+    set_participant_hidden,
+    set_participant_role,
+    unban_participant,
+)
+from ctf.services.participant.accounts import rename_participant_username
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -55,10 +66,6 @@ class _ModerationActionView(APIView):
         action: Any,
     ) -> Response:
         """Authorize, validate the optional body, apply, and return the detail payload."""
-        from django.db import transaction
-
-        from ctf.exceptions import CTFStateError, CTFValidationError
-
         try:
             _resolve_owned_participant(request, participant_id, capability="participants")
             body: dict[str, Any] = {}
@@ -90,8 +97,6 @@ class ParticipantBanView(_ModerationActionView):
     @extend_schema(request=ParticipantModerationRequestSerializer, responses=ParticipantDetailSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Ban with an optional recorded reason."""
-        from ctf.services import ban_participant
-
         return self._run(request, participant_id, lambda body: ban_participant(participant_id, body.get("reason")))
 
 
@@ -101,8 +106,6 @@ class ParticipantUnbanView(_ModerationActionView):
     @extend_schema(request=None, responses=ParticipantDetailSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Restore the registration-derived status."""
-        from ctf.services import unban_participant
-
         return self._run(request, participant_id, lambda _body: unban_participant(participant_id))
 
 
@@ -114,8 +117,6 @@ class ParticipantDisqualifyView(_ModerationActionView):
     @extend_schema(request=ParticipantModerationRequestSerializer, responses=ParticipantDetailSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Disqualify with an optional recorded reason."""
-        from ctf.services import disqualify_participant
-
         return self._run(
             request, participant_id, lambda body: disqualify_participant(participant_id, body.get("reason"))
         )
@@ -127,8 +128,6 @@ class ParticipantRequalifyView(_ModerationActionView):
     @extend_schema(request=None, responses=ParticipantDetailSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Restore competitive standing."""
-        from ctf.services import requalify_participant
-
         return self._run(request, participant_id, lambda _body: requalify_participant(participant_id))
 
 
@@ -140,8 +139,6 @@ class ParticipantRoleView(_ModerationActionView):
     @extend_schema(request=ParticipantRoleRequestSerializer, responses=ParticipantDetailSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Switch between player and observer."""
-        from ctf.services import set_participant_role
-
         return self._run(request, participant_id, lambda body: set_participant_role(participant_id, body["role"]))
 
 
@@ -153,8 +150,6 @@ class ParticipantHiddenView(_ModerationActionView):
     @extend_schema(request=ParticipantHiddenRequestSerializer, responses=ParticipantDetailSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Hide or show the participant on rankings."""
-        from ctf.services import set_participant_hidden
-
         return self._run(request, participant_id, lambda body: set_participant_hidden(participant_id, body["hidden"]))
 
 
@@ -166,8 +161,6 @@ class ParticipantUsernameView(_ModerationActionView):
     @extend_schema(request=ParticipantUsernameRequestSerializer, responses=ParticipantDetailSerializer)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Rename after organizer/moderator authorization inside the service."""
-        from ctf.services.participant import rename_participant_username
-
         return self._run(
             request,
             participant_id,

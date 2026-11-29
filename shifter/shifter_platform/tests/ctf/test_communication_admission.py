@@ -19,14 +19,16 @@ from django.utils import timezone
 from ctf.enums import ParticipantStatus
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import CommunicationIntent, CTFParticipant
-from ctf.services.communication import AdmissionActor, CampaignDraft, create_campaign, release_campaign
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
 from tests.ctf._account_scope import individual_account_uuid
 
 pytestmark = pytest.mark.django_db
 
 
 def test_service_target_list_is_bounded_before_deduplication(organizer_user, ctf_event):
-    from ctf.services.communication import CampaignDraft, create_campaign
+    from ctf.services.communication.campaigns import CampaignDraft, create_campaign
 
     with pytest.raises(CTFCommunicationError):
         create_campaign(
@@ -210,7 +212,8 @@ def test_token_release_rechecks_live_owner_and_scope(organizer_user, ctf_event, 
 
 @pytest.mark.parametrize("operation", ["revise", "cancel"])
 def test_campaign_mutations_require_live_actor(organizer_user, ctf_event, operation):
-    from ctf.services.communication import cancel_campaign, revise_message
+    from ctf.services.communication.campaigns import revise_message
+    from ctf.services.communication.lifecycle import cancel_campaign
 
     campaign = _campaign(organizer_user, ctf_event)
     outsider = User.objects.create_user(username="outsider")
@@ -227,7 +230,7 @@ def test_campaign_mutations_require_live_actor(organizer_user, ctf_event, operat
 
 def test_revision_rechecks_persisted_campaign_status(organizer_user, ctf_event):
     from ctf.models import CommunicationCampaign
-    from ctf.services.communication import revise_message
+    from ctf.services.communication.campaigns import revise_message
 
     campaign = _campaign(organizer_user, ctf_event)
     CommunicationCampaign.objects.filter(pk=campaign.pk).update(status="cancelled")
@@ -251,7 +254,7 @@ def test_scheduled_token_revalidates_original_owner(organizer_user, ctf_event):
     from django.db import IntegrityError, ProgrammingError, transaction
 
     from ctf.models import CTFScheduledTask, RecipientSnapshot
-    from ctf.services.communication import run_release_communication_task, schedule_declaration
+    from ctf.services.communication.scheduling import run_release_communication_task, schedule_declaration
     from shared.api_tokens.models import ApiToken
 
     campaign = _campaign(organizer_user, ctf_event)

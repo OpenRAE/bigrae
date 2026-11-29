@@ -15,6 +15,8 @@ from django.conf import settings
 
 from ctf.content_bundle import CtfContentBundle, CtfContentBundleError, parse_ctf_content_bundle
 from ctf.exceptions import CTFValidationError
+from shared.cloud import get_object_storage
+from shared.cloud.exceptions import CloudStorageError, ObjectPreconditionError
 from shared.log_sanitize import safe_log_value
 from shared.schemas.ctf_content_reference import REFERENCE_CONTRACT, CtfContentReference
 
@@ -70,9 +72,6 @@ def _read_download(path: Path, *, max_bytes: int) -> bytes:
 
 def _resolve_reference(reference: CtfContentReference) -> ResolvedCtfContent:
     """Resolve, verify, and parse one digest-pinned object reference."""
-    from shared.cloud import get_object_storage
-    from shared.cloud.exceptions import CloudStorageError, ObjectPreconditionError
-
     bucket = str(getattr(settings, "CTF_CONTENT_BUCKET", "") or "").strip()
     max_bytes = int(getattr(settings, "CTF_CONTENT_MAX_BYTES", 0) or 0)
     if not bucket or max_bytes <= 0:

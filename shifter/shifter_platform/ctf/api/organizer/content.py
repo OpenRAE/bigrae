@@ -37,6 +37,8 @@ from ctf.api.serializers import (
     EventContentRefreshResultSerializer,
 )
 from ctf.enums import EventCapability
+from ctf.exceptions import CTFPermissionError, CTFStateError, CTFValidationError
+from ctf.services import refresh_event_ctf_content, resolve_scenario_ctf_content
 
 if TYPE_CHECKING:
     from typing import NoReturn
@@ -92,9 +94,6 @@ class EventContentRefreshView(APIView):
     @staticmethod
     def _refresh(event: CTFEvent, expected_current_digest: str, *, actor_id: object) -> ContentRefreshResult:
         """Resolve configured content and run the reconciler, mapping errors to envelopes."""
-        from ctf.exceptions import CTFPermissionError, CTFStateError, CTFValidationError
-        from ctf.services import refresh_event_ctf_content, resolve_scenario_ctf_content
-
         try:
             resolved = resolve_scenario_ctf_content(event.scenario_id)
         except CTFValidationError:

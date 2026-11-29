@@ -42,6 +42,7 @@ from ctf.enums_communication import (
 from ctf.exceptions import CTFCommunicationError
 from shared.db.operation_authority import RecordedAuthorityFields
 from shared.field_encryption import EncryptedStringField
+from shared.principal_port import principal_for_user
 
 from ._base import CTFBaseModel, ImmutableFieldsMixin
 from .event import CTFEvent
@@ -183,7 +184,6 @@ class CommunicationCampaign(ImmutableFieldsMixin, CTFBaseModel):
             creator = self.created_by
             if creator is None:
                 raise ValueError("Human attribution unavailable")
-            from shared.principal_port import principal_for_user
 
             self.creator_principal_uuid = principal_for_user(creator).uuid
         super().save(*args, **kwargs)

@@ -21,9 +21,19 @@ from django.contrib.auth import get_user_model
 
 from ctf.enums_communication import TriggerKind
 from ctf.exceptions import CTFCommunicationError, CTFError, CTFPermissionError
-from ctf.services.actors import EventActionAdmission
+from ctf.models import CommunicationCampaign, CTFEvent
+from ctf.services.actors import EventActionAdmission, event_actor_credential
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.communication.audit import audit_communication_authority
 from shared.api_tokens.models import ApiToken
+from shared.api_tokens.policy import personal_credential_for_token
 from shared.api_tokens.scopes import CTF_COMMUNICATION_WRITE, has_scope
+from shared.credentials import (
+    CredentialRevoked,
+    CredentialUnavailable,
+    resolve_current_credential,
+    resolve_local_credential,
+)
 
 _COMMUNICATION_AUTHORITY_UNAVAILABLE = "Communication authority unavailable"
 _COMMUNICATION_CREDENTIAL_DENIED = "Communication token is not authorized"
@@ -31,7 +41,6 @@ _COMMUNICATION_CREDENTIAL_DENIED = "Communication token is not authorized"
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
-    from ctf.models import CommunicationCampaign, CTFEvent
     from shared.credentials import CredentialContext
 
 logger = logging.getLogger(__name__)
@@ -195,12 +204,8 @@ def _authorize_token(actor: AdmissionActor, required_scope: str) -> CredentialCo
         token = ApiToken.objects.filter(pk=actor.token_id).first()
         token = _require_admitted_token(actor, token, required_scope)
         try:
-            from shared.api_tokens.policy import personal_credential_for_token
-
             credential = personal_credential_for_token(token)
         except Exception as exc:  # noqa: BLE001  # fail-closed authority boundary; suppress private causes
-            from shared.credentials import CredentialUnavailable
-
             if isinstance(exc, CredentialUnavailable):
                 raise CTFCommunicationError(
                     _COMMUNICATION_AUTHORITY_UNAVAILABLE, code="CTF_COMMUNICATION_AUTHORITY_UNAVAILABLE"
@@ -219,8 +224,6 @@ def _authorize_token(actor: AdmissionActor, required_scope: str) -> CredentialCo
 
 def _canonical_actor(actor: AdmissionActor, required_scope: str) -> AdmissionActor:
     """Convert trusted compatibility inputs to the one credential contract."""
-    from shared.credentials import resolve_current_credential
-
     if actor.compatibility_user_id is not None:
         return _retained_compatibility_actor(actor)
     if actor.credential is not None:
@@ -233,7 +236,6 @@ def _canonical_actor(actor: AdmissionActor, required_scope: str) -> AdmissionAct
     elif not actor.system:
         if actor.user_id is None:
             raise CTFCommunicationError("A communication actor is required", code="CTF_COMMUNICATION_ACTOR_REQUIRED")
-        from ctf.services.actors import event_actor_credential
 
         actor = replace(
             actor, credential=event_actor_credential(_live_actor(actor.user_id)), compatibility_user_id=actor.user_id
@@ -243,8 +245,6 @@ def _canonical_actor(actor: AdmissionActor, required_scope: str) -> AdmissionAct
 
 def _retained_compatibility_actor(actor: AdmissionActor) -> AdmissionActor:
     """Fence only the explicitly retained synchronous human compatibility path."""
-    from ctf.services.actors import event_actor_credential
-
     if actor.compatibility_user_id is None:
         raise CTFCommunicationError("Unavailable", code="CTF_COMMUNICATION_ACTOR_DENIED")
     compatibility = event_actor_credential(_live_actor(actor.compatibility_user_id))
@@ -268,8 +268,6 @@ def _campaign_binding(campaign: CommunicationCampaign) -> tuple[object, ...]:
 
 def prepare_collection_actor(actor: AdmissionActor, *, required_scope: str) -> AdmissionActor:
     """Retain credential failures even when every collection candidate is ineligible."""
-    from shared.credentials import CredentialRevoked
-
     try:
         return _canonical_actor(actor, required_scope)
     except CTFCommunicationError:
@@ -291,8 +289,6 @@ def prepare_admission(
     required_scope: str = CTF_COMMUNICATION_WRITE,
 ) -> AdmissionActor:
     """Resolve live policy before opening the bounded aggregate transaction."""
-    from ctf.services.authorization import admit_event_actions
-
     _assert_target_set(campaign, target_events)
     try:
         actor = _canonical_actor(actor, required_scope)
@@ -317,8 +313,6 @@ def prepare_admission(
             _COMMUNICATION_AUTHORITY_UNAVAILABLE, code="CTF_COMMUNICATION_AUTHORITY_UNAVAILABLE"
         ) from None
     except ValueError as exc:
-        from shared.credentials import CredentialRevoked
-
         code = (
             "CTF_COMMUNICATION_ACTOR_DENIED"
             if isinstance(exc, CredentialRevoked)
@@ -393,8 +387,6 @@ def lock_authorized_campaign(
     campaign: CommunicationCampaign, actor: AdmissionActor, *, operation: str = "update"
 ) -> CommunicationCampaign:
     """Serialize every authoring mutation in the release/lifecycle lock order."""
-    from ctf.models import CommunicationCampaign, CTFEvent
-
     events = list(
         CTFEvent.objects.select_for_update().filter(communication_target_links__campaign=campaign).order_by("pk")
     )
@@ -410,9 +402,6 @@ def admit_session_early_release(actor: AdmissionActor) -> AdmissionActor:
             "Early release of a scheduled communication is not authorized",
             code="CTF_COMMUNICATION_EARLY_RELEASE_DENIED",
         )
-    from dataclasses import replace
-
-    from shared.credentials import CredentialUnavailable, resolve_current_credential
 
     try:
         current = resolve_current_credential(actor.credential)
@@ -433,8 +422,6 @@ def admit_session_early_release(actor: AdmissionActor) -> AdmissionActor:
 
 def _fence_native_credential(credential: CredentialContext) -> None:
     """Translate local proof resolution errors without querying the policy provider."""
-    from shared.credentials import CredentialUnavailable, resolve_local_credential
-
     try:
         current = resolve_local_credential(credential)
     except CredentialUnavailable:
@@ -456,9 +443,6 @@ def _fence_event_admissions(
     operation: str,
 ) -> None:
     """Fence every retained admission and persist its strict per-target authority evidence."""
-    from ctf.services.authorization import assert_event_action
-    from ctf.services.communication.audit import audit_communication_authority
-
     admissions = {admission.event_uuid: admission for admission in actor.event_admissions}
     if set(admissions) != {event.pk for event in target_events}:
         raise CTFPermissionError("Communication admission changed")

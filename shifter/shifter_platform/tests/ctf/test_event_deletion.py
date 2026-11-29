@@ -210,7 +210,7 @@ class TestForceDeleteEvent:
         destruction. A no-op skip (no owner) is not counted (#2086, ADR-063-R4).
         """
         from ctf.models import CTFEvent, CTFParticipant
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
 
         monkeypatch.setattr("ctf.bridges.cms_destroy_event_range", lambda credential, event_id, range_instance_id: None)
         CTFParticipant.objects.create(
@@ -236,7 +236,7 @@ class TestForceDeleteEvent:
         self, ctf_event, organizer_credential
     ):
         from ctf.models import CTFEvent
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
 
         event_id = ctf_event.pk
         event_name = ctf_event.name
@@ -257,7 +257,7 @@ class TestForceDeleteEvent:
         platform user enrolled as a participant is never touched.
         """
         from ctf.models import CTFParticipant
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
         from ctf.services.participant.accounts import provision_participant_seat
 
         live = provision_participant_seat(ctf_event, email="", name="", username="blue-team")
@@ -289,7 +289,7 @@ class TestForceDeleteEvent:
         """force_delete_event should raise CTFValidationError on name mismatch."""
         from ctf.exceptions import CTFValidationError
         from ctf.models import CTFEvent
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
 
         with pytest.raises(CTFValidationError, match="does not match"):
             force_delete_event(ctf_event.pk, organizer_user, "Wrong Name")
@@ -299,7 +299,7 @@ class TestForceDeleteEvent:
     def test_force_delete_event_not_found(self, organizer_user):
         """force_delete_event should raise CTFNotFoundError for missing events."""
         from ctf.exceptions import CTFNotFoundError
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
 
         missing_id = uuid4()
         with pytest.raises(CTFNotFoundError):
@@ -316,7 +316,7 @@ class TestForceDeleteEvent:
         is retained. Counts are dispatches, not verified destroys.
         """
         from ctf.models import CTFEvent, CTFParticipant
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
         from shared.exceptions import CMSError
 
         def _destroy(credential, event_id, range_instance_id):
@@ -362,7 +362,7 @@ class TestForceDeleteEvent:
         failure-counting logic must refuse the hard delete.
         """
         from ctf.models import CTFEvent, CTFParticipant
-        from ctf.services.event import force_delete_event
+        from ctf.services.event._deletion import force_delete_event
 
         other_user = django_user_model.objects.create_user(username="fail2@test.com", email="fail2@test.com")
         CTFParticipant.objects.create(

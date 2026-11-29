@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import ctf.bridges as ctf_bridges
+
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
@@ -20,9 +22,7 @@ def active_event_summary(user: User) -> dict[str, object]:
     ``{"present": bool, "name": str | None}``. Reflects the user's active event
     only; returns no ORM object.
     """
-    from ctf.bridges import get_user_role
-
-    event = getattr(get_user_role(user), "active_ctf_event", None)
+    event = getattr(ctf_bridges.get_user_role(user), "active_ctf_event", None)
     if event is None:
         return {"present": False, "name": None}
     name = getattr(event, "name", None)

@@ -8,7 +8,8 @@ import pytest
 from django.utils import timezone
 
 from ctf.exceptions import CTFValidationError
-from ctf.services.participant import add_participant, bulk_import_participants
+from ctf.services.participant.bulk_import import bulk_import_participants
+from ctf.services.participant.lifecycle import add_participant
 
 
 class TestRegistrationDeadlineSemantics:

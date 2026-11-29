@@ -119,7 +119,7 @@ class CTFAccountBoundaryMiddleware:
             response = self.get_response(request)
         else:
             path = request.path
-            from ctf.services.participant.accounts import live_participant_for_user
+            from ctf.services.participant.queries import live_participant_for_user
 
             participant_surface = _is_ctf_participant_surface(path)
             forbidden = (path != "/logout/" and live_participant_for_user(user) is None) or (

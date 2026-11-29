@@ -9,9 +9,9 @@ import logging
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
-from django.db.models import QuerySet
+from django.db.models import Avg, Count, QuerySet
 
-from ctf.enums import ScoringMode
+from ctf.enums import LiveNotificationKind, ScoringMode
 from ctf.exceptions import CTFNotFoundError, CTFValidationError
 from ctf.models import (
     CTFChallenge,
@@ -19,23 +19,28 @@ from ctf.models import (
     CTFParticipant,
     CTFSubmission,
 )
-from ctf.services.challenge import verify_flag
+from ctf.services.challenge._access import assert_challenge_available_for_participant
+from ctf.services.challenge._flag_verify import verify_flag
+from ctf.services.notification.live import request_live_notice, request_position_reconcile
+from ctf.services.participant.queries import assert_participant_can_compete
+from ctf.services.scoring._maintenance import apply_dynamic_decay, recompute_participant_score, recompute_team_score
+from ctf.services.submission_gates import (
+    _check_attempt_limit_or_raise,
+    _check_submission_cooldown_or_raise,
+)
 from ctf.services.submission_receipts import (
     SubmissionDecision,
     consume_receipt,
     revalidate_receipt_for_commit,
     verify_and_score,
 )
+from ctf.services.webhook import emit_webhook
 from shared.log_sanitize import safe_log_value
 
 logger = logging.getLogger(__name__)
 _REDACTED_RECEIPT = "[signed receipt redacted]"
 
 # Pacing gates split out for size (python:S104); same-transaction semantics.
-from ctf.services.submission_gates import (  # noqa: E402
-    _check_attempt_limit_or_raise,
-    _check_submission_cooldown_or_raise,
-)
 
 
 def _validate_submitted_flag(submitted_flag: object) -> str:
@@ -112,9 +117,6 @@ def _record_submission_locked(
             .get(pk=challenge.pk)
         )
 
-        from ctf.services.challenge import assert_challenge_available_for_participant
-        from ctf.services.participant.queries import assert_participant_can_compete
-
         assert_participant_can_compete(locked_participant, validate_team=True)
         assert_challenge_available_for_participant(locked_participant, locked_challenge)
         if decision.receipt_evidence is not None:
@@ -180,13 +182,9 @@ def _maintain_scores(
 ) -> bool:
     """Maintain leaderboard state and report whether this is first blood."""
     if dynamic_mode and is_correct:
-        from ctf.services.scoring import apply_dynamic_decay
-
         apply_dynamic_decay(challenge)
         submission.refresh_from_db(fields=["points_awarded"])
     elif is_correct:
-        from ctf.services.scoring import recompute_participant_score, recompute_team_score
-
         recompute_participant_score(participant.id)
         recompute_team_score(participant.team_id)
     return is_correct and CTFSubmission.objects.filter(challenge=challenge, is_correct=True).count() == 1
@@ -194,9 +192,6 @@ def _maintain_scores(
 
 def _request_live_work(challenge: CTFChallenge, *, first_blood: bool) -> None:
     """Queue live notification work in the solve transaction (CTF-802, ADR-072)."""
-    from ctf.enums import LiveNotificationKind
-    from ctf.services.notification.live import request_live_notice, request_position_reconcile
-
     request_position_reconcile(challenge.event_id)
     if first_blood:
         request_live_notice(challenge.event, LiveNotificationKind.FIRST_BLOOD, challenge.pk)
@@ -213,7 +208,6 @@ def _emit_solve_events(
     """Emit solve fanout after the authoritative transaction commits."""
     if not is_correct:
         return
-    from ctf.services.webhook import emit_webhook
 
     solve_data = {
         "challenge_id": str(challenge.pk),
@@ -267,16 +261,12 @@ def submit_flag(
     # disqualified, and banned rows plus observers (CTF-604/605/609). A teamless
     # participant competes as an individual (#3000); validate_team only rejects a
     # stale or cross-event team reference, never the absence of a team.
-    from ctf.services.participant.queries import assert_participant_can_compete
-
     assert_participant_can_compete(participant, validate_team=True)
 
     # Issue #769: shared participant→challenge availability policy. Same
     # contract as use_hint(), so hints can never be easier to obtain than
     # flag submission. Covers event match, ACTIVE status, competition
     # window (CTF-702), visibility, release state, and prerequisites.
-    from ctf.services.challenge import assert_challenge_available_for_participant
-
     assert_challenge_available_for_participant(participant, challenge)
 
     decision = verify_and_score(
@@ -388,8 +378,6 @@ def rate_challenge(
     # bypass the access predicate the views apply via
     # `is_active_participant`. The shared compete assert also enforces the
     # CTF-604 observer rule at this choke point.
-    from ctf.services.participant.queries import assert_participant_can_compete
-
     assert_participant_can_compete(participant)
 
     try:
@@ -456,8 +444,6 @@ def get_challenge_rating(challenge_id: UUID) -> dict[str, float | int | None]:
     Returns:
         Dict with 'average' (float or None) and 'count' (int).
     """
-    from django.db.models import Avg, Count
-
     result = CTFChallengeRating.objects.filter(challenge_id=challenge_id).aggregate(
         average=Avg("value"),
         count=Count("id"),

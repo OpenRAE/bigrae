@@ -192,7 +192,7 @@ image when the top-level Quality job is legitimately skipped.
   The Google plugin adds GCP-specific rules (invalid machine types, deprecated
   attributes, etc.).
 - **Python import contracts**: `lint-imports --config ../../.importlinter`
-- **Python linting**: `ruff check`, `ruff format --check`
+- **Python linting**: `ruff check`, `ruff format --check`, and `ruff check --isolated --select PLC0415 --ignore-noqa ctf` (no function-local import in CTF)
 - **K8s schema validation**: `kubeconform` validates Kubernetes manifests against
   official schemas, pinned to the target GKE version.
 - **K8s security and best practices**: `kube-linter` enforces security contexts,

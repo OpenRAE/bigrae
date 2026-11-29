@@ -21,12 +21,8 @@ from ctf.enums import (
     ScheduledTaskType,
 )
 from ctf.models import CTFChallenge, CTFEvent, CTFScheduledTask
-from ctf.services.challenge import (
-    _sync_release_task,
-    create_challenge,
-    release_challenge,
-    update_challenge,
-)
+from ctf.services.challenge._challenge_release import _sync_release_task, release_challenge
+from ctf.services.challenge._challenge_write import create_challenge, update_challenge
 
 # Shared defaults for creating challenges via objects.create
 _CHALLENGE_DEFAULTS = {

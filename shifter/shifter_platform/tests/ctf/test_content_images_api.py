@@ -178,7 +178,7 @@ def test_bounded_staff_roles_cannot_list_or_download_images(
     images, ctf_event_active, second_organizer_user, organizer_credential, role
 ):
     """The collection includes hidden challenges and solutions (security-F1, #2090)."""
-    from ctf.services.event import assign_event_staff
+    from ctf.services.event.staff import assign_event_staff
 
     assign_event_staff(ctf_event_active.pk, organizer_credential, second_organizer_user.identity_principal.uuid, role)
     client = Client()
@@ -190,7 +190,7 @@ def test_bounded_staff_roles_cannot_list_or_download_images(
 
 
 def test_co_organizer_reads_the_whole_collection(images, ctf_event_active, second_organizer_user, organizer_credential):
-    from ctf.services.event import assign_event_staff
+    from ctf.services.event.staff import assign_event_staff
 
     assign_event_staff(
         ctf_event_active.pk, organizer_credential, second_organizer_user.identity_principal.uuid, "co_organizer"

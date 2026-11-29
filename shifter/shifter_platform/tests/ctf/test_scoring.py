@@ -22,14 +22,8 @@ from django.utils import timezone
 
 from ctf.enums import ChallengeCategory, ChallengeDifficulty, EventStatus, ParticipantStatus
 from ctf.models import CTFAward, CTFChallenge, CTFEvent, CTFFlag, CTFParticipant, CTFSubmission, CTFTeam
-from ctf.services.scoring import (
-    calculate_score,
-    get_participant_rank,
-    get_scoreboard,
-    get_team_scoreboard,
-    recompute_event_leaderboard,
-    recompute_participant_score,
-)
+from ctf.services.scoring._maintenance import recompute_event_leaderboard, recompute_participant_score
+from ctf.services.scoring._read import calculate_score, get_participant_rank, get_scoreboard, get_team_scoreboard
 
 pytestmark = pytest.mark.django_db
 
@@ -438,7 +432,7 @@ class TestMaintenance:
         assert p.cached_score == 0
 
     def test_disqualify_drops_team_contribution(self, organizer_user):
-        from ctf.services.participant import disqualify_participant
+        from ctf.services.participant.moderation import disqualify_participant
 
         event = _make_event(organizer_user, team_mode=True)
         # Distinct challenges so each member's contribution is independent; a

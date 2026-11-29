@@ -83,7 +83,8 @@ def test_token_can_create_release_and_cancel(organizer_user, ctf_event):
 
 def test_personal_read_scope_cannot_write_through_the_communication_service(organizer_user, ctf_event):
     from ctf.exceptions import CTFCommunicationError
-    from ctf.services.communication import AdmissionActor, CampaignDraft, create_campaign
+    from ctf.services.communication.admission import AdmissionActor
+    from ctf.services.communication.campaigns import CampaignDraft, create_campaign
     from shared.api_tokens.policy import personal_credential_for_token
 
     _client, token = token_client(organizer_user, ["ctf:communication:read"])
@@ -137,8 +138,8 @@ def test_multi_event_campaign_is_not_disclosed_to_one_event_owner(
 ):
     from ctf.enums import EventStaffRole
     from ctf.models import CTFEvent
-    from ctf.services.communication import CampaignDraft, create_campaign
-    from ctf.services.event import assign_event_staff, revoke_event_staff, transfer_event_ownership
+    from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+    from ctf.services.event.staff import assign_event_staff, revoke_event_staff, transfer_event_ownership
 
     second = CTFEvent.objects.create(
         name="Second",
