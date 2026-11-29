@@ -21,25 +21,19 @@ from shared.log_sanitize import safe_log_value
 if TYPE_CHECKING:
     from uuid import UUID
 
+    from django.contrib.auth.models import AnonymousUser, User
     from django.db.models import QuerySet
 
     from ctf.services.actors import EventActor
 
+from ctf.services.audit import audit_event_staff_change
+from ctf.services.authorization import resolve_event_authority
+from ctf.services.communication.lifecycle import on_organizer_removed
+from management.services import human_principal_identity_user_id, principal_identity_for_uuid
+
 from ._staff_policy import (
-    _CAPABILITY_ACTIONS,
     _EVENT_MANAGE_STAFF,
     _ROLE_CAPABILITIES,
-    ALL_DELEGABLE_CAPABILITIES,
-    _live_staff_role,
-    _resolve_owned_event_for_staff,
-    actions_for_role,
-    actor_has_event_capability,
-    actor_is_active_ctf_organizer,
-    capabilities_for_role,
-    capability_action_pairs,
-    eligible_co_organizer_ids,
-    event_notification_organizers,
-    staff_row_grants_capability,
 )
 from ._staff_projection import _assignment_target, _commit_assignment, _commit_ownership_transfer, _transfer_target
 from ._staff_transitions import (
@@ -47,38 +41,17 @@ from ._staff_transitions import (
     _confirm_transition,
     _create_transition,
     _fence_staff_actor,
-    _is_original_transition_credential,
     _pending_transition,
+    _resolve_owned_event_for_staff,
     _retain_assignment,
-    pending_event_authority,
 )
 from .authority_plan import prepare_plan, publish_plan
 
 __all__ = [
-    "ALL_DELEGABLE_CAPABILITIES",
-    "_CAPABILITY_ACTIONS",
-    "_EVENT_MANAGE_STAFF",
-    "_ROLE_CAPABILITIES",
-    "_admit_staff_actor",
-    "_confirm_transition",
-    "_create_transition",
-    "_fence_staff_actor",
-    "_is_original_transition_credential",
-    "_live_staff_role",
-    "_pending_transition",
-    "_resolve_owned_event_for_staff",
-    "actions_for_role",
     "actor_has_event_capability",
-    "actor_is_active_ctf_organizer",
     "assign_event_staff",
-    "capabilities_for_role",
-    "capability_action_pairs",
-    "eligible_co_organizer_ids",
-    "event_notification_organizers",
     "list_event_staff",
-    "pending_event_authority",
     "revoke_event_staff",
-    "staff_row_grants_capability",
     "transfer_event_ownership",
 ]
 
@@ -96,6 +69,16 @@ logger = logging.getLogger(__name__)
 # Owner and platform-admin authority cover all of them; a staff role covers a
 # subset (a full co-organizer covers all). Advisory only — the server re-checks
 # per operation (ADR-052-R2).
+
+
+def actor_has_event_capability(actor: User | AnonymousUser, event: CTFEvent, capability: str) -> bool:
+    """Return whether ``actor`` may exercise ``capability`` on ``event``.
+
+    Admits the owning organizer, a live staff row whose role grants the
+    capability, or the platform-admin override (ADR-052). Delegates to the
+    service-owned authority resolver so callers share one least-authority policy.
+    """
+    return resolve_event_authority(actor, event, capability=capability) is not None
 
 
 def assign_event_staff(event_id: UUID, actor: EventActor, principal_uuid: UUID, role: str) -> CTFEventStaff:
@@ -167,8 +150,6 @@ def revoke_event_staff(event_id: UUID, actor: EventActor, principal_uuid: UUID) 
     Retain and confirm the complete revocation plan before deleting the staff
     projection. Revoking staff never changes the canonical owner principal.
     """
-    from ctf.services.audit import audit_event_staff_change
-
     actor = _admit_staff_actor(actor)
 
     transition_row = _pending_transition(
@@ -225,7 +206,6 @@ def revoke_event_staff(event_id: UUID, actor: EventActor, principal_uuid: UUID) 
         if staff is None:
             raise CTFValidationError(_EVENT_STAFF_CHANGED_CONCURRENTLY, code="CTF_STAFF_CONFLICT")
         staff.delete(soft=True)
-        from ctf.services.communication import on_organizer_removed
 
         on_organizer_removed(event, principal_uuid)
         audit_event_staff_change(
@@ -251,11 +231,6 @@ def transfer_event_ownership(event_id: UUID, actor: EventActor, new_owner_princi
     using a live authorized administrator. Related resource ownership is a
     separate command and does not move implicitly.
     """
-    from management.services import (
-        human_principal_identity_user_id,
-        principal_identity_for_uuid,
-    )
-
     actor = _admit_staff_actor(actor)
 
     transition_row = _pending_transition(

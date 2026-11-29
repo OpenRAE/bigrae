@@ -12,6 +12,10 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils import timezone
 
+from ctf.bridges import cms_get_range_target_instances
+from ctf.services.scoring._strategy import calculate_solve_points
+from ctf.services.submission_gates import _count_attempts_in_current_window
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from uuid import UUID
@@ -34,8 +38,6 @@ def compute_hint_purchase_info(
     Projected values dispatch through the event's scoring mode so the displayed
     cost matches how a solve is scored.
     """
-    from ctf.services.scoring import calculate_solve_points
-
     next_hint = next((h for h in all_hints if h.id not in unlocked_hint_ids), None)
     next_hint_cost = 0
     points_after_next_hint = challenge.points
@@ -60,8 +62,6 @@ def challenge_points_lost(event: CTFEvent, challenge: CTFChallenge, total_hint_p
     ``CTFHint.penalty`` is a percentage of the challenge value, so the point
     amount depends on the challenge and the event's scoring mode.
     """
-    from ctf.services.scoring import calculate_solve_points
-
     if total_hint_penalty <= 0:
         return 0
     return calculate_solve_points(event, challenge, 0) - calculate_solve_points(event, challenge, total_hint_penalty)
@@ -110,7 +110,6 @@ def resolve_target_connection_info(
         or credential is None
     ):
         return None
-    from ctf.bridges import cms_get_range_target_instances
 
     return match_target_instance(challenge, cms_get_range_target_instances(credential, participant.range_instance_id))
 
@@ -129,8 +128,6 @@ def compute_attempt_state(
     """
     timeout_retry_after = None
     if participant.event.attempt_limit_mode == "timeout" and challenge.max_attempts > 0:
-        from ctf.services.submission_gates import _count_attempts_in_current_window
-
         attempt_cooldown = participant.event.attempt_limit_cooldown_seconds
         attempt_count = _count_attempts_in_current_window(submissions, attempt_cooldown)
         if attempt_count >= challenge.max_attempts:

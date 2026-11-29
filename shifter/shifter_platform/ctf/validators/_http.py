@@ -4,15 +4,9 @@ Builds and sends the validation request for HTTP flag types against a
 pre-validated, DNS-pinned destination (see ``_ssrf.py`` for the pinning
 and blocklist policy), and decodes the endpoint's response.
 
-``_build_https_connection`` is resolved through the ``ctf.validators``
-package at call time (``from ctf import validators as _v``) rather than
-imported directly, so ``unittest.mock.patch`` targets of the form
-``patch("ctf.validators._build_https_connection")`` keep working after
-the package split -- see the package ``__init__`` docstring for the
-full rationale. ``_BLOCKED_HOSTNAMES``, ``_BlockedDestinationError``,
-``_is_blocked_address``, ``_resolve_and_validate``, and
-``_safe_parse_url`` are never patched at the package path, so they are
-imported directly from ``_ssrf``.
+The connection factory is looked up on ``_ssrf`` at call time
+(``_ssrf._build_https_connection``), so a test that replaces the factory on
+its owning module changes every request.
 """
 
 from __future__ import annotations
@@ -29,6 +23,7 @@ from uuid import UUID
 
 from shared.log_sanitize import safe_log_value
 
+from . import _ssrf
 from ._http_config import (
     DEFAULT_HTTP_TIMEOUT,
     MAX_HTTP_TIMEOUT,
@@ -39,6 +34,7 @@ from ._ssrf import (
     _BLOCKED_HOSTNAMES,
     _BlockedDestinationError,
     _is_blocked_address,
+    _request_target,
     _resolve_and_validate,
     _safe_parse_url,
 )
@@ -149,20 +145,6 @@ def _has_header_ci(headers: dict[str, str], name: str) -> bool:
     return any(k.strip().lower() == target for k in headers)
 
 
-def _request_target(parsed: ParseResult) -> str:
-    """Build the HTTP request-target from *parsed*.
-
-    Preserves every component http.client needs to relay: ``path``,
-    RFC 3986 path parameters (``;tenant=a``), and the existing query
-    string. The fragment is intentionally omitted — it is client-side
-    metadata and must never reach the wire.
-    """
-    path = parsed.path or "/"
-    params = f";{parsed.params}" if parsed.params else ""
-    query = f"?{parsed.query}" if parsed.query else ""
-    return f"{path}{params}{query}"
-
-
 def _build_request(
     parsed: ParseResult,
     method: str,
@@ -271,9 +253,7 @@ def _try_one_address(
         # cannot silently weaken validator-egress TLS.
         context.minimum_version = ssl.TLSVersion.TLSv1_2
 
-        from ctf import validators as _v
-
-        conn = _v._build_https_connection(
+        conn = _ssrf._build_https_connection(
             hostname=hostname,
             pinned_ip=pinned_ip,
             port=port,

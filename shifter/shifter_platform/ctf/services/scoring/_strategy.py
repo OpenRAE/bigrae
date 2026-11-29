@@ -11,7 +11,7 @@ templates, scoreboards, or leaderboard maintenance.
 Standard scoring is deterministic and side-effect free. Dynamic scoring's
 authoritative value depends on the solve count, which only exists reliably
 under the submission locks — so its strategy returns the provisional full
-value here, and :func:`ctf.services.scoring.apply_dynamic_decay` re-prices
+value here, and :func:`ctf.services.scoring._maintenance.apply_dynamic_decay` re-prices
 every correct solve inside the locked submission transaction (CTF-202).
 """
 
@@ -22,6 +22,7 @@ import math
 from typing import TYPE_CHECKING, Protocol
 
 from ctf.enums import DecayFunction, ScoringMode
+from ctf.extensions import get_registered_scoring_strategy
 
 if TYPE_CHECKING:
     from ctf.models import CTFChallenge, CTFEvent
@@ -105,8 +106,6 @@ def get_scoring_strategy(mode: str) -> ScoringStrategy:
     400), so an unknown value here means data drift; falling back keeps a live
     solve from failing rather than 500-ing mid-competition.
     """
-    from ctf.extensions import get_registered_scoring_strategy
-
     registered = get_registered_scoring_strategy(mode)
     if registered is not None:
         return registered

@@ -35,6 +35,8 @@ from ctf.api.serializers import (
     ParticipantDeleteResultSerializer,
 )
 from ctf.exceptions import CTFError, CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
+from ctf.services.event._staff_transitions import pending_event_authority
+from ctf.services.event.staff import assign_event_staff, list_event_staff, revoke_event_staff, transfer_event_ownership
 from shared.audit import AuditAction
 
 _EVENT_MANAGE_STAFF = "event.manage_staff"
@@ -87,8 +89,6 @@ class EventStaffView(APIView):
     @extend_schema(responses=EventStaffListResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the event's staff assignments (owner-only)."""
-        from ctf.services.event import list_event_staff, pending_event_authority
-
         try:
             _resolve_owned_event(request, event_id, action=_EVENT_MANAGE_STAFF)
             pending = pending_event_authority(event_id, _credential(request))
@@ -103,8 +103,6 @@ class EventStaffView(APIView):
     @extend_schema(request=EventStaffAssignRequestSerializer, responses={201: EventStaffMemberSerializer})
     def post(self, request: Request, event_id: UUID) -> Response:
         """Assign (or re-role) a staff member by canonical principal UUID."""
-        from ctf.services.event import assign_event_staff
-
         try:
             serializer = EventStaffAssignRequestSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
@@ -133,8 +131,6 @@ class EventStaffMemberView(APIView):
     @extend_schema(responses=ParticipantDeleteResultSerializer)
     def delete(self, request: Request, event_id: UUID, principal_uuid: UUID) -> Response:
         """Remove the assignment; the user keeps their platform account."""
-        from ctf.services.event import revoke_event_staff
-
         try:
             try:
                 _resolve_owned_event(request, event_id, action=_EVENT_MANAGE_STAFF)
@@ -157,8 +153,6 @@ class EventOwnershipTransferView(APIView):
     @extend_schema(request=EventOwnershipTransferRequestSerializer, responses=EventMutationResultSerializer)
     def post(self, request: Request, event_id: UUID) -> Response:
         """Promote a current co-organizer to owner; the previous owner stays a co-organizer."""
-        from ctf.services.event import transfer_event_ownership
-
         try:
             serializer = EventOwnershipTransferRequestSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)

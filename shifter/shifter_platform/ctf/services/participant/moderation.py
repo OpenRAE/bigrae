@@ -15,6 +15,8 @@ from django.db import transaction
 from ctf.enums import ParticipantRole, ParticipantStatus
 from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
 from ctf.models import CTFParticipant
+from ctf.services.notification.live import request_position_reconcile
+from ctf.services.scoring._maintenance import recompute_team_score
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -47,11 +49,7 @@ def refresh_participant_standing(participant: CTFParticipant) -> None:
 
     Eligibility changes who ranks, so board positions can move (CTF-802).
     """
-    from ctf.services.notification.live import request_position_reconcile
-
     if participant.team_id is not None:
-        from ctf.services.scoring import recompute_team_score
-
         recompute_team_score(participant.team_id)
     request_position_reconcile(participant.event_id)
 

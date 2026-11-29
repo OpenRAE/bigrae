@@ -13,8 +13,13 @@ from uuid import UUID
 
 from django.db import transaction
 
+import ctf.bridges as ctf_bridges
+from ctf.bridges import cms_get_range_scenario_name, cms_get_range_target_instances
+from ctf.enums import LiveNotificationKind
 from ctf.exceptions import CTFNotFoundError, CTFRangeError
 from ctf.models import CTFParticipant
+from ctf.services.notification.delivery_milestones import send_range_ready
+from ctf.services.notification.realtime import publish_live_hint
 
 if TYPE_CHECKING:
     from shared.credentials import CredentialContext
@@ -52,9 +57,7 @@ def get_range_status(participant_id: UUID, *, credential: CredentialContext | No
         }
 
     # Query CMS for fresh status via bridge
-    from ctf.bridges import cms_get_range_scenario_name, cms_get_range_status
-
-    fresh_status = cms_get_range_status(participant.range_instance_id)
+    fresh_status = ctf_bridges.cms_get_range_status(participant.range_instance_id)
 
     # Update cached status if changed
     if fresh_status != participant.range_status:
@@ -71,9 +74,7 @@ def get_range_status(participant_id: UUID, *, credential: CredentialContext | No
     # return an empty list rather than leaking stale targets.
     target_instances: list[dict[str, str]] = []
     if credential is not None:
-        from ctf.bridges import cms_get_range_target_instances, cms_has_openvpn_profile
-
-        vpn_profile_available = cms_has_openvpn_profile(credential, participant.range_instance_id)
+        vpn_profile_available = ctf_bridges.cms_has_openvpn_profile(credential, participant.range_instance_id)
         if participant.range_status == "ready":
             target_instances = cms_get_range_target_instances(credential, participant.range_instance_id)
 
@@ -135,9 +136,6 @@ def notify_range_ready(participant: CTFParticipant, *, publish: bool = True) -> 
     collapses repeats. The content-free live hint is published after commit, with
     one occurrence identity per range generation (ADR-072).
     """
-    from ctf.enums import LiveNotificationKind
-    from ctf.services.notification import publish_live_hint, send_range_ready
-
     send_range_ready(participant.pk)
     user_id = participant.user_id
     if publish and user_id:

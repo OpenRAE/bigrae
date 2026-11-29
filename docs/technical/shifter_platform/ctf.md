@@ -122,6 +122,13 @@ The service checks membership before flag verification and again against the loc
 Rejection creates no submission or score change.
 The optional `require_team` check preserves team creation, joining, and other actions.
 
+Every CTF import is at module level, and CTF has no runtime import cycle (ADR-001-R6).
+The `ctf.services`, `ctf.models`, and `ctf.validators` facades serve callers outside those packages.
+A module inside a package imports the module that defines a name.
+The `ctf.services.<package>` sub-packages re-export nothing, so an import of one module does not load its whole package.
+`config.apps.PortalConfig.ready()` calls `ctf.services.startup.register_ctf_runtime()`.
+That function connects the CTF signal receivers and binds the CTF ports after Django loads the models.
+
 Business logic lives under `ctf.services` (views stay thin):
 
 - `event`, `challenge`, `flag`, `bracket`, `hint`, `award`, `attachment`,

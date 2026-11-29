@@ -10,52 +10,30 @@ The implementation is split across private submodules (``_ssrf``,
 ``_registry``, ``_http``) and re-exported here so callers continue to use
 ``from ctf.validators import X`` / ``from ctf import validators``.
 
-The re-exports also rebind names that tests historically patch or import at
-``ctf.validators.<name>`` (``socket``, ``_build_https_connection``, the
-registry internals, and the SSRF/HTTP helper functions) so existing
-``unittest.mock.patch`` targets and direct imports still work.
-
-PATCH LOCALITY: ``_http.py`` never binds ``_build_https_connection`` into
-its own module namespace at import time. Its one internal call site
-(``_try_one_address``) instead resolves it through this package at call
-time (``from ctf import validators as _v``, then ``_v._build_https_connection(...)``),
-so a ``patch("ctf.validators._build_https_connection")`` mutates the single
-attribute that call site actually looks up when it runs.
-
-``socket`` is imported here (in addition to ``_ssrf.py``, which owns the
-DNS/connect calls) purely so ``patch("ctf.validators.socket.<name>")``
-keeps resolving: both names are bound to the same stdlib ``socket``
-module object, so patching either mutates the real module globally.
-
-All other cross-submodule calls (``_http`` -> ``_ssrf`` for
-``_BLOCKED_HOSTNAMES`` / ``_BlockedDestinationError`` / ``_is_blocked_address``
-/ ``_resolve_and_validate`` / ``_safe_parse_url``) are plain direct imports:
-none of those names are patched at the package path, so no call-time
-indirection is required.
+Modules inside this package import from the owning private module, never
+from this facade, so the package has no import cycle. The HTTP and receipt
+transports look up the connection factory on ``_ssrf`` at call time.
 """
 
 from __future__ import annotations
 
-# Imported (not just used by submodules) so ``patch("ctf.validators.socket.X")``
-# resolves: it is the same module object ``_ssrf.py`` calls into. See the
-# PATCH LOCALITY note above.
+# Tests patch ``ctf.validators.socket.<name>``; it is the stdlib module ``_ssrf`` uses.
 import socket
 
-from ._http import (
-    DEFAULT_HTTP_TIMEOUT,
-    MAX_HTTP_TIMEOUT,
+from ctf.validators._http import (
     _build_request,
     _coerce_headers,
     _coerce_method,
     _coerce_timeout,
     _has_header_ci,
     _parse_response,
-    _request_target,
     _resolve_target,
     _send_validation_request,
     _try_one_address,
     validate_http,
 )
+from ctf.validators._http_config import DEFAULT_HTTP_TIMEOUT, MAX_HTTP_TIMEOUT
+
 from ._http_config import HTTPValidatorConfigError, normalize_http_validator_config
 from ._receipt import validate_receipt
 from ._receipt_profiles import (
@@ -82,6 +60,7 @@ from ._ssrf import (
     _build_https_connection,
     _is_blocked_address,
     _PinnedHTTPSConnection,
+    _request_target,
     _resolve_and_validate,
     _safe_parse_url,
     is_blocked_url,

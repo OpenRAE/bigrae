@@ -13,7 +13,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ctf.bridges import get_user_role
-from ctf.services.participant import is_viewing_participant
+from ctf.exceptions import (
+    CTFCommunicationError,
+    CTFNotFoundError,
+    CTFPermissionError,
+    CTFStateError,
+    CTFValidationError,
+)
+from ctf.services.participant.queries import is_viewing_participant
 from shared.api.errors import api_error_response
 from shared.api.permissions import IsAuthenticatedSessionOrApiToken
 from shared.api.principals import active_actor_user, authenticated_credential
@@ -195,14 +202,6 @@ def _error_code_for_status(status_code: int) -> str:
 
 def ctf_error_response(request: Request, exc: Exception) -> Response:
     """One authored, body-free CTF-to-platform error mapping."""
-    from ctf.exceptions import (
-        CTFCommunicationError,
-        CTFNotFoundError,
-        CTFPermissionError,
-        CTFStateError,
-        CTFValidationError,
-    )
-
     code, message, status_code = "dependency_unavailable", "Service unavailable", 503
     if isinstance(exc, CTFCommunicationError):
         domain_code = exc.code

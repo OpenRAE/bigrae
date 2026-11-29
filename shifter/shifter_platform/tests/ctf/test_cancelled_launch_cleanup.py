@@ -39,7 +39,7 @@ def test_force_delete_settles_cancelled_request_before_cms_reservation(
     organizer_credential,
     kind,
 ):
-    from ctf.services.event import force_delete_event
+    from ctf.services.event._deletion import force_delete_event
 
     capacity_budget(launch_event)
     with connection.execute_wrapper(crash_at("reserve")), pytest.raises(ProcessCrash):

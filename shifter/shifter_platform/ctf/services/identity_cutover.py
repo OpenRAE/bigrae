@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from ctf.models import CTFEvent
-
 from collections.abc import Mapping
 from uuid import UUID
 
 from ctf.enums import ScheduledTaskStatus, ScheduledTaskType
+from ctf.models import CommunicationIntent, CTFEvent, CTFEventStaff, CTFParticipant, CTFScheduledTask
+from ctf.services.event._staff_policy import actions_for_role, actor_is_active_ctf_organizer
 from shared.authorization.model import grant_relation_for_action
 from shared.operation_authority import credential_reference_from_record
 from workspaces.services import resource_scope_from_ids
@@ -18,9 +15,6 @@ from workspaces.services import resource_scope_from_ids
 
 def identity_cutover_disposition() -> tuple[dict[str, object], list[dict[str, object]]]:
     """Classify retained CTF rows and principal-binding blockers."""
-    from ctf.models import CTFEvent, CTFEventStaff, CTFParticipant
-    from ctf.services.event.staff import actor_is_active_ctf_organizer
-
     blockers: list[dict[str, object]] = []
     event_gaps = CTFEvent.objects.filter(created_by__identity_principal__isnull=True).count()
     participant_gaps = CTFParticipant.objects.filter(principal_uuid__isnull=True, user__isnull=True).count()
@@ -51,8 +45,6 @@ def identity_cutover_disposition() -> tuple[dict[str, object], list[dict[str, ob
 
 def pending_identity_cutover_work() -> tuple[int, int]:
     """Count pending CTF work and rows lacking a complete initiator reference."""
-    from ctf.models import CommunicationIntent, CTFScheduledTask
-
     querysets = (
         CTFScheduledTask.objects.filter(
             task_type=ScheduledTaskType.SPIN_UP_RANGES.value,
@@ -76,8 +68,6 @@ def apply_identity_cutover_resources(
     mappings: Mapping[int, tuple[int, int | None, int | None]], principal_by_user: Mapping[int, UUID]
 ) -> None:
     """Bind retained events and participants to planned account/principal facts."""
-    from ctf.models import CTFEvent, CTFParticipant
-
     for workspace_id, (account_id, organization_id, retained_workspace_id) in mappings.items():
         CTFEvent.all_objects.filter(workspace_id=workspace_id).update(
             scope_kind="account",
@@ -93,9 +83,6 @@ def apply_identity_cutover_resources(
 
 def identity_cutover_relationships() -> set[tuple[str, str, str]]:
     """Project event ancestry and explicit event grants through public identities."""
-    from ctf.models import CTFEvent, CTFEventStaff, CTFParticipant
-    from ctf.services.event.staff import actions_for_role, actor_is_active_ctf_organizer
-
     relationships: set[tuple[str, str, str]] = set()
     for event in CTFEvent.all_objects.order_by("pk"):
         relationships.add(_event_parent_relationship(event))
@@ -128,8 +115,6 @@ def identity_cutover_relationships() -> set[tuple[str, str, str]]:
 
 def confirm_identity_cutover_publication(store_id: str, model_id: str) -> None:
     """Record read-back confirmation for every retained event."""
-    from ctf.models import CTFEvent
-
     CTFEvent.all_objects.update(
         authorization_publication_state="confirmed",
         authorization_provider_store_id=store_id,

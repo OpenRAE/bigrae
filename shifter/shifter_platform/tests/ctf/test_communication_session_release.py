@@ -6,7 +6,9 @@ from rest_framework.test import APIClient
 
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import CTFScheduledTask, RecipientSnapshot
-from ctf.services.communication import AdmissionActor, release_due_declaration, request_early_release
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.release import release_due_declaration
+from ctf.services.communication.scheduling import request_early_release
 from tests.ctf.test_communication_scheduling import _scheduled
 
 pytestmark = pytest.mark.django_db

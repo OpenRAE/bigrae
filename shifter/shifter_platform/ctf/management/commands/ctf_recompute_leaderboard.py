@@ -16,10 +16,11 @@ Usage:
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError
 
-from ctf.services.scoring import recompute_event_leaderboard
+from ctf.services.scoring._maintenance import recompute_event_leaderboard
 
 
 class Command(BaseCommand):
@@ -40,8 +41,6 @@ class Command(BaseCommand):
         """Run the recompute and report how many rows were rebuilt."""
         event_id = options.get("event_id")
         if event_id is not None:
-            from uuid import UUID
-
             try:
                 event_id = UUID(str(event_id))
             except (ValueError, TypeError) as exc:

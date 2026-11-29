@@ -131,7 +131,7 @@ def test_refresh_applies_configured_revision(authenticated_organizer_client, org
     raw_a = _raw()
     raw_b = _raw(one_name="Fixed", one_flag="TEST{fixed}")
     event = _managed_active_event(organizer_user, raw_a)
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: _storage(raw_b))
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: _storage(raw_b))
     with override_settings(
         CTF_CONTENT_BUCKET="private-content",
         CTF_CONTENT_MAX_BYTES=1024 * 1024,
@@ -146,7 +146,7 @@ def test_refresh_rejects_unsafe_live_change_as_conflict(authenticated_organizer_
     raw_a = _raw()
     raw_b = _raw(one_points=999)
     event = _managed_active_event(organizer_user, raw_a)
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: _storage(raw_b))
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: _storage(raw_b))
     with override_settings(
         CTF_CONTENT_BUCKET="private-content",
         CTF_CONTENT_MAX_BYTES=1024 * 1024,

@@ -16,10 +16,15 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
-from ctf.enums import ScheduledTaskStatus, ScheduledTaskType
+from ctf.bridges import cms_fence_pack_reference
+from ctf.enums import EventCapability, ScheduledTaskStatus, ScheduledTaskType
 from ctf.exceptions import CTFNotFoundError
 from ctf.models import CTFEvent, CTFParticipant, CTFScheduledTask
+from ctf.models.participant_eligibility import eligible_participant_q
+from ctf.services.actors import event_actor_credential
+from ctf.services.authorization import admit_event_actions, assert_event_capability
 from shared.log_sanitize import safe_log_value
+from shared.operation_authority import credential_reference_fields
 
 logger = logging.getLogger(__name__)
 
@@ -81,10 +86,6 @@ def request_event_provisioning(
             f"Event {event_id} not found",
             details={"event_id": str(event_id)},
         ) from None
-    from ctf.enums import EventCapability
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.authorization import admit_event_actions, assert_event_capability
-    from shared.operation_authority import credential_reference_fields
 
     admission = admit_event_actions(actor_id, admitted_event, "event.manage_ranges")
     credential = event_actor_credential(admission)
@@ -100,8 +101,6 @@ def request_event_provisioning(
                 f"Event {event_id} not found",
                 details={"event_id": str(event_id)},
             ) from None
-
-        from ctf.bridges import cms_fence_pack_reference
 
         assert_event_capability(admission, event, EventCapability.RANGES)
         if event.scenario_id != admitted_event.scenario_id:
@@ -157,8 +156,6 @@ def get_provision_progress(event_id: UUID) -> dict[str, Any]:
     Returns:
         ``{"counts": {...}, "task": {...} | None}``.
     """
-    from ctf.services.participant.queries import eligible_participant_q
-
     counts = {
         "total": 0,
         "ready": 0,

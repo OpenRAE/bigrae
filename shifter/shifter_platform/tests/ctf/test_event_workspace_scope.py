@@ -11,7 +11,8 @@ from django.utils import timezone
 
 from ctf.exceptions import CTFStateError, CTFValidationError
 from ctf.models import CTFEvent
-from ctf.services.event import create_event, update_event
+from ctf.services.event._crud import create_event
+from ctf.services.event._update import update_event
 from shared.operation_authority import CredentialReference
 from tests.ctf._account_scope import individual_account_uuid
 from workspaces.models import Account
@@ -127,7 +128,7 @@ def test_pending_event_initialization_recovers_with_current_authority_after_orig
     monkeypatch,
     recovery,
 ):
-    from ctf.services.event import create_event_for_credential
+    from ctf.services.event._crud import create_event_for_credential
     from ctf.services.event.initialization import resume_event_initialization
     from management.models import PrincipalSession
     from shared.authorization import AuthorizationProviderError, configured_authorization_provider

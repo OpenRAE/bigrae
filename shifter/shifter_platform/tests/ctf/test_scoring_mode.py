@@ -21,9 +21,9 @@ from ctf.enums import (
 )
 from ctf.exceptions import CTFValidationError
 from ctf.models import CTFChallenge, CTFEvent, CTFFlag, CTFParticipant
-from ctf.services.event import create_event, update_event
-from ctf.services.scoring import calculate_solve_points, get_scoring_strategy
-from ctf.services.scoring._strategy import StandardScoringStrategy
+from ctf.services.event._crud import create_event
+from ctf.services.event._update import update_event
+from ctf.services.scoring._strategy import StandardScoringStrategy, calculate_solve_points, get_scoring_strategy
 from ctf.services.submission import submit_flag
 
 # ---------------------------------------------------------------------------

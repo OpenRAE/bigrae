@@ -18,14 +18,30 @@ import logging
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from django.db import transaction
+from django.db.models import Q
+
+import ctf.services.range.capacity as range_capacity
+from ctf.bridges import cms_destroy_range, cms_find_range_instance_id
 from ctf.enums import SpareRangeStatus
-from ctf.exceptions import CTFNotFoundError
-from ctf.models import CTFEvent, CTFSpareRange
+from ctf.exceptions import CTFNotFoundError, CTFStateError
+from ctf.models import CTFEvent, CTFRangeLaunch, CTFSpareRange
+from ctf.services.actors import event_actor_credential
 from ctf.services.audit import audit_spare_provisioning
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.range.capacity import declare_event_capacity, spare_draw_key
+from ctf.services.range.launch_cleanup import cleanup_cancelled_launches
+from ctf.services.range.launch_intents import (
+    assert_launch_replay,
+    cancel_event_launches,
+    execute_launch,
+    launch_parameters,
+    reserve_launch,
+)
+from management.services import resolve_principal_uuid
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
-    from ctf.models import CTFRangeLaunch
     from ctf.services.actors import EventActionAdmission
     from shared.credentials import CredentialContext
 
@@ -37,10 +53,6 @@ logger = logging.getLogger(__name__)
 # being usable; failed/consumed spares are excluded from "existing" counts so
 # a top-up replaces them.
 _ACTIVE_SPARE_STATUSES = (SpareRangeStatus.PROVISIONING.value, SpareRangeStatus.READY.value)
-
-# Fixed namespace so a spare's capacity draw key is derived deterministically
-# from its own UUID and never collides with a participant id.
-_SPARE_DRAW_NAMESPACE = UUID("6f9d1f5e-0f3a-4d33-9a2f-2f1c9c4a7b10")
 
 
 def _get_event(event_id: UUID) -> CTFEvent:
@@ -54,24 +66,10 @@ def _get_event(event_id: UUID) -> CTFEvent:
         ) from None
 
 
-def _spare_draw_key(spare_id: UUID) -> UUID:
-    """Return the stable capacity draw key for one spare.
-
-    The spare row is created once and never reused, so its UUID is a stable
-    identity for the draw. It is hashed into a separate UUID namespace because
-    the ledger key is shared with participant-scoped draws.
-    """
-    from uuid import uuid5
-
-    return uuid5(_SPARE_DRAW_NAMESPACE, str(spare_id))
-
-
 def _reserve_spare_launch(
     event: CTFEvent, event_admission: EventActionAdmission, spare: CTFSpareRange
 ) -> CTFRangeLaunch | None:
     """Record a cancellable generation while the event and spare are locked."""
-    from ctf.models import CTFRangeLaunch
-
     if spare.status != SpareRangeStatus.PROVISIONING.value or spare.consumed_by_id is not None:
         return None
     intent = CTFRangeLaunch.all_objects.filter(pk=spare.request_id).first() if spare.request_id else None
@@ -82,11 +80,6 @@ def _reserve_spare_launch(
 
 def _provision_one_spare(event: CTFEvent, credential: CredentialContext, spare: CTFSpareRange) -> CTFSpareRange:
     """Resume the spare's one reserved generation, retaining failures for retry."""
-    from django.db import transaction
-
-    from ctf.services.authorization import admit_event_actions, assert_event_action
-    from ctf.services.range.launch_intents import execute_launch
-
     event_admission = admit_event_actions(credential, event, _EVENT_MANAGE_RANGES)
     with transaction.atomic():
         locked_event = CTFEvent.objects.select_for_update().get(pk=event.pk)
@@ -125,25 +118,18 @@ def provision_event_spares(event_id: UUID, target_count: int, *, operator: objec
     Raises:
         CTFNotFoundError: If the event does not exist.
     """
-    from ctf.services.range.capacity import assess_declared_capacity, declare_event_capacity
-
     event = _get_event(event_id)
     if operator is None:
         raise ValueError("Spare provisioning authority unavailable")
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.authorization import admit_event_actions, assert_event_action
 
     credential = event_actor_credential(operator)
     event_admission = admit_event_actions(credential, event, _EVENT_MANAGE_RANGES)
     credential = event_actor_credential(event_admission)
-    from django.db import transaction
 
     with transaction.atomic():
         event = CTFEvent.objects.select_for_update().get(pk=event.pk)
         assert_event_action(event_admission, event, _EVENT_MANAGE_RANGES)
         if event.status == "cancelled":
-            from ctf.exceptions import CTFStateError
-
             raise CTFStateError("Cancelled events cannot provision spares")
         event.spare_range_count = target_count
         event.save(update_fields=["spare_range_count", "updated_at"])
@@ -155,7 +141,7 @@ def provision_event_spares(event_id: UUID, target_count: int, *, operator: objec
     # PLAT-201: growing the spare pool raises peak concurrent ranges, so a
     # top-up is a capacity-relevant change and gets the same admission check as
     # a participant wave.
-    capacity = assess_declared_capacity(event_id, source="spare_pool")
+    capacity = range_capacity.assess_declared_capacity(event_id, source="spare_pool")
     if capacity is not None and capacity["blocking"]:
         logger.warning(
             "provision_event_spares: capacity refused top-up for event=%s codes=%s",
@@ -172,11 +158,6 @@ def provision_event_spares(event_id: UUID, target_count: int, *, operator: objec
             "capacity_reason_codes": capacity["reason_codes"],
             "refused": True,
         }
-
-    from django.db import transaction
-    from django.db.models import Q
-
-    from ctf.models import CTFRangeLaunch
 
     with transaction.atomic():
         locked_event = CTFEvent.objects.select_for_update().get(pk=event.pk)
@@ -266,13 +247,7 @@ def cleanup_event_spares(event_id: UUID, *, actor: object) -> dict[str, Any]:
     Raises:
         CTFNotFoundError: If the event does not exist.
     """
-    from ctf.bridges import cms_destroy_range, cms_find_range_instance_id
-
     event = _get_event(event_id)
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.authorization import assert_event_action
-    from ctf.services.range.launch_cleanup import cleanup_cancelled_launches
-    from ctf.services.range.launch_intents import cancel_event_launches
 
     credential = event_actor_credential(actor)
     assert_event_action(credential, event, _EVENT_MANAGE_RANGES)
@@ -327,9 +302,6 @@ def cleanup_event_spares(event_id: UUID, *, actor: object) -> dict[str, Any]:
 
 def _replay_spare_launch(intent: CTFRangeLaunch, admission: EventActionAdmission) -> CTFRangeLaunch | None:
     """A cancelled spare cannot replay; an admitted live generation keeps its original credential."""
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.range.launch_intents import assert_launch_replay
-
     if intent.deleted_at is not None:
         return None
     assert_launch_replay(intent, event_actor_credential(admission), intent.parameters)
@@ -340,14 +312,10 @@ def _reserve_new_spare_launch(
     event: CTFEvent, event_admission: EventActionAdmission, spare: CTFSpareRange
 ) -> CTFRangeLaunch | None:
     """Commit one exact spare draw and generation while the caller holds event and spare locks."""
-    from ctf.services.range.capacity import admit_range
-    from ctf.services.range.launch_intents import launch_parameters, reserve_launch
-    from management.services import resolve_principal_uuid
-
     owner = resolve_principal_uuid(event.owner_principal_uuid)
-    draw_key = _spare_draw_key(spare.pk)
+    draw_key = spare_draw_key(spare.pk)
     parameters = launch_parameters(event, owner)
-    admission = admit_range(event.pk, draw_key)
+    admission = range_capacity.admit_range(event.pk, draw_key)
     if admission is not None and admission["blocking"]:
         spare.status = SpareRangeStatus.FAILED.value
         spare.save(update_fields=["status", "updated_at"])

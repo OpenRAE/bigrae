@@ -4,27 +4,28 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from django.db import transaction
 from django.utils import timezone
 
-from ctf.exceptions import CTFPermissionError, CTFValidationError
+from ctf.exceptions import CTFError, CTFNotFoundError, CTFPermissionError, CTFValidationError
 from ctf.models import CTFEvent, CTFEventAuthorityTransition, CTFEventStaff
+from ctf.services.actors import current_event_actor_credential, event_actor_credential, fence_event_actor
+from ctf.services.authorization import assert_event_action
+from management.services import PrincipalConflictError, resolve_principal_uuid
+from shared.credentials import CredentialContext, CredentialUnavailable
+from workspaces.services import confirmed_authorization_effects
 
-from ._staff_policy import _EVENT_MANAGE_STAFF, _resolve_owned_event_for_staff
-from .authority_plan import AuthorityPlan
+from ._staff_policy import _EVENT_MANAGE_STAFF
+from .authority_plan import AuthorityPlan, retained_plan
 
 if TYPE_CHECKING:
     from uuid import UUID
 
     from ctf.services.actors import EventActor
-    from shared.credentials import CredentialContext
 
 
 def _admit_staff_actor(actor: EventActor) -> EventActor:
     """Revalidate native proofs before both initial commands and recovery."""
-    from ctf.exceptions import CTFError
-    from ctf.services.actors import current_event_actor_credential
-    from shared.credentials import CredentialContext, CredentialUnavailable
-
     try:
         current = current_event_actor_credential(actor)
         return current if isinstance(actor, CredentialContext) else actor
@@ -36,21 +37,10 @@ def _admit_staff_actor(actor: EventActor) -> EventActor:
 
 def _fence_staff_actor(actor: EventActor) -> None:
     """Fence the current proof without provider I/O while committing the projection."""
-    from ctf.services.actors import fence_event_actor
-
     try:
         fence_event_actor(actor)
     except ValueError:
         raise CTFPermissionError("Event authority recovery denied") from None
-
-
-def _is_original_transition_credential(transition_id: UUID, credential: CredentialContext) -> bool:
-    """Only the original live proof may use confirmation without a replay grant."""
-    return CTFEventAuthorityTransition.objects.filter(
-        pk=transition_id,
-        actor_principal_uuid=credential.principal.uuid,
-        actor_credential_uuid=credential.credential_uuid,
-    ).exists()
 
 
 def _pending_transition(
@@ -62,8 +52,6 @@ def _pending_transition(
     requested_role: str = "",
 ) -> CTFEventAuthorityTransition | None:
     """Return an exact resumable intent or reject a conflicting pending change."""
-    from ctf.services.actors import event_actor_credential
-
     credential = event_actor_credential(actor)
     pending = CTFEventAuthorityTransition.objects.filter(
         event_id=event_id,
@@ -90,10 +78,6 @@ def _pending_transition(
 
 def pending_event_authority(event_id: UUID, actor: EventActor) -> dict[str, object] | None:
     """Expose only an authorized command receipt; status reads publish no effects."""
-    from workspaces.services import confirmed_authorization_effects
-
-    from .authority_plan import retained_plan
-
     actor = _admit_staff_actor(actor)
     _resolve_owned_event_for_staff(event_id, actor, _EVENT_MANAGE_STAFF)
     transition = CTFEventAuthorityTransition.objects.filter(event_id=event_id, state="pending").first()
@@ -124,8 +108,6 @@ def _create_transition(
     prepared_plan: AuthorityPlan,
 ) -> CTFEventAuthorityTransition:
     """Persist one provider-bound intent while the caller holds the event lock."""
-    from ctf.services.actors import event_actor_credential
-
     credential = event_actor_credential(actor)
     previous_owner_principal_uuid = event.owner_principal_uuid if kind == "transfer" else None
     _fence_staff_actor(actor)
@@ -141,8 +123,6 @@ def _create_transition(
     ) != (event.pk, kind, target_principal_uuid, previous_role, requested_role, previous_owner_principal_uuid):
         raise CTFValidationError("Event authority intent changed", code="CTF_STAFF_CONFLICT")
     if kind in {CTFEventAuthorityTransition.Kind.TRANSFER, CTFEventAuthorityTransition.Kind.ASSIGN}:
-        from management.services import PrincipalConflictError, resolve_principal_uuid
-
         try:
             resolve_principal_uuid(target_principal_uuid)
         except PrincipalConflictError:
@@ -180,8 +160,6 @@ def _retain_assignment(
     prepared_plan: AuthorityPlan,
 ) -> CTFEventStaff | CTFEventAuthorityTransition:
     """Fence ownership and role before retaining one accepted assignment plan."""
-    from django.db import transaction
-
     with transaction.atomic():
         _fence_staff_actor(actor)
         locked_event = CTFEvent.objects.select_for_update().get(pk=event.pk, deleted_at__isnull=True)
@@ -206,3 +184,22 @@ def _retain_assignment(
             prepared_plan=prepared_plan,
         )
     return transition_row
+
+
+def _resolve_owned_event_for_staff(event_id: UUID, actor: EventActor, action: str) -> CTFEvent:
+    """Resolve the live event and require the exact native policy action.
+
+    Ownership and staff rows describe the event; current policy and the actor's
+    credential ceiling authorize this command. Full effect delegation is checked
+    separately before retaining a new transition and while settling its effects.
+    """
+    try:
+        event = CTFEvent.objects.get(pk=event_id, deleted_at__isnull=True)
+    except CTFEvent.DoesNotExist:
+        raise CTFNotFoundError(f"Event {event_id} not found", details={"event_id": str(event_id)}) from None
+
+    try:
+        assert_event_action(actor, event, action)
+    except CTFPermissionError as exc:
+        raise CTFPermissionError("Event staff authority denied") from exc
+    return event

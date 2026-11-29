@@ -17,7 +17,8 @@ from ctf.api.serializers.communication import (
 )
 from ctf.enums import ParticipantStatus
 from ctf.models import CTFParticipant, RecipientSnapshot
-from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
 from tests.ctf._account_scope import individual_account_uuid
 
 pytestmark = pytest.mark.django_db

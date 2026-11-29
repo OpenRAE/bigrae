@@ -98,7 +98,8 @@ class TestEventSetting:
             ctf_event_active.full_clean()
 
     def test_kind_requires_the_deployment_capability_and_the_event_choice(self, ctf_event_active, settings):
-        from ctf.services.notification.live import effective_live_kinds, live_kind_enabled
+        from ctf.services.notification.live import effective_live_kinds
+        from ctf.services.notification.realtime import live_kind_enabled
 
         settings.WEBSOCKET_NOTIFICATIONS_ENABLED = False
         assert not live_kind_enabled(ctf_event_active, LiveNotificationKind.FIRST_BLOOD)
@@ -116,7 +117,7 @@ class TestZeroWork:
         self, live_bus, ctf_event_active, make_participant, make_challenge, monkeypatch
     ):
         from ctf.services import submit_flag
-        from ctf.services.challenge import release_challenge
+        from ctf.services.challenge._challenge_release import release_challenge
 
         ctf_event_active.live_notifications = []
         ctf_event_active.save(update_fields=["live_notifications", "updated_at"])
@@ -208,7 +209,8 @@ class TestChallengeRelease:
     def test_release_paths_declare_one_notice_while_the_event_runs(
         self, live_bus, ctf_event_active, make_participant, make_challenge
     ):
-        from ctf.services.challenge import release_challenge, update_challenge
+        from ctf.services.challenge._challenge_release import release_challenge
+        from ctf.services.challenge._challenge_write import update_challenge
 
         make_participant(ctf_event_active, "watcher")
         scheduled = make_challenge(ctf_event_active, name="Scheduled", visibility="hidden")
@@ -232,7 +234,7 @@ class TestChallengeRelease:
         self, live_bus, ctf_event_active, make_participant, make_challenge
     ):
         """A visible challenge with a release time sends the notice when that time passes (#2973)."""
-        from ctf.services.challenge import release_challenge
+        from ctf.services.challenge._challenge_release import release_challenge
 
         make_participant(ctf_event_active, "watcher")
         gated = make_challenge(ctf_event_active, name="Gated", visibility="visible")
@@ -247,7 +249,7 @@ class TestChallengeRelease:
         assert CommunicationCampaign.objects.filter(title="New challenge available").count() == 1
 
     def test_release_before_the_event_runs_declares_nothing(self, live_bus, ctf_event, make_challenge):
-        from ctf.services.challenge import release_challenge
+        from ctf.services.challenge._challenge_release import release_challenge
 
         hidden = make_challenge(ctf_event, visibility="hidden")
         release_challenge(hidden.pk)

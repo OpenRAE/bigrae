@@ -14,6 +14,7 @@ from shared.audit import (
     get_client_ip,
     get_request_id,
 )
+from shared.credential_delivery import audit_openvpn_profile_download
 
 from ._audit_attribution import EventMutationOutcome, _actor_fields, _entity_id_from_uuid
 
@@ -367,8 +368,6 @@ def audit_vpn_profile_download(
     principal: PrincipalRef | None = None,
 ) -> None:
     """Record profile delivery without credential, topology, or provider data."""
-    from shared.credential_delivery import audit_openvpn_profile_download
-
     audit_openvpn_profile_download(
         actor_id=actor_id,
         participant_id=participant_id,

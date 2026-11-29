@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
-from ctf.enums import EventStatus, PublicRegistrationDisposition
+from ctf.enums import EventCapability, EventStatus, PublicRegistrationDisposition
 from ctf.models import CTFEvent, CTFPublicRegistrationRequest
 from ctf.services.audit import audit_public_registration_disposition
+from ctf.services.authorization import assert_event_capability
+from ctf.services.participant.lifecycle import add_participant
 from shared.time_zones import is_valid_time_zone
 
 MAX_PUBLIC_DESCRIPTION_CHARS = 5_000
@@ -158,9 +161,6 @@ def list_pending_public_registration_requests(
     actor_id: object,
 ) -> QuerySet[CTFPublicRegistrationRequest]:
     """Return the event's pending queue after service-boundary authorization."""
-    from ctf.enums import EventCapability
-    from ctf.services.authorization import assert_event_capability
-
     try:
         event = CTFEvent.objects.get(pk=event_id)
     except CTFEvent.DoesNotExist:
@@ -173,9 +173,6 @@ def list_pending_public_registration_requests(
 
 def _locked_pending_request(request_id: UUID, *, actor_id: object) -> CTFPublicRegistrationRequest:
     """Lock and authorize one still-pending request."""
-    from ctf.enums import EventCapability
-    from ctf.services.authorization import assert_event_capability
-
     try:
         request_row = (
             CTFPublicRegistrationRequest.objects.select_for_update().select_related("event").get(pk=request_id)
@@ -190,8 +187,6 @@ def _locked_pending_request(request_id: UUID, *, actor_id: object) -> CTFPublicR
 
 def approve_public_registration_request(request_id: UUID, *, actor_id: object) -> PublicRegistrationDispositionResult:
     """Admit one request through the canonical participant service."""
-    from ctf.services.participant.lifecycle import add_participant
-
     with transaction.atomic():
         request_row = _locked_pending_request(request_id, actor_id=actor_id)
         # The stored ``name`` is the participant's self-chosen handle (#2455):
@@ -248,11 +243,6 @@ def purge_expired_public_registration_requests(
     batch_size: int = 500,
 ) -> int:
     """Hard-delete one bounded batch of intake PII after event retention expires."""
-    from datetime import timedelta
-
-    from django.conf import settings
-    from django.db.models import Q
-
     retention_hours = max(
         0,
         int(getattr(settings, "CTF_PARTICIPANT_ACCOUNT_RETENTION_HOURS", 24)),

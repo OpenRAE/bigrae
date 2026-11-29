@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ctf.services.challenge import _verify_regex_flag, _verify_static_flag
+from ctf.services.challenge._flag_verify import _verify_regex_flag, _verify_static_flag
 
 
 def _flag(**kw):

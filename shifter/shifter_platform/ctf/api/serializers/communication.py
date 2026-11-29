@@ -33,6 +33,7 @@ from ctf.enums_communication import AcknowledgementPolicy, AudienceKind, Communi
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import CommunicationCampaign, MessageRevision, RecipientSnapshot
 from ctf.services.communication.inbox import has_open_obligation
+from ctf.services.communication.reporting import trigger_projection
 from shared.api.closed_serializer import ClosedSerializer
 from shared.api.strict_json import ClosedJSONParser
 
@@ -128,8 +129,6 @@ class CommunicationCampaignSummarySerializer(serializers.Serializer):
     @extend_schema_field(CommunicationTriggerProjectionSerializer)
     def get_trigger(self, campaign: CommunicationCampaign) -> dict[str, Any]:
         """Return the closed trigger kind and its UTC instant."""
-        from ctf.services.communication.reporting import trigger_projection
-
         return CommunicationTriggerProjectionSerializer(trigger_projection(campaign)).data
 
 

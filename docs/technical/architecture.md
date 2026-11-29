@@ -508,6 +508,10 @@ for example `engine.services._range` and `engine.services._vpn`.
 Each package initializer re-exports only the names that the facade uses.
 The leading underscore keeps these packages inside the private-module rule.
 
+Inside `ctf`, every import is at module level, and no CTF module can import itself again (ADR-001-R6).
+The `ctf.services.<package>` sub-packages re-export nothing; a module imports the module that defines a name.
+An Import Linter contract counts the parent-package `__init__` modules that Python runs before a submodule.
+
 The identity-cutover command composes the tenancy-owned hierarchy verifier
 directly through `workspaces.services.verify_identity_cutover_hierarchy`.
 The same sanctioned facade supplies the typed `IdentityCutoverStateView` for

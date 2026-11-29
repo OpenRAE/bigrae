@@ -16,9 +16,13 @@ from django.db import transaction
 
 from ctf.enums import EventCapability
 from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
+from ctf.extensions import flag_validator_supports_server_context, get_flag_validator
 from ctf.models import CTFChallenge, CTFEvent, CTFFlag
 from ctf.models.flag import normalize_static_flag
+from ctf.regex_policy import UnsafeRegexError, validate_pattern
+from ctf.services.audit import audit_live_flag_repair
 from ctf.services.authorization import assert_event_capability as _assert_event_capability
+from ctf.services.content_hydration_drift import mark_content_hydration_drift
 from shared.log_sanitize import safe_log_value
 
 from ._flag_verify import _validate_programmable_config, validate_http_flag_config
@@ -51,8 +55,6 @@ def _flag_value_for_static_or_regex(flag_type: str, flag_data: dict[str, Any]) -
         # uncompilable) so organizers get immediate feedback and the
         # request-worker verifier never stores a ReDoS-prone pattern
         # (issue #1183). The pattern is not echoed back to avoid leaking it.
-        from ctf.services.regex_policy import UnsafeRegexError, validate_pattern
-
         try:
             validate_pattern(plaintext_flag)
         except UnsafeRegexError as e:
@@ -71,8 +73,6 @@ def _flag_value_for_payload(
     validator_config: dict[str, Any] | None,
 ) -> str:
     """Validate flag payload fields and return the value to store in ``CTFFlag.value``."""
-    from ctf.extensions import flag_validator_supports_server_context, get_flag_validator
-
     custom_validator = get_flag_validator(flag_type)
     if flag_type not in VALID_FLAG_TYPES and custom_validator is None:
         raise CTFValidationError(
@@ -185,8 +185,6 @@ def add_flag(
     )
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge.event_id,
             actor_id=actor_id,
@@ -202,8 +200,6 @@ def add_flag(
             validator_config=validator_config,
         )
         if challenge.event.is_live_flag_repairable:
-            from ctf.services.audit import audit_live_flag_repair
-
             audit_live_flag_repair(
                 actor_id=actor_id,
                 challenge_id=challenge.pk,
@@ -262,8 +258,6 @@ def update_flag(
     )
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge.event_id,
             actor_id=actor_id,
@@ -286,8 +280,6 @@ def update_flag(
             ]
         )
         if challenge.event.is_live_flag_repairable:
-            from ctf.services.audit import audit_live_flag_repair
-
             audit_live_flag_repair(
                 actor_id=actor_id,
                 challenge_id=challenge.pk,
@@ -329,8 +321,6 @@ def remove_flag(flag_id: UUID, *, actor_id: object) -> None:
         )
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             flag_obj.challenge.event_id,
             actor_id=actor_id,
@@ -338,8 +328,6 @@ def remove_flag(flag_id: UUID, *, actor_id: object) -> None:
             allow_live_repair=flag_obj.challenge.event.is_live_flag_repairable,
         )
         if flag_obj.challenge.event.is_live_flag_repairable:
-            from ctf.services.audit import audit_live_flag_repair
-
             audit_live_flag_repair(
                 actor_id=actor_id,
                 challenge_id=flag_obj.challenge_id,

@@ -12,13 +12,14 @@ from ctf.services.credential_scope import event_credential_scope, retained_event
 from shared.authorization import (
     AuthorizationContractError,
     AuthorizationRequest,
+    CredentialCeiling,
     DecisionKind,
     TargetRef,
     configured_authorization_provider,
 )
 from shared.credentials import CredentialUnavailable
 from shared.identity_scope import ResourceScope
-from shared.principal_port import PrincipalResolutionError, resolve_principal
+from shared.principal_port import PrincipalResolutionError, resolve_principal, resolve_principal_uuid
 from workspaces.services import event_placement_scope
 
 logger = logging.getLogger(__name__)
@@ -102,9 +103,6 @@ def principals_holding_event_action(event_uuid: UUID, principal_uuids: Iterable[
     nothing (ADR-065-R4). An unresolvable or service principal is simply absent.
     Evaluator failure raises the unavailable error; it never narrows or widens.
     """
-    from shared.authorization import CredentialCeiling
-    from shared.principal_port import resolve_principal_uuid
-
     target = TargetRef("event", event_uuid)
     ceiling = CredentialCeiling(frozenset({action}), target)
     try:

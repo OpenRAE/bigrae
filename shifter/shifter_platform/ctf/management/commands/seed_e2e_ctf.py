@@ -34,9 +34,10 @@ import workspaces.services as ws
 from ctf.communication_contracts import CONTENT_PROFILE_V1, canonical_digest
 from ctf.enums import EventStatus
 from ctf.models import CommunicationCampaign, CTFAward, CTFChallenge, CTFEvent, CTFParticipant, MessageRevision
-from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
-from ctf.services.event import publish_event_relationships
-from ctf.services.scoring import recompute_participant_score
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
+from ctf.services.event.relationships import publish_event_relationships
+from ctf.services.scoring._maintenance import recompute_participant_score
 from management.services import set_active_ctf_event
 from shared.auth import CTF_PARTICIPANT_GROUP
 from shared.principal_port import principal_for_user

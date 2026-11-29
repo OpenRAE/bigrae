@@ -14,6 +14,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import ctf.services.hint as hint_service
+import ctf.services.submission as submission_service
 from ctf.api._base import CTF_PARTICIPANT_PERMISSIONS, _CtfApiError
 from ctf.api.organizer._base import (
     _CHALLENGE_ACTION_FAILED,
@@ -32,6 +34,11 @@ from ctf.api.serializers import (
     UseHintRequestSerializer,
     UseHintResultSerializer,
 )
+from ctf.exceptions import CTFNotFoundError, CTFRateLimitError, CTFStateError, CTFValidationError
+from ctf.services.hint import get_hints, get_unlocked_hints
+from ctf.services.scoring._read import calculate_score, get_participant_rank
+from ctf.views._parsing import _BodyUUIDError, _parse_body_uuid
+from shared.audit import get_client_ip
 
 if TYPE_CHECKING:
     from typing import NoReturn
@@ -49,15 +56,14 @@ class RateChallengeView(APIView):
     @extend_schema(request=RateChallengeRequestSerializer, responses=RateChallengeResultSerializer)
     def post(self, request: Request, challenge_id: UUID) -> Response:
         """Validate the rating and record it for the resolved participant."""
-        from ctf.exceptions import CTFNotFoundError, CTFValidationError
-        from ctf.services.submission import rate_challenge
-
         try:
             participant = _resolve_challenge_participant(request, challenge_id)
             serializer = RateChallengeRequestSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             try:
-                rating = rate_challenge(participant.id, challenge_id, serializer.validated_data["value"])
+                rating = submission_service.rate_challenge(
+                    participant.id, challenge_id, serializer.validated_data["value"]
+                )
             except CTFNotFoundError:
                 _raise_not_found(_CHALLENGE_OR_PARTICIPANT_NOT_FOUND)
             except CTFValidationError:
@@ -76,8 +82,6 @@ class SubmitFlagView(APIView):
     @extend_schema(request=SubmitFlagRequestSerializer, responses=SubmitFlagResultSerializer)
     def post(self, request: Request, challenge_id: UUID) -> Response:
         """Validate the flag body and submit it for the resolved participant."""
-        from shared.audit import get_client_ip
-
         try:
             participant = _resolve_challenge_participant(request, challenge_id)
             serializer = SubmitFlagRequestSerializer(data=request.data)
@@ -98,12 +102,8 @@ class SubmitFlagView(APIView):
         ip_address: str | None,
     ) -> Response:
         """Call the submission service and render the scored result or raise a mapped error."""
-        from ctf.exceptions import CTFNotFoundError, CTFRateLimitError, CTFStateError, CTFValidationError
-        from ctf.services.scoring import calculate_score, get_participant_rank
-        from ctf.services.submission import submit_flag
-
         try:
-            submission = submit_flag(participant.id, challenge_id, flag, ip_address=ip_address)
+            submission = submission_service.submit_flag(participant.id, challenge_id, flag, ip_address=ip_address)
         except CTFNotFoundError:
             _raise_not_found(_CHALLENGE_OR_PARTICIPANT_NOT_FOUND)
         except (CTFValidationError, CTFStateError):
@@ -169,8 +169,6 @@ class UseHintView(APIView):
     @staticmethod
     def _parse_explicit_hint_id(body: dict[str, object]) -> UUID:
         """Parse an explicit ``hint_id`` body field, returning the UUID or raising a 400."""
-        from ctf.views._parsing import _BodyUUIDError, _parse_body_uuid
-
         try:
             return _parse_body_uuid(body.get("hint_id"), "hint_id")
         except _BodyUUIDError:
@@ -179,8 +177,6 @@ class UseHintView(APIView):
     @staticmethod
     def _resolve_next_unlockable_hint(participant: CTFParticipant, challenge_id: UUID) -> UUID:
         """Return the first not-yet-unlocked hint's UUID, or raise 400 when none remain."""
-        from ctf.services.hint import get_hints, get_unlocked_hints
-
         unlocked_ids = {h.id for h in get_unlocked_hints(participant.id, challenge_id)}
         next_hint = next((h for h in get_hints(challenge_id) if h.id not in unlocked_ids), None)
         if not next_hint:
@@ -190,11 +186,8 @@ class UseHintView(APIView):
     @staticmethod
     def _unlock(participant: CTFParticipant, challenge_id: UUID, hint_id: UUID) -> Response:
         """Unlock the resolved hint, returning the result payload or raising a mapped error."""
-        from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
-        from ctf.services.hint import use_hint
-
         try:
-            result = use_hint(participant.id, hint_id, expected_challenge_id=challenge_id)
+            result = hint_service.use_hint(participant.id, hint_id, expected_challenge_id=challenge_id)
         except CTFNotFoundError:
             _raise_not_found(_CHALLENGE_OR_PARTICIPANT_NOT_FOUND)
         except (CTFValidationError, CTFStateError):

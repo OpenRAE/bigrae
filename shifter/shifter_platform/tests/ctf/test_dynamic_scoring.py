@@ -6,7 +6,7 @@ import pytest
 
 from ctf.enums import ChallengeCategory, ChallengeDifficulty, EventStatus, ScoringMode
 from ctf.models import CTFChallenge, CTFEvent
-from ctf.services.challenge import add_flag
+from ctf.services.challenge._flag_crud import add_flag
 from ctf.services.scoring._strategy import dynamic_challenge_value
 from ctf.services.submission import submit_flag
 
@@ -87,7 +87,7 @@ class TestDynamicScoringEndToEnd:
         return challenge
 
     def _participant(self, event, index, actor):
-        from ctf.services.participant import add_participant
+        from ctf.services.participant.lifecycle import add_participant
 
         participant = add_participant(
             event_id=event.pk,

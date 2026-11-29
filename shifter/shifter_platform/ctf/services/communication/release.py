@@ -37,13 +37,17 @@ from ctf.enums_communication import (
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import (
     CommunicationCampaign,
+    CommunicationCutover,
     CommunicationIntent,
     CTFEvent,
+    LegacyCommunication,
     MessageRevision,
 )
 from ctf.services.audit import audit_communication_release
+from ctf.services.communication.adapters.registry import registered_channels
 from ctf.services.communication.admission import (
     AdmissionActor,
+    admit_session_early_release,
     assert_occurrence_ready,
     assert_source_realizable,
     prepare_campaign_admission,
@@ -55,6 +59,7 @@ from ctf.services.communication.backpressure import AdmissionRequest, enforce_ad
 from ctf.services.communication.campaigns import is_event_cancellation_notice
 from ctf.services.communication.disposition import refresh_delivery_state
 from ctf.services.communication.materialize import materialize_recipients, resolve_audience
+from shared.operation_authority import credential_reference_fields
 
 logger = logging.getLogger(__name__)
 
@@ -128,9 +133,6 @@ def _assert_release_allowed(campaign: CommunicationCampaign, target_events: list
     target, not only the already-cancelled ones. The single-event cancellation
     notice is the one exception to the cancelled-event refusal (ADR-065-R6).
     """
-    from ctf.models import CommunicationCutover, LegacyCommunication
-    from ctf.services.communication.adapters import registered_channels
-
     if LegacyCommunication.objects.filter(campaign=campaign).exists():
         if not CommunicationCutover.objects.filter(pk=1, activated_at__isnull=False).exists():
             raise CTFCommunicationError("Cutover not active", code="CTF_COMMUNICATION_CUTOVER_BLOCKED")
@@ -254,8 +256,6 @@ def release_campaign(
             # savepoint only, so the OUTER transaction stays usable to query the
             # winning row (never a query inside a broken atomic block).
             with transaction.atomic():
-                from shared.operation_authority import credential_reference_fields
-
                 authority_fields = credential_reference_fields(actor.credential) if actor.credential is not None else {}
                 intent = CommunicationIntent.objects.create(
                     campaign=locked,
@@ -361,8 +361,6 @@ def release_due_declaration(
     ``RELEASE_OUTCOME_*`` constants.
     """
     if allow_early:
-        from ctf.services.communication.admission import admit_session_early_release
-
         actor = admit_session_early_release(actor)
     now = now or timezone.now()
     campaign = intent.campaign

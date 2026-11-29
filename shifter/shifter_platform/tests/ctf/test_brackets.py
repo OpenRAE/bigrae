@@ -340,7 +340,7 @@ class TestBracketScoring:
 
     def test_get_scoreboard_with_bracket_filter(self, mock_participant_objects):
         """get_scoreboard filters by bracket_id when provided."""
-        from ctf.services.scoring import get_scoreboard
+        from ctf.services.scoring._read import get_scoreboard
 
         bracket_mock = MagicMock()
         bracket_mock.name = "Beginner"
@@ -371,7 +371,7 @@ class TestBracketScoring:
 
     def test_get_scoreboard_without_bracket_no_filter(self, mock_participant_objects):
         """get_scoreboard without bracket_id does not filter by bracket."""
-        from ctf.services.scoring import get_scoreboard
+        from ctf.services.scoring._read import get_scoreboard
 
         p1 = _make_participant("Alice", 200, 2, _NOW)
 
@@ -392,7 +392,7 @@ class TestBracketScoring:
 
     def test_scoreboard_includes_bracket_name(self, mock_participant_objects):
         """Scoreboard entries include bracket_name field."""
-        from ctf.services.scoring import get_scoreboard
+        from ctf.services.scoring._read import get_scoreboard
 
         bracket_mock = MagicMock()
         bracket_mock.name = "Advanced"
@@ -411,7 +411,7 @@ class TestBracketScoring:
 
     def test_scoreboard_bracket_name_none_when_no_bracket(self, mock_participant_objects):
         """bracket_name is None when participant has no bracket."""
-        from ctf.services.scoring import get_scoreboard
+        from ctf.services.scoring._read import get_scoreboard
 
         p1 = _make_participant("Alice", 500, 5, _NOW, bracket=None)
 

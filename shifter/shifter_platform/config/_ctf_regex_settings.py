@@ -5,7 +5,7 @@ to keep that module under the 500-line cap and to single-source the tunables the
 CTF regex-flag safety policy reads.
 
 Organizer-authored regex flags are evaluated on request workers against
-participant-submitted values (``ctf.services.regex_policy``). Standard-library
+participant-submitted values (``ctf.regex_policy``). Standard-library
 ``re`` has no execution bound, so a crafted pattern/input pair can pin a worker
 (ReDoS, CWE-1333). These knobs bound that cost:
 

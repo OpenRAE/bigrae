@@ -17,14 +17,14 @@ from ctf.content_bundle import parse_ctf_content_bundle
 from ctf.enums import EventStatus
 from ctf.exceptions import CTFError
 from ctf.models import CTFChallenge, CTFContentHydrationReceipt, CTFEvent
-from ctf.services.challenge import update_challenge
+from ctf.services.challenge._challenge_write import update_challenge
 from ctf.services.content_hydration import (
     ContentHydrationResult,
     assert_event_content_hydration_ready,
     hydrate_event_ctf_content,
 )
 from ctf.services.content_resolution import HydrationSourceEvidence, ResolvedCtfContent
-from ctf.services.event import open_registration, start_event
+from ctf.services.event._lifecycle import open_registration, start_event
 from shared.schemas.ctf_content_reference import load_ctf_content_references_json
 
 pytestmark = [
