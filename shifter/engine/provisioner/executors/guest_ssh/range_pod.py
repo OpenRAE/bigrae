@@ -103,7 +103,8 @@ class RangePodSSHExecutor(GuestSSHExecutor):
             known_hosts_host=known_hosts_host,
         )
 
-    def _provision_key(self, private_key: str) -> str:
+    @staticmethod
+    def _provision_key(private_key: str) -> str:
         """The key lives on the runner pod; return a unique in-pod path.
 
         Planting is deferred to first use (the runner pod may not exist yet).

@@ -112,7 +112,8 @@ class GuestSSHExecutor:
         if host_public_key and known_hosts_host:
             self._known_hosts_path = self._provision_known_hosts(known_hosts_host, host_public_key)
 
-    def _provision_key(self, private_key: str) -> str:
+    @staticmethod
+    def _provision_key(private_key: str) -> str:
         """Write the private key to a local temp file and return its path.
 
         Subclasses that run ssh on a remote transport (e.g. inside a range
@@ -328,7 +329,10 @@ class GuestSSHExecutor:
         logger.info("Copying %s script output over SSH from %s as %s", document_name, instance_id, self._username)
         return invoke_ssh_to_file(ssh_args, output_path, max_bytes, timeout_seconds)
 
-    def _invoke_ssh(self, ssh_args: list[str], command_input: bytes, timeout_seconds: int) -> tuple[int, bytes, bytes]:
+    # Not static: RangePodSSHExecutor overrides this transport seam with instance state.
+    def _invoke_ssh(  # NOSONAR(S2325)
+        self, ssh_args: list[str], command_input: bytes, timeout_seconds: int
+    ) -> tuple[int, bytes, bytes]:
         """Run the ssh client locally and return (returncode, stdout, stderr).
 
         This is the single transport seam: subclasses override it to run the
