@@ -23,12 +23,14 @@ _MAX_RENDERED_MODULES = 40
 
 
 def _ancestors(module: str) -> Iterable[str]:
+    """Yield every ancestor package of ``module``, outermost first."""
     parts = module.split(".")
     for end in range(1, len(parts)):
         yield ".".join(parts[:end])
 
 
 def _inside(module: str, package: str) -> bool:
+    """Return whether ``module`` is ``package`` or one of its descendants."""
     return module == package or module.startswith(package + ".")
 
 
@@ -106,7 +108,8 @@ class AcyclicRuntimeImportsContract(Contract):
 
     def check(self, graph: grimp.ImportGraph, verbose: bool) -> ContractCheck:
         """Return a broken check that lists each runtime cycle with a container module."""
-        del graph, verbose  # rebuilt without type-only imports
+        # The graph is rebuilt without type-only imports.
+        del graph, verbose
         roots = self.session_options["root_packages"]
         runtime_graph = grimp.build_graph(*roots, exclude_type_checking_imports=True, cache_dir=None)
         containers = list(self.containers)  # type: ignore[call-overload]

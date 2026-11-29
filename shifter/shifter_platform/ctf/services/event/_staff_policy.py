@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.contrib.auth.models import User
@@ -11,10 +10,6 @@ import ctf.bridges as ctf_bridges
 from ctf.enums import EventCapability, EventStaffRole
 from ctf.models import CTFEvent, CTFEventStaff
 from management.services import active_human_user_ids, active_human_user_ids_by_principal
-
-if TYPE_CHECKING:
-    pass
-
 
 _EVENT_MANAGE_STAFF = "event.manage_staff"
 
