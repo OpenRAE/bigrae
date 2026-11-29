@@ -15756,10 +15756,29 @@
     "/api/v1/ctf/me/team/regenerate-code/": {
       "post": {
         "operationId": "ctf_me_team_regenerate_code_create",
-        "description": "Invalidate the old invite code and return the new one.",
+        "description": "Invalidate the old invite code and return the new one.\n\nAn empty body keeps the current settings. ``single_use`` and\n``expires_in_seconds`` are optional; an omitted field keeps its value.",
         "tags": [
           "ctf"
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamRegenerateCodeRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamRegenerateCodeRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamRegenerateCodeRequest"
+              }
+            }
+          }
+        },
         "security": [
           {
             "ApiTokenAuth": []
@@ -24135,6 +24154,24 @@
           "id"
         ]
       },
+      "ChallengeFirstBlood": {
+        "type": "object",
+        "description": "The first solver shown in challenge statistics (display name only).",
+        "properties": {
+          "participant_name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "time": {
+            "type": "string",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "participant_name",
+          "time"
+        ]
+      },
       "ChallengeHint": {
         "type": "object",
         "description": "Organizer-facing hint projection (full text is exposed).",
@@ -24296,6 +24333,45 @@
           "count",
           "own_rating",
           "public"
+        ]
+      },
+      "ChallengeStatistics": {
+        "type": "object",
+        "description": "Per-challenge statistics shared by the participant and organizer detail (CTF-407).\n\nOrganizers always receive this. Participants receive it only when the event\nenables it; otherwise the challenge detail carries ``statistics: null``.",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "readOnly": true
+          },
+          "total_attempts": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "solve_count": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "solve_rate": {
+            "type": "number",
+            "format": "double",
+            "readOnly": true
+          },
+          "first_blood": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChallengeFirstBlood"
+              }
+            ],
+            "readOnly": true,
+            "nullable": true
+          }
+        },
+        "required": [
+          "challenge_id",
+          "first_blood",
+          "solve_count",
+          "solve_rate",
+          "total_attempts"
         ]
       },
       "ChallengeSummary": {
@@ -26492,6 +26568,10 @@
           },
           "vpn_profile_available": {
             "type": "boolean"
+          },
+          "scenario_name": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -26501,6 +26581,7 @@
           "raes_participant_runtime",
           "raes_projection",
           "range",
+          "scenario_name",
           "vpn_profile_available"
         ]
       },
@@ -26904,6 +26985,10 @@
             "type": "string",
             "readOnly": true
           },
+          "participant_challenge_stats_visible": {
+            "type": "boolean",
+            "readOnly": true
+          },
           "scoring_mode": {
             "type": "string",
             "readOnly": true
@@ -27013,6 +27098,7 @@
           "name",
           "organization",
           "owner",
+          "participant_challenge_stats_visible",
           "participant_shared_password_set",
           "public_registration_enabled",
           "public_registration_url",
@@ -27426,6 +27512,9 @@
           },
           "rating_visibility": {
             "type": "string"
+          },
+          "participant_challenge_stats_visible": {
+            "type": "boolean"
           },
           "scoring_mode": {
             "type": "string"
@@ -28934,6 +29023,15 @@
             ],
             "readOnly": true,
             "nullable": true
+          },
+          "statistics": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChallengeStatistics"
+              }
+            ],
+            "readOnly": true,
+            "nullable": true
           }
         },
         "required": [
@@ -28954,6 +29052,7 @@
           "rating",
           "release_time",
           "solution",
+          "statistics",
           "tags",
           "target_instance_name",
           "target_port",
@@ -29070,6 +29169,14 @@
               "$ref": "#/components/schemas/_NamedRef"
             },
             "readOnly": true
+          },
+          "progression": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScoreProgression"
+              }
+            ],
+            "readOnly": true
           }
         },
         "required": [
@@ -29077,6 +29184,7 @@
           "brackets",
           "event_id",
           "frozen",
+          "progression",
           "rankings",
           "team_mode"
         ]
@@ -29451,7 +29559,7 @@
       },
       "ParticipantChallengeDetail": {
         "type": "object",
-        "description": "Participant-safe challenge detail for the solve view.\n\nNever declares flag, flag-format, or validator-config fields. ``solution`` is\nnon-null only after the event has ended/archived.",
+        "description": "Participant-safe challenge detail for the solve view.\n\nNever declares flag or validator-config fields. ``flag_format`` is the\norganizer's format hint; validation does not enforce it. ``solution`` is\nnon-null only after the event has ended/archived.",
         "properties": {
           "id": {
             "type": "string",
@@ -29491,6 +29599,11 @@
             "type": "string",
             "readOnly": true
           },
+          "flag_format": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Flag-format guidance; blank when the challenge has none."
+          },
           "max_attempts": {
             "type": "integer",
             "readOnly": true
@@ -29507,6 +29620,11 @@
             "type": "boolean",
             "readOnly": true,
             "description": "True when any member of the participant's team has solved it (team mode)."
+          },
+          "team_solved_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the team member who solved it first (team mode); null when unsolved by the team."
           },
           "attempt_count": {
             "type": "integer",
@@ -29599,6 +29717,15 @@
             ],
             "readOnly": true,
             "nullable": true
+          },
+          "statistics": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChallengeStatistics"
+              }
+            ],
+            "readOnly": true,
+            "nullable": true
           }
         },
         "required": [
@@ -29610,6 +29737,7 @@
           "description",
           "difficulty",
           "files",
+          "flag_format",
           "hints",
           "id",
           "locked",
@@ -29624,6 +29752,7 @@
           "show_solution",
           "solution",
           "solved",
+          "statistics",
           "tags",
           "team_solved",
           "timeout_retry_after",
@@ -29702,6 +29831,11 @@
             "type": "boolean",
             "readOnly": true,
             "description": "True when any member of the participant's team has solved it (team mode)."
+          },
+          "team_solved_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the team member who solved it first (team mode); null when unsolved by the team."
           },
           "tags": {
             "type": "array",
@@ -30530,6 +30664,15 @@
           "invite_code": {
             "type": "string",
             "readOnly": true,
+            "nullable": true
+          },
+          "invite_code_single_use": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "invite_code_expires_at": {
+            "type": "string",
+            "format": "date-time",
             "nullable": true
           }
         },
@@ -31574,6 +31717,15 @@
               "$ref": "#/components/schemas/_NamedRef"
             },
             "readOnly": true
+          },
+          "progression": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScoreProgression"
+              }
+            ],
+            "readOnly": true,
+            "nullable": true
           }
         },
         "required": [
@@ -31581,6 +31733,7 @@
           "brackets",
           "event_id",
           "frozen",
+          "progression",
           "rankings",
           "scoreboard_hidden",
           "team_mode"
@@ -32672,11 +32825,17 @@
               "$ref": "#/components/schemas/RangeTargetInstance"
             },
             "readOnly": true
+          },
+          "scenario_name": {
+            "type": "string",
+            "readOnly": true,
+            "nullable": true
           }
         },
         "required": [
           "participant_id",
           "range_instance_id",
+          "scenario_name",
           "status",
           "target_instances",
           "vpn_profile_available"
@@ -33691,6 +33850,34 @@
           "target_uuid"
         ]
       },
+      "ScoreProgression": {
+        "type": "object",
+        "description": "Score-over-time series for the leading rows of the selected board (ADR-028-R3).",
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_ScoreSeries"
+            },
+            "readOnly": true
+          }
+        },
+        "required": [
+          "ends_at",
+          "series",
+          "starts_at"
+        ]
+      },
       "ScoreTimelineResponse": {
         "type": "object",
         "description": "Per-participant chronological score progression for a step chart.",
@@ -34058,6 +34245,21 @@
         "required": [
           "participant_id"
         ]
+      },
+      "TeamRegenerateCodeRequest": {
+        "type": "object",
+        "description": "Optional settings for a regenerated invite code (CTF-504).\n\nBoth fields are optional. An omitted field keeps its current value. A\n``null`` ``expires_in_seconds`` removes expiry; a positive value sets a\nlifetime that each regeneration restarts.",
+        "properties": {
+          "single_use": {
+            "type": "boolean"
+          },
+          "expires_in_seconds": {
+            "type": "integer",
+            "maximum": 2147483647,
+            "minimum": 1,
+            "nullable": true
+          }
+        }
       },
       "TenantPackInstalled": {
         "type": "object",
@@ -34754,6 +34956,56 @@
         "required": [
           "id",
           "name"
+        ]
+      },
+      "_ScorePoint": {
+        "type": "object",
+        "description": "One step of a score progression: a time and the cumulative score.",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "score": {
+            "type": "integer",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "at",
+          "score"
+        ]
+      },
+      "_ScoreSeries": {
+        "type": "object",
+        "description": "One leading competitor's score progression (#3004).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "readOnly": true
+          },
+          "name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "rank": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_ScorePoint"
+            },
+            "readOnly": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "points",
+          "rank"
         ]
       }
     },

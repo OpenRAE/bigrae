@@ -2965,7 +2965,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Invalidate the old invite code and return the new one. */
+        /**
+         * @description Invalidate the old invite code and return the new one.
+         *
+         *     An empty body keeps the current settings. ``single_use`` and
+         *     ``expires_in_seconds`` are optional; an omitted field keeps its value.
+         */
         post: operations["ctf_me_team_regenerate_code_create"];
         delete?: never;
         options?: never;
@@ -4963,6 +4968,11 @@ export interface components {
             readonly file_size_bytes: number;
             readonly file_size_display: string;
         };
+        /** @description The first solver shown in challenge statistics (display name only). */
+        ChallengeFirstBlood: {
+            readonly participant_name: string;
+            readonly time: string;
+        };
         /** @description Organizer-facing hint projection (full text is exposed). */
         ChallengeHint: {
             readonly id: string;
@@ -5005,6 +5015,20 @@ export interface components {
             readonly count: number;
             readonly own_rating: number | null;
             readonly public: boolean;
+        };
+        /**
+         * @description Per-challenge statistics shared by the participant and organizer detail (CTF-407).
+         *
+         *     Organizers always receive this. Participants receive it only when the event
+         *     enables it; otherwise the challenge detail carries ``statistics: null``.
+         */
+        ChallengeStatistics: {
+            readonly challenge_id: string;
+            readonly total_attempts: number;
+            readonly solve_count: number;
+            /** Format: double */
+            readonly solve_rate: number;
+            readonly first_blood: components["schemas"]["ChallengeFirstBlood"] | null;
         };
         /** @description List projection of one challenge for an event. */
         ChallengeSummary: {
@@ -5682,6 +5706,7 @@ export interface components {
             } | null;
             lifecycle: components["schemas"]["RangeLease"] | null;
             vpn_profile_available: boolean;
+            scenario_name: string | null;
         };
         /** @description Bounded active-event summary. */
         DashboardEvent: {
@@ -5838,6 +5863,7 @@ export interface components {
             readonly attempt_limit_mode: string;
             readonly attempt_limit_cooldown_seconds: number;
             readonly rating_visibility: string;
+            readonly participant_challenge_stats_visible: boolean;
             readonly scoring_mode: string;
             readonly scoreboard_visible: boolean;
             readonly scoreboard_visibility: string;
@@ -5980,6 +6006,7 @@ export interface components {
             attempt_limit_mode?: string;
             attempt_limit_cooldown_seconds?: number;
             rating_visibility?: string;
+            participant_challenge_stats_visible?: boolean;
             scoring_mode?: string;
             scoreboard_visibility?: string;
             /** Format: date-time */
@@ -6570,6 +6597,7 @@ export interface components {
             readonly topics: string[];
             readonly solution: string;
             readonly rating: components["schemas"]["OrganizerChallengeRating"] | null;
+            readonly statistics: components["schemas"]["ChallengeStatistics"] | null;
         };
         /** @description Aggregate participant rating shown to organizers (CTF-120). */
         OrganizerChallengeRating: {
@@ -6616,6 +6644,7 @@ export interface components {
                 [key: string]: unknown;
             }[] | null;
             readonly brackets: components["schemas"]["_NamedRef"][];
+            readonly progression: components["schemas"]["ScoreProgression"];
         };
         /**
          * @description * `kali` - kali
@@ -6781,7 +6810,8 @@ export interface components {
         /**
          * @description Participant-safe challenge detail for the solve view.
          *
-         *     Never declares flag, flag-format, or validator-config fields. ``solution`` is
+         *     Never declares flag or validator-config fields. ``flag_format`` is the
+         *     organizer's format hint; validation does not enforce it. ``solution`` is
          *     non-null only after the event has ended/archived.
          */
         ParticipantChallengeDetail: {
@@ -6793,11 +6823,15 @@ export interface components {
             readonly topics: string[];
             readonly points: number;
             readonly difficulty: string;
+            /** @description Flag-format guidance; blank when the challenge has none. */
+            readonly flag_format: string;
             readonly max_attempts: number;
             readonly attempt_limit_mode: string;
             readonly solved: boolean;
             /** @description True when any member of the participant's team has solved it (team mode). */
             readonly team_solved: boolean;
+            /** @description Display name of the team member who solved it first (team mode); null when unsolved by the team. */
+            team_solved_by?: string | null;
             readonly attempt_count: number;
             readonly attempts_remaining: number | null;
             readonly timeout_retry_after: number | null;
@@ -6816,6 +6850,7 @@ export interface components {
             readonly show_solution: boolean;
             readonly solution: string | null;
             readonly rating: components["schemas"]["ChallengeRating"] | null;
+            readonly statistics: components["schemas"]["ChallengeStatistics"] | null;
         };
         /** @description A participant-visible challenge attachment (metadata only). */
         ParticipantChallengeFile: {
@@ -6841,6 +6876,8 @@ export interface components {
             readonly solved: boolean;
             /** @description True when any member of the participant's team has solved it (team mode). */
             readonly team_solved: boolean;
+            /** @description Display name of the team member who solved it first (team mode); null when unsolved by the team. */
+            team_solved_by?: string | null;
             readonly tags: string[];
             readonly topics: string[];
         };
@@ -7051,6 +7088,9 @@ export interface components {
             readonly is_captain: boolean;
             readonly team_size_limit: number | null;
             readonly invite_code: string | null;
+            invite_code_single_use?: boolean | null;
+            /** Format: date-time */
+            invite_code_expires_at?: string | null;
         };
         /** @description A teammate's display identity (no score or account fields). */
         ParticipantTeamMember: {
@@ -7375,6 +7415,7 @@ export interface components {
                 [key: string]: unknown;
             }[] | null;
             readonly brackets: components["schemas"]["_NamedRef"][];
+            readonly progression: components["schemas"]["ScoreProgression"] | null;
         };
         /**
          * @description * `pending` - pending
@@ -7753,6 +7794,7 @@ export interface components {
             /** @default false */
             readonly vpn_profile_available: boolean;
             readonly target_instances: components["schemas"]["RangeTargetInstance"][];
+            readonly scenario_name: string | null;
         };
         /**
          * @description A participant-safe target box in a ready range (issue #1740).
@@ -8126,6 +8168,14 @@ export interface components {
             target_uuid: string;
             idempotency_key: string;
         };
+        /** @description Score-over-time series for the leading rows of the selected board (ADR-028-R3). */
+        ScoreProgression: {
+            /** Format: date-time */
+            readonly starts_at: string;
+            /** Format: date-time */
+            readonly ends_at: string;
+            readonly series: components["schemas"]["_ScoreSeries"][];
+        };
         /** @description Per-participant chronological score progression for a step chart. */
         ScoreTimelineResponse: {
             readonly participant_id: string;
@@ -8241,6 +8291,17 @@ export interface components {
         TeamMemberRequest: {
             /** Format: uuid */
             participant_id: string;
+        };
+        /**
+         * @description Optional settings for a regenerated invite code (CTF-504).
+         *
+         *     Both fields are optional. An omitted field keeps its current value. A
+         *     ``null`` ``expires_in_seconds`` removes expiry; a positive value sets a
+         *     lifetime that each regeneration restarts.
+         */
+        TeamRegenerateCodeRequest: {
+            single_use?: boolean;
+            expires_in_seconds?: number | null;
         };
         /** @description The immutable registered pack identity and conformance result. */
         TenantPackInstalled: {
@@ -8452,6 +8513,19 @@ export interface components {
         _ProfileEventRef: {
             readonly id: string;
             readonly name: string;
+        };
+        /** @description One step of a score progression: a time and the cumulative score. */
+        _ScorePoint: {
+            /** Format: date-time */
+            readonly at: string;
+            readonly score: number;
+        };
+        /** @description One leading competitor's score progression (#3004). */
+        _ScoreSeries: {
+            readonly id: string;
+            readonly name: string;
+            readonly rank: number;
+            readonly points: components["schemas"]["_ScorePoint"][];
         };
     };
     responses: never;
@@ -18223,7 +18297,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TeamRegenerateCodeRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["TeamRegenerateCodeRequest"];
+                "multipart/form-data": components["schemas"]["TeamRegenerateCodeRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {

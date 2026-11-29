@@ -211,9 +211,10 @@ target, endpoint, profile version, and secret reference. Profile bytes are resol
 and validated in memory only after CTF provenance, participant ownership, range
 status, request generation, and target membership checks pass.
 
-The participant range-status projection exposes only
+For VPN access, the participant range-status projection exposes only
 `vpn_profile_available`; it does not expose provider, endpoint, target, or secret
-metadata. Paused and non-ready ranges cannot deliver a profile. Destroy removes the
+metadata. The projection also exposes `scenario_name`, the catalog name of the
+range's scenario. Access to the range authorizes the name and grants no other access. Paused and non-ready ranges cannot deliver a profile. Destroy removes the
 provider material.
 
 Ownership transfer is rejected while a participant VPN binding exists. Clearing a database reference cannot revoke a downloaded credential. Recovery must destroy that generation and provision a new one for the replacement owner before readiness.
@@ -302,7 +303,10 @@ The URL query parameters `view`, `sort`, `layout`, `tag`, and `topic` hold the l
 The `layout` parameter shows each group as cards, a list, or a table; it does not change the rows or their order.
 Unknown `view`, `sort`, and `layout` values give the defaults; unknown labels are ignored.
 The list API keeps its release, visibility, and prerequisite rules.
-Team membership changes refresh the list, because they can change `team_solved`.
+
+In team mode, the list and detail responses give `team_solved_by`: the display name of the current team member with the earliest correct submission.
+The field is optional, and its value is `null` when the team has not solved the challenge.
+Team membership and profile changes refresh the list and each challenge page, because they can change `team_solved` and `team_solved_by`.
 
 The challenge page **Previous** and **Next** buttons use the same rows and query parameters.
 They open the adjacent challenge in the shown list order and keep the query parameters.
@@ -313,6 +317,17 @@ the
 [layout design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-challenge-list-layout-3012.md),
 and the
 [navigation design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-challenge-navigation-2999.md).
+
+### Challenge statistics visibility
+
+The event field `participant_challenge_stats_visible` controls whether participants see per-challenge statistics (CTF-407).
+The default is off, so existing behavior is unchanged.
+The organizer challenge detail always includes the statistics; the participant challenge detail includes them only when the event enables them, and returns `statistics: null` otherwise.
+Both detail responses share one `ChallengeStatisticsSerializer` and one scoring read, `get_challenge_statistics`.
+
+The scoring read excludes disqualified solvers from the solve count and the first-blood holder (CTF-609) and keeps the full event roster as the solve-rate denominator.
+The participant challenge page polls on the 15-second interval, so an open page reflects a setting change and new solves within the 30-second bound.
+See the [design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-challenge-statistics-522.md).
 
 ### Participant scoreboard controls
 
@@ -347,6 +362,19 @@ within 30 seconds (CTF-401). A frozen participant board withholds later solves
 by design. The ADR-072 `position_changed` hint is optional and only accelerates
 the refresh. See the
 [design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-scoreboard-refresh-576.md).
+
+### Scoreboard graphs
+
+The public and organizer scoreboard responses include `progression`.
+It holds a score-over-time series for the first `PROGRESSION_LIMIT` (8) rows of the returned board.
+`get_score_progression` in `ctf/services/scoring/_progression.py` builds it.
+It uses the board's freeze cutoff, bracket filter, ranking eligibility, and team challenge deduplication.
+
+Each point holds only a time and a cumulative score (ADR-028-R3).
+A hidden public board returns `null`.
+The SPA draws the series as an SVG step graph above each scoreboard table.
+See the
+[design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-leaderboard-graphs-3004.md).
 
 ## Scheduled Work
 

@@ -183,6 +183,7 @@ export type CtfHint = components["schemas"]["ParticipantHint"];
 export type CtfChallengeFile = components["schemas"]["ParticipantChallengeFile"];
 export type CtfTeam = components["schemas"]["ParticipantTeam"];
 export type CtfTeamMember = components["schemas"]["ParticipantTeamMember"];
+export type CtfTeamRegenerateCodeRequest = components["schemas"]["TeamRegenerateCodeRequest"];
 export type CtfSubmitFlagResult = components["schemas"]["SubmitFlagResult"];
 export type CtfUseHintResult = components["schemas"]["UseHintResult"];
 export type CtfRateChallengeResult = components["schemas"]["RateChallengeResult"];
@@ -190,6 +191,7 @@ export type CtfSubmissionList = components["schemas"]["SubmissionListResponse"];
 export type CtfRangeStatus = components["schemas"]["RangeStatusResponse"];
 export type CtfRangeAccess = components["schemas"]["RangeAccessResponse"];
 export type CtfScoreboard = components["schemas"]["PublicScoreboardResponse"];
+export type CtfScoreProgression = components["schemas"]["ScoreProgression"];
 export type CtfScoreboardKind = NonNullable<
   NonNullable<operations["ctf_events_scoreboard_retrieve"]["parameters"]["query"]>["kind"]
 >;

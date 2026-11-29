@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 
 import { useMutation } from "@tanstack/react-query";
-import { CheckCircle2, ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
 
 import {
   fetchCtfFileDownload,
@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { adjacentChallenges, readListView } from "./challenge-list";
 import { titleCase } from "./format";
 import { MarkdownContent } from "./MarkdownContent";
+import { SolvedBadge } from "./SolvedBadge";
 import { ctfChallengeDetailPath, ctfChallengesPath } from "./routes";
 
 function ChallengeMeta({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
@@ -37,12 +38,7 @@ function ChallengeMeta({ challenge }: Readonly<{ challenge: CtfChallengeDetail }
       {challenge.difficulty ? <span>{titleCase(challenge.difficulty)}</span> : null}
       <span>· {challenge.points} pts</span>
       {challenge.attempts_remaining === null ? null : <span>· {challenge.attempts_remaining} attempts left</span>}
-      {challenge.solved || challenge.team_solved ? (
-        <Badge variant="secondary" className="gap-1">
-          <CheckCircle2 className="size-3" aria-hidden="true" />
-          {challenge.solved ? "Solved" : "Solved by your team"}
-        </Badge>
-      ) : null}
+      <SolvedBadge challenge={challenge} />
     </div>
   );
 }
@@ -280,6 +276,31 @@ function RatingCard({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) 
   );
 }
 
+function StatisticsCard({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
+  const stats = challenge.statistics;
+  // The server returns null when the event does not publish statistics to
+  // participants, so the card renders only when sharing is on (CTF-407).
+  if (!stats) return null;
+  const solvePercent = Math.round(stats.solve_rate * 100);
+  return (
+    <Card className="mt-6">
+      <CardContent>
+        <h2 className="text-sm font-semibold">Challenge statistics</h2>
+        <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
+          <dt className="text-muted-foreground">Solves</dt>
+          <dd>{stats.solve_count}</dd>
+          <dt className="text-muted-foreground">Solve rate</dt>
+          <dd>{solvePercent}%</dd>
+          <dt className="text-muted-foreground">Attempts</dt>
+          <dd>{stats.total_attempts}</dd>
+          <dt className="text-muted-foreground">First blood</dt>
+          <dd>{stats.first_blood ? stats.first_blood.participant_name : "—"}</dd>
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
 function FlagSubmission({ challenge }: Readonly<{ challenge: CtfChallengeDetail }>) {
   const submit = useSubmitFlag(challenge.id);
   const [flag, setFlag] = useState("");
@@ -308,19 +329,25 @@ function FlagSubmission({ challenge }: Readonly<{ challenge: CtfChallengeDetail 
 
   return (
     <>
-      {challenge.team_solved ? <TeamSolvedNotice /> : null}
-      <FlagForm flag={flag} setFlag={setFlag} submit={submit} disabled={disabled} />
+      {challenge.team_solved ? <TeamSolvedNotice solver={challenge.team_solved_by} /> : null}
+      <FlagForm
+        flag={flag}
+        setFlag={setFlag}
+        submit={submit}
+        disabled={disabled}
+        flagFormat={challenge.flag_format}
+      />
     </>
   );
 }
 
-function TeamSolvedNotice() {
+function TeamSolvedNotice({ solver }: Readonly<{ solver?: string | null }>) {
   return (
     <Alert className="mt-6">
-      <AlertTitle>Solved by your team</AlertTitle>
+      <AlertTitle>{solver ? `Solved by ${solver}` : "Solved by your team"}</AlertTitle>
       <AlertDescription>
-        A teammate captured this flag, and your team has the points. You can still submit it for your individual
-        score.
+        {solver ? `${solver}, a member of your team,` : "A member of your team"} captured this flag. You can still
+        submit it for your individual score.
       </AlertDescription>
     </Alert>
   );
@@ -331,11 +358,13 @@ function FlagForm({
   setFlag,
   submit,
   disabled,
+  flagFormat,
 }: Readonly<{
   flag: string;
   setFlag: (value: string) => void;
   submit: ReturnType<typeof useSubmitFlag>;
   disabled: boolean;
+  flagFormat?: string;
 }>) {
   return (
     <Card className="mt-6">
@@ -348,12 +377,18 @@ function FlagForm({
           }}
         >
           <Label htmlFor="ctf-flag">Submit flag</Label>
+          {flagFormat ? (
+            <p id="ctf-flag-format" className="mt-1 text-sm text-muted-foreground">
+              Flag format: <span className="font-mono">{flagFormat}</span>
+            </p>
+          ) : null}
           <div className="mt-2 flex gap-2">
             <Input
               id="ctf-flag"
               value={flag}
               onChange={(event) => setFlag(event.target.value)}
-              placeholder="FLAG{...}"
+              placeholder={flagFormat || "FLAG{...}"}
+              aria-describedby={flagFormat ? "ctf-flag-format" : undefined}
               autoComplete="off"
             />
             <Button type="submit" disabled={disabled}>
@@ -453,6 +488,7 @@ function ChallengeBody({ challenge }: Readonly<{ challenge: CtfChallengeDetail }
 
       <ConnectionInfoCard challenge={challenge} />
       <AttachmentsCard challenge={challenge} />
+      <StatisticsCard challenge={challenge} />
       <HintsSection challenge={challenge} />
       <FlagSubmission challenge={challenge} />
       <RatingCard challenge={challenge} />
