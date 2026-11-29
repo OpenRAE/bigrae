@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 def temporary_participant_credential(user: object) -> CredentialContext:
     """Bind temporary proof to the exact CTF-owned live event lifecycle."""
-    from ctf.services.participant.accounts import live_participant_for_user
+    from ctf.services.participant.queries import live_participant_for_user
     from shared.authorization import CredentialCeiling
     from shared.credentials import CredentialContext
     from shared.principal_port import principal_for_user

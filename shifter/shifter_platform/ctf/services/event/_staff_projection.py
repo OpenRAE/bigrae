@@ -4,11 +4,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 
 from ctf.enums import EventStaffRole
 from ctf.exceptions import CTFNotFoundError, CTFValidationError
 from ctf.models import CTFEvent, CTFEventAuthorityTransition, CTFEventStaff
+from ctf.services.audit import audit_event_ownership_transferred, audit_event_staff_change
+from ctf.services.communication.lifecycle import on_organizer_removed
+from management.services import (
+    PrincipalConflictError,
+    human_principal_identity_user_id,
+    human_principal_user_id,
+    principal_identity_for_uuid,
+    resolve_principal_uuid,
+)
 
 from ._staff_transitions import _confirm_transition, _fence_staff_actor
 
@@ -26,14 +36,6 @@ _EVENT_STAFF_CHANGED_CONCURRENTLY = "Event staff changed concurrently"
 
 def _assignment_target(principal_uuid: UUID, retained: bool) -> tuple[PrincipalRef, User | None]:
     """Resolve an active new subject or the exact identity of an accepted retry."""
-    from management.services import (
-        PrincipalConflictError,
-        human_principal_identity_user_id,
-        human_principal_user_id,
-        principal_identity_for_uuid,
-        resolve_principal_uuid,
-    )
-
     try:
         target_principal = (
             principal_identity_for_uuid(principal_uuid) if retained else resolve_principal_uuid(principal_uuid)
@@ -42,8 +44,6 @@ def _assignment_target(principal_uuid: UUID, retained: bool) -> tuple[PrincipalR
         raise CTFNotFoundError("Active principal not found", details={"principal_uuid": str(principal_uuid)}) from None
     target_user = None
     if target_principal.kind == "human":
-        from django.contrib.auth import get_user_model
-
         target_user = (
             get_user_model()
             .objects.filter(
@@ -69,8 +69,6 @@ def _commit_assignment(
     role: str,
 ) -> tuple[CTFEventStaff, str]:
     """Commit the confirmed role and its audit record under event and journal locks."""
-    from ctf.services.audit import audit_event_staff_change
-
     retained_previous_role = transition_row.previous_role or None
     with transaction.atomic():
         _fence_staff_actor(actor)
@@ -95,8 +93,6 @@ def _commit_assignment(
             staff = current
             action = "reroled"
             if retained_previous_role == EventStaffRole.CO_ORGANIZER.value and role != retained_previous_role:
-                from ctf.services.communication import on_organizer_removed
-
                 on_organizer_removed(locked_event, target_principal.uuid)
         audit_event_staff_change(
             actor_id=actor,
@@ -121,8 +117,6 @@ def _commit_ownership_transfer(
     new_owner_principal_uuid: UUID,
 ) -> CTFEvent:
     """Commit confirmed ownership, staff projection and audit in the same transaction."""
-    from ctf.services.audit import audit_event_ownership_transferred
-
     with transaction.atomic():
         _fence_staff_actor(actor)
         event = CTFEvent.objects.select_for_update().get(pk=transition_row.event_id, deleted_at__isnull=True)
@@ -165,14 +159,6 @@ def _commit_ownership_transfer(
 
 def _transfer_target(principal_uuid: UUID, retained: bool) -> tuple[PrincipalRef, int | None]:
     """Keep new transfers active-only while resolving exact identities for accepted retries."""
-    from management.services import (
-        PrincipalConflictError,
-        human_principal_identity_user_id,
-        human_principal_user_id,
-        principal_identity_for_uuid,
-        resolve_principal_uuid,
-    )
-
     try:
         target_principal = (
             principal_identity_for_uuid(principal_uuid) if retained else resolve_principal_uuid(principal_uuid)

@@ -37,14 +37,9 @@ from django.utils import timezone
 from ctf.enums import EventStatus
 from ctf.enums_communication import CampaignStatus, DeliveryStatus, IntentStatus, RecipientKind
 from ctf.models import DeliveryAttempt
-from ctf.services.communication import disposition
-from ctf.services.communication.adapters import (
-    DeliveryCommand,
-    DeliveryOutcome,
-    OutcomeClass,
-    get_adapter,
-    registered_channels,
-)
+from ctf.services.communication import disposition, metrics
+from ctf.services.communication.adapters.contract import DeliveryCommand, DeliveryOutcome, OutcomeClass
+from ctf.services.communication.adapters.registry import get_adapter, registered_channels
 from ctf.services.communication.campaigns import is_event_cancellation_notice
 from ctf.services.communication.recipient_fence import (
     organizer_policy_stop,
@@ -450,7 +445,6 @@ def run_once(
         if heartbeat is not None:
             heartbeat()
     disposition.reconcile_delivery_states(limit=cfg.batch_size)
-    from ctf.services.communication import metrics
 
     metrics.emit_worker_run(stats, now_func=now_func)
     return stats

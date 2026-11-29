@@ -9,14 +9,12 @@ declaration is best-effort: provisioning proceeds even if recording fails.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import Any
+from uuid import UUID, uuid5
 
+import ctf.bridges as ctf_bridges
 from ctf.models import CTFEvent
 from shared.log_sanitize import safe_log_value
-
-if TYPE_CHECKING:
-    from uuid import UUID
-
 
 logger = logging.getLogger(__name__)
 
@@ -64,9 +62,7 @@ def _project_images(scenario_id: str) -> dict[str, Any]:
     from a scenario nobody could read.
     """
     try:
-        from ctf.bridges import cms_project_scenario_images
-
-        return cms_project_scenario_images(scenario_id)
+        return ctf_bridges.cms_project_scenario_images(scenario_id)
     except Exception:
         logger.exception(
             "Failed to project scenario images for capacity declaration scenario=%s", safe_log_value(scenario_id)
@@ -81,11 +77,9 @@ def declare_event_capacity(event_id: UUID, *, source: str) -> bool:
     swallowed: the declaration informs capacity planning (PLAT-201) but must
     never block or fail range provisioning itself.
     """
-    from ctf.bridges import cms_declare_event_capacity
-
     try:
         event = CTFEvent.objects.get(pk=event_id)
-        cms_declare_event_capacity(**build_event_capacity_signal(event))
+        ctf_bridges.cms_declare_event_capacity(**build_event_capacity_signal(event))
     except Exception:
         logger.exception(
             "Failed to declare capacity for event %s (%s)",
@@ -108,10 +102,8 @@ def assess_declared_capacity(event_id: UUID, *, source: str) -> dict[str, Any] |
     ``None`` means "no opinion" (the layer is disabled, no declaration exists,
     or the assessment itself failed) and callers proceed exactly as before.
     """
-    from ctf.bridges import cms_assess_event_capacity
-
     try:
-        result = cms_assess_event_capacity(event_id)
+        result = ctf_bridges.cms_assess_event_capacity(event_id)
     except Exception:
         logger.exception(
             "Failed to assess capacity for event %s (%s)",
@@ -145,10 +137,8 @@ def admit_range(event_id: UUID, draw_key: UUID) -> dict[str, Any] | None:
     "proceed" so a capacity bookkeeping problem can never be the reason a range
     fails to provision.
     """
-    from ctf.bridges import cms_admit_range_capacity
-
     try:
-        result = cms_admit_range_capacity(event_id, draw_key)
+        result = ctf_bridges.cms_admit_range_capacity(event_id, draw_key)
     except Exception:
         logger.exception("Failed to admit range capacity for event %s", safe_log_value(event_id))
         return None
@@ -163,11 +153,24 @@ def admit_range(event_id: UUID, draw_key: UUID) -> dict[str, Any] | None:
 
 def release_range(draw_key: UUID, *, strict: bool = False) -> None:
     """Return a draw; strict settlement retains claim linkage on failure."""
-    from ctf.bridges import cms_release_range_capacity
-
     try:
-        cms_release_range_capacity(draw_key)
+        ctf_bridges.cms_release_range_capacity(draw_key)
     except Exception:
         logger.exception("Failed to release range capacity draw draw_key=%s", draw_key)
         if strict:
             raise
+
+
+# Fixed namespace so a spare's capacity draw key is derived deterministically
+# from its own UUID and never collides with a participant id.
+_SPARE_DRAW_NAMESPACE = UUID("6f9d1f5e-0f3a-4d33-9a2f-2f1c9c4a7b10")
+
+
+def spare_draw_key(spare_id: UUID) -> UUID:
+    """Return the stable capacity draw key for one spare.
+
+    The spare row is created once and never reused, so its UUID is a stable
+    identity for the draw. It is hashed into a separate UUID namespace because
+    the ledger key is shared with participant-scoped draws.
+    """
+    return uuid5(_SPARE_DRAW_NAMESPACE, str(spare_id))

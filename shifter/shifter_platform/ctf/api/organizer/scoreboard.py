@@ -25,6 +25,12 @@ from ctf.api.serializers import (
     ScoreTimelineResponseSerializer,
 )
 from ctf.enums import EventCapability
+from ctf.exceptions import CTFNotFoundError, CTFPermissionError
+from ctf.services import get_participant, participant_for_credential
+from ctf.services.scoring._progression import get_score_progression
+from ctf.services.scoring._read import get_scoreboard, get_team_scoreboard
+from ctf.services.scoring._stats import get_score_timeline
+from ctf.views import _parsing
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -41,10 +47,6 @@ class ScoreTimelineView(APIView):
     @extend_schema(responses=ScoreTimelineResponseSerializer)
     def get(self, request: Request, participant_id: UUID) -> Response:
         """Resolve the participant, authorize access, and return the timeline."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError
-        from ctf.services import get_participant
-        from ctf.services.scoring import get_score_timeline
-
         try:
             try:
                 participant = get_participant(participant_id)
@@ -73,12 +75,9 @@ class ScoreTimelineView(APIView):
 
         Mirrors ``ctf.views.api.scoreboard._authorize_timeline_access``.
         """
-        from ctf.exceptions import CTFPermissionError
-
         credential = _credential(request)
         if _event_action_allowed(credential, participant.event_id, "event.manage_submissions"):
             return
-        from ctf.services import participant_for_credential
 
         try:
             admitted = participant_for_credential(credential, participant.event_id)
@@ -105,9 +104,6 @@ class OrganizerScoreboardView(APIView):
     @extend_schema(operation_id="ctf_organizer_scoreboard", responses=OrganizerScoreboardResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the full scoreboard for an owned event, ignoring freeze/visibility."""
-        from ctf.services.scoring import get_score_progression, get_scoreboard, get_team_scoreboard
-        from ctf.views import _parsing
-
         try:
             event = _resolve_owned_event(request, event_id, capability=EventCapability.SUBMISSIONS)
         except _CtfApiError as exc:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from ctf.content_bundle import BundleChallenge, BundleFlag
 from ctf.models import CTFChallenge, CTFFlag
+from ctf.models.flag import normalize_static_flag
 
 # Bundle-owned scalar fields safe to change on a live (ACTIVE/PAUSED) event:
 # presentation and connection metadata that never touch authoritative scoring.
@@ -58,8 +59,6 @@ def _flag_material_matches(current: CTFFlag, wanted: BundleFlag) -> bool:
     No proof value is logged or persisted for comparison.
     """
     if wanted.flag_type == "static":
-        from ctf.services.challenge import normalize_static_flag
-
         return current.value == normalize_static_flag(wanted.value)
     if wanted.flag_type == "regex":
         return current.value == wanted.value

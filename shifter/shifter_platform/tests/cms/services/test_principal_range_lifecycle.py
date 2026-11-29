@@ -20,7 +20,7 @@ def test_force_delete_retained_event_preserves_native_cleanup_after_event_is_gon
 
     from ctf.models import CTFEvent, CTFParticipant, CTFSpareRange
     from ctf.services.credential_scope import event_credential_scope
-    from ctf.services.event import force_delete_event
+    from ctf.services.event._deletion import force_delete_event
     from engine.launch_intents import authorize_provisioner_payload, enqueue_provisioner_launch
     from engine.models import ProvisionerLaunchIntent
     from management.models import ProviderBinding, ServiceCredentialAdmission

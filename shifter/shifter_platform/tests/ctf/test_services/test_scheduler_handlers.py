@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -26,83 +26,61 @@ def scheduled_task():
     return task
 
 
+def _due_event_end_task(event):
+    from django.utils import timezone
+
+    from ctf.enums import ScheduledTaskStatus, ScheduledTaskType
+    from ctf.models import CTFScheduledTask
+
+    event.event_start = timezone.now() - timedelta(hours=2)
+    event.event_end = timezone.now() - timedelta(minutes=1)
+    event.save(update_fields=["event_start", "event_end", "updated_at"])
+    return CTFScheduledTask.objects.create(
+        event=event,
+        task_type=ScheduledTaskType.EVENT_END.value,
+        scheduled_for=event.event_end,
+        status=ScheduledTaskStatus.PENDING.value,
+    )
+
+
+@pytest.mark.django_db
 class TestHandleEventEnd:
     """Tests for _handle_event_end scheduler handler."""
 
-    @pytest.mark.django_db
-    @patch("ctf.services.event.complete_event", return_value=True)
-    def test_calls_automatic_complete(self, mock_complete, ctf_event_active):
-        """Completes the event through the automatic end path."""
-        from django.utils import timezone
-
-        from ctf.enums import ScheduledTaskStatus, ScheduledTaskType
+    def test_ends_the_event_at_its_scheduled_end(self, ctf_event_active):
+        """The automatic end path moves an active event to ended."""
+        from ctf.enums import EventStatus
         from ctf.management.commands.run_ctf_scheduler import _handle_event_end
-        from ctf.models import CTFScheduledTask
 
-        ctf_event_active.event_end = timezone.now() - timedelta(minutes=1)
-        ctf_event_active.save(update_fields=["event_end", "updated_at"])
-        task = CTFScheduledTask.objects.create(
-            event=ctf_event_active,
-            task_type=ScheduledTaskType.EVENT_END.value,
-            scheduled_for=ctf_event_active.event_end,
-            status=ScheduledTaskStatus.PENDING.value,
-        )
+        _handle_event_end(_due_event_end_task(ctf_event_active))
 
-        _handle_event_end(task)
+        ctf_event_active.refresh_from_db()
+        assert ctf_event_active.status == EventStatus.ENDED.value
 
-        mock_complete.assert_called_once()
-        assert mock_complete.call_args.args[0].pk == ctf_event_active.pk
-        assert mock_complete.call_args.kwargs == {"automatic": True, "task_id": task.pk}
-
-    @pytest.mark.django_db
-    @patch("ctf.services.event.complete_event", return_value=False)
-    def test_no_end_effects_when_completion_is_refused(self, mock_complete, ctf_event_active):
-        """A refused end on a still-active event applies no end effects."""
-        from django.utils import timezone
-
-        from ctf.enums import ScheduledTaskStatus, ScheduledTaskType
+    def test_no_end_effects_when_completion_is_refused(self, ctf_event_draft):
+        """A refused end leaves the event unchanged and declares no end notice."""
+        from ctf.enums import EventStatus
         from ctf.management.commands.run_ctf_scheduler import _handle_event_end
-        from ctf.models import CommunicationCampaign, CTFScheduledTask
+        from ctf.models import CommunicationCampaign
 
-        ctf_event_active.event_end = timezone.now() - timedelta(minutes=1)
-        ctf_event_active.save(update_fields=["event_end", "updated_at"])
-        task = CTFScheduledTask.objects.create(
-            event=ctf_event_active,
-            task_type=ScheduledTaskType.EVENT_END.value,
-            scheduled_for=ctf_event_active.event_end,
-            status=ScheduledTaskStatus.PENDING.value,
-        )
+        _handle_event_end(_due_event_end_task(ctf_event_draft))
 
-        _handle_event_end(task)
+        ctf_event_draft.refresh_from_db()
+        assert ctf_event_draft.status == EventStatus.DRAFT.value
+        assert not CommunicationCampaign.objects.filter(target_events=ctf_event_draft).exists()
 
-        mock_complete.assert_called_once()
-        assert not CommunicationCampaign.objects.filter(target_events=ctf_event_active).exists()
-
-    @pytest.mark.django_db
-    @patch("ctf.services.range.cleanup_event_ranges", return_value={"ok": True})
-    @patch("ctf.services.event.complete_event", return_value=True)
-    def test_event_end_does_not_bypass_range_lease_cleanup(self, mock_complete, mock_cleanup, ctf_event_active):
-        """Event completion leaves resource teardown to the shared lease reconciler."""
-        from django.utils import timezone
-
-        from ctf.enums import ScheduledTaskStatus, ScheduledTaskType
+    def test_event_end_does_not_need_organizer_authority_for_cleanup(self, ctf_event_active):
+        """A scheduler end has no credential, so auto-cleanup uses only the server-owned leases."""
+        from ctf.enums import EventStatus
         from ctf.management.commands.run_ctf_scheduler import _handle_event_end
-        from ctf.models import CTFScheduledTask
 
         ctf_event_active.auto_cleanup = True
-        ctf_event_active.event_end = timezone.now() - timedelta(minutes=1)
-        ctf_event_active.save(update_fields=["auto_cleanup", "event_end", "updated_at"])
-        task = CTFScheduledTask.objects.create(
-            event=ctf_event_active,
-            task_type=ScheduledTaskType.EVENT_END.value,
-            scheduled_for=ctf_event_active.event_end,
-            status=ScheduledTaskStatus.PENDING.value,
-        )
+        ctf_event_active.save(update_fields=["auto_cleanup", "updated_at"])
 
-        _handle_event_end(task)
+        _handle_event_end(_due_event_end_task(ctf_event_active))
 
-        mock_complete.assert_called_once()
-        mock_cleanup.assert_not_called()
+        ctf_event_active.refresh_from_db()
+        assert ctf_event_active.status == EventStatus.ENDED.value
 
 
 @pytest.mark.django_db
@@ -157,41 +135,26 @@ def test_legacy_cleanup_task_routes_through_shared_lease_reconciler(scheduled_ta
     assert engine_range.status == ResourceStatus.DESTROYING.value
 
 
+@pytest.mark.django_db
 class TestHandleSendReminder:
     """Tests for _handle_send_reminder scheduler handler (CTF-1005)."""
 
-    @patch("ctf.services.notification.send_reminder", return_value={"outcome": "channel_unavailable"})
-    def test_calls_send_reminder_with_metadata_hours(self, mock_send, scheduled_task):
-        """Uses hours_before from task metadata."""
-        scheduled_task.metadata = {"hours_before": 1}
-
+    @pytest.mark.parametrize(("metadata", "hours_before"), [({"hours_before": 1}, 1), ({}, 24), (None, 24)])
+    def test_stages_the_reminder_for_the_task_hours(self, ctf_event, settings, metadata, hours_before):
+        """The reminder occurrence uses hours_before from the metadata, or 24 hours."""
         from ctf.management.commands.run_ctf_scheduler import _handle_send_reminder
+        from ctf.models import CommunicationCampaign
+        from ctf.services.notification._participant import send_reminder
 
-        _handle_send_reminder(scheduled_task)
+        settings.EMAIL_DELIVERY_AVAILABLE = False
+        task = MagicMock(event_id=ctf_event.pk, metadata=metadata)
 
-        mock_send.assert_called_once_with(scheduled_task.event_id, hours_before=1)
+        _handle_send_reminder(task)
 
-    @patch("ctf.services.notification.send_reminder", return_value={"outcome": "channel_unavailable"})
-    def test_defaults_to_24_when_no_metadata(self, mock_send, scheduled_task):
-        """Defaults to 24 hours when metadata is empty."""
-        scheduled_task.metadata = {}
-
-        from ctf.management.commands.run_ctf_scheduler import _handle_send_reminder
-
-        _handle_send_reminder(scheduled_task)
-
-        mock_send.assert_called_once_with(scheduled_task.event_id, hours_before=24)
-
-    @patch("ctf.services.notification.send_reminder", return_value={"outcome": "channel_unavailable"})
-    def test_defaults_to_24_when_metadata_is_none(self, mock_send, scheduled_task):
-        """Defaults to 24 hours when metadata is None."""
-        scheduled_task.metadata = None
-
-        from ctf.management.commands.run_ctf_scheduler import _handle_send_reminder
-
-        _handle_send_reminder(scheduled_task)
-
-        mock_send.assert_called_once_with(scheduled_task.event_id, hours_before=24)
+        assert CommunicationCampaign.objects.count() == 1
+        assert send_reminder(ctf_event.pk, hours_before=hours_before)["campaign_id"] == str(
+            CommunicationCampaign.objects.get().pk
+        )
 
 
 @pytest.mark.django_db

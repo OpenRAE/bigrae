@@ -33,6 +33,17 @@ from ctf.api.serializers import (
     TeamRegenerateCodeRequestSerializer,
 )
 from ctf.exceptions import CTFError
+from ctf.services.team import (
+    _UNSET,
+    create_team,
+    disband_team,
+    join_team,
+    leave_team,
+    regenerate_invite_code,
+    remove_member,
+    rename_team,
+    transfer_captaincy,
+)
 from shared.api.errors import api_error_response
 from shared.api.strict_json import ClosedJSONParser
 from shared.api_tokens import scopes
@@ -93,8 +104,6 @@ class TeamCreateView(_TeamActionView):
     @extend_schema(request=TeamCreateRequestSerializer, responses=ParticipantTeamSerializer)
     def post(self, request: Request) -> Response:
         """Create a team named by the request body."""
-        from ctf.services.team import create_team
-
         serializer = TeamCreateRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return self._act(request, lambda p: create_team(p.pk, serializer.validated_data["name"]))
@@ -106,8 +115,6 @@ class TeamJoinView(_TeamActionView):
     @extend_schema(request=TeamJoinRequestSerializer, responses=ParticipantTeamSerializer)
     def post(self, request: Request) -> Response:
         """Join the team matching the submitted invite code."""
-        from ctf.services.team import join_team
-
         serializer = TeamJoinRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return self._act(request, lambda p: join_team(p.pk, serializer.validated_data["invite_code"]))
@@ -119,8 +126,6 @@ class TeamLeaveView(_TeamActionView):
     @extend_schema(request=None, responses=None)
     def post(self, request: Request) -> Response:
         """Leave; a lone captain disbands the team by leaving."""
-        from ctf.services.team import leave_team
-
         participant = _resolve_active_participant(request)
         if participant is None:
             return _no_participant_response(request)
@@ -137,8 +142,6 @@ class TeamRenameView(_TeamActionView):
     @extend_schema(request=TeamCreateRequestSerializer, responses=ParticipantTeamSerializer)
     def post(self, request: Request) -> Response:
         """Rename to the requested unique-per-event name."""
-        from ctf.services.team import rename_team
-
         serializer = TeamCreateRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return self._act(request, lambda p: rename_team(p.pk, serializer.validated_data["name"]))
@@ -156,8 +159,6 @@ class TeamRegenerateCodeView(_TeamActionView):
         An empty body keeps the current settings. ``single_use`` and
         ``expires_in_seconds`` are optional; an omitted field keeps its value.
         """
-        from ctf.services.team import _UNSET, regenerate_invite_code
-
         serializer = TeamRegenerateCodeRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         # Decide "supplied" from the parsed request, not from validated_data: a
@@ -180,8 +181,6 @@ class TeamTransferCaptaincyView(_TeamActionView):
     @extend_schema(request=TeamMemberRequestSerializer, responses=ParticipantTeamSerializer)
     def post(self, request: Request) -> Response:
         """Transfer captaincy to the named teammate."""
-        from ctf.services.team import transfer_captaincy
-
         serializer = TeamMemberRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return self._act(request, lambda p: transfer_captaincy(p.pk, serializer.validated_data["participant_id"]))
@@ -193,8 +192,6 @@ class TeamRemoveMemberView(_TeamActionView):
     @extend_schema(request=TeamMemberRequestSerializer, responses=ParticipantTeamSerializer)
     def post(self, request: Request) -> Response:
         """Remove the named teammate from the team."""
-        from ctf.services.team import remove_member
-
         serializer = TeamMemberRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return self._act(request, lambda p: remove_member(p.pk, serializer.validated_data["participant_id"]))
@@ -206,8 +203,6 @@ class TeamDisbandView(_TeamActionView):
     @extend_schema(request=None, responses=None)
     def post(self, request: Request) -> Response:
         """Unteam every member and delete the team."""
-        from ctf.services.team import disband_team
-
         participant = _resolve_active_participant(request)
         if participant is None:
             return _no_participant_response(request)

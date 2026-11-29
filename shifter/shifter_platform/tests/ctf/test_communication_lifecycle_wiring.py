@@ -19,15 +19,12 @@ from ctf.models import (
     DeliveryAttempt,
     RecipientSnapshot,
 )
-from ctf.services.communication import (
-    AdmissionActor,
-    CampaignDraft,
-    create_campaign,
-    release_campaign,
-    schedule_declaration,
-)
-from ctf.services.event import cancel_event
-from ctf.services.participant import delete_participant
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
+from ctf.services.communication.scheduling import schedule_declaration
+from ctf.services.event._lifecycle import cancel_event
+from ctf.services.participant.lifecycle import delete_participant
 from tests.ctf._account_scope import individual_account_scope_fields, individual_account_uuid
 
 pytestmark = pytest.mark.django_db
@@ -150,9 +147,9 @@ def test_account_purge_rolls_back_anonymization_if_the_fence_fails(organizer_use
 
     from django.contrib.auth import get_user_model
 
-    import ctf.services.communication as comm
     from ctf.enums import EventStatus
     from ctf.models import CTFEvent
+    from ctf.services.participant import accounts
     from ctf.services.participant.accounts import purge_expired_participant_accounts
 
     settings.CTF_PARTICIPANT_ACCOUNT_RETENTION_HOURS = 24
@@ -183,7 +180,7 @@ def test_account_purge_rolls_back_anonymization_if_the_fence_fails(organizer_use
     def _boom(_participant):
         raise RuntimeError("fence failure")
 
-    monkeypatch.setattr(comm, "on_participant_removed", _boom)
+    monkeypatch.setattr(accounts, "on_participant_removed", _boom)
     with pytest.raises(RuntimeError):
         purge_expired_participant_accounts()
 

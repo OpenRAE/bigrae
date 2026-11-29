@@ -10,7 +10,8 @@ from cms.models import TenantPackRemoval
 from ctf.enums import EventStatus, ScheduledTaskType
 from ctf.exceptions import CTFValidationError
 from ctf.models import CTFEvent, CTFScheduledTask
-from ctf.services.event import create_event, update_event
+from ctf.services.event._crud import create_event
+from ctf.services.event._update import update_event
 from ctf.services.range.tasks import request_event_provisioning
 
 pytestmark = pytest.mark.django_db

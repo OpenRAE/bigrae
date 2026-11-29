@@ -304,7 +304,7 @@ The first slice intentionally stays small:
   tracked test files for `patch()` / mock `.patch()` string targets and
   statically resolvable `patch.object(imported_module_or_class, ...)`
   calls, then compares `(test file, target)` counts against
-  `scripts/adr_guard/boundary_mock_baseline.json`. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded.
+  `scripts/adr_guard/boundary_mock_baseline.json`. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded. Issue #2866 replaced CTF facade patches with behavioral and stdlib-boundary tests and lowered the baseline from 407 to 339.
 
 - `documentation-coverage`
   Enforces ADR-022-R1 (GEN-001): every major platform feature listed in
@@ -347,6 +347,12 @@ The first slice intentionally stays small:
 
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
+  The `acyclic_runtime_imports` contract in `shifter/shifter_platform/scripts/import_contracts.py` fails on a runtime import cycle that includes a CTF module (ADR-001-R6).
+  It counts the ancestor package `__init__` modules that Python runs before a submodule, and it excludes `TYPE_CHECKING` imports.
+
+- `ctf-import-placement`
+  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf`.
+  It fails on a function-local import anywhere in `ctf`, migrations included, and ignores `noqa` comments (ADR-001-R6).
 
 - `makemigrations --check --dry-run`
   Fails when a model or field-choices change ships without its migration. Runs in the Quality workflow. The old `missing-migrations-shifter-platform` hook is no longer configured. Adding a `TextChoices` member alters the field, so enum

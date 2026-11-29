@@ -29,15 +29,11 @@ from ctf.models import (
     DeliveryAttempt,
     RecipientSnapshot,
 )
-from ctf.services.communication import (
-    AdmissionActor,
-    CampaignDraft,
-    cancel_campaign,
-    create_campaign,
-    release_campaign,
-    release_due_declaration,
-    schedule_declaration,
-)
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.lifecycle import cancel_campaign
+from ctf.services.communication.release import release_campaign, release_due_declaration
+from ctf.services.communication.scheduling import schedule_declaration
 from tests.ctf._account_scope import individual_account_uuid
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db(transaction=True)]
@@ -129,7 +125,7 @@ def test_release_and_cancel_never_leave_deliverable_work(organizer_user, ctf_eve
 
 
 def test_release_and_participant_removal_leave_no_unfenced_delivery(organizer_user, ctf_event):
-    from ctf.services.participant import delete_participant
+    from ctf.services.participant.lifecycle import delete_participant
 
     participant = CTFParticipant.objects.create(
         event=ctf_event,
@@ -267,7 +263,7 @@ def test_reclaimed_task_fences_the_stale_worker_completion(organizer_user, ctf_e
 
 
 def test_concurrent_revisions_are_numbered_under_live_authority(organizer_user, ctf_event):
-    from ctf.services.communication import revise_message
+    from ctf.services.communication.campaigns import revise_message
 
     campaign = _campaign(organizer_user, ctf_event, trigger_spec={"kind": "manual"})
     barrier = threading.Barrier(2)
@@ -328,7 +324,7 @@ def test_token_revocation_serializes_with_admission_and_denies_replay(organizer_
 def test_authority_audit_storage_failure_rolls_back_revision(organizer_user, ctf_event):
     from django.db import IntegrityError, transaction
 
-    from ctf.services.communication import revise_message
+    from ctf.services.communication.campaigns import revise_message
     from shared.models import AuditLog
 
     campaign = _campaign(organizer_user, ctf_event, trigger_spec={"kind": "manual"})

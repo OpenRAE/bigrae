@@ -4,6 +4,7 @@ from django.conf import settings
 from django.db import models
 
 from ctf.enums import EventStaffRole
+from shared.principal_port import principal_for_user
 
 from ._base import CTFBaseModel
 from .event import CTFEvent
@@ -70,7 +71,6 @@ class CTFEventStaff(CTFBaseModel):
             actor_user = self.user
             if actor_user is None:
                 raise ValueError("Human attribution unavailable")
-            from shared.principal_port import principal_for_user
 
             self.principal_uuid = principal_for_user(actor_user).uuid
         super().save(*args, **kwargs)

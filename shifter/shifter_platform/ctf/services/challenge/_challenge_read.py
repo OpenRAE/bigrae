@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from ctf.enums import EventCapability
 from ctf.exceptions import CTFNotFoundError
-from ctf.models import CTFChallenge, CTFChallengePrerequisite, CTFEvent
+from ctf.models import CTFChallenge, CTFChallengePrerequisite, CTFEvent, CTFSubmission
 from ctf.services.authorization import assert_event_capability as _assert_event_capability
 
 
@@ -49,8 +49,6 @@ def get_available_challenges(
     Returns:
         QuerySet of CTFChallenge instances.
     """
-    from django.db.models import Q
-
     qs = CTFChallenge.objects.filter(event_id=event_id)
 
     if not include_unreleased:
@@ -60,8 +58,6 @@ def get_available_challenges(
         qs = qs.filter(Q(release_time__isnull=True) | Q(release_time__lte=now))
 
     if participant_id is not None:
-        from ctf.models import CTFSubmission
-
         solved_ids = set(
             CTFSubmission.objects.filter(
                 participant_id=participant_id,

@@ -370,7 +370,7 @@ class TestCoOrganizerRealtime:
     def test_organizer_recipients_include_owner_and_co_organizer(
         self, co_organized_event, organizer_user, co_organizer_user
     ):
-        from ctf.services.event.staff import event_notification_organizers
+        from ctf.services.event._staff_policy import event_notification_organizers
 
         recipients = list(event_notification_organizers(co_organized_event).values())
         assert organizer_user.pk in recipients
@@ -513,7 +513,7 @@ class TestReviewFindingRegressions:
     def test_provisioning_service_asserts_for_interactive_actor(self, ctf_event, participant_user):
         """F1: manual provisioning enforces the capability at the service boundary."""
         from ctf.exceptions import CTFPermissionError
-        from ctf.services.range import request_event_provisioning
+        from ctf.services.range.tasks import request_event_provisioning
 
         with pytest.raises(CTFPermissionError):
             request_event_provisioning(ctf_event.id, source="manual", actor_id=participant_user.pk)
@@ -603,7 +603,7 @@ class TestReviewCycle2Regressions:
         assert _can_subscribe(credential, topic) is False
 
     def test_recipient_projection_uses_principal_activity_not_global_group(self, co_organized_event, co_organizer_user):
-        from ctf.services.event.staff import eligible_co_organizer_ids
+        from ctf.services.event._staff_policy import eligible_co_organizer_ids
         from management.models import Principal
 
         assert co_organizer_user.pk in eligible_co_organizer_ids(co_organized_event)
@@ -627,7 +627,7 @@ class TestReviewCycle3Regressions:
     def test_lifecycle_transition_service_asserts_capability(self, ctf_event, participant_user):
         """C3-F1: interactive lifecycle transition enforces the capability at the service boundary."""
         from ctf.exceptions import CTFPermissionError
-        from ctf.services.event import apply_event_lifecycle_transition
+        from ctf.services.event._lifecycle import apply_event_lifecycle_transition
 
         with pytest.raises(CTFPermissionError):
             apply_event_lifecycle_transition(ctf_event, "activate", actor_id=participant_user.pk)

@@ -11,6 +11,16 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import cms.services as cms_services
+from cms.services import destroy_event_range_for_recovery, dispatch_bound_event_range
+from ctf.exceptions import CTFNotFoundError, CTFRangeError, CTFStateError, CTFValidationError, CTFVpnProfilePending
+from ctf.models import CTFEvent
+from management.services import get_user_profile
+from shared.auth import CTF_ORGANIZER_GROUP, CTF_PARTICIPANT_GROUP, get_user_group_names
+from shared.authorization import TargetRef
+from shared.enums import RangeSource
+from shared.exceptions import CMSError
+
 from ._capacity_bridges import (
     cms_admit_range_capacity,
     cms_assess_event_capacity,
@@ -58,7 +68,6 @@ if TYPE_CHECKING:
 
     from django.contrib.auth.models import User
 
-    from ctf.models import CTFEvent
     from shared.credentials import CredentialContext
     from shared.identity_scope import PrincipalRef, ResourceScope
     from shared.receipt_validation import ReceiptVerifierBinding
@@ -78,9 +87,6 @@ class UserRole:
 
 def get_user_role(user: User) -> UserRole:
     """Get CTF role info for a user via Django Groups."""
-    from management.services import get_user_profile
-    from shared.auth import CTF_ORGANIZER_GROUP, CTF_PARTICIPANT_GROUP, get_user_group_names
-
     group_names = get_user_group_names(user)
     is_organizer = CTF_ORGANIZER_GROUP in group_names
     is_participant = CTF_PARTICIPANT_GROUP in group_names
@@ -90,8 +96,6 @@ def get_user_role(user: User) -> UserRole:
         profile = get_user_profile(user)
         event_id = profile.active_ctf_event_id
         if event_id:
-            from ctf.models import CTFEvent
-
             active_event = CTFEvent.objects.filter(pk=event_id).first()
 
     return UserRole(
@@ -125,8 +129,6 @@ def cms_project_scenario_images(scenario_id: str) -> dict[str, Any]:
     CMS owns scenario hydration, so the projection is resolved there and reaches
     CTF through the public service facade rather than a direct module import.
     """
-    import cms.services as cms_services
-
     return cms_services.project_scenario_images(scenario_id).as_hint()
 
 
@@ -144,9 +146,6 @@ def cms_create_range(
     CTF range simultaneously (#450). The source is server-derived here and is
     never caller-supplied.
     """
-    import cms.services as cms_services
-    from shared.enums import RangeSource
-
     # RAES packages own topology; agents_by_os is accepted for caller back-compat
     # but does not shape the plan.
     del agents_by_os
@@ -158,7 +157,6 @@ def cms_create_range(
         or options.event_uuid is None
     ):
         raise ValueError("CTF range authority unavailable")
-    from shared.authorization import TargetRef
 
     result = cms_services.create_range_dispatch(
         user=options.credential,
@@ -177,8 +175,6 @@ def cms_create_range(
 
 def cms_destroy_range(credential: CredentialContext, event_uuid: UUID, range_instance_id: int) -> None:
     """Destroy an event range via CMS under the event's exact authority."""
-    import cms.services as cms_services
-
     cms_services.run_event_range_lifecycle(credential, event_uuid, range_instance_id, "destroy")
 
 
@@ -186,43 +182,31 @@ def cms_destroy_event_range(
     credential: CredentialContext, event_uuid: UUID, range_instance_id: int | None, *, request_id: UUID | None = None
 ) -> None:
     """Retain native cleanup ownership before the event aggregate is removed."""
-    import cms.services as cms_services
-
     cms_services.destroy_event_range_for_deletion(credential, event_uuid, range_instance_id, request_id=request_id)
 
 
 def cms_stop_range(credential: CredentialContext, event_uuid: UUID, range_instance_id: int) -> None:
     """Stop (pause) an event range via CMS under the event's exact authority."""
-    import cms.services as cms_services
-
     cms_services.run_event_range_lifecycle(credential, event_uuid, range_instance_id, "pause")
 
 
 def cms_start_range(credential: CredentialContext, event_uuid: UUID, range_instance_id: int) -> None:
     """Start (resume) an event range via CMS under the event's exact authority."""
-    import cms.services as cms_services
-
     cms_services.run_event_range_lifecycle(credential, event_uuid, range_instance_id, "resume")
 
 
 def cms_find_range_instance_id(request_id: str | UUID) -> int | None:
     """Find RangeInstance PK by provisioning request ID."""
-    import cms.services as cms_services
-
     return cms_services.find_range_instance_id_by_request(request_id)
 
 
 def cms_get_range_status(range_instance_id: int) -> str:
     """Get fresh range status from CMS."""
-    import cms.services as cms_services
-
     return cms_services.get_range_status_by_id(range_instance_id)
 
 
 def cms_get_range_scenario_name(range_instance_id: int) -> str | None:
     """Get the catalog scenario name of a participant's range from CMS."""
-    import cms.services as cms_services
-
     return cms_services.get_range_scenario_name_by_id(range_instance_id)
 
 
@@ -236,8 +220,6 @@ def cms_project_ctf_receipt_binding(
     objective_id: str,
 ) -> ReceiptVerifierBinding:
     """Resolve the exact receipt registration through the public CMS boundary."""
-    import cms.services as cms_services
-
     return cms_services.project_ctf_receipt_binding(
         range_instance_id,
         owner_user_id=owner_user_id,
@@ -256,8 +238,6 @@ def cms_confirm_ctf_receipt_binding(
     expected: ReceiptVerifierBinding,
 ) -> None:
     """Confirm an exact binding under CMS/Engine locks before scoring."""
-    import cms.services as cms_services
-
     cms_services.confirm_ctf_receipt_binding(
         range_instance_id,
         owner_user_id=owner_user_id,
@@ -278,8 +258,6 @@ def cms_get_range_target_instances(credential: CredentialContext, range_instance
     participant surface (#1740). ``uuid`` is the identifier the Guacamole flow
     needs; the CMS range PK (``range_instance_id``) must never be sent instead.
     """
-    import cms.services as cms_services
-
     return [
         {
             "uuid": str(instance.get("uuid") or ""),
@@ -293,28 +271,19 @@ def cms_get_range_target_instances(credential: CredentialContext, range_instance
 
 def cms_is_event_range_cleanup_verified_absent(event_uuid: UUID, range_instance_id: int, request_id: UUID) -> bool:
     """Require owning CMS/native evidence for the exact recovery generation."""
-    import cms.services as cms_services
-
     return cms_services.is_event_range_cleanup_verified_absent(event_uuid, range_instance_id, request_id)
 
 
 def cms_get_range_spec(range_instance_id: int) -> dict | None:
     """Get range_spec dict from CMS RangeInstance."""
-    import cms.services as cms_services
-
     return cms_services.get_range_spec_by_id(range_instance_id)
 
 
 def cms_get_openvpn_profile(user: User | CredentialContext, range_instance_id: int) -> OpenVpnProfile:
     """Resolve a participant profile through the public CMS service boundary."""
-    import cms.services as cms_services
-    from ctf.exceptions import CTFNotFoundError, CTFRangeError, CTFStateError
-
     try:
         return cms_services.get_ctf_openvpn_profile(user, range_instance_id)
     except cms_services.OpenVpnProfilePending as exc:
-        from ctf.exceptions import CTFVpnProfilePending
-
         raise CTFVpnProfilePending("VPN profile preparing") from exc
     except cms_services.CtfOpenVpnProfileNotFound as exc:
         raise CTFNotFoundError("VPN profile is not available") from exc
@@ -326,16 +295,11 @@ def cms_get_openvpn_profile(user: User | CredentialContext, range_instance_id: i
 
 def cms_has_openvpn_profile(user: User | CredentialContext, range_instance_id: int) -> bool:
     """Project only safe OpenVPN readiness through CMS."""
-    import cms.services as cms_services
-
     return cms_services.has_ctf_openvpn_profile(user, range_instance_id)
 
 
 def cms_reconcile_ctf_range_leases(range_instance_ids: list[int], enforced_deadline: datetime) -> int:
     """Reconcile event-derived cleanup leases through the CMS boundary."""
-    import cms.services as cms_services
-    from ctf.exceptions import CTFValidationError
-
     try:
         return cms_services.reconcile_ctf_range_leases(range_instance_ids, enforced_deadline)
     except cms_services.RangeLeaseConflict as exc:
@@ -352,22 +316,16 @@ def cms_reassign_range_owner(
     event_uuid: UUID,
 ) -> None:
     """Reassign an event spare through the credential-native CMS boundary."""
-    import cms.services as cms_services
-
     cms_services.reassign_event_range_owner(credential, range_instance_id, new_owner, event_uuid)
 
 
 def cms_range_owner_reassignment_available(range_instance_id: int) -> bool:
     """Check spare-transfer safety through the public CMS boundary."""
-    import cms.services as cms_services
-
     return cms_services.range_owner_reassignment_available(range_instance_id)
 
 
 def cms_range_egress_compatible_with_event(range_instance_id: int, scope: ResourceScope) -> bool:
     """Check a spare's pinned posture against its event policy before reservation."""
-    import cms.services as cms_services
-
     return cms_services.range_egress_compatible_with_scope(range_instance_id, scope)
 
 
@@ -381,10 +339,6 @@ def cms_fence_pack_reference(scenario_id: str) -> None:
     Raises:
         CTFValidationError: the pack was removed or changed during admission.
     """
-    import cms.services as cms_services
-    from ctf.exceptions import CTFValidationError
-    from shared.exceptions import CMSError
-
     try:
         cms_services.fence_pack_reference(scenario_id, required=False)
     except CMSError:
@@ -408,16 +362,12 @@ def cms_list_scenarios(user: User | CredentialContext, *, scope: ResourceScope |
     Returns:
         List of (scenario_id, name) tuples sorted by name.
     """
-    import cms.services as cms_services
-
     scenarios = cms_services.list_launchable_scenarios(user, "ctf_event", scope=scope)
     return [(s["id"], s["name"]) for s in scenarios]
 
 
 def cms_dispatch_bound_event_range(credential: CredentialContext, event_uuid: UUID, range_instance_id: int) -> None:
     """Activate one persisted launch after CTF has committed its exact association."""
-    from cms.services import dispatch_bound_event_range
-
     dispatch_bound_event_range(credential, event_uuid, range_instance_id)
 
 
@@ -425,6 +375,4 @@ def cms_destroy_recovery_range(
     credential: CredentialContext, event_uuid: UUID, range_instance_id: int | None, *, request_id: UUID | None = None
 ) -> bool:
     """Retain generation-bound cleanup before a recovery changes its association."""
-    from cms.services import destroy_event_range_for_recovery
-
     return destroy_event_range_for_recovery(credential, event_uuid, range_instance_id, request_id=request_id)

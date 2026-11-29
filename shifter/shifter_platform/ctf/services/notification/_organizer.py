@@ -16,17 +16,20 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.db import transaction
 from django.utils import timezone
 
+import ctf.services.communication.scheduling as communication_scheduling
 from ctf.communication_contracts import MAX_SUBJECT_CODEPOINTS, ORGANIZER_ALERT_ACTIONS, ORGANIZER_AUDIENCE_KIND
+from ctf.enums import EventStatus
 from ctf.exceptions import CTFCommunicationError
-
-if TYPE_CHECKING:
-    from ctf.models import CommunicationCampaign, CTFEvent
+from ctf.models import CommunicationCampaign, CTFEvent, CTFScheduledTask
+from ctf.services.communication.adapters.registry import registered_channels
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_system_event_campaign
+from ctf.services.range.tasks import get_provision_progress
 
 logger = logging.getLogger(__name__)
 
@@ -85,8 +88,6 @@ def alert_for(event: CTFEvent, kind: str, *, occurrence: datetime, body: str) ->
 
 def _channels() -> list[str]:
     """Select in-app always, and email only when this deployment can deliver it."""
-    from ctf.services.communication.adapters import registered_channels
-
     return ["in_app", "email"] if "email" in registered_channels() else ["in_app"]
 
 
@@ -98,10 +99,6 @@ def declare_organizer_alert(event: CTFEvent, alert: OrganizerAlert) -> dict[str,
     A declaration failure is logged with its bounded code and never fails the
     caller's state change.
     """
-    from ctf.models import CommunicationCampaign, CTFEvent
-    from ctf.services.communication import AdmissionActor, CampaignDraft, create_system_event_campaign
-    from ctf.services.communication.scheduling import schedule_declaration
-
     identity = uuid5(NAMESPACE_URL, f"shifter:ctf-organizer-alert:{event.pk}:{alert.kind}:{alert.occurrence}")
     try:
         with transaction.atomic():
@@ -128,7 +125,7 @@ def declare_organizer_alert(event: CTFEvent, alert: OrganizerAlert) -> dict[str,
                     campaign_id=identity,
                     authoring_rate_limited=False,
                 )
-            intent = schedule_declaration(
+            intent = communication_scheduling.schedule_declaration(
                 campaign,
                 due_at=_due_at(campaign),
                 occurrence_key="alert",
@@ -152,8 +149,6 @@ def declare_or_retain_lifecycle_alert(
     """
     result = declare_organizer_alert(event, alert_for(event, kind, occurrence=occurrence, body=ALERT_BODIES[kind]))
     if result["outcome"] != "declared" and task_id is not None:
-        from ctf.models import CTFScheduledTask
-
         task = CTFScheduledTask.objects.select_for_update().get(pk=task_id)
         pending = list((task.metadata or {}).get("pending_alerts", []))
         entry = {"kind": kind, "occurrence": occurrence.isoformat()}
@@ -171,8 +166,6 @@ def redeclare_pending_alerts(task_id: UUID) -> int:
     The occurrence is the authored schedule instant recorded with the state change,
     so a recovered alert keeps its original identity and a replay collapses onto it.
     """
-    from ctf.models import CTFEvent, CTFScheduledTask
-
     with transaction.atomic():
         task = CTFScheduledTask.objects.select_for_update().get(pk=task_id)
         pending = list((task.metadata or {}).get("pending_alerts", []))
@@ -199,10 +192,6 @@ def alert_if_ranges_not_ready(event_id: UUID) -> dict[str, str] | None:
     check before the start time, declares nothing. The alert identity pins the
     schedule occurrence, so repeated checks collapse onto the first declaration.
     """
-    from ctf.enums import EventStatus
-    from ctf.models import CTFEvent
-    from ctf.services.range.tasks import get_provision_progress
-
     with transaction.atomic():
         event = CTFEvent.objects.select_for_update().filter(pk=event_id, deleted_at__isnull=True).first()
         if event is None or event.status == EventStatus.CANCELLED.value or timezone.now() < event.event_start:

@@ -14,7 +14,8 @@ from django.utils import timezone
 from ctf.enums import ParticipantStatus
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import CTFParticipant, DeliveryAttempt
-from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
 from tests.ctf._account_scope import individual_account_uuid
 
 pytestmark = pytest.mark.django_db

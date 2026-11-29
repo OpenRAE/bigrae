@@ -14,12 +14,17 @@ audit evidence, not in metric labels.
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING, Any, Protocol
 
+import boto3
 from django.conf import settings
 from django.db.models import Count, Min
+from google.cloud import monitoring_v3
 
 from ctf.enums_communication import CommunicationChannel, DeliveryStatus
+from ctf.models import DeliveryAttempt
+from shared.cloud.gcp.base import get_project_id
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -66,8 +71,6 @@ def _resolve_client() -> MetricPublisher:
     """Return the provider-selected metric publisher (fail-closed on unknown provider)."""
     provider = str(getattr(settings, "CLOUD_PROVIDER", "")).lower()
     if provider == "aws":
-        import boto3
-
         return boto3.client("cloudwatch")
     if provider == "gcp":
         return _GcpMonitoringPublisher()
@@ -112,8 +115,6 @@ def emit_worker_run(stats: DeliveryRunStats, *, now_func: NowFunc, client: Metri
 
 def emit_backlog_gauges(*, now_func: NowFunc, client: MetricPublisher | None = None) -> bool:
     """Emit per-channel backlog depth and the oldest due-command age (seconds)."""
-    from ctf.models import DeliveryAttempt
-
     now = now_func()
     depth = dict.fromkeys(sorted(_CHANNELS), 0)
     for row in (
@@ -154,11 +155,6 @@ class _GcpMonitoringPublisher:
 
     @staticmethod
     def put_metric_data(**kwargs: object) -> None:
-        import time
-
-        from google.cloud import monitoring_v3
-
-        from shared.cloud.gcp.base import get_project_id
 
         project_id = get_project_id()
         project_name = f"projects/{project_id}"

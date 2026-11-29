@@ -20,11 +20,11 @@ from django.utils import timezone
 from ctf.enums import ChallengeCategory, ChallengeDifficulty, EventStatus
 from ctf.exceptions import CTFStateError, CTFValidationError
 from ctf.models import CTFChallenge, CTFChallengePrerequisite, CTFEvent, CTFSubmission
-from ctf.services.challenge import (
+from ctf.services.challenge._challenge_read import get_available_challenges
+from ctf.services.challenge._challenge_write import delete_challenge
+from ctf.services.challenge._prerequisites import (
     add_prerequisite,
     check_prerequisites_met,
-    delete_challenge,
-    get_available_challenges,
     get_dependents,
     get_prerequisites,
     remove_prerequisite,

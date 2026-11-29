@@ -43,7 +43,9 @@ def test_hydration_and_nested_graph_writes_admit_policy_before_locks(ctf_event, 
 def test_communication_creation_and_release_keep_policy_outside_aggregate_locks(
     ctf_event, organizer_credential, monkeypatch
 ):
-    from ctf.services.communication import AdmissionActor, CampaignDraft, create_campaign, release_campaign
+    from ctf.services.communication.admission import AdmissionActor
+    from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+    from ctf.services.communication.release import release_campaign
     from workspaces.services import resource_scope_from_ids
 
     calls = _assert_provider_outside_locks(monkeypatch)
@@ -99,7 +101,7 @@ def test_provisioning_enqueue_admits_before_locks_and_holds_pack_fence(ctf_event
 
 
 def test_scenario_update_admits_before_locks_and_holds_pack_fence(ctf_event_draft, organizer_credential, monkeypatch):
-    from ctf.services.event import update_event
+    from ctf.services.event._update import update_event
 
     def admit_scenario(credential, scenario_id, *, scope):
         assert not connection.in_atomic_block

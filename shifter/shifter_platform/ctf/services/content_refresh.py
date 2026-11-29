@@ -32,8 +32,9 @@ from ctf.models import (
     CTFHintUsage,
     CTFSubmission,
 )
+from ctf.services.audit import audit_content_refresh
 from ctf.services.authorization import admit_event_actions, assert_event_capability
-from ctf.services.challenge import _flag_value_for_payload
+from ctf.services.challenge._flag_crud import _flag_value_for_payload
 from ctf.services.content_hydration import (
     _content_shape_matches,
     _existing_receipt,
@@ -341,8 +342,6 @@ def refresh_event_ctf_content(
             and _content_shape_matches(event, resolved.bundle)
         )
         if pristine_replay:
-            from ctf.services.audit import audit_content_refresh
-
             audit_content_refresh(
                 actor_id=actor_id,
                 event=event,
@@ -368,7 +367,6 @@ def refresh_event_ctf_content(
             )
 
         _apply_target_receipt(receipt, resolved)
-        from ctf.services.audit import audit_content_refresh
 
         audit_content_refresh(
             actor_id=actor_id,

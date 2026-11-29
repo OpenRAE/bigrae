@@ -28,6 +28,8 @@ import logging
 import regex
 from django.conf import settings
 
+from ctf.models import CTFSubmission
+
 logger = logging.getLogger(__name__)
 
 # Defaults mirror config/_ctf_regex_settings.py; used only if a setting is unset
@@ -53,8 +55,6 @@ def _submitted_flag_storage_limit() -> int:
     correct answer 500's on insert. Deriving the limit from the model keeps the
     two in lockstep if the column ever changes.
     """
-    from ctf.models import CTFSubmission
-
     limit = CTFSubmission._meta.get_field("submitted_flag").max_length
     return int(limit) if limit is not None else _DEFAULT_MAX_SUBMISSION_LENGTH
 

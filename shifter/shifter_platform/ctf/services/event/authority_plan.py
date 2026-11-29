@@ -12,6 +12,7 @@ from ctf.exceptions import CTFPermissionError, CTFStateError
 from ctf.models import CTFEvent, CTFEventAuthorityTransition
 from ctf.services.actors import EventActor, event_actor_credential
 from ctf.services.credential_scope import event_credential_scope
+from ctf.services.event._staff_policy import actions_for_role
 from shared.authorization import (
     AdministrativeRoleChange,
     AuthorizationProviderBindingError,
@@ -23,9 +24,18 @@ from shared.authorization import (
 )
 from shared.authorization.inventory import EventAuthorityEffect, RetainedEventAuthorityPlan
 from shared.identity_scope import ResourceScope
+from workspaces.services import (
+    AuthorizationMutationConflict,
+    NativeRelationshipMutationRequest,
+    PolicyMutationRequest,
+    RetainedEventAuthorityPolicyMutationRequest,
+    RetainedEventOwnershipTransferMutationRequest,
+    check_authorization_delegation,
+    settle_authorization_mutation,
+)
 
 if TYPE_CHECKING:
-    from workspaces.services import NativeRelationshipMutationRequest, PolicyMutationRequest
+    from shared.credentials import CredentialContext
 
 
 def unavailable() -> CTFStateError:
@@ -110,8 +120,6 @@ def prepare_plan(
     requested_role: str = "",
 ) -> AuthorityPlan:
     """Preflight every prospective effect before retaining a pending aggregate."""
-    from workspaces.services import check_authorization_delegation
-
     try:
         provider = configured_authorization_provider()
     except AuthorizationProviderBindingError:
@@ -148,8 +156,6 @@ def effect_request(
     plan: AuthorityPlan, effect: EventAuthorityEffect, actor: EventActor
 ) -> NativeRelationshipMutationRequest | PolicyMutationRequest:
     """Build the exact lower-level request without consulting a mutable role catalog."""
-    from workspaces.services import NativeRelationshipMutationRequest, PolicyMutationRequest
-
     credential = event_actor_credential(actor)
     subject = RelationshipSubject("principal", effect.subject_uuid)
     target = TargetRef("event", plan.event_uuid)
@@ -236,17 +242,17 @@ def retained_plan(transition: CTFEventAuthorityTransition) -> AuthorityPlan:
         raise unavailable() from None
 
 
+def _is_original_transition_credential(transition_id: UUID, credential: CredentialContext) -> bool:
+    """Only the original live proof may use confirmation without a replay grant."""
+    return CTFEventAuthorityTransition.objects.filter(
+        pk=transition_id,
+        actor_principal_uuid=credential.principal.uuid,
+        actor_credential_uuid=credential.credential_uuid,
+    ).exists()
+
+
 def publish_plan(transition: CTFEventAuthorityTransition, actor: EventActor) -> None:
     """Reuse the policy journal for every retained effect before changing SQL ownership."""
-    from ctf.services.event.staff import _is_original_transition_credential
-    from workspaces.services import (
-        AuthorizationMutationConflict,
-        NativeRelationshipMutationRequest,
-        RetainedEventAuthorityPolicyMutationRequest,
-        RetainedEventOwnershipTransferMutationRequest,
-        settle_authorization_mutation,
-    )
-
     plan = retained_plan(transition)
     try:
         provider = configured_authorization_provider()
@@ -282,8 +288,6 @@ def _plan_effects(
     requested_role: str,
 ) -> tuple[EventAuthorityEffect, ...]:
     """Freeze the exact staff delta and any ownership handoff effects."""
-    from ctf.services.event.staff import actions_for_role
-
     old = set(actions_for_role(previous_role or None))
     new = set(actions_for_role(requested_role or None))
     subject_uuid = target_uuid

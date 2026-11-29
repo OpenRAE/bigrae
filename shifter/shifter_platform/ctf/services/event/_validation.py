@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from django.conf import settings
+
+import ctf.bridges as ctf_bridges
+from ctf.enums import ScoringMode
 from ctf.exceptions import CTFValidationError
+from ctf.extensions import registered_scoring_modes
+from shared.time_zones import is_valid_time_zone
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -25,9 +31,6 @@ def validate_scoring_mode(event_data: dict[str, Any]) -> None:
     validation, so validate here to surface a `CTFValidationError` (400) rather
     than persisting an invalid value that would later fall back to standard.
     """
-    from ctf.enums import ScoringMode
-    from ctf.extensions import registered_scoring_modes
-
     if "scoring_mode" not in event_data:
         return
     if event_data["scoring_mode"] in registered_scoring_modes():
@@ -50,8 +53,6 @@ def validate_event_timezone(event_data: dict[str, Any]) -> None:
 
     Blank stays permitted; email then uses UTC.
     """
-    from shared.time_zones import is_valid_time_zone
-
     zone = event_data.get("event_timezone")
     if zone and not is_valid_time_zone(zone):
         raise CTFValidationError("Unknown event time zone", code="CTF_INVALID_TIMEZONE")
@@ -61,14 +62,10 @@ def validate_content_scenario_access(
     user: User | CredentialContext, scenario_id: str, *, scope: ResourceScope | None = None
 ) -> None:
     """Authorize configured content through the existing CTF launch catalog."""
-    from django.conf import settings
-
     if settings.CTF_CONTENT_REFERENCES.get(scenario_id) is None:
         return
 
-    from ctf.bridges import cms_list_scenarios
-
-    if scenario_id not in {available_id for available_id, _name in cms_list_scenarios(user, scope=scope)}:
+    if scenario_id not in {available_id for available_id, _name in ctf_bridges.cms_list_scenarios(user, scope=scope)}:
         raise CTFValidationError(
             "Scenario is not available for CTF event creation.",
             code="CTF_SCENARIO_NOT_AVAILABLE",

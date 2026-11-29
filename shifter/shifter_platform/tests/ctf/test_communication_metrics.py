@@ -60,7 +60,8 @@ def test_backlog_gauges_report_per_channel_depth(organizer_user, ctf_event):
     # the always-emitted oldest-due gauge on an empty table).
     from ctf.enums import ParticipantStatus
     from ctf.models import CTFParticipant
-    from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
+    from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+    from ctf.services.communication.release import release_campaign
     from tests.ctf._account_scope import individual_account_uuid
 
     CTFParticipant.objects.create(
@@ -159,7 +160,7 @@ def test_gcp_publisher_writes_a_time_series(monkeypatch):
     from google.cloud import monitoring_v3
 
     monkeypatch.setattr(monitoring_v3, "MetricServiceClient", lambda: _FakeClient())
-    monkeypatch.setattr("shared.cloud.gcp.base.get_project_id", lambda: "proj-1")
+    monkeypatch.setattr("ctf.services.communication.metrics.get_project_id", lambda: "proj-1")
 
     metrics._GcpMonitoringPublisher().put_metric_data(
         Namespace="Shifter/CtfCommunication",

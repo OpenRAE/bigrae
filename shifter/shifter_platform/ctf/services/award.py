@@ -14,6 +14,8 @@ from django.db.models import QuerySet
 
 from ctf.exceptions import CTFNotFoundError, CTFValidationError
 from ctf.models import CTFAward, CTFEvent, CTFParticipant
+from ctf.services.notification.live import request_position_reconcile
+from ctf.services.scoring._maintenance import recompute_participant_score, recompute_team_score
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -68,11 +70,8 @@ def grant_award(
         )
         # Maintain the materialized leaderboard (issue #850): an award changes
         # the participant's (and their team's) total score.
-        from ctf.services.scoring import recompute_participant_score, recompute_team_score
-
         recompute_participant_score(participant.id)
         recompute_team_score(participant.team_id)
-        from ctf.services.notification.live import request_position_reconcile
 
         request_position_reconcile(event.pk)
 
@@ -108,11 +107,8 @@ def revoke_award(award_id: UUID) -> None:
         award.delete(soft=True)
         # Maintain the materialized leaderboard (issue #850): revoking an award
         # removes its points from the participant's (and team's) total.
-        from ctf.services.scoring import recompute_participant_score, recompute_team_score
-
         recompute_participant_score(participant_id)
         recompute_team_score(team_id)
-        from ctf.services.notification.live import request_position_reconcile
 
         request_position_reconcile(award.event_id)
 

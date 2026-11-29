@@ -5,7 +5,8 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from ctf.models import CTFParticipant, RecipientReceipt
-from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
 from shared.api_tokens.models import ApiToken
 from tests.ctf._account_scope import individual_account_uuid
 

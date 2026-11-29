@@ -42,7 +42,7 @@ class TestOrganizerScoreboardApi:
     ):
         """The owning organizer gets full rankings even when the board is hidden
         from participants (``scoreboard_visibility=hidden``)."""
-        from ctf.services.scoring import recompute_participant_score
+        from ctf.services.scoring._maintenance import recompute_participant_score
 
         ctf_event.scoreboard_visibility = "hidden"
         ctf_event.save(update_fields=["scoreboard_visibility"])
@@ -81,7 +81,7 @@ class TestOrganizerScoreboardApi:
         """On a frozen event the organizer board computes as of now
         (``freeze_at=None``): a solve recorded after the freeze time is reflected
         in the ranking, unlike the public frozen board which would hide it."""
-        from ctf.services.scoring import recompute_participant_score
+        from ctf.services.scoring._maintenance import recompute_participant_score
 
         now = timezone.now()
         freeze_at = now - timedelta(minutes=1)

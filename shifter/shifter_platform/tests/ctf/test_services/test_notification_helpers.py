@@ -20,7 +20,7 @@ from uuid import uuid4
 
 import pytest
 
-from ctf.services import notification
+from ctf.services.notification._email import _build_ctf_login_url, _send_email
 
 # ---------------------------------------------------------------------------
 # Local mock fixtures (no DB)
@@ -89,7 +89,7 @@ class TestSendEmailHelper:
 
         message_cls, _release, delivered = blocking_smtp
         with patch("django.core.mail.EmailMultiAlternatives", message_cls), pytest.raises(CTFCommunicationError):
-            notification._send_email(
+            _send_email(
                 recipient="participant@test.com", subject="Subject", html_content="<p>Body</p>", text_content="Body"
             )
         assert not delivered.is_set()
@@ -102,7 +102,7 @@ class TestBuildCtfLoginUrl:
         from django.test import override_settings
 
         with override_settings(SITE_URL="https://example.com"):
-            url = notification._build_ctf_login_url()
+            url = _build_ctf_login_url()
 
         assert url == "https://example.com/ctf/login/"
         assert "?" not in url
@@ -159,9 +159,9 @@ class TestInvitedAtNotSetAtCreation:
 
     def test_invite_participant_does_not_set_invited_at(self, importable_event, importable_actor):
         """add_participant() leaves login_info_sent_at unset on the created participant."""
-        from ctf.services import participant as participant_service
+        from ctf.services.participant.lifecycle import add_participant
 
-        participant = participant_service.add_participant(
+        participant = add_participant(
             event_id=importable_event.pk,
             email="newinvite@test.com",
             name="New Invite",
@@ -172,10 +172,10 @@ class TestInvitedAtNotSetAtCreation:
 
     def test_bulk_import_does_not_set_invited_at(self, importable_event, importable_actor):
         """bulk_import_participants() leaves login_info_sent_at unset on every created participant."""
-        from ctf.services import participant as participant_service
+        from ctf.services.participant.bulk_import import bulk_import_participants
 
         csv_content = "Alice,alice@test.com\nBob,bob@test.com"
-        result = participant_service.bulk_import_participants(importable_event.pk, csv_content, actor=importable_actor)
+        result = bulk_import_participants(importable_event.pk, csv_content, actor=importable_actor)
 
         assert len(result["created"]) == 2
         for participant in result["created"]:

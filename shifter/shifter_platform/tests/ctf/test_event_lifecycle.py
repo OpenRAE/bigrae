@@ -268,11 +268,10 @@ class TestEventStatusTransitions:
     @pytest.mark.django_db
     def test_cancel_draft_event(self, organizer_user, organizer_credential):
         """Should be able to cancel a draft event."""
-        with patch("ctf.services.range.cleanup_event_ranges"):
-            from ctf.services import cancel_event
+        from ctf.services import cancel_event
 
-            event = _make_db_event(organizer_user, EventStatus.DRAFT.value)
-            result = cancel_event(event, actor=organizer_credential)
+        event = _make_db_event(organizer_user, EventStatus.DRAFT.value)
+        result = cancel_event(event, actor=organizer_credential)
         assert result is True
         event.refresh_from_db()
         assert event.status == EventStatus.CANCELLED.value
@@ -288,8 +287,7 @@ class TestEventStatusTransitions:
         schedule_event(event, actor=organizer_credential)
         assert CTFScheduledTask.objects.filter(event=event, status=ScheduledTaskStatus.PENDING.value).exists()
 
-        with patch("ctf.services.range.cleanup_event_ranges"):
-            result = cancel_event(event, actor=organizer_credential)
+        result = cancel_event(event, actor=organizer_credential)
 
         assert result is True
         event.refresh_from_db()
@@ -428,8 +426,7 @@ class TestEventStatusTransitions:
         from ctf.services import cancel_event
 
         paused_event = _make_db_event(organizer_user, EventStatus.PAUSED.value)
-        with patch("ctf.services.range.cleanup_event_ranges"):
-            result = cancel_event(paused_event, actor=organizer_credential)
+        result = cancel_event(paused_event, actor=organizer_credential)
         assert result is True
         paused_event.refresh_from_db()
         assert paused_event.status == EventStatus.CANCELLED.value
@@ -440,8 +437,7 @@ class TestEventStatusTransitions:
         from ctf.services import cancel_event
 
         reg_event = _make_db_event(organizer_user, EventStatus.REGISTRATION.value)
-        with patch("ctf.services.range.cleanup_event_ranges"):
-            result = cancel_event(reg_event, actor=organizer_credential)
+        result = cancel_event(reg_event, actor=organizer_credential)
         assert result is True
         reg_event.refresh_from_db()
         assert reg_event.status == EventStatus.CANCELLED.value

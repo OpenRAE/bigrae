@@ -20,9 +20,11 @@ from ctf.communication_contracts import ORGANIZER_ALERT_ACTIONS
 from ctf.enums_communication import AcknowledgementPolicy, InboxFilter, ReceiptAction, RecipientKind
 from ctf.exceptions import CTFCommunicationError, CTFPermissionError
 from ctf.models import CTFEvent, CTFParticipant, RecipientReceipt, RecipientSnapshot
+from ctf.models.participant_eligibility import viewing_participant_q
+from ctf.services.authorization import assert_event_action
 from ctf.services.communication.retention import expired_campaign_ids
-from ctf.services.participant import viewing_participant_q
-from ctf.services.participant.accounts import live_participant_for_user
+from ctf.services.event._staff_policy import event_notification_organizers
+from ctf.services.participant.queries import live_participant_for_user
 from management.services import is_ctf_password_change_required, is_temporary_ctf_account
 from shared.credentials import CredentialContext
 
@@ -141,8 +143,6 @@ def _deny_organizer() -> NoReturn:
 
 def _organizer_event(credential: CredentialContext, event_id: UUID) -> CTFEvent:
     """Return the live event when the session principal is a current owner or co-organizer."""
-    from ctf.services.event.staff import event_notification_organizers
-
     if credential.kind != "session":
         _deny_organizer()
     event = CTFEvent.objects.filter(pk=event_id, deleted_at__isnull=True).first()
@@ -153,8 +153,6 @@ def _organizer_event(credential: CredentialContext, event_id: UUID) -> CTFEvent:
 
 def _allowed_alert_actions(credential: CredentialContext, event: CTFEvent) -> list[str]:
     """Check live native policy for each closed alert action; unavailability propagates."""
-    from ctf.services.authorization import assert_event_action
-
     allowed = []
     for action in sorted(ORGANIZER_ALERT_ACTIONS):
         try:
@@ -194,8 +192,6 @@ def interact_with_organizer_receipt(
     credential: CredentialContext, event_id: UUID, snapshot_id: UUID, action: ReceiptAction
 ) -> RecipientSnapshot:
     """Record an organizer read or dismiss; organizer alerts never need acknowledgement."""
-    from ctf.services.event.staff import event_notification_organizers
-
     if action is ReceiptAction.ACKNOWLEDGE:
         raise CTFCommunicationError("Acknowledgement not required", code="CTF_COMMUNICATION_ACK_POLICY")
     visible = organizer_inbox(credential, event_id).filter(pk=snapshot_id)
