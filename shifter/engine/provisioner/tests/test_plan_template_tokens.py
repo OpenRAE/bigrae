@@ -23,10 +23,10 @@ from pathlib import Path
 import pytest
 
 PLANS_DIR = Path(__file__).resolve().parent.parent / "plans"
-# `_render_script` was split out of `setup_orchestrator.py` into the
-# `_setup_logging` mixin module (see SetupOrchestrator's docstring); the
-# AST scan must follow it to keep the runtime regex as its source of truth.
-_ORCHESTRATOR = PLANS_DIR.parent / "orchestrators" / "_setup_logging.py"
+# `_render_script` lives in the `orchestrators.setup._logging` mixin module (see
+# SetupOrchestrator's docstring); the AST scan must follow it to keep the
+# runtime regex as its source of truth.
+_ORCHESTRATOR = PLANS_DIR.parent / "orchestrators" / "setup" / "_logging.py"
 
 # Modules under plans/ that define no SetupOrchestrator-rendered plan.
 _NON_PLAN_MODULES = {"base.py", "__init__.py"}
@@ -257,7 +257,7 @@ def _lint_module(path):
 
 
 def _plan_modules():
-    return sorted(p for p in PLANS_DIR.glob("*.py") if p.name not in _NON_PLAN_MODULES)
+    return sorted(p for p in PLANS_DIR.rglob("*.py") if p.name not in _NON_PLAN_MODULES)
 
 
 # --- the lint -------------------------------------------------------------
@@ -267,7 +267,7 @@ def test_plans_directory_is_discovered():
     assert _plan_modules(), f"no provisioner plan modules found under {PLANS_DIR}"
 
 
-@pytest.mark.parametrize("plan_path", _plan_modules(), ids=lambda p: p.name)
+@pytest.mark.parametrize("plan_path", _plan_modules(), ids=lambda p: p.relative_to(PLANS_DIR).as_posix())
 def test_plan_scripts_have_no_unrendered_tokens(plan_path):
     violations = _lint_module(plan_path)
     assert not violations, "\n".join(violations)

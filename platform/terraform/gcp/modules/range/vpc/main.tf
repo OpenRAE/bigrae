@@ -284,7 +284,7 @@ resource "google_compute_firewall" "range_egress_allow_allowlist" {
 
 # Shared-guest firewall layout. These fixed rules replace the per-range access,
 # egress and deny rules, so a range creates only its isolation rule. The tag
-# value must match SHARED_GUEST_TAG in shifter/engine/provisioner/gcp_range_cell_firewall.py.
+# value must match SHARED_GUEST_TAG in shifter/engine/provisioner/gcp/range_cell/firewall.py.
 locals {
   shared_guest_tag = "shifter-range-guest"
 }

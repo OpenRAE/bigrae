@@ -9,7 +9,7 @@ from shared import wire_constants as event_types
 from shared import wire_spec_keys as spec_keys
 from shared.enums import ResourceStatus
 
-_TERRAFORM_VARS = Path(__file__).resolve().parents[1] / "terraform_vars.py"
+_TERRAFORM_VARS = Path(__file__).resolve().parents[1] / "range_terraform" / "variables.py"
 _SPEC_KEY_WALK_FUNCTIONS = frozenset(
     {
         "_build_tf_instance",

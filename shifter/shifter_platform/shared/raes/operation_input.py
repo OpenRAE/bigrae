@@ -13,7 +13,7 @@ evidence) with one immutable row selected by the canonical ``operation_id``.
 The projection *composes* existing contracts rather than re-modelling them:
 
 * the serialized RAES ``ProvisioningPlan`` already persisted in ``range_config``
-  and parsed by the provisioner's fail-closed ``raes_plan.parse_plan``;
+  and parsed by the provisioner's fail-closed ``realization.plan.parse_plan``;
 * ``shared.raes.content_delivery.DeliveryBinding`` transport, byte-free;
 * the registry candidate shape consumed by
   ``shared.raes.image_policy.resolve_from_candidates``; and

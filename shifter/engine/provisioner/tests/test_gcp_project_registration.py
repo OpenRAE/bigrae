@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet
 from shared.gcp_project_registration import GcpProjectRegistrationInput
 from shared.operation_envelope import build_operation_envelope
 
-from gcp_project_registration import run_project_registration
+from gcp.project.registration import run_project_registration
 from tests.test_gcp_project_baselines import sdk_errors as sdk_errors
 from tests.test_gcp_project_inventory import Response, Session
 from tests.test_gcp_project_inventory import routes as routes
@@ -140,8 +140,8 @@ def test_changed_control_project_is_refused_before_provider_inventory(native_wor
 
 @pytest.mark.parametrize("source", ["image", "machine-image"])
 def test_all_configured_keyed_image_projects_are_protected_before_inventory(native_worker, monkeypatch, source):
-    from config._gce_image_keys import _load_gce_image_key_profiles
-    from config._gce_profile import GCE_BOOTSTRAP_PRECONFIGURED_MACHINE_HOST, GCE_PARTICIPANT_READINESS_CONTRACT_V1
+    from config._gce.image_keys import _load_gce_image_key_profiles
+    from config._gce.profile import GCE_BOOTSTRAP_PRECONFIGURED_MACHINE_HOST, GCE_PARTICIPANT_READINESS_CONTRACT_V1
 
     original, operation_id, cursor, _routes = native_worker
     profile = {
@@ -165,7 +165,7 @@ def test_all_configured_keyed_image_projects_are_protected_before_inventory(nati
     # Verify a complete valid profile, rather than exercising a malformed-config refusal.
     assert _load_gce_image_key_profiles()["kali"]["synthetic-host"].machine_type == "n2-standard-8"
     inventory_factory = MagicMock(side_effect=AssertionError("Protected projects must not reach inventory"))
-    monkeypatch.setattr("gcp_project_inventory.GcpProjectInventory", inventory_factory)
+    monkeypatch.setattr("gcp.project.inventory.GcpProjectInventory", inventory_factory)
     with pytest.raises(ValueError, match=r"^Registered project capture failed$"):
         run_project_registration(str(original.registration_id), str(operation_id))
     assert appended(cursor)[0][6] == "gcp_project_failed"

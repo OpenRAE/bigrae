@@ -58,7 +58,7 @@ def validate_raes_plan_accessor_boundary_contract(contract: dict[str, object], a
                 "semantics": "raes",
                 "producer_validation": "shared.raes",
                 "serialization": "shared.raes.runtime_target",
-                "cross_process_validation": "shifter.engine.provisioner.raes_plan",
+                "cross_process_validation": "shifter.engine.provisioner.realization.plan",
                 "payload_access": "standalone-versioned-reader",
                 "backend_policy": "shifter-provider-realization",
             },

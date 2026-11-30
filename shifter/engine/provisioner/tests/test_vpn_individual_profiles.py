@@ -8,20 +8,20 @@ from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-import vpn_access
 from tests.conftest import build_vpn_issuer_payload
+from vpn import profiles
 
 
 def test_two_access_profiles_for_one_generation_have_independent_keys_and_identities():
-    issuer = vpn_access.load_issuer(build_vpn_issuer_payload())
+    issuer = profiles.load_issuer(build_vpn_issuer_payload())
     generation = uuid4()
     certificates = [
-        vpn_access.mint_individual_profile(
+        profiles.mint_individual_profile(
             issuer,
             generation=generation,
             profile_id=uuid4(),
             not_after=datetime.now(UTC) + timedelta(hours=1),
-            endpoint=vpn_access.OpenVpnPoolEndpoint("203.0.113.7", 1194),
+            endpoint=profiles.OpenVpnPoolEndpoint("203.0.113.7", 1194),
         )
         for _ in range(2)
     ]
@@ -40,9 +40,9 @@ def test_two_access_profiles_for_one_generation_have_independent_keys_and_identi
 
 
 def test_revocation_list_is_signed_by_existing_ca_and_contains_only_retired_serials():
-    issuer = vpn_access.load_issuer(build_vpn_issuer_payload())
+    issuer = profiles.load_issuer(build_vpn_issuer_payload())
     now = datetime.now(UTC)
-    pem = vpn_access.build_signed_crl(issuer, [(1234, now)], now=now)
+    pem = profiles.build_signed_crl(issuer, [(1234, now)], now=now)
     crl = x509.load_pem_x509_crl(pem.encode())
     assert [entry.serial_number for entry in crl] == [1234]
     assert crl.next_update_utc > now
@@ -52,43 +52,43 @@ def test_revocation_list_is_signed_by_existing_ca_and_contains_only_retired_seri
 
 
 def test_individual_profile_cannot_outlive_the_ca():
-    issuer = vpn_access.load_issuer(build_vpn_issuer_payload(valid_days=1))
+    issuer = profiles.load_issuer(build_vpn_issuer_payload(valid_days=1))
     with pytest.raises(ValueError):
-        vpn_access.mint_individual_profile(
+        profiles.mint_individual_profile(
             issuer,
             generation=uuid4(),
             profile_id=uuid4(),
             not_after=datetime.now(UTC) + timedelta(days=2),
-            endpoint=vpn_access.OpenVpnPoolEndpoint("203.0.113.7", 1194),
+            endpoint=profiles.OpenVpnPoolEndpoint("203.0.113.7", 1194),
         )
 
 
 def test_native_crl_store_rejects_wrong_signer_expiry_and_rollback(tmp_path):
     from shifter_openvpn.crl import CrlStore
 
-    issuer = vpn_access.load_issuer(build_vpn_issuer_payload())
-    other = vpn_access.load_issuer(build_vpn_issuer_payload())
+    issuer = profiles.load_issuer(build_vpn_issuer_payload())
+    other = profiles.load_issuer(build_vpn_issuer_payload())
     now = datetime.now(UTC)
     ca = tmp_path / "ca.crt"
     ca.write_text(issuer.ca_pem)
     path = tmp_path / "crl.pem"
     store = CrlStore(str(ca), str(path))
-    latest = vpn_access.build_signed_crl(issuer, [(1234, now)], now=now, revision=2)
+    latest = profiles.build_signed_crl(issuer, [(1234, now)], now=now, revision=2)
     store.install(latest)
     assert store.valid()
     with pytest.raises(ValueError):
-        store.install(vpn_access.build_signed_crl(other, [], now=now, revision=3))
+        store.install(profiles.build_signed_crl(other, [], now=now, revision=3))
     with pytest.raises(ValueError):
-        store.install(vpn_access.build_signed_crl(issuer, [], now=now, revision=1))
+        store.install(profiles.build_signed_crl(issuer, [], now=now, revision=1))
     with pytest.raises(ValueError):
-        store.install(vpn_access.build_signed_crl(issuer, [], now=now - timedelta(days=2), revision=3))
+        store.install(profiles.build_signed_crl(issuer, [], now=now - timedelta(days=2), revision=3))
     assert path.read_text() == latest
     path.unlink()
     assert not store.valid()
 
 
 def test_provisioner_retries_reuse_exact_profile_and_never_return_private_material():
-    from vpn_profile_ops import execute_vpn_profile_operation
+    from vpn.profile_ops import execute_vpn_profile_operation
 
     class Secrets:
         def __init__(self):
@@ -115,7 +115,7 @@ def test_provisioner_retries_reuse_exact_profile_and_never_return_private_materi
         "certificate_serial": "",
         "secret_ref": "",
     }
-    endpoint = vpn_access.OpenVpnPoolEndpoint("203.0.113.7", 1194)
+    endpoint = profiles.OpenVpnPoolEndpoint("203.0.113.7", 1194)
     first = execute_vpn_profile_operation(payload, "issue", ops, endpoint)
     second = execute_vpn_profile_operation(payload, "issue", ops, endpoint)
     assert first == second
@@ -136,7 +136,7 @@ def test_provisioner_retries_reuse_exact_profile_and_never_return_private_materi
 
 
 def test_expired_profile_secret_is_removed_without_adding_expired_serial_to_crl():
-    from vpn_profile_ops import execute_vpn_profile_operation
+    from vpn.profile_ops import execute_vpn_profile_operation
 
     class Secrets:
         def read_issuer(self):
@@ -170,18 +170,18 @@ def test_expired_profile_secret_is_removed_without_adding_expired_serial_to_crl(
 
 
 def test_cleanup_recovers_uncertain_certificate_from_existing_secret_and_revokes_it():
-    from vpn_profile_ops import execute_vpn_profile_operation
+    from vpn.profile_ops import execute_vpn_profile_operation
 
     issuer_payload = build_vpn_issuer_payload()
-    issuer = vpn_access.load_issuer(issuer_payload)
+    issuer = profiles.load_issuer(issuer_payload)
     now = datetime.now(UTC)
     profile_id = uuid4()
-    material, serial, fingerprint = vpn_access.mint_individual_profile(
+    material, serial, fingerprint = profiles.mint_individual_profile(
         issuer,
         generation=uuid4(),
         profile_id=profile_id,
         not_after=now + timedelta(hours=1),
-        endpoint=vpn_access.OpenVpnPoolEndpoint("203.0.113.7", 1194),
+        endpoint=profiles.OpenVpnPoolEndpoint("203.0.113.7", 1194),
     )
     deleted = []
 
@@ -221,11 +221,11 @@ def test_cleanup_recovers_uncertain_certificate_from_existing_secret_and_revokes
 def test_failed_issuance_reports_only_authored_failure_and_no_private_diagnostic(monkeypatch):
     from types import SimpleNamespace
 
-    import vpn_profile_ops
+    from vpn import profile_ops
 
     request_id, profile_id, operation_id = str(uuid4()), str(uuid4()), str(uuid4())
     monkeypatch.setattr(
-        "provisioner_db_operation_input.get_operation_input",
+        "db.operation_input.get_operation_input",
         lambda **_kwargs: SimpleNamespace(
             request_id=request_id,
             operation_id=operation_id,
@@ -255,15 +255,13 @@ def test_failed_issuance_reports_only_authored_failure_and_no_private_diagnostic
             raise ValueError("PRIVATE_KEY_DIAGNOSTIC_2319")
 
     observed = []
-    monkeypatch.setattr("vpn_secrets.get_vpn_secret_ops", Secrets)
-    monkeypatch.setattr(vpn_profile_ops, "openvpn_pool_endpoint", lambda: None)
+    monkeypatch.setattr("vpn.secret_store.get_vpn_secret_ops", Secrets)
+    monkeypatch.setattr(profile_ops, "openvpn_pool_endpoint", lambda: None)
 
     recorded = []
-    monkeypatch.setattr(
-        "provisioner_db_appends.append_operation_step_result", lambda *args, **kwargs: recorded.append(kwargs)
-    )
+    monkeypatch.setattr("db.appends.append_operation_step_result", lambda *args, **kwargs: recorded.append(kwargs))
     with pytest.raises(ValueError, match="VPN operation failed"):
-        vpn_profile_ops.run_vpn_profile_operation(request_id, profile_id, "issue", operation_id)
+        profile_ops.run_vpn_profile_operation(request_id, profile_id, "issue", operation_id)
     assert recorded[0]["step"] == "vpn_pki_failed"
     assert "PRIVATE_KEY_DIAGNOSTIC_2319" not in str(recorded)
     assert observed == ["issuer-read"]

@@ -188,7 +188,7 @@ channel). See `docs/_deprecated/architecture/vm-guest-credential-preflight-762.m
 #### Lifecycle
 
 1. **Generate**: the range Terraform module (AWS) and
-   `gdc_vmruntime_assets._ensure_rdp_password_secret` (GCP) generate a
+   `gdc.vm_runtime.assets._ensure_rdp_password_secret` (GCP) generate a
    per-instance random password with all four character classes (upper,
    lower, digit, shell-safe punctuation) enforced.
 2. **Store**: the value is persisted in the cloud's secret manager:

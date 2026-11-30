@@ -168,7 +168,7 @@ def _build_gce_execution_context(
     secret_reader: Callable[[str], str] | None,
 ) -> GuestExecutionContext:
     """Build direct private-SSH execution for a GCE range-cell guest."""
-    from executors.guest_ssh_executor import GuestSSHExecutor
+    from executors.guest_ssh.direct import GuestSSHExecutor
 
     target = instance_data.get("private_ip", "")
     if not target:
@@ -205,7 +205,7 @@ def _build_gce_execution_context(
 def _build_range_kube_clients() -> tuple[Any, Any, type]:
     """Build (CoreV1Api, kubernetes client module, ApiException) for the range cluster."""
     from config import load_gdc_network_access_config
-    from gdc_range_networks import _build_kube_api_client, _import_kubernetes_modules
+    from gdc.networks import _build_kube_api_client, _import_kubernetes_modules
 
     access = load_gdc_network_access_config()
     if access is None:
@@ -252,7 +252,7 @@ def _build_gcp_execution_context(
     plane, so guest setup runs from a pod inside the range cluster attached to
     the range NAD (see RangePodSSHExecutor).
     """
-    from executors.range_pod_ssh_executor import RangePodSSHExecutor
+    from executors.guest_ssh.range_pod import RangePodSSHExecutor
 
     target = _require_instance_value(
         instance_data, "private_ip", "GCP guest execution requires private_ip in instance output"

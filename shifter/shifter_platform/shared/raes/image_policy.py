@@ -1,7 +1,7 @@
 """Pure resolver for the tenant-managed RAES image registry (ADR-032-R2).
 
-The registry (``engine_raes_image_mapping``, read via
-``provisioner_db.get_raes_image_candidates``) maps an authored RAES image
+The registry (``engine_raes_image_mapping``, projected into the immutable
+operation input) maps an authored RAES image
 identity (``source`` name + optional version) to a concrete provider image.
 This module holds the *pure* matching rules -- exact ``(name, version)`` match,
 then the any-version fallback (blank ``source_version``) -- separate from DB

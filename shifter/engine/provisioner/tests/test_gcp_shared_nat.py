@@ -9,10 +9,10 @@ from unittest.mock import MagicMock
 import pytest
 from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy
 
-import gcp_range_cell_shared_nat as shared_nat
-from gcp_range_cell_naming import shared_router_nat_plan
-from gcp_range_cell_plan import range_telemetry_plan
-from gcp_range_cell_shared_nat import (
+from gcp.range_cell import shared_nat
+from gcp.range_cell.naming import shared_router_nat_plan
+from gcp.range_cell.plan import range_telemetry_plan
+from gcp.range_cell.shared_nat import (
     allocate_explicit_subnets,
     assert_shared_nat_capacity,
     ensure_shared_nat,

@@ -108,7 +108,7 @@ Key seams:
 - **Activation.** The provisioner `raes-range activate` operation scrubs every
   pre-claim credential/VPN/access identity, realizes the claimant's fresh access, and
   negatively verifies the prior access is revoked (`shared.warm_pool.activation_input`,
-  provisioner `raes_gcp_activate*`). GCE is warm-capable; AWS/GDC report the capability
+  provisioner `realization.gcp.activation`). GCE is warm-capable; AWS/GDC report the capability
   unsupported and cold-fall-back.
 - **Reconciler.** `cms.services.reconcile_warm_pool` (worker
   `reconcile_warm_pool`) replenishes shortfalls, retires expired/incompatible/excess

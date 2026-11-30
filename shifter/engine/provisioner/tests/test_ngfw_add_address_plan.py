@@ -23,7 +23,7 @@ class TestNGFWAddAddressPlanStructure:
 
     def test_plan_structure(self):
         """Plan should have 1 step with stdin_input and a verification step."""
-        from plans.ngfw_add_address import NGFWAddAddressPlan
+        from plans.ngfw.add_address import NGFWAddAddressPlan
 
         plan = NGFWAddAddressPlan()
 
@@ -43,7 +43,7 @@ class TestNGFWAddAddressPlanContext:
 
     def test_get_context_returns_all_fields(self):
         """get_context should return name, cidr, and management_ip."""
-        from plans.ngfw_add_address import NGFWAddAddressPlan
+        from plans.ngfw.add_address import NGFWAddAddressPlan
 
         plan = NGFWAddAddressPlan()
         config = MockAddressConfig(
@@ -59,7 +59,7 @@ class TestNGFWAddAddressPlanContext:
 
     def test_get_context_missing_name_raises(self):
         """get_context should raise if name is missing."""
-        from plans.ngfw_add_address import NGFWAddAddressPlan
+        from plans.ngfw.add_address import NGFWAddAddressPlan
 
         plan = NGFWAddAddressPlan()
         config = MockAddressConfig()
@@ -70,7 +70,7 @@ class TestNGFWAddAddressPlanContext:
 
     def test_get_context_missing_cidr_raises(self):
         """get_context should raise if cidr is missing."""
-        from plans.ngfw_add_address import NGFWAddAddressPlan
+        from plans.ngfw.add_address import NGFWAddAddressPlan
 
         plan = NGFWAddAddressPlan()
         config = MockAddressConfig()
@@ -81,7 +81,7 @@ class TestNGFWAddAddressPlanContext:
 
     def test_get_context_missing_management_ip_raises(self):
         """get_context should raise if management_ip is missing."""
-        from plans.ngfw_add_address import NGFWAddAddressPlan
+        from plans.ngfw.add_address import NGFWAddAddressPlan
 
         plan = NGFWAddAddressPlan()
         config = MockAddressConfig()
@@ -96,7 +96,7 @@ class TestNGFWAddAddressPlanScripts:
 
     def test_stdin_input_has_required_commands(self):
         """stdin_input should have configure mode, set address, templates, and commit."""
-        from plans.ngfw_add_address import NGFWAddAddressPlan
+        from plans.ngfw.add_address import NGFWAddAddressPlan
 
         plan = NGFWAddAddressPlan()
         content = plan.steps[0].stdin_input

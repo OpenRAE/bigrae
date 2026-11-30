@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
 
-from raes_plan import (
+from realization.plan.reader import (
     RaesPlan,
     RaesPlanAccount,
     RaesPlanContent,
@@ -15,7 +15,7 @@ from raes_plan import (
     RaesPlanNetwork,
     RaesPlanNode,
 )
-from raes_snapshot import snapshot_resources
+from realization.plan.snapshot import snapshot_resources
 
 
 def _plan() -> RaesPlan:

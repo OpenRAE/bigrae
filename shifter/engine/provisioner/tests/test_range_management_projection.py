@@ -2,7 +2,7 @@
 
 import pytest
 
-from raes_range_members import realized_management, realized_members
+from realization.range.members import realized_management, realized_members
 
 
 def output():

@@ -20,7 +20,7 @@ from executors.ssm_executor import (
     SSMExecutor,
     TimeoutError,
 )
-from orchestrators.setup_orchestrator import SetupError, SetupOrchestrator, SetupResult
+from orchestrators.setup.orchestrator import SetupError, SetupOrchestrator, SetupResult
 from plans.base import SetupStep
 
 
@@ -447,6 +447,25 @@ class TestSensitiveOutputMasking:
         assert result.success is False
         assert secret not in caplog.text
         assert "[REDACTED]" in caplog.text
+
+    def test_setup_failure_logs_on_the_stable_setup_channel(self, caplog):
+        """A failed step logs on ``orchestrators.setup_orchestrator``, the channel callers pin handlers to."""
+        mock_executor = MagicMock(spec=SSMExecutor)
+        mock_executor.run_command.return_value = CommandResult(
+            success=False,
+            exit_code=1,
+            stdout="",
+            stderr="step failed",
+        )
+        orchestrator = SetupOrchestrator(executor=mock_executor)
+        step = SetupStep(name="join_domain", script="join", timeout_seconds=60)
+
+        caplog.set_level(logging.WARNING, logger="orchestrators.setup_orchestrator")
+        result = orchestrator._execute_step("i-12345", step, {}, "AWS-RunPowerShellScript", max_retries=0)
+
+        assert result.success is False
+        assert caplog.records
+        assert {record.name for record in caplog.records} == {"orchestrators.setup_orchestrator"}
 
 
 class TestExecuteStepRetryAsymmetry:

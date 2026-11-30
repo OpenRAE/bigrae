@@ -11,8 +11,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from orchestrators.setup_orchestrator import SetupError
-from raes_preconfigured_host_readiness import verify_preconfigured_hosts
+from orchestrators.setup.orchestrator import SetupError
+from realization.guest.preconfigured_host_readiness import verify_preconfigured_hosts
 
 
 def _host(source_machine_image: str = "") -> dict[str, object]:
@@ -39,7 +39,9 @@ def test_both_host_sources_run_fixed_participant_canary(monkeypatch, source_mach
     )
     orchestrator = MagicMock()
     orchestrator.orchestrate.return_value = SimpleNamespace(success=True)
-    monkeypatch.setattr("raes_preconfigured_host_readiness.SetupOrchestrator", lambda **_kwargs: orchestrator)
+    monkeypatch.setattr(
+        "realization.guest.preconfigured_host_readiness.SetupOrchestrator", lambda **_kwargs: orchestrator
+    )
 
     verify_preconfigured_hosts([_host(source_machine_image)], execution_builder=lambda *_args, **_kwargs: execution)
 
@@ -58,7 +60,9 @@ def test_host_canary_failure_blocks_readiness_and_closes_transport(monkeypatch):
     )
     orchestrator = MagicMock()
     orchestrator.orchestrate.return_value = SimpleNamespace(success=False, error="canary failed")
-    monkeypatch.setattr("raes_preconfigured_host_readiness.SetupOrchestrator", lambda **_kwargs: orchestrator)
+    monkeypatch.setattr(
+        "realization.guest.preconfigured_host_readiness.SetupOrchestrator", lambda **_kwargs: orchestrator
+    )
 
     with pytest.raises(SetupError, match="participant readiness"):
         verify_preconfigured_hosts([_host()], execution_builder=lambda *_args, **_kwargs: execution)
@@ -76,7 +80,9 @@ def test_native_ec2_host_is_gated_through_neutral_contract_keys(monkeypatch):
     )
     orchestrator = MagicMock()
     orchestrator.orchestrate.return_value = SimpleNamespace(success=True)
-    monkeypatch.setattr("raes_preconfigured_host_readiness.SetupOrchestrator", lambda **_kwargs: orchestrator)
+    monkeypatch.setattr(
+        "realization.guest.preconfigured_host_readiness.SetupOrchestrator", lambda **_kwargs: orchestrator
+    )
     ec2_host = {
         "asset_type": "ec2_vm",
         "bootstrap_capability": "preconfigured-machine-host",

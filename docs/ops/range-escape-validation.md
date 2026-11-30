@@ -160,7 +160,7 @@ verify it separately; the suite does not currently assert it.
 
 ## Catch a misconfigured firewall before deploy
 
-The static checker (`shifter/engine/provisioner/gcp_range_cell_escape_checks.py`) inspects rendered range-cell plans for cross-range or over-broad allow rules. It reports the exact exposed boundary without cloud calls. It runs in the provisioner test suite and
+The static checker (`shifter/engine/provisioner/gcp/range_cell/escape_checks.py`) inspects rendered range-cell plans for cross-range or over-broad allow rules. It reports the exact exposed boundary without cloud calls. It runs in the provisioner test suite and
 catches an intentionally misconfigured cross-range allow rule in a fixture.
 
 ## Continuous monitoring seam (#2087)

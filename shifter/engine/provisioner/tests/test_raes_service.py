@@ -14,9 +14,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from raes_plan import RaesPlanServicePort  # re-exported from raes_plan
-from raes_plan_types import RaesPlanError
-from raes_service import build_node_services
+from realization.plan.reader import RaesPlanServicePort  # re-exported from raes_plan
+from realization.plan.services import build_node_services
+from realization.plan.types import RaesPlanError
 
 
 class TestHappyPath:

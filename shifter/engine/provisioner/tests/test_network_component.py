@@ -152,7 +152,7 @@ class TestDBConnectionSeam:
         GCP deployments set CLOUD_REGION and never AWS_REGION, so requiring the
         AWS spelling would break subnet reservation there.
         """
-        import provisioner_db
+        from db import core
 
         mock_auth = MagicMock()
         mock_auth.generate_auth_token.return_value = "gcp-auth-token"
@@ -161,7 +161,7 @@ class TestDBConnectionSeam:
             patch("cloud.get_db_auth", return_value=mock_auth),
             patch("psycopg.connect", return_value=MagicMock()) as mock_connect,
         ):
-            provisioner_db.get_db_connection()
+            core.get_db_connection()
 
         mock_auth.generate_auth_token.assert_called_once_with(
             hostname="db.internal",

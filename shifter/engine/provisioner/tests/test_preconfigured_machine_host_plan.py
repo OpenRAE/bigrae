@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from orchestrators.setup_orchestrator import SetupOrchestrator
+from orchestrators.setup.orchestrator import SetupOrchestrator
 from plans.preconfigured_machine_host import (
     PARTICIPANT_READINESS_EXECUTABLE,
     PreconfiguredMachineHostPlan,

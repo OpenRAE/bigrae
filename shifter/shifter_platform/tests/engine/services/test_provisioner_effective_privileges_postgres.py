@@ -167,7 +167,7 @@ class TestAllowlistedTablePrivileges:
     def test_inbox_append_and_duplicate_replay_work_without_read_access(self):
         # Execute the producer's actual SQL against the migrated table and role.
         # Loading the literal avoids importing a separate application runtime.
-        source = Path(__file__).resolve().parents[4] / "engine/provisioner/provisioner_db_appends.py"
+        source = Path(__file__).resolve().parents[4] / "engine/provisioner/db/appends.py"
         module = ast.parse(source.read_text())
         statement = next(
             ast.literal_eval(node.value)

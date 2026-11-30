@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from executors.base import CommandResult
-from raes_participant_host_keys import observe_participant_host_keys
+from realization.guest.participant_host_keys import observe_participant_host_keys
 from utils.crypto import generate_ssh_host_keypair
 
 

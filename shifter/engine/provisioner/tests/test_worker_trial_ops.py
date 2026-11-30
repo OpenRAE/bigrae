@@ -13,8 +13,8 @@ from cryptography.hazmat.primitives import serialization
 from shared.worker_trial import WorkerTrialInput
 from shifter_adapter_sdk.trial import TrialPeers
 
-import worker_trial_ops
 from executors.base import CommandResult
+from worker_trial import ops
 
 ARCHIVE = b"sealed synthetic run archive"
 STAGED = {
@@ -104,9 +104,9 @@ def trial_input(*, stop=False, deadline=None):
 @pytest.fixture
 def storage(monkeypatch):
     fake = FakeStorage()
-    monkeypatch.setattr(worker_trial_ops, "get_object_storage", lambda: fake)
-    monkeypatch.setattr(worker_trial_ops, "load_raes_content_delivery_config", lambda: type("C", (), {"bucket": "b"}))
-    monkeypatch.setattr(worker_trial_ops, "POLL_SECONDS", 0)
+    monkeypatch.setattr(ops, "get_object_storage", lambda: fake)
+    monkeypatch.setattr(ops, "load_raes_content_delivery_config", lambda: type("C", (), {"bucket": "b"}))
+    monkeypatch.setattr(ops, "POLL_SECONDS", 0)
     return fake
 
 
@@ -117,7 +117,7 @@ def execution(worker):
 def test_run_stages_inputs_starts_once_and_returns_the_verified_archive(storage):
     worker = FakeWorker([status("prepared"), status("running"), status("exited", sealed=True, exit_code=0)])
     value = trial_input()
-    receipt = worker_trial_ops.execute_worker_trial(execution(worker), value, "run", "op-1")
+    receipt = ops.execute_worker_trial(execution(worker), value, "run", "op-1")
     assert worker.received == STAGED
     assert sum("systemd-run" in command for command in worker.commands) == 1
     assert (receipt.state, receipt.exit_code, receipt.sealed) == ("exited", 0, True)
@@ -149,7 +149,7 @@ class ShellPeer:
 
 
 def _peer(shell):
-    return worker_trial_ops.PeerVM(
+    return ops.PeerVM(
         node="nodes.victim", address="10.0.0.3", host_public_key="ssh-ed25519 AAAAhost root@victim", guest=shell.guest
     )
 
@@ -159,13 +159,13 @@ def test_each_run_gives_the_trial_host_a_new_key_that_only_the_peers_root_author
     keys = tmp_path / "ssh" / "authorized_keys"
     keys.parent.mkdir()
     keys.write_text("ssh-ed25519 AAAAoperator operator\n")
-    monkeypatch.setattr(worker_trial_ops, "_AUTHORIZED_KEYS", os.fspath(keys))
-    monkeypatch.setattr(worker_trial_ops, "_AUTHORIZED_KEYS_DIRECTORY", os.fspath(keys.parent))
+    monkeypatch.setattr(ops, "_AUTHORIZED_KEYS", os.fspath(keys))
+    monkeypatch.setattr(ops, "_AUTHORIZED_KEYS_DIRECTORY", os.fspath(keys.parent))
     shell = ShellPeer()
     authorized = []
     for attempt in ("op-1", "op-2"):
         worker = FakeWorker([status("prepared"), status("exited", sealed=True, exit_code=0)])
-        worker_trial_ops.execute_worker_trial(execution(worker), trial_input(), "run", attempt, [_peer(shell)])
+        ops.execute_worker_trial(execution(worker), trial_input(), "run", attempt, [_peer(shell)])
         private = serialization.load_ssh_private_key(worker.received["id_ed25519"], password=None)
         public = private.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
         hosts = TrialPeers.model_validate_json(worker.received["hosts.json"])
@@ -184,20 +184,20 @@ def test_each_run_gives_the_trial_host_a_new_key_that_only_the_peers_root_author
 def test_peer_vms_are_named_by_node_address_and_open_their_own_guest():
     output = {"uuid": "nodes.victim#0", "private_ip": "10.0.0.3", "gcp_host_public_key": "ssh-ed25519 AAAAhost"}
     opened = []
-    (peer,) = worker_trial_ops.peer_vms([output], lambda value: opened.append(value) or "guest")
+    (peer,) = ops.peer_vms([output], lambda value: opened.append(value) or "guest")
     assert (peer.node, peer.address, peer.host_public_key) == ("nodes.victim", "10.0.0.3", "ssh-ed25519 AAAAhost")
     assert peer.guest() == "guest" and opened == [output]
 
 
 def test_a_one_vm_worker_gets_no_peer_key(storage):
     worker = FakeWorker([status("prepared"), status("exited", sealed=True, exit_code=0)])
-    worker_trial_ops.execute_worker_trial(execution(worker), trial_input(), "run", "op-1")
+    ops.execute_worker_trial(execution(worker), trial_input(), "run", "op-1")
     assert set(worker.received) == set(STAGED)
 
 
 def test_run_after_a_lost_result_never_starts_a_second_trial(storage):
     worker = FakeWorker([status("running"), status("exited", exit_code=1)])
-    receipt = worker_trial_ops.execute_worker_trial(execution(worker), trial_input(), "run", "op-2")
+    receipt = ops.execute_worker_trial(execution(worker), trial_input(), "run", "op-2")
     assert not any("systemd-run" in command for command in worker.commands)
     assert (receipt.state, receipt.sealed, receipt.archive) == ("exited", False, None)
     assert storage.uploaded == {}
@@ -205,13 +205,13 @@ def test_run_after_a_lost_result_never_starts_a_second_trial(storage):
 
 def test_collect_with_stop_stops_a_running_trial_and_never_starts_one(storage):
     worker = FakeWorker([status("running"), status("exited", sealed=True, exit_code=0)])
-    worker_trial_ops.execute_worker_trial(execution(worker), trial_input(stop=True), "collect", "op-3")
+    ops.execute_worker_trial(execution(worker), trial_input(stop=True), "collect", "op-3")
     assert any(command.endswith(" stop") for command in worker.commands)
     assert not any("systemd-run" in command for command in worker.commands)
 
 
 def test_the_deadline_forces_a_stop_and_a_changed_archive_is_refused(storage, monkeypatch):
-    past = datetime.now(UTC) - timedelta(seconds=worker_trial_ops.DRAIN_SECONDS + 5)
+    past = datetime.now(UTC) - timedelta(seconds=ops.DRAIN_SECONDS + 5)
     worker = FakeWorker([status("running"), status("running"), status("exited", sealed=True, exit_code=0)])
     original = worker.run_command_to_file
 
@@ -223,8 +223,8 @@ def test_the_deadline_forces_a_stop_and_a_changed_archive_is_refused(storage, mo
         return code
 
     worker.run_command_to_file = tamper
-    with pytest.raises(worker_trial_ops.WorkerTrialError):
-        worker_trial_ops.execute_worker_trial(execution(worker), trial_input(deadline=past), "run", "op-4")
+    with pytest.raises(ops.WorkerTrialError):
+        ops.execute_worker_trial(execution(worker), trial_input(deadline=past), "run", "op-4")
     assert any(command.endswith(" stop") for command in worker.commands)
     assert storage.uploaded == {}
 
@@ -238,13 +238,13 @@ class CommandOnlyWorker:
 
 @pytest.mark.parametrize(("operation", "reason"), [("run", "stream trial inputs"), ("collect", "copy trial output")])
 def test_a_transport_without_the_bounded_ports_is_refused(storage, operation, reason):
-    with pytest.raises(worker_trial_ops.WorkerTrialError, match=reason):
-        worker_trial_ops.execute_worker_trial(execution(CommandOnlyWorker()), trial_input(), operation, "op-5")
+    with pytest.raises(ops.WorkerTrialError, match=reason):
+        ops.execute_worker_trial(execution(CommandOnlyWorker()), trial_input(), operation, "op-5")
     assert storage.uploaded == {}
 
 
 def test_bounded_ssh_copy_refuses_oversized_output(tmp_path):
-    from executors._ssh_process import invoke_ssh_to_file
+    from executors.guest_ssh._process import invoke_ssh_to_file
 
     path = os.fspath(tmp_path / "out")
     with pytest.raises(Exception, match="byte"):
@@ -253,25 +253,25 @@ def test_bounded_ssh_copy_refuses_oversized_output(tmp_path):
 
 
 def test_transient_status_failures_while_running_do_not_end_the_run(storage, monkeypatch):
-    monkeypatch.setattr(worker_trial_ops.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(ops.time, "sleep", lambda _seconds: None)
     failed = {"fail": True}
     worker = FakeWorker(
         [status("prepared"), failed, status("running"), failed, failed, status("exited", sealed=True, exit_code=0)]
     )
-    receipt = worker_trial_ops.execute_worker_trial(execution(worker), trial_input(), "run", "op-5")
+    receipt = ops.execute_worker_trial(execution(worker), trial_input(), "run", "op-5")
     assert receipt.sealed and receipt.archive is not None
 
 
 def test_a_persistent_status_failure_still_ends_the_run(storage, monkeypatch):
-    monkeypatch.setattr(worker_trial_ops.time, "sleep", lambda _seconds: None)
-    worker = FakeWorker([status("prepared"), *[{"fail": True}] * (worker_trial_ops.STATUS_RETRIES + 1)])
-    with pytest.raises(worker_trial_ops.WorkerTrialError):
-        worker_trial_ops.execute_worker_trial(execution(worker), trial_input(), "run", "op-6")
+    monkeypatch.setattr(ops.time, "sleep", lambda _seconds: None)
+    worker = FakeWorker([status("prepared"), *[{"fail": True}] * (ops.STATUS_RETRIES + 1)])
+    with pytest.raises(ops.WorkerTrialError):
+        ops.execute_worker_trial(execution(worker), trial_input(), "run", "op-6")
 
 
 def test_the_trial_runs_on_the_named_vm_of_a_multi_vm_worker():
     """#2947: a multi-VM worker names its trial host; a one-VM worker has exactly one VM."""
-    from worker_trial_target import trial_instance
+    from worker_trial.target import trial_instance
 
     workstation, victim = {"uuid": "provision.node.workstation#0"}, {"uuid": "provision.node.victim#0"}
     assert trial_instance([victim, workstation], "provision.node.workstation") is workstation

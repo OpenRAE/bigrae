@@ -17,15 +17,15 @@ from shared.range_lifecycle_capability import (
     range_pause_resume_capability,
 )
 
+from db import OperationRef, append_operation_step_result
 from events import (
     STATUS_PAUSED,
     STATUS_READY,
 )
-from executors.aws_executor import AWSExecutor
+from executors.aws import AWSExecutor
 from orchestrators.ops_orchestrator import OpsOrchestrator
 from plans.range_pause import RangePausePlan
 from plans.range_resume import RangeResumePlan
-from provisioner_db_appends import OperationRef, append_operation_step_result
 from state_helpers import _authored_failure_message
 
 # Classification lives in a sibling module so orchestration stays small; re-import
@@ -161,13 +161,13 @@ def _run_gcp_power_operation(mode: str, operation: str, instance: dict[str, Any]
         raise UnsupportedRangeLifecycleError(_GCP_RANGE_LIFECYCLE_NOT_IMPLEMENTED)
     verb = _POWER_VERB_BY_OPERATION[operation]
     if mode == "gdc_vm_runtime":
-        import gdc_vmruntime_assets
+        from gdc.vm_runtime import assets as vm_runtime_assets
 
-        gdc_vmruntime_assets.run_power_operation(verb, instance["state"])
+        vm_runtime_assets.run_power_operation(verb, instance["state"])
     else:  # gce_vm
-        import gce_range_cell_power
+        from gcp.range_cell import power as range_cell_power
 
-        gce_range_cell_power.run_power_operation(verb, instance["state"])
+        range_cell_power.run_power_operation(verb, instance["state"])
 
 
 def _execute_instance_operation(
