@@ -17,6 +17,7 @@ import re
 import socket
 
 from shared.connect_egress import parse_connect_authority, relay_connect
+from shared.network import private_listener_address
 
 # A lowercase DNS name with at least two labels and an alphabetic top-level label;
 # IP literals, trailing dots, and userinfo never match.
@@ -55,8 +56,6 @@ async def handle_connect(reader: asyncio.StreamReader, writer: asyncio.StreamWri
 
 async def main() -> None:
     """Listen on the pod's private address."""
-    from shared.network import private_listener_address
-
     address = private_listener_address(os.environ["CTF_EGRESS_BIND_ADDRESS"])
     server = await asyncio.start_server(handle_connect, address, _LISTEN_PORT, limit=4096)
     async with server:

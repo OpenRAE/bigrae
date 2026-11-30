@@ -50,7 +50,7 @@ class TestRefusal:
             lambda event_id, source: _summary("rejected", blocking=True),
         )
         monkeypatch.setattr(
-            "ctf.services.notification.notify_organizer_capacity_outcome",
+            "ctf.services.range.batch.notify_organizer_capacity_outcome",
             lambda event_id, capacity: notified.append(capacity),
         )
 
@@ -67,7 +67,7 @@ class TestRefusal:
             lambda event_id, source: _summary("rejected", blocking=True),
         )
         monkeypatch.setattr(
-            "ctf.services.notification.notify_organizer_capacity_outcome",
+            "ctf.services.range.batch.notify_organizer_capacity_outcome",
             lambda event_id, capacity: notified.append(capacity),
         )
 

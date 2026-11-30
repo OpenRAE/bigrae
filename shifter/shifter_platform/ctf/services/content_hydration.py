@@ -5,14 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
-from django.utils import timezone
 
+import ctf.services.hint as hint_service
 from ctf.content_bundle import BundleChallenge, BundleFlag, CtfContentBundle
 from ctf.enums import EventCapability
 from ctf.exceptions import CTFStateError, CTFValidationError
 from ctf.models import CTFChallenge, CTFContentHydrationReceipt, CTFEvent
+from ctf.services.actors import event_actor_credential, event_actor_user_id
+from ctf.services.audit import audit_content_hydration
 from ctf.services.authorization import admit_event_actions, assert_event_capability
+from ctf.services.challenge._challenge_write import create_challenge
+from ctf.services.challenge._prerequisites import add_prerequisite
 from ctf.services.content_resolution import HydrationSourceEvidence, ResolvedCtfContent
 
 
@@ -150,9 +155,6 @@ def _assert_empty_event(event: CTFEvent) -> None:
 
 def _create_graph(event: CTFEvent, bundle: CtfContentBundle, *, actor_id: object) -> None:
     """Create the complete native challenge graph for one event."""
-    from ctf.services.challenge import add_prerequisite, create_challenge
-    from ctf.services.hint import add_hint
-
     created: dict[str, CTFChallenge] = {}
     for challenge in bundle.challenges:
         row = create_challenge(
@@ -163,7 +165,7 @@ def _create_graph(event: CTFEvent, bundle: CtfContentBundle, *, actor_id: object
         )
         created[challenge.source_id] = row
         for hint in challenge.hints:
-            add_hint(
+            hint_service.add_hint(
                 row.pk,
                 {"text": hint.text, "penalty": hint.penalty, "order": hint.order},
                 actor_id=actor_id,
@@ -186,7 +188,6 @@ def _create_receipt(
 ) -> CTFContentHydrationReceipt:
     """Persist immutable source evidence and expected graph counts."""
     challenge_count, flag_count, hint_count, prerequisite_count = _expected_counts(bundle)
-    from ctf.services.actors import event_actor_credential, event_actor_user_id
 
     credential = event_actor_credential(actor_id)
     return CTFContentHydrationReceipt.objects.create(
@@ -245,7 +246,6 @@ def hydrate_event_ctf_content(
                     "Event content has drifted from its configured bundle.",
                     code="CTF_CONTENT_DRIFT",
                 )
-            from ctf.services.audit import audit_content_hydration
 
             audit_content_hydration(actor_id=actor_id, event=event, receipt=receipt, outcome="noop")
             return _result(receipt, created=False)
@@ -253,46 +253,13 @@ def hydrate_event_ctf_content(
         _assert_empty_event(event)
         _create_graph(event, resolved.bundle, actor_id=actor_id)
         receipt = _create_receipt(event, resolved.bundle, resolved.evidence, actor_id=actor_id)
-        from ctf.services.audit import audit_content_hydration
 
         audit_content_hydration(actor_id=actor_id, event=event, receipt=receipt, outcome="created")
         return _result(receipt, created=True)
 
 
-def mark_content_hydration_drift(
-    event_id: UUID,
-    *,
-    actor_id: object | None,
-    reason: str,
-    allow_live_repair: bool = False,
-) -> bool:
-    """Lock and mark managed content before the caller mutates it."""
-    receipt = CTFContentHydrationReceipt.objects.select_for_update().filter(event_id=event_id).first()
-    if receipt is None:
-        return False
-    event = CTFEvent.objects.get(pk=event_id)
-    if not event.is_content_modifiable and not (allow_live_repair and event.is_live_flag_repairable):
-        raise CTFStateError(
-            "Event content is not modifiable.",
-            code="CTF_CONTENT_EVENT_STATE",
-        )
-    if receipt.state == CTFContentHydrationReceipt.State.DRIFTED:
-        return False
-    receipt.state = CTFContentHydrationReceipt.State.DRIFTED
-    receipt.drift_reason = reason[:64]
-    receipt.drifted_at = timezone.now()
-    receipt.save(update_fields=["state", "drift_reason", "drifted_at", "updated_at"])
-
-    from ctf.services.audit import audit_content_hydration_drift
-
-    audit_content_hydration_drift(actor_id=actor_id, receipt=receipt)
-    return True
-
-
 def assert_event_content_hydration_ready(event: CTFEvent) -> None:
     """Fail activation when configured content lacks a pristine matching receipt."""
-    from django.conf import settings
-
     reference = settings.CTF_CONTENT_REFERENCES.get(event.scenario_id)
     with transaction.atomic():
         receipt = CTFContentHydrationReceipt.objects.select_for_update().filter(event=event).first()
@@ -315,5 +282,4 @@ __all__ = [
     "ContentHydrationResult",
     "assert_event_content_hydration_ready",
     "hydrate_event_ctf_content",
-    "mark_content_hydration_drift",
 ]

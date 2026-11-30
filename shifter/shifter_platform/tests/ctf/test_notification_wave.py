@@ -74,7 +74,7 @@ class TestMilestoneEmails:
     def test_event_results_are_staged_without_delivery_claim(self, ctf_event_active, settings):
         settings.EMAIL_DELIVERY_AVAILABLE = False
         from ctf.models import CommunicationCampaign, CommunicationIntent
-        from ctf.services.notification import send_event_results
+        from ctf.services.notification.delivery_milestones import send_event_results
 
         result = send_event_results(ctf_event_active.pk)
         assert result["outcome"] == "channel_unavailable"
@@ -83,10 +83,10 @@ class TestMilestoneEmails:
         assert not CTFNotification.objects.exists()
 
     def test_complete_event_triggers_results(self, ctf_event_active, monkeypatch):
-        from ctf.services.event import complete_event
+        from ctf.services.event._lifecycle import complete_event
 
         calls = []
-        monkeypatch.setattr("ctf.services.notification.send_event_results", lambda event_id: calls.append(event_id))
+        monkeypatch.setattr("ctf.services.event._lifecycle.send_event_results", lambda event_id: calls.append(event_id))
         ctf_event_active.event_end = timezone.now() - timedelta(minutes=1)
         ctf_event_active.save(update_fields=["event_end", "updated_at"])
         assert complete_event(ctf_event_active) is True
@@ -112,7 +112,7 @@ class TestMilestoneEmails:
 
     def test_event_results_release_email_work_when_email_is_available(self, ctf_event_active, mailoutbox):
         from ctf.models import CommunicationIntent, DeliveryAttempt
-        from ctf.services.notification import send_event_results
+        from ctf.services.notification.delivery_milestones import send_event_results
 
         _register(ctf_event_active, "results")
         result = send_event_results(ctf_event_active.pk)
@@ -125,7 +125,7 @@ class TestMilestoneEmails:
 
     def test_participant_provision_failure_email(self, ctf_event_active, settings):
         settings.EMAIL_DELIVERY_AVAILABLE = False
-        from ctf.services.notification import notify_participant_provision_failure
+        from ctf.services.notification.delivery_milestones import notify_participant_provision_failure
 
         participant = _register(ctf_event_active, "unlucky")
         assert notify_participant_provision_failure(participant.pk)["outcome"] == "channel_unavailable"
@@ -135,7 +135,7 @@ class TestMilestoneEmails:
 class TestRealtimeBus:
     def test_live_hint_creates_rows_only_for_named_recipients(self, ctf_event_active, participant_user, settings):
         from ctf.enums import LiveNotificationKind
-        from ctf.services.notification import publish_live_hint
+        from ctf.services.notification.realtime import publish_live_hint
         from shared.models import WebSocketNotification
 
         settings.WEBSOCKET_NOTIFICATIONS_ENABLED = True
@@ -151,7 +151,7 @@ class TestRealtimeBus:
 
     def test_live_hint_noops_when_disabled(self, ctf_event_active, participant_user, settings):
         from ctf.enums import LiveNotificationKind
-        from ctf.services.notification import publish_live_hint
+        from ctf.services.notification.realtime import publish_live_hint
         from shared.models import WebSocketNotification
 
         settings.WEBSOCKET_NOTIFICATIONS_ENABLED = False

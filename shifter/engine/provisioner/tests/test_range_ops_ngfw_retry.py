@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from provisioner_db_appends import OperationRef
+from db.appends import OperationRef
 from range_ops import NGFW_START_MAX_RETRIES, ensure_ngfw_running, pause_ngfw_for_range
 
 # ---------------------------------------------------------------------------

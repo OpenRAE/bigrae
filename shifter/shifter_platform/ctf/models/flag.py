@@ -12,6 +12,8 @@ import logging
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from ctf.extensions import registered_flag_types
+
 from ._base import CTFBaseModel
 
 logger = logging.getLogger(__name__)
@@ -39,8 +41,6 @@ def normalize_static_flag(value: str) -> str:
 
 def _flag_type_choices() -> list[tuple[str, str]]:
     """Built-in flag types plus extension-registered ones (CTF-1401)."""
-    from ctf.extensions import registered_flag_types
-
     return list(CTFFlag.FLAG_TYPE_CHOICES) + [(t, t.title()) for t in sorted(registered_flag_types())]
 
 

@@ -16,6 +16,7 @@ from ctf.enums import (
     RecoveryPhase,
     RecoveryStrategy,
 )
+from shared.principal_port import principal_for_user
 
 from ._base import CTFBaseModel
 
@@ -132,7 +133,6 @@ class CTFRangeRecovery(CTFBaseModel):
             creator = self.created_by
             if creator is None:
                 raise ValueError("Human attribution unavailable")
-            from shared.principal_port import principal_for_user
 
             self.initiated_by_principal_uuid = principal_for_user(creator).uuid
         super().save(*args, **kwargs)

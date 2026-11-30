@@ -53,10 +53,23 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+import ctf.services.content_images as content_images_service
+from cms.services import expire_due_ranges
 from ctf.enums import ScheduledTaskStatus, ScheduledTaskType
 from ctf.models import CTFScheduledTask
+from ctf.services.challenge._challenge_release import release_challenge
+from ctf.services.communication.scheduling import run_release_communication_task
+from ctf.services.event.automation import run_automatic_end, run_automatic_start
+from ctf.services.notification._participant import send_reminder
+from ctf.services.notification._scheduled import deliver_scheduled_notification, retired_write
+from ctf.services.notification.delivery_milestones import send_cleanup_warning
 from ctf.services.notification.live import handle_live_notice_task, handle_position_reconcile_task
+from ctf.services.participant.accounts import purge_expired_participant_accounts
+from ctf.services.public_registration import purge_expired_public_registration_requests
+from ctf.services.range.batch import provision_event_ranges_throttled, spin_up_window_seconds
+from shared.credentials import resolve_current_credential
 from shared.log_sanitize import safe_log_value
+from shared.operation_authority import credential_reference_from_record
 
 logger = logging.getLogger(__name__)
 
@@ -71,9 +84,6 @@ Heartbeat = Callable[[], None]
 
 def _run_retention_maintenance() -> None:
     """Run the bounded CTF retention sweeps once per scheduler cycle."""
-    from ctf.services.participant.accounts import purge_expired_participant_accounts
-    from ctf.services.public_registration import purge_expired_public_registration_requests
-
     accounts = purge_expired_participant_accounts()
     registrations = purge_expired_public_registration_requests()
     if accounts or registrations:
@@ -147,10 +157,9 @@ class Command(BaseCommand):
             logger.exception("Error in CTF scheduler poll cycle")
         if self.shutdown:
             return
-        from ctf.services.content_images import ingest_pending_content_images
 
         try:
-            ingest_pending_content_images(heartbeat=self._touch_heartbeat)
+            content_images_service.ingest_pending_content_images(heartbeat=self._touch_heartbeat)
         except Exception:
             logger.exception("CTF content image copy sweep failed")
 
@@ -304,9 +313,6 @@ def _handle_spin_up_ranges(
     remaining participants over the time left before the event start and does
     not repeat the capacity admission of the first run.
     """
-    from ctf.services.range import provision_event_ranges_throttled
-    from ctf.services.range.batch import spin_up_window_seconds
-
     event = task.event
     continuation = bool((task.metadata or {}).get("continuation"))
     spinup_window = spin_up_window_seconds(event.event_start, event.range_spinup_minutes, timezone.now())
@@ -327,9 +333,6 @@ def _handle_spin_up_ranges(
     def stop_requested() -> bool:
         """Stop for shutdown, or yield when other work is due."""
         return bool(shutdown_check and shutdown_check()) or _other_work_due(task)
-
-    from shared.credentials import resolve_current_credential
-    from shared.operation_authority import credential_reference_from_record
 
     credential = resolve_current_credential(credential_reference_from_record(task))
     result = provision_event_ranges_throttled(
@@ -366,8 +369,6 @@ def _handle_cleanup_ranges(
     heartbeat: Heartbeat | None = None,
 ) -> None:
     """Route a legacy queued cleanup task through the shared lease reconciler."""
-    from cms.services import expire_due_ranges
-
     result = expire_due_ranges()
     logger.info("Legacy CLEANUP_RANGES lease result for event %s: %s", task.event_id, result)
 
@@ -378,8 +379,6 @@ def _handle_event_start(
     heartbeat: Heartbeat | None = None,
 ) -> dict[str, Any] | None:
     """Start the event at its scheduled start and check range readiness (CTF-1002/1004)."""
-    from ctf.services.event import run_automatic_start
-
     return run_automatic_start(task)
 
 
@@ -389,8 +388,6 @@ def _handle_event_end(
     heartbeat: Heartbeat | None = None,
 ) -> None:
     """End the event at its scheduled end; the organizer alert commits with the end."""
-    from ctf.services.event import run_automatic_end
-
     run_automatic_end(task)
 
 
@@ -400,8 +397,6 @@ def _handle_cleanup_warning(
     heartbeat: Heartbeat | None = None,
 ) -> None:
     """Warn participants that range destruction is imminent (CTF-1003)."""
-    from ctf.services.notification import send_cleanup_warning
-
     result = send_cleanup_warning(task.event_id)
     logger.info(
         "CLEANUP_WARNING for event %s: outcome=%s",
@@ -416,8 +411,6 @@ def _handle_send_notification(
     heartbeat: Heartbeat | None = None,
 ) -> None:
     """Deliver a scheduled notification's drafted content (#667)."""
-    from ctf.services.notification import deliver_scheduled_notification
-
     notification_id = (task.metadata or {}).get("notification_id")
     if not notification_id:
         raise ValueError(f"SEND_NOTIFICATION task {task.pk} has no notification_id")
@@ -430,11 +423,7 @@ def _handle_send_reminder(
     heartbeat: Heartbeat | None = None,
 ) -> None:
     """Send the event reminder for the interval recorded in task metadata."""
-    from ctf.services.notification import send_reminder
-
     if (task.metadata or {}).get("notification_id"):
-        from ctf.services.notification._scheduled import retired_write
-
         retired_write()
     hours_before = task.metadata.get("hours_before", 24) if task.metadata else 24
     result = send_reminder(task.event_id, hours_before=hours_before)
@@ -452,8 +441,6 @@ def _handle_release_challenge(
     heartbeat: Heartbeat | None = None,
 ) -> None:
     """Release the hidden challenge named in task metadata."""
-    from ctf.services.challenge import release_challenge
-
     challenge_id = task.metadata.get("challenge_id")
     if not challenge_id:
         raise ValueError("RELEASE_CHALLENGE task missing challenge_id in metadata")
@@ -479,8 +466,6 @@ def _handle_release_communication(
     returned result drives the executor's fenced settlement (reschedule when not yet
     due, otherwise complete).
     """
-    from ctf.services.communication import run_release_communication_task
-
     return run_release_communication_task(task)
 
 

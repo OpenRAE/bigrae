@@ -1,6 +1,6 @@
 """Pure helpers for validating provisioner outputs and shaping persisted state.
 
-Extracted from ``main.py`` (Sonar S104). These functions have no I/O
+These functions have no I/O
 side effects beyond ``os.environ.get`` lookups: they validate the
 shape of Terraform/Pulumi outputs and build the JSON blobs that get
 stored into ``engine_subnet.state``, ``engine_instance.state``, and
@@ -78,7 +78,7 @@ def _authored_failure_message(exc: BaseException, stage: str) -> str:
     timeouts carry a fixed probe category. A shared validation error keeps its
     fixed contract text. Any other exception gives the stage and the exception
     class name only, and the provisioner log keeps the detail.
-    ``raes_range_contract._classify_failure`` applies the same rule to the RAES path.
+    ``realization.range.contract._classify_failure`` applies the same rule to the RAES path.
     """
     # Function-local imports keep this module light; this runs only on a failure.
     from shared.range_cells import RangeCellContractError

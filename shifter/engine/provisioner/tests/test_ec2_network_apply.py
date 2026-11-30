@@ -5,8 +5,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from ec2_network_apply import ensure_ec2_network, peer_routes
-from ec2_range_network import Ec2NetworkError
+from realization.ec2.network import Ec2NetworkError
+from realization.ec2.network_apply import ensure_ec2_network, peer_routes
 from tests.test_ec2_range_network import build
 
 
@@ -14,7 +14,7 @@ from tests.test_ec2_range_network import build
 def sleeps(monkeypatch):
     """Record (never perform) the eventual-consistency readback waits."""
     calls = []
-    monkeypatch.setattr("ec2_network_apply.time.sleep", calls.append)
+    monkeypatch.setattr("realization.ec2.network_apply.time.sleep", calls.append)
     return calls
 
 

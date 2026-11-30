@@ -9,13 +9,18 @@ from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from ctf.exceptions import CTFValidationError
 from ctf.models import CTFChallenge, CTFParticipant, CTFReceiptConsumption, CTFSubmission
+from ctf.services.challenge._receipt_context import revalidate_receipt_context
+from ctf.services.hint import get_total_hint_penalty
+from ctf.services.scoring._strategy import calculate_solve_points
 from shared.log_sanitize import safe_log_value
+from shared.receipt_validation import ReceiptSubmissionContext
 
 if TYPE_CHECKING:
-    from shared.receipt_validation import ReceiptSubmissionContext, VerifiedReceiptEvidence
+    from shared.receipt_validation import VerifiedReceiptEvidence
 
 logger = logging.getLogger(__name__)
 
@@ -38,9 +43,6 @@ def verify_and_score(
     verifier: Callable[..., bool],
 ) -> SubmissionDecision:
     """Verify and score before taking the participant transaction lock."""
-    from ctf.services.hint import get_total_hint_penalty
-    from ctf.services.scoring import calculate_solve_points
-
     total_hint_penalty = get_total_hint_penalty(participant.id, challenge.id)
     evidence: list[VerifiedReceiptEvidence] = []
     sensitive_submission_attempted = False
@@ -97,7 +99,6 @@ def _submission_context(
     """Build trusted CTF facts without requiring a range for legacy flags."""
     if participant.user_id is None:
         return None
-    from shared.receipt_validation import ReceiptSubmissionContext
 
     return ReceiptSubmissionContext(
         event_id=participant.event_id,
@@ -114,10 +115,6 @@ def revalidate_receipt_for_commit(
     challenge: CTFChallenge,
 ) -> None:
     """Reauthorize callback evidence under participant and challenge locks."""
-    from django.utils import timezone
-
-    from ctf.services.challenge._receipt_context import revalidate_receipt_context
-
     context = evidence.context
     binding_matches = (
         context.event_id,

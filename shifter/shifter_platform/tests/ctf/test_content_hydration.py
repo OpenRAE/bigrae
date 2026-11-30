@@ -14,17 +14,11 @@ from ctf.content_bundle import parse_ctf_content_bundle
 from ctf.enums import EventStatus
 from ctf.exceptions import CTFStateError, CTFValidationError
 from ctf.models import CTFChallenge, CTFContentHydrationReceipt, CTFEvent, CTFFlag, CTFHint
-from ctf.services.challenge import update_challenge
+from ctf.services.challenge._challenge_write import update_challenge
 from ctf.services.content_hydration import assert_event_content_hydration_ready, hydrate_event_ctf_content
 from ctf.services.content_resolution import HydrationSourceEvidence, ResolvedCtfContent
-from ctf.services.event import (
-    activate_event,
-    create_event,
-    open_registration,
-    pause_event,
-    resume_event,
-    start_event,
-)
+from ctf.services.event._crud import create_event
+from ctf.services.event._lifecycle import activate_event, open_registration, pause_event, resume_event, start_event
 from shared.schemas.ctf_content_reference import load_ctf_content_references_json
 
 

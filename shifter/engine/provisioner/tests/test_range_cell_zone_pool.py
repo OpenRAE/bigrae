@@ -19,7 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from config import GCERangeCellConfig
-from range_placement import resolve_placement_from_range_data
+from gcp.range_cell.placement import resolve_placement_from_range_data
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def test_missing_placement_key_leaves_the_scalar_config_untouched(base_config):
 
 
 def test_legacy_apply_renders_the_stored_zone(monkeypatch, base_config):
-    import gcp_range_cells as apply_mod
+    from gcp.range_cell import backend as apply_mod
 
     monkeypatch.setattr(
         apply_mod, "get_range_data_by_request_id", lambda _r: {"subnet_index": 2, "placement_zone": "us-east4-a"}
@@ -87,7 +87,7 @@ def test_legacy_apply_renders_the_stored_zone(monkeypatch, base_config):
 
 
 def test_legacy_destroy_renders_the_same_stored_zone(monkeypatch, base_config):
-    import gcp_range_cell_destroy as destroy_mod
+    from gcp.range_cell import destroy as destroy_mod
 
     monkeypatch.setattr(
         destroy_mod, "get_range_data_by_request_id", lambda _r: {"subnet_index": 2, "placement_zone": "us-east4-a"}
@@ -107,7 +107,7 @@ def test_legacy_destroy_renders_the_same_stored_zone(monkeypatch, base_config):
 
 
 def test_legacy_destroy_of_a_pre_migration_row_keeps_the_scalar_zone(monkeypatch, base_config):
-    import gcp_range_cell_destroy as destroy_mod
+    from gcp.range_cell import destroy as destroy_mod
 
     monkeypatch.setattr(
         destroy_mod, "get_range_data_by_request_id", lambda _r: {"subnet_index": 2, "placement_zone": ""}

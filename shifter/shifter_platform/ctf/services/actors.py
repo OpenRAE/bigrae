@@ -15,7 +15,10 @@ from uuid import UUID
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User
 
+from management.services import human_principal_user_id
+from shared.api.principals import human_session_credential
 from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
+from shared.principal_port import principal_for_user
 
 if TYPE_CHECKING:
     from ctf.models import CTFEvent
@@ -71,8 +74,6 @@ type EventActor = CredentialContext | EventActionAdmission | User | int
 
 def _compatibility_credential_valid(user_id: int | None, credential: CredentialContext) -> bool:
     """Validate only the explicitly selected synchronous human compatibility path."""
-    from shared.principal_port import principal_for_user
-
     if user_id is None:
         return False
     user = get_user_model().objects.select_related("profile").filter(pk=user_id, is_active=True).first()
@@ -102,7 +103,6 @@ def event_actor_credential(actor: object) -> CredentialContext:
             raise ValueError(_CTF_ACTOR_UNAVAILABLE)
     else:
         raise ValueError(_CTF_ACTOR_UNAVAILABLE)
-    from shared.api.principals import human_session_credential
 
     return human_session_credential(user)
 
@@ -145,8 +145,6 @@ def event_actor_user_id(actor: object) -> int | None:
         user_id = None
     else:
         try:
-            from management.services import human_principal_user_id
-
             user_id = human_principal_user_id(actor.principal)
         except Exception:  # noqa: BLE001  # optional human attribution never grants authority
             user_id = None

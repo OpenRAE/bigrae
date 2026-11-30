@@ -36,9 +36,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from executors.base import CommandResult
-from executors.guest_ssh_executor import GuestSSHExecutor
-from orchestrators.setup_orchestrator import SetupOrchestrator
-from plans.raes_content_delivery import RaesContentDeliveryPlan, RaesContentInstallOptions, RaesContentPayload
+from executors.guest_ssh.direct import GuestSSHExecutor
+from orchestrators.setup.orchestrator import SetupOrchestrator
+from plans.raes.content_delivery import RaesContentDeliveryPlan, RaesContentInstallOptions, RaesContentPayload
 
 _PAYLOAD_PATH = "/staging/payload"
 
@@ -559,7 +559,7 @@ def _deterministic_tar(entries: dict[str, bytes]) -> bytes:
 
 def _expected_tree_sha256(entries: dict[str, bytes]) -> str:
     """Compute the same installed-tree manifest digest the guest verify script
-    (and ``raes_content_payload.installed_tree_sha256``) computes, directly
+    (and ``realization.guest.content_payload.installed_tree_sha256``) computes, directly
     from the file entries -- sorted-relpath order, one "<sha256>  <relpath>\\n"
     line each -- so real-bash execution tests can assert a genuine happy-path
     readback match without duplicating tar-parsing plumbing here."""

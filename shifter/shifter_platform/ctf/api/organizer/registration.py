@@ -28,6 +28,15 @@ from ctf.api.serializers import (
     PublicRegistrationRequestListResponseSerializer,
     PublicRegistrationRequestSerializer,
 )
+from ctf.exceptions import CTFValidationError
+from ctf.models import CTFPublicRegistrationRequest
+from ctf.services.public_registration import (
+    PublicRegistrationAlreadyDispositioned,
+    PublicRegistrationRequestNotFound,
+    approve_public_registration_request,
+    list_pending_public_registration_requests,
+    reject_public_registration_request,
+)
 from shared.audit import AuditAction
 
 if TYPE_CHECKING:
@@ -47,8 +56,6 @@ class PublicRegistrationRequestListView(APIView):
     @extend_schema(responses=PublicRegistrationRequestListResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the bounded pending queue for one authorized event."""
-        from ctf.services.public_registration import list_pending_public_registration_requests
-
         try:
             _resolve_owned_event(request, event_id, capability="participants")
             requests = list_pending_public_registration_requests(event_id, actor_id=_credential(request))
@@ -74,7 +81,6 @@ class PublicRegistrationDispositionView(APIView):
 
     @staticmethod
     def _resolve_event_id(request_id: UUID) -> UUID:
-        from ctf.models import CTFPublicRegistrationRequest
 
         event_id = CTFPublicRegistrationRequest.objects.filter(pk=request_id).values_list("event_id", flat=True).first()
         if event_id is None:
@@ -87,14 +93,6 @@ class PublicRegistrationDispositionView(APIView):
     )
     def post(self, request: Request, request_id: UUID) -> Response:
         """Validate authority and apply exactly one terminal disposition."""
-        from ctf.exceptions import CTFValidationError
-        from ctf.services.public_registration import (
-            PublicRegistrationAlreadyDispositioned,
-            PublicRegistrationRequestNotFound,
-            approve_public_registration_request,
-            reject_public_registration_request,
-        )
-
         try:
             event_id = self._resolve_event_id(request_id)
             _resolve_owned_event(request, event_id, capability="participants")

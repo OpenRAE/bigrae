@@ -9,7 +9,7 @@ from typing import Any
 
 from shared.network import RFC1918_IPV4_NETWORKS
 
-from executors.guest_ssh_executor import GuestSSHExecutor
+from executors.guest_ssh import GuestSSHExecutor
 
 
 def native_ec2_executor(instance: dict[str, Any], secret_reader: Callable[[str], str]) -> tuple[GuestSSHExecutor, str]:

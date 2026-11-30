@@ -19,10 +19,18 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
+from django.db import DatabaseError
+from django.utils import timezone
+
+from ctf.exceptions import CTFNotFoundError, CTFValidationError
+from ctf.models import CTFWebhook
+from ctf.services.authorization import assert_event_action
+from ctf.validators._ssrf import _BlockedDestinationError, is_blocked_url, pinned_https_response
+
 if TYPE_CHECKING:
     from uuid import UUID
 
-    from ctf.models import CTFEvent, CTFWebhook
+    from ctf.models import CTFEvent
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +51,6 @@ def create_event_webhook(
     the event policy is enforced at the final write, not only at the HTTP
     resolver.
     """
-    from ctf.exceptions import CTFValidationError
-    from ctf.models import CTFWebhook
-    from ctf.services.authorization import assert_event_action
-    from ctf.validators._ssrf import is_blocked_url
-
     assert_event_action(actor_id, event, "event.manage_communications")
     if not isinstance(url, str) or not url.startswith("https://") or is_blocked_url(url):
         raise CTFValidationError("Webhook destination is unavailable.", code="CTF_WEBHOOK_DESTINATION_BLOCKED")
@@ -61,10 +64,6 @@ def delete_event_webhook(webhook_id: UUID, *, actor_id: object) -> None:
         CTFNotFoundError: If the webhook does not exist.
         CTFPermissionError: If ``actor_id`` lacks the ``config`` capability.
     """
-    from ctf.exceptions import CTFNotFoundError
-    from ctf.models import CTFWebhook
-    from ctf.services.authorization import assert_event_action
-
     webhook = CTFWebhook.objects.select_related("event").filter(pk=webhook_id, deleted_at__isnull=True).first()
     if webhook is None:
         raise CTFNotFoundError("Webhook not found", details={"webhook_id": str(webhook_id)})
@@ -81,8 +80,6 @@ _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ctf-webhook")
 
 def _post_pinned(url: str, body: bytes, headers: dict[str, str]) -> int:
     """POST over TLS to one validated IP; redirects never become new requests."""
-    from ctf.validators._ssrf import pinned_https_response
-
     with pinned_https_response(
         url, method="POST", timeout=_DELIVERY_TIMEOUT_SECONDS, headers=headers, body=body
     ) as response:
@@ -95,10 +92,6 @@ def emit_webhook(event: CTFEvent, event_type: str, data: dict[str, Any]) -> int:
     Returns the number of deliveries queued. Never raises: webhook problems
     must not affect the triggering action.
     """
-    from django.utils import timezone
-
-    from ctf.models import CTFWebhook
-
     try:
         webhooks = [
             hook
@@ -126,8 +119,6 @@ def emit_webhook(event: CTFEvent, event_type: str, data: dict[str, Any]) -> int:
 
 def _delivery_is_current(webhook_pk: UUID, url: str, secret: str, event_type: str | None) -> bool:
     """Deny a queued send after the subscription or event binding changes."""
-    from ctf.models import CTFWebhook
-
     row = CTFWebhook.objects.filter(
         pk=webhook_pk, active=True, deleted_at__isnull=True, event__deleted_at__isnull=True
     ).first()
@@ -152,10 +143,6 @@ def _attempt_delivery(
 
 def _deliver_with_retries(webhook_pk: UUID, url: str, secret: str, body: bytes, event_type: str | None = None) -> None:
     """Recheck the live subscription before each pinned POST and record the outcome."""
-    from django.db import DatabaseError
-
-    from ctf.validators._ssrf import _BlockedDestinationError
-
     headers = {"Content-Type": "application/json"}
     if secret:
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -191,10 +178,6 @@ def _deliver_with_retries(webhook_pk: UUID, url: str, secret: str, body: bytes, 
 
 def _record_delivery(webhook_pk: UUID, status: str) -> None:
     """Persist the delivery outcome; best-effort (worker thread)."""
-    from django.utils import timezone
-
-    from ctf.models import CTFWebhook
-
     try:
         CTFWebhook.objects.filter(pk=webhook_pk).update(last_status=status, last_delivery_at=timezone.now())
         if status.startswith("failed"):

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import asyncssh
 import pytest
 
-import worker_host_observation as subject
+from realization.range import worker_observation as subject
 from tests.test_range_management_projection import output
 
 

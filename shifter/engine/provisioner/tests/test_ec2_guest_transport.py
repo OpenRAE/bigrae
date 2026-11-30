@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from executors.factory import build_guest_execution_context
-from executors.guest_ssh_executor import GuestSSHExecutor
+from executors.guest_ssh.direct import GuestSSHExecutor
 
 
 @pytest.fixture(autouse=True)

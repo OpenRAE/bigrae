@@ -15,7 +15,7 @@ AMI IDs stored in SSM Parameter Store, built via Packer workflows.
 
 The build workflow publishes each type to `/shifter/ami/<type>`; the provisioner resolves both the legacy known types and any custom key from that path.
 
-Provisioner fetches AMI IDs at runtime via `shifter/engine/provisioner/provisioner_ami.py:get_ami_id()`.
+Provisioner fetches AMI IDs at runtime via `shifter/engine/provisioner/range_terraform/ami.py:get_ami_id()`.
 
 ## AMI Types
 
@@ -140,7 +140,7 @@ store the password value in environment tfvars.
 | File | Purpose |
 |------|---------|
 | `shifter/packer/dc-amis.json` | DC AMI IDs (version controlled) |
-| `shifter/engine/provisioner/provisioner_ami.py` | `get_ami_id()` function |
+| `shifter/engine/provisioner/range_terraform/ami.py` | `get_ami_id()` function |
 | `shifter/engine/provisioner/catalog/instances.py` | Instance type definitions |
 | `shifter/engine/provisioner/plans/dc_setup.py` | DC verification (no promotion step) |
 

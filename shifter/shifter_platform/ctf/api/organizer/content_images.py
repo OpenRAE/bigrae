@@ -30,6 +30,13 @@ from ctf.api.organizer._base import (
     _resolve_owned_event,
 )
 from ctf.exceptions import CTFError
+from ctf.models import ContentImageStatus, CTFContentImage
+from ctf.services.content_images import (
+    CONTENT_IMAGE_STAFF_CAPABILITY,
+    can_read_content_image,
+    image_url,
+    read_content_image,
+)
 from shared.api.errors import api_error_response
 from shared.api.schema import ApiErrorSerializer
 
@@ -65,9 +72,6 @@ class EventContentImagesView(APIView):
     @extend_schema(responses=OrganizerContentImagesResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return every image row of the event, newest source first."""
-        from ctf.models import ContentImageStatus, CTFContentImage
-        from ctf.services.content_images import CONTENT_IMAGE_STAFF_CAPABILITY, image_url
-
         try:
             _resolve_owned_event(request, event_id, capability=CONTENT_IMAGE_STAFF_CAPABILITY)
         except _CtfApiError as exc:
@@ -97,9 +101,6 @@ class ContentImageView(APIView):
     @extend_schema(responses={(200, "image/*"): OpenApiTypes.BINARY, 404: ApiErrorSerializer})
     def get(self, request: Request, image_id: UUID) -> HttpResponse | Response:
         """Return the verified bytes, or 404 for any image the actor cannot read."""
-        from ctf.models import ContentImageStatus, CTFContentImage
-        from ctf.services.content_images import can_read_content_image, read_content_image
-
         try:
             image = (
                 CTFContentImage.objects.select_related("event")

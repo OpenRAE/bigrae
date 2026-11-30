@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from typing import NotRequired, TypedDict
 from uuid import UUID
 
-from shared.audit import AuditAction, AuditActorType
+from django.contrib.auth import get_user_model
+
+from ctf.services.actors import EventActionAdmission, event_actor_credential
+from shared.audit import AuditAction, AuditActorType, principal_actor_fields
+from shared.credentials import CredentialContext
 
 
 class _ActorFields(TypedDict):
@@ -19,22 +23,13 @@ class _ActorFields(TypedDict):
 
 def _actor_fields(actor: object | None) -> _ActorFields:
     """Return canonical human, service-principal, or system attribution."""
-    from django.contrib.auth import get_user_model
-
-    from ctf.services.actors import EventActionAdmission
-    from shared.credentials import CredentialContext
-
     if isinstance(actor, EventActionAdmission):
         actor = actor.credential
     if isinstance(actor, CredentialContext):
-        from shared.audit import principal_actor_fields
-
         fields: _ActorFields = {**principal_actor_fields(actor.principal)}
     elif isinstance(actor, int):
         fields = {"actor_type": AuditActorType.USER, "actor_id": actor}
     elif isinstance(actor, get_user_model()):
-        from ctf.services.actors import event_actor_credential
-
         credential = event_actor_credential(actor)
         fields = {
             "actor_type": AuditActorType.USER,

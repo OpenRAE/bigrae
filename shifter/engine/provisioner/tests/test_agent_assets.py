@@ -10,13 +10,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 def test_agent_presigned_url_returns_none_without_agent() -> None:
-    from agent_assets import get_agent_presigned_url
+    from instances.agent_assets import get_agent_presigned_url
 
     assert get_agent_presigned_url({}) is None
 
 
 def test_agent_presigned_url_returns_none_without_bucket(monkeypatch) -> None:
-    from agent_assets import get_agent_presigned_url
+    from instances.agent_assets import get_agent_presigned_url
 
     monkeypatch.delenv("AGENT_STORAGE_BUCKET", raising=False)
     monkeypatch.delenv("AGENT_S3_BUCKET", raising=False)
@@ -25,7 +25,7 @@ def test_agent_presigned_url_returns_none_without_bucket(monkeypatch) -> None:
 
 
 def test_agent_presigned_url_uses_configured_storage_bucket(monkeypatch) -> None:
-    from agent_assets import get_agent_presigned_url
+    from instances.agent_assets import get_agent_presigned_url
 
     class Storage:
         def generate_presigned_download_url(self, *, bucket: str, key: str, expires_in: int) -> str:
@@ -45,7 +45,7 @@ def test_agent_presigned_url_uses_configured_storage_bucket(monkeypatch) -> None
 
 
 def test_agent_presigned_url_falls_back_to_legacy_bucket_name(monkeypatch) -> None:
-    from agent_assets import get_agent_presigned_url
+    from instances.agent_assets import get_agent_presigned_url
 
     class Storage:
         def generate_presigned_download_url(self, *, bucket: str, key: str, expires_in: int) -> str:
@@ -63,7 +63,7 @@ def test_agent_presigned_url_falls_back_to_legacy_bucket_name(monkeypatch) -> No
 
 
 def test_agent_presigned_url_returns_none_when_storage_errors(monkeypatch) -> None:
-    from agent_assets import get_agent_presigned_url
+    from instances.agent_assets import get_agent_presigned_url
 
     def raise_storage_error() -> object:
         raise RuntimeError("storage unavailable")

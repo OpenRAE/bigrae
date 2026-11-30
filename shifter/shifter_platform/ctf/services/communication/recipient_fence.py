@@ -11,7 +11,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ctf.enums_communication import RecipientKind
-from ctf.models import RecipientSnapshot
+from ctf.exceptions import CTFError
+from ctf.models import CTFParticipant, RecipientSnapshot
+from ctf.models.participant_eligibility import viewing_participant_q
+from ctf.services.event._staff_policy import event_notification_organizers
+from ctf.services.unified_authorization import principals_holding_event_action
 
 if TYPE_CHECKING:
     from ctf.models import DeliveryAttempt
@@ -25,9 +29,6 @@ def recipient_still_eligible(snapshot: RecipientSnapshot) -> bool:
     event-scoped participant with the same predicate the audience resolver uses,
     so reclaimed and retried work re-validates lifecycle scope right before I/O.
     """
-    from ctf.models import CTFParticipant
-    from ctf.services.participant import viewing_participant_q
-
     if snapshot.participant_public_id is None:
         return False
     return CTFParticipant.objects.filter(
@@ -45,8 +46,6 @@ def organizer_still_candidate(snapshot: RecipientSnapshot) -> bool:
     organizer (ADR-065-R4). ``organizer_policy_stop`` rechecks native policy
     before the claim lock.
     """
-    from ctf.services.event.staff import event_notification_organizers
-
     return snapshot.principal_uuid in event_notification_organizers(snapshot.event)
 
 
@@ -58,9 +57,6 @@ def organizer_policy_stop(attempt: DeliveryAttempt) -> str | None:
     ``"authority_unavailable"`` when the evaluator cannot decide; that work stays
     retriable and never reaches the transport.
     """
-    from ctf.exceptions import CTFError
-    from ctf.services.unified_authorization import principals_holding_event_action
-
     # Identity fields only: the encrypted coordinate is decrypted solely by the email adapter.
     snapshot = (
         RecipientSnapshot.objects.filter(pk=attempt.snapshot_id)

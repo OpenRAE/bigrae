@@ -72,11 +72,11 @@ def _install_cloud_secret_store(monkeypatch: pytest.MonkeyPatch, private_key: st
 
 def test_operation_boundary_descriptions_distinguish_cutover_modes() -> None:
     """Module guidance must distinguish authoritative and compatibility appends."""
-    import ngfw_terraform
-    import provisioner_db_appends
+    from db import appends
+    from ngfw import provisioning
 
-    append_description = provisioner_db_appends.__doc__ or ""
-    ngfw_description = ngfw_terraform.__doc__ or ""
+    append_description = appends.__doc__ or ""
+    ngfw_description = provisioning.__doc__ or ""
 
     assert "every append here is best-effort" not in append_description
     assert "authoritative" in append_description.lower()
@@ -85,12 +85,12 @@ def test_operation_boundary_descriptions_distinguish_cutover_modes() -> None:
 
 
 def test_dc_setup_uses_agent_asset_helper(monkeypatch: pytest.MonkeyPatch) -> None:
-    from instance_orchestrator import _setup_dc_instances_blocking
+    from instances.orchestrator import _setup_dc_instances_blocking
 
     run_dc_setup = MagicMock()
     get_agent_url = MagicMock(return_value="https://signed.example/agent.msi")
-    monkeypatch.setattr("instance_orchestrator._run_dc_setup", run_dc_setup)
-    monkeypatch.setattr("instance_orchestrator.get_agent_presigned_url", get_agent_url)
+    monkeypatch.setattr("instances.orchestrator._run_dc_setup", run_dc_setup)
+    monkeypatch.setattr("instances.orchestrator.get_agent_presigned_url", get_agent_url)
 
     _setup_dc_instances_blocking(
         [
@@ -123,15 +123,15 @@ def test_dc_setup_uses_agent_asset_helper(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_attacker_role_password_failure_is_non_fatal(monkeypatch: pytest.MonkeyPatch) -> None:
-    from instance_setup import SetupError, _setup_attacker_role
+    from instances.setup import SetupError, _setup_attacker_role
 
     execution = SimpleNamespace(target="i-kali", document_name="AWS-RunShellScript")
     plan = MagicMock()
     run_setup_plan = MagicMock()
     set_password = MagicMock(side_effect=SetupError("transient password transport failure"))
-    monkeypatch.setattr("instance_setup.LinuxBootstrapPlan", MagicMock(return_value=plan))
-    monkeypatch.setattr("instance_setup._run_setup_plan", run_setup_plan)
-    monkeypatch.setattr("instance_setup._set_local_password_or_raise", set_password)
+    monkeypatch.setattr("instances.setup.LinuxBootstrapPlan", MagicMock(return_value=plan))
+    monkeypatch.setattr("instances.setup._run_setup_plan", run_setup_plan)
+    monkeypatch.setattr("instances.setup._set_local_password_or_raise", set_password)
 
     _setup_attacker_role(
         orchestrator=object(),
@@ -149,7 +149,7 @@ def test_attacker_container_password_uses_guest_execution_context(
     monkeypatch: pytest.MonkeyPatch,
     password_error: str | None,
 ) -> None:
-    from instance_setup import SetupError, _set_attacker_container_password_after_bootstrap
+    from instances.setup import SetupError, _set_attacker_container_password_after_bootstrap
 
     execution = SimpleNamespace(
         executor=object(),
@@ -161,9 +161,9 @@ def test_attacker_container_password_uses_guest_execution_context(
     )
     orchestrator = object()
     set_password = MagicMock(side_effect=SetupError(password_error) if password_error else None)
-    monkeypatch.setattr("instance_setup.build_guest_execution_context", MagicMock(return_value=execution))
-    monkeypatch.setattr("instance_setup.SetupOrchestrator", MagicMock(return_value=orchestrator))
-    monkeypatch.setattr("instance_setup._set_local_password_or_raise", set_password)
+    monkeypatch.setattr("instances.setup.build_guest_execution_context", MagicMock(return_value=execution))
+    monkeypatch.setattr("instances.setup.SetupOrchestrator", MagicMock(return_value=orchestrator))
+    monkeypatch.setattr("instances.setup._set_local_password_or_raise", set_password)
 
     _set_attacker_container_password_after_bootstrap(
         {"hostname": "kali", "public_key": "ssh-rsa AAAA"},
@@ -179,18 +179,18 @@ def test_attacker_container_password_uses_guest_execution_context(
 
 
 def test_windows_victim_setup_uses_bootstrap_plan(monkeypatch: pytest.MonkeyPatch) -> None:
-    from instance_setup import _DomainJoinSpec, _InstanceSetupCtx, _setup_windows_victim
+    from instances.setup import _DomainJoinSpec, _InstanceSetupCtx, _setup_windows_victim
 
     class FakeBootstrapPlan:
         def get_context(self, ctx: Any) -> dict[str, str]:
             return {"hostname": ctx.hostname}
 
     run_setup_plan = MagicMock()
-    monkeypatch.setattr("instance_setup.BootstrapPlan", FakeBootstrapPlan)
-    monkeypatch.setattr("instance_setup._run_setup_plan", run_setup_plan)
-    monkeypatch.setattr("instance_setup._set_local_password_or_raise", MagicMock())
-    monkeypatch.setattr("instance_setup._install_xdr_or_raise", MagicMock())
-    monkeypatch.setattr("instance_setup._join_windows_domain", MagicMock())
+    monkeypatch.setattr("instances.setup.BootstrapPlan", FakeBootstrapPlan)
+    monkeypatch.setattr("instances.setup._run_setup_plan", run_setup_plan)
+    monkeypatch.setattr("instances.setup._set_local_password_or_raise", MagicMock())
+    monkeypatch.setattr("instances.setup._install_xdr_or_raise", MagicMock())
+    monkeypatch.setattr("instances.setup._join_windows_domain", MagicMock())
 
     _setup_windows_victim(
         orchestrator=object(),
@@ -212,7 +212,7 @@ def test_windows_victim_setup_uses_bootstrap_plan(monkeypatch: pytest.MonkeyPatc
 
 
 def test_run_single_instance_setup_builds_orchestrator_from_execution(monkeypatch: pytest.MonkeyPatch) -> None:
-    from instance_setup import _DomainJoinSpec, _InstanceSetupSpec, _run_single_instance_setup
+    from instances.setup import _DomainJoinSpec, _InstanceSetupSpec, _run_single_instance_setup
 
     execution = SimpleNamespace(
         executor=object(),
@@ -222,9 +222,9 @@ def test_run_single_instance_setup_builds_orchestrator_from_execution(monkeypatc
         close=MagicMock(),
     )
     dispatch = MagicMock()
-    monkeypatch.setattr("instance_setup.build_guest_execution_context", MagicMock(return_value=execution))
-    monkeypatch.setattr("instance_setup.SetupOrchestrator", MagicMock(return_value=object()))
-    monkeypatch.setattr("instance_setup._dispatch_instance_setup_role", dispatch)
+    monkeypatch.setattr("instances.setup.build_guest_execution_context", MagicMock(return_value=execution))
+    monkeypatch.setattr("instances.setup.SetupOrchestrator", MagicMock(return_value=object()))
+    monkeypatch.setattr("instances.setup._dispatch_instance_setup_role", dispatch)
 
     result = _run_single_instance_setup(
         {"hostname": "victim", "public_key": "ssh-rsa AAAA"},
@@ -253,13 +253,13 @@ def test_update_instance_state_reports_a_result_and_writes_no_domain_state(
     """ADR-043 phase 4 (#1836): the applier owns the write; this only reports."""
     from shared.operation_results import ResultStep
 
-    from ngfw_runtime import update_instance_state
+    from ngfw.runtime import update_instance_state
 
     cursor = RecordingCursor(fetchone=("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",))
     conn = RecordingConnection(cursor)
-    monkeypatch.setattr("ngfw_runtime.get_db_connection", MagicMock(return_value=conn))
+    monkeypatch.setattr("ngfw.runtime.get_db_connection", MagicMock(return_value=conn))
     mock_append = MagicMock()
-    monkeypatch.setattr("ngfw_runtime.append_operation_step_result", mock_append)
+    monkeypatch.setattr("ngfw.runtime.append_operation_step_result", mock_append)
 
     update_instance_state(
         "ngfw-req",
@@ -292,12 +292,12 @@ def test_update_instance_state_carries_only_normalized_ngfw_state(
     """
     from shared.operation_results import ResultStep
 
-    from ngfw_runtime import update_instance_state
+    from ngfw.runtime import update_instance_state
 
     mock_append = MagicMock()
-    monkeypatch.setattr("ngfw_runtime.append_operation_step_result", mock_append)
+    monkeypatch.setattr("ngfw.runtime.append_operation_step_result", mock_append)
     monkeypatch.setattr(
-        "ngfw_runtime._resolve_ngfw_instance_uuid",
+        "ngfw.runtime._resolve_ngfw_instance_uuid",
         MagicMock(return_value="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     )
 
@@ -320,10 +320,10 @@ def test_update_instance_state_skips_the_append_without_an_operation_generation(
     """local-dev / not-yet-threaded callers carry no generation -- nothing is reported."""
     from shared.operation_results import ResultStep
 
-    from ngfw_runtime import update_instance_state
+    from ngfw.runtime import update_instance_state
 
     mock_append = MagicMock()
-    monkeypatch.setattr("ngfw_runtime.append_operation_step_result", mock_append)
+    monkeypatch.setattr("ngfw.runtime.append_operation_step_result", mock_append)
 
     update_instance_state("ngfw-req", "ready", step=ResultStep.NGFW_TERMINAL_READY)
     update_instance_state("ngfw-req", "ready", step=ResultStep.NGFW_TERMINAL_READY, operation_id="op-1")
@@ -340,11 +340,11 @@ def test_update_ngfw_attachment_state_touches_only_the_instance_state(
     current status onto both Instance and App -- a no-op status write whose only
     real effect was requiring an engine_app UPDATE grant.
     """
-    from ngfw_runtime import update_ngfw_attachment_state
+    from ngfw.runtime import update_ngfw_attachment_state
 
     cursor = RecordingCursor(fetchone=(10, {"existing": "value"}))
     conn = RecordingConnection(cursor)
-    monkeypatch.setattr("ngfw_runtime.get_db_connection", MagicMock(return_value=conn))
+    monkeypatch.setattr("ngfw.runtime.get_db_connection", MagicMock(return_value=conn))
 
     update_ngfw_attachment_state("ngfw-req", [{"range_id": 7}])
 
@@ -358,10 +358,10 @@ def test_update_ngfw_attachment_state_touches_only_the_instance_state(
 
 
 def test_find_stale_routes_by_db_returns_destroyed_range_routes(monkeypatch: pytest.MonkeyPatch) -> None:
-    from ngfw_runtime import find_stale_routes_by_db
+    from ngfw.runtime import find_stale_routes_by_db
 
     cursor = RecordingCursor(fetchall=[])
-    monkeypatch.setattr("ngfw_runtime.get_db_connection", MagicMock(return_value=RecordingConnection(cursor)))
+    monkeypatch.setattr("ngfw.runtime.get_db_connection", MagicMock(return_value=RecordingConnection(cursor)))
     ssh_executor = SimpleNamespace(
         run_command=MagicMock(
             return_value=SimpleNamespace(
@@ -378,21 +378,21 @@ def test_find_stale_routes_by_db_returns_destroyed_range_routes(monkeypatch: pyt
 
 
 def test_configure_ngfw_subnets_builds_dynamic_plan(monkeypatch: pytest.MonkeyPatch) -> None:
-    from ngfw_runtime import configure_ngfw_subnets
+    from ngfw.runtime import configure_ngfw_subnets
 
     _install_cloud_secret_store(monkeypatch)
     executor = SimpleNamespace(wait_for_agent=MagicMock())
     orchestrator = SimpleNamespace(orchestrate=MagicMock(return_value=SimpleNamespace(success=True, error=None)))
-    monkeypatch.setattr("ngfw_runtime.NGFWExecutor", MagicMock(return_value=executor))
-    monkeypatch.setattr("ngfw_runtime.poll_for_serial_number", MagicMock())
-    monkeypatch.setattr("ngfw_runtime.wait_for_autocommit", MagicMock())
-    monkeypatch.setattr("ngfw_runtime.find_stale_routes_by_cidr", MagicMock(return_value=[]))
-    monkeypatch.setattr("ngfw_runtime.find_stale_routes_by_db", MagicMock(return_value=[]))
+    monkeypatch.setattr("ngfw.runtime.NGFWExecutor", MagicMock(return_value=executor))
+    monkeypatch.setattr("ngfw.runtime.poll_for_serial_number", MagicMock())
+    monkeypatch.setattr("ngfw.runtime.wait_for_autocommit", MagicMock())
+    monkeypatch.setattr("ngfw.runtime.find_stale_routes_by_cidr", MagicMock(return_value=[]))
+    monkeypatch.setattr("ngfw.runtime.find_stale_routes_by_db", MagicMock(return_value=[]))
     monkeypatch.setattr(
-        "ngfw_runtime.NGFWConfigureSubnetsPlan",
+        "ngfw.runtime.NGFWConfigureSubnetsPlan",
         MagicMock(return_value=SimpleNamespace(get_steps=MagicMock(return_value=[]))),
     )
-    monkeypatch.setattr("ngfw_runtime.SetupOrchestrator", MagicMock(return_value=orchestrator))
+    monkeypatch.setattr("ngfw.runtime.SetupOrchestrator", MagicMock(return_value=orchestrator))
 
     configure_ngfw_subnets(
         subnets=[{"name": "attack", "cidr": "10.1.2.0/28"}],
@@ -408,13 +408,13 @@ def test_configure_ngfw_subnets_builds_dynamic_plan(monkeypatch: pytest.MonkeyPa
 
 
 def test_remove_ngfw_subnets_builds_dynamic_plan(monkeypatch: pytest.MonkeyPatch) -> None:
-    from ngfw_runtime import remove_ngfw_subnets
+    from ngfw.runtime import remove_ngfw_subnets
 
     _install_cloud_secret_store(monkeypatch)
     executor = SimpleNamespace(wait_for_agent=MagicMock())
     orchestrator = SimpleNamespace(orchestrate=MagicMock(return_value=SimpleNamespace(success=True, error=None)))
     monkeypatch.setattr(
-        "ngfw_runtime.get_user_ngfw_data",
+        "ngfw.runtime.get_user_ngfw_data",
         MagicMock(
             return_value={
                 "ngfw_request_id": "ngfw-req",
@@ -424,13 +424,13 @@ def test_remove_ngfw_subnets_builds_dynamic_plan(monkeypatch: pytest.MonkeyPatch
             }
         ),
     )
-    monkeypatch.setattr("ngfw_runtime.NGFWExecutor", MagicMock(return_value=executor))
-    monkeypatch.setattr("ngfw_runtime.poll_for_serial_number", MagicMock())
+    monkeypatch.setattr("ngfw.runtime.NGFWExecutor", MagicMock(return_value=executor))
+    monkeypatch.setattr("ngfw.runtime.poll_for_serial_number", MagicMock())
     monkeypatch.setattr(
-        "ngfw_runtime.NGFWRemoveSubnetsPlan",
+        "ngfw.runtime.NGFWRemoveSubnetsPlan",
         MagicMock(return_value=SimpleNamespace(get_steps=MagicMock(return_value=[]))),
     )
-    monkeypatch.setattr("ngfw_runtime.SetupOrchestrator", MagicMock(return_value=orchestrator))
+    monkeypatch.setattr("ngfw.runtime.SetupOrchestrator", MagicMock(return_value=orchestrator))
 
     remove_ngfw_subnets(user_id=7, subnets=[{"name": "attack", "cidr": "10.1.2.0/28"}], range_id=42)
 
@@ -440,13 +440,14 @@ def test_remove_ngfw_subnets_builds_dynamic_plan(monkeypatch: pytest.MonkeyPatch
 
 
 def test_gcp_ngfw_operation_marks_failed_on_power_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    from ngfw_runtime_ops import _run_gcp_ngfw_operation
+    from ngfw.runtime_ops import _run_gcp_ngfw_operation
 
-    gdc_module = ModuleType("gdc_vmseries_ngfw")
+    gdc_module = ModuleType("gdc.vmseries.lifecycle")
     gdc_module.run_power_operation = MagicMock(side_effect=RuntimeError("power failed"))  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "gdc_vmseries_ngfw", gdc_module)
+    monkeypatch.setitem(sys.modules, "gdc.vmseries.lifecycle", gdc_module)
+    monkeypatch.setattr("gdc.vmseries.lifecycle", gdc_module, raising=False)
     update_state = MagicMock()
-    monkeypatch.setattr("ngfw_runtime_ops.update_instance_state", update_state)
+    monkeypatch.setattr("ngfw.runtime_ops.update_instance_state", update_state)
 
     with pytest.raises(RuntimeError, match="power failed"):
         _run_gcp_ngfw_operation("start", "ngfw-req", {"cloud_provider": "gcp"})
@@ -460,7 +461,7 @@ def test_gcp_ngfw_operation_marks_failed_on_power_error(monkeypatch: pytest.Monk
 
 
 def test_aws_ngfw_operation_marks_failed_when_plan_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    from ngfw_runtime_ops import _run_aws_ngfw_operation
+    from ngfw.runtime_ops import _run_aws_ngfw_operation
 
     class FailingOpsOrchestrator:
         def __init__(self, executor: object) -> None:
@@ -473,10 +474,10 @@ def test_aws_ngfw_operation_marks_failed_when_plan_fails(monkeypatch: pytest.Mon
             )
 
     update_state = MagicMock()
-    monkeypatch.setattr("ngfw_runtime_ops.AWSExecutor", MagicMock(return_value=object()))
-    monkeypatch.setattr("ngfw_runtime_ops.OpsOrchestrator", FailingOpsOrchestrator)
-    monkeypatch.setattr("ngfw_runtime_ops._load_ngfw_ops_plan", MagicMock(return_value=object()))
-    monkeypatch.setattr("ngfw_runtime_ops.update_instance_state", update_state)
+    monkeypatch.setattr("ngfw.runtime_ops.AWSExecutor", MagicMock(return_value=object()))
+    monkeypatch.setattr("ngfw.runtime_ops.OpsOrchestrator", FailingOpsOrchestrator)
+    monkeypatch.setattr("ngfw.runtime_ops._load_ngfw_ops_plan", MagicMock(return_value=object()))
+    monkeypatch.setattr("ngfw.runtime_ops.update_instance_state", update_state)
 
     with pytest.raises(RuntimeError, match="Operation stop failed"):
         _run_aws_ngfw_operation("stop", "ngfw-req", "i-ngfw")
@@ -489,11 +490,11 @@ def test_aws_ngfw_operation_marks_failed_when_plan_fails(monkeypatch: pytest.Mon
 
 
 def test_provisioner_db_status_helpers_use_owning_module_connection(monkeypatch: pytest.MonkeyPatch) -> None:
-    from provisioner_db import mark_range_instances_destroyed, update_range_status
+    from db.core import mark_range_instances_destroyed, update_range_status
 
     update_cursor = RecordingCursor()
     update_conn = RecordingConnection(update_cursor)
-    monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=update_conn))
+    monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=update_conn))
 
     update_range_status(42, "failed", error_message="boom", finished_at="NOW()", ignored=None)
 
@@ -502,14 +503,14 @@ def test_provisioner_db_status_helpers_use_owning_module_connection(monkeypatch:
 
     destroy_cursor = RecordingCursor(rowcounts=[3, 2])
     destroy_conn = RecordingConnection(destroy_cursor)
-    monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=destroy_conn))
+    monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=destroy_conn))
 
     assert mark_range_instances_destroyed(42) == (3, 2)
     destroy_conn.commit.assert_called_once_with()
 
 
 def test_provisioner_db_ngfw_reads_user_and_request_data(monkeypatch: pytest.MonkeyPatch) -> None:
-    from provisioner_db_ngfw import get_ngfw_data_by_request_id, get_user_ngfw_data
+    from db.ngfw import get_ngfw_data_by_request_id, get_user_ngfw_data
 
     user_cursor = RecordingCursor(
         fetchone=(
@@ -525,7 +526,7 @@ def test_provisioner_db_ngfw_reads_user_and_request_data(monkeypatch: pytest.Mon
         )
     )
     monkeypatch.setattr(
-        "provisioner_db_ngfw.get_db_connection",
+        "db.ngfw.get_db_connection",
         MagicMock(return_value=RecordingConnection(user_cursor)),
     )
 
@@ -552,7 +553,7 @@ def test_provisioner_db_ngfw_reads_user_and_request_data(monkeypatch: pytest.Mon
         fetchone=("ngfw-req", "inst-uuid", "app-uuid", {"image": "vmseries"}, {"user_id": 7}, {"ready": True}, "ready")
     )
     monkeypatch.setattr(
-        "provisioner_db_ngfw.get_db_connection",
+        "db.ngfw.get_db_connection",
         MagicMock(return_value=RecordingConnection(request_cursor)),
     )
 
@@ -570,7 +571,7 @@ def test_provisioner_db_ngfw_reads_user_and_request_data(monkeypatch: pytest.Mon
 
 
 def test_range_ngfw_helpers_use_direct_runtime_and_db_modules(monkeypatch: pytest.MonkeyPatch) -> None:
-    from terraform_ngfw_range import (
+    from range_terraform.ngfw import (
         _configure_ngfw_for_range,
         _maybe_pause_user_ngfw,
         _recover_aws_ngfw_stuck_resuming,
@@ -580,9 +581,9 @@ def test_range_ngfw_helpers_use_direct_runtime_and_db_modules(monkeypatch: pytes
     )
 
     run_ngfw_operation = MagicMock()
-    monkeypatch.setattr("terraform_ngfw_range.run_ngfw_operation", run_ngfw_operation)
-    monkeypatch.setattr("terraform_ngfw_range.AWSExecutor", MagicMock())
-    monkeypatch.setattr("terraform_ngfw_range._describe_ec2_state", MagicMock(return_value="stopped"))
+    monkeypatch.setattr("range_terraform.ngfw.run_ngfw_operation", run_ngfw_operation)
+    monkeypatch.setattr("range_terraform.ngfw.AWSExecutor", MagicMock())
+    monkeypatch.setattr("range_terraform.ngfw._describe_ec2_state", MagicMock(return_value="stopped"))
 
     _recover_aws_ngfw_stuck_resuming("i-ngfw", "ngfw-req")
     _resume_aws_ngfw_for_provisioning({"status": "paused", "ngfw_request_id": "ngfw-req"})
@@ -602,15 +603,15 @@ def test_range_ngfw_helpers_use_direct_runtime_and_db_modules(monkeypatch: pytes
         "attachment_mode": "aws-data-eni",
         "status": "ready",
     }
-    monkeypatch.setattr("terraform_ngfw_range.get_user_ngfw_data", MagicMock(return_value=ngfw_data))
+    monkeypatch.setattr("range_terraform.ngfw.get_user_ngfw_data", MagicMock(return_value=ngfw_data))
     configure_subnets = MagicMock()
     record_attachment = MagicMock()
     remove_subnets = MagicMock()
     remove_attachment = MagicMock()
-    monkeypatch.setattr("terraform_ngfw_range.configure_ngfw_subnets", configure_subnets)
-    monkeypatch.setattr("terraform_ngfw_range._record_ngfw_range_attachment", record_attachment)
-    monkeypatch.setattr("terraform_ngfw_range.remove_ngfw_subnets", remove_subnets)
-    monkeypatch.setattr("terraform_ngfw_range._remove_ngfw_range_attachment", remove_attachment)
+    monkeypatch.setattr("range_terraform.ngfw.configure_ngfw_subnets", configure_subnets)
+    monkeypatch.setattr("range_terraform.ngfw._record_ngfw_range_attachment", record_attachment)
+    monkeypatch.setattr("range_terraform.ngfw.remove_ngfw_subnets", remove_subnets)
+    monkeypatch.setattr("range_terraform.ngfw._remove_ngfw_range_attachment", remove_attachment)
 
     _validate_ngfw_range_attachment({"ngfw": True}, user_id=7)
     _configure_ngfw_for_range(
@@ -628,25 +629,25 @@ def test_range_ngfw_helpers_use_direct_runtime_and_db_modules(monkeypatch: pytes
     remove_subnets.assert_called_once_with(7, [{"name": "attack"}], 42)
     remove_attachment.assert_called_once_with(ngfw_request_id="ngfw-req", range_id=42)
 
-    monkeypatch.setattr("terraform_ngfw_range.user_has_active_ranges", MagicMock(return_value=False))
+    monkeypatch.setattr("range_terraform.ngfw.user_has_active_ranges", MagicMock(return_value=False))
     _maybe_pause_user_ngfw(7, 42)
 
     assert run_ngfw_operation.call_args_list[-1] == call("stop", "ngfw-req")
 
 
 def test_terraform_vars_resolve_defaults_and_agent_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    from terraform_vars import _resolve_agent_presigned_url, _resolve_instance_type
+    from range_terraform.variables import _resolve_agent_presigned_url, _resolve_instance_type
 
-    monkeypatch.setattr("terraform_vars._get_dc_instance_type", MagicMock(return_value="m6i.large"))
-    monkeypatch.setattr("terraform_vars._get_windows_instance_type", MagicMock(return_value="m6i.xlarge"))
-    monkeypatch.setattr("terraform_vars._get_victim_instance_type", MagicMock(return_value="t3.medium"))
+    monkeypatch.setattr("range_terraform.variables._get_dc_instance_type", MagicMock(return_value="m6i.large"))
+    monkeypatch.setattr("range_terraform.variables._get_windows_instance_type", MagicMock(return_value="m6i.xlarge"))
+    monkeypatch.setattr("range_terraform.variables._get_victim_instance_type", MagicMock(return_value="t3.medium"))
 
     assert _resolve_instance_type("dc", "windows", None) == "m6i.large"
     assert _resolve_instance_type("victim", "windows", None) == "m6i.xlarge"
     assert _resolve_instance_type("victim", "ubuntu", None) == "t3.medium"
 
     generate_url = MagicMock(return_value="https://signed.example/agent.deb")
-    monkeypatch.setattr("terraform_vars.generate_presigned_url", generate_url)
+    monkeypatch.setattr("range_terraform.variables.generate_presigned_url", generate_url)
     monkeypatch.setenv("AGENT_STORAGE_BUCKET", "agent-assets")
 
     assert _resolve_agent_presigned_url({"agent": {"s3_key": "agents/xdr.deb"}}) == "https://signed.example/agent.deb"
@@ -656,13 +657,13 @@ def test_terraform_vars_resolve_defaults_and_agent_url(monkeypatch: pytest.Monke
 def test_resolve_instance_type_not_required_on_gcp(monkeypatch: pytest.MonkeyPatch) -> None:
     """On GCP the EC2 instance type is unused (GDC sizes VMs by vCPU/memory), so
     resolution must not require the AWS ``*_INSTANCE_TYPE`` env vars (D24)."""
-    from terraform_vars import _resolve_instance_type
+    from range_terraform.variables import _resolve_instance_type
 
     monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
     # Make the AWS getters explode to prove they are never consulted on GCP.
     boom = MagicMock(side_effect=ValueError("KALI_INSTANCE_TYPE environment variable is required"))
-    monkeypatch.setattr("terraform_vars._get_kali_instance_type", boom)
-    monkeypatch.setattr("terraform_vars._get_victim_instance_type", boom)
+    monkeypatch.setattr("range_terraform.variables._get_kali_instance_type", boom)
+    monkeypatch.setattr("range_terraform.variables._get_victim_instance_type", boom)
 
     assert _resolve_instance_type("attacker", "kali", None) == ""
     assert _resolve_instance_type("victim", "ubuntu", None) == ""

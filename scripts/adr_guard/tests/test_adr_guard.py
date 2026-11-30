@@ -113,7 +113,7 @@ class AdrGuardTests(unittest.TestCase):
                 "semantics": "raes",
                 "producer_validation": "shared.raes",
                 "serialization": "shared.raes.runtime_target",
-                "cross_process_validation": "shifter.engine.provisioner.raes_plan",
+                "cross_process_validation": "shifter.engine.provisioner.realization.plan",
                 "payload_access": "standalone-versioned-reader",
                 "backend_policy": "shifter-provider-realization",
             },
@@ -1893,6 +1893,7 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             "container-images-lint-security",
             "adr-guard-lint-security",
             "stack-smoke-lint-security",
+            "security-trivy-config",
         )
         for job in jobs:
             with self.subTest(job=job), tempfile.TemporaryDirectory() as tmp:

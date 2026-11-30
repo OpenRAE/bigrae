@@ -73,12 +73,6 @@ The AWS EKS provisioner environment carries the secret reference through the exi
 The secret is not stored in Helm values or committed configuration.
 A fresh environment uses the normal infrastructure apply; no manual secret creation is required.
 
-### Dev Box
-
-| Secret Name | Contains |
-|-------------|----------|
-| `shifter-dev-box-admin-password` | Windows Administrator password (auto-generated) |
-
 ## GCP Secret Manager
 
 `gcp-dev` stages parallel runtime secret bundles with the same shapes the portal
@@ -194,7 +188,7 @@ channel). See `docs/_deprecated/architecture/vm-guest-credential-preflight-762.m
 #### Lifecycle
 
 1. **Generate**: the range Terraform module (AWS) and
-   `gdc_vmruntime_assets._ensure_rdp_password_secret` (GCP) generate a
+   `gdc.vm_runtime.assets._ensure_rdp_password_secret` (GCP) generate a
    per-instance random password with all four character classes (upper,
    lower, digit, shell-safe punctuation) enforced.
 2. **Store**: the value is persisted in the cloud's secret manager:

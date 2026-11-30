@@ -17,17 +17,31 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 from rest_framework import status
 from rest_framework.request import Request
+from rest_framework.response import Response
 
+import ctf.bridges as ctf_bridges
+import ctf.services.unified_authorization as unified_authorization
 from ctf.api._base import _CtfApiError, ctf_actor_user
 
 # The override-audit helpers live in ``_audit`` (file-size budget, ADR-052);
 # ``_delete_via_service`` uses this one to audit database-only nested deletes.
 from ctf.api.organizer._audit import _audit_admin_from_request
 from ctf.enums import EventCapability
+from ctf.exceptions import CTFError, CTFNotFoundError, CTFPermissionError, CTFStateError
+from ctf.models import CTFSubmission
+from ctf.services import get_challenge, get_event, get_participant
+from ctf.services.authorization import EventAuthoritySource
+from ctf.services.participant.queries import get_participant_by_user
+from ctf.services.scoring._stats import get_challenge_statistics
+from ctf.services.submission import get_challenge_rating
+from ctf.services.unified_authorization import require_retained_event_delete
 from shared.api.principals import authenticated_credential
 from shared.api_tokens import scopes
+from shared.audit import AuditAction
 from shared.credentials import CredentialContext
 
 # Staff-delegable capability selector: one noun, several, or None (owner-only).
@@ -54,10 +68,8 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from django.contrib.auth.models import User
-    from rest_framework.response import Response
 
     from ctf.models import CTFChallenge, CTFEvent, CTFParticipant
-    from ctf.services.authorization import EventAuthoritySource
 
 _EVENT_READ = (scopes.CTF_EVENT_READ,)
 _EVENT_WRITE = (scopes.CTF_EVENT_WRITE,)
@@ -148,9 +160,6 @@ def _resolve_owned_event(
     capability are admitted too (CTF-607); config surfaces pass no
     capability and stay organizer-only.
     """
-    from ctf.exceptions import CTFNotFoundError
-    from ctf.services import get_event
-
     try:
         event = get_event(event_id)
     except CTFNotFoundError:
@@ -162,8 +171,6 @@ def _resolve_owned_event(
 
 def _event_authority() -> EventAuthoritySource | None:
     """Return the sole application-policy authority source."""
-    from ctf.services.authorization import EventAuthoritySource
-
     return EventAuthoritySource.POLICY
 
 
@@ -187,14 +194,10 @@ def _actor_may_manage(
     retained_delete: bool = False,
 ) -> bool:
     """Require the shared principal decision and capture only presentation provenance."""
-    from ctf.exceptions import CTFError, CTFPermissionError
-
     actions = (action,) if action is not None else _actions_for_capability(capability)
     try:
         credential = authenticated_credential(request)
         if retained_delete:
-            from ctf.services.unified_authorization import require_retained_event_delete
-
             require_retained_event_delete(credential, event.pk)
         elif not any(_event_action_allowed(credential, event.pk, item) for item in actions):
             return False
@@ -213,11 +216,8 @@ def _actor_may_manage(
 
 def _event_action_allowed(credential: CredentialContext, event_id: UUID, action: str) -> bool:
     """Evaluate one exact event action for the current native credential."""
-    from ctf.exceptions import CTFError, CTFPermissionError
-    from ctf.services.unified_authorization import require_event_action
-
     try:
-        require_event_action(credential, event_id, action)
+        unified_authorization.require_event_action(credential, event_id, action)
     except CTFPermissionError:
         return False
     except CTFError as exc:
@@ -247,9 +247,6 @@ def _resolve_owned_challenge(request: Request, challenge_id: UUID) -> CTFChallen
     Mirrors ``ctf.views.api._common._resolve_owned_challenge_json``: 404 when the
     challenge does not exist, 403 when the actor does not own its event.
     """
-    from ctf.exceptions import CTFNotFoundError
-    from ctf.services import get_challenge
-
     try:
         challenge = get_challenge(challenge_id)
     except CTFNotFoundError:
@@ -269,9 +266,6 @@ def _resolve_owned_participant(
     ``capability`` admits delegated staff exactly as in
     :func:`_resolve_owned_event`.
     """
-    from ctf.exceptions import CTFNotFoundError
-    from ctf.services import get_participant
-
     try:
         participant = get_participant(participant_id)
     except CTFNotFoundError:
@@ -286,10 +280,6 @@ def _resolve_challenge_participant(request: Request, challenge_id: UUID) -> CTFP
 
     Mirrors ``ctf.views.api.play._resolve_challenge_participant``.
     """
-    from ctf.exceptions import CTFNotFoundError
-    from ctf.services.challenge import get_challenge
-    from ctf.services.participant import get_participant_by_user
-
     try:
         challenge = get_challenge(challenge_id)
     except CTFNotFoundError:
@@ -307,13 +297,10 @@ def _resolve_active_participant(request: Request) -> CTFParticipant | None:
     scoped to ``get_user_role(actor).active_ctf_event`` rather than an unscoped
     first-row pick, so a user enrolled in several events acts as the right one.
     """
-    from ctf.bridges import get_user_role
-    from ctf.services.participant import get_participant_by_user
-
     actor = ctf_actor_user(request)
     if actor is None:
         return None
-    role = get_user_role(actor)
+    role = ctf_bridges.get_user_role(actor)
     if role.active_ctf_event is None:
         return None
     return get_participant_by_user(actor, event_id=role.active_ctf_event.id)
@@ -335,12 +322,6 @@ def _delete_via_service(
     a strict audit failure rolls the delete back (ADR-052-R4). The audit is a
     no-op for owner or delegated-staff authority.
     """
-    from django.db import transaction
-    from rest_framework.response import Response
-
-    from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError
-    from shared.audit import AuditAction
-
     try:
         with transaction.atomic():
             action_fn(target_id, actor_id=_credential(request))
@@ -385,7 +366,18 @@ def _challenge_detail_payload(challenge: CTFChallenge) -> dict[str, object]:
         "topics": list(challenge.topics.values_list("name", flat=True)),
         "solution": challenge.solution,
         "rating": _organizer_rating(challenge),
+        "statistics": _organizer_challenge_stats(challenge),
     }
+
+
+def _organizer_challenge_stats(challenge: CTFChallenge) -> dict[str, object]:
+    """Per-challenge statistics for the organizer view (CTF-407, CTF-013).
+
+    Organizers always see the metrics on every readable challenge state,
+    independent of the participant visibility setting and of scoreboard
+    visibility or freeze.
+    """
+    return get_challenge_statistics(challenge.id)
 
 
 def _organizer_rating(challenge: CTFChallenge) -> dict[str, float | int | None] | None:
@@ -396,7 +388,6 @@ def _organizer_rating(challenge: CTFChallenge) -> dict[str, float | int | None] 
     """
     if challenge.event.rating_visibility == "disabled":
         return None
-    from ctf.services.submission import get_challenge_rating
 
     return get_challenge_rating(challenge.id)
 
@@ -428,8 +419,6 @@ def _participant_username(participant: CTFParticipant) -> str | None:
     linked platform account's handle is not CTF-surface data. Guarded because
     ``user.profile`` raises (not returns None) when the profile row is absent.
     """
-    from django.core.exceptions import ObjectDoesNotExist
-
     user = participant.user
     if user is None:
         return None
@@ -457,8 +446,6 @@ def _participant_detail_payload(participant: CTFParticipant) -> dict[str, object
 
     Mirrors ``ctf.views.api.participants._participant_detail_payload`` key-for-key.
     """
-    from ctf.models import CTFSubmission
-
     submissions = CTFSubmission.objects.filter(participant=participant)
     correct_submissions = submissions.filter(is_correct=True)
     return {

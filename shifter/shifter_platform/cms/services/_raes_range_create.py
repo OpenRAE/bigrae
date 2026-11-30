@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _OBJECT_SOURCE_KIND = "object"
-# The only range backend raes_range_ops can realize today (#1354).
+# The only range backend realization.range.ops can realize today (#1354).
 _RAES_REALIZED_BACKEND = "gce"
 
 
@@ -171,7 +171,7 @@ def _assert_raes_adapter_supports(backend_admission: BackendAdmission | None) ->
     """Refuse an RAES launch on an admitted backend that has no RAES adapter (#1354).
 
     Policy admission and adapter availability are independent gates (ADR-030
-    preflight). ``raes_range_ops`` realizes GCE range cells only, so a non-user
+    preflight). ``realization.range.ops`` realizes GCE range cells only, so a non-user
     purpose the policy permits on the retained GDC substrate must still fail
     closed here -- before reservation and dispatch -- rather than binding ``gdc``
     and then running the hard-coded GCE adapter.

@@ -4,8 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-from raes_guest_plan import RaesGuestPlanError, assert_management_login_separate
-from raes_plan import RaesPlanAccount
+from realization.guest.targets import RaesGuestPlanError, assert_management_login_separate
+from realization.plan.reader import RaesPlanAccount
 from tests.test_ec2_range_network import topology
 
 

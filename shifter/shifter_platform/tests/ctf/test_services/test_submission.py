@@ -22,9 +22,9 @@ from ctf.enums import (
 )
 from ctf.exceptions import CTFRateLimitError, CTFStateError, CTFValidationError
 from ctf.models import CTFChallenge, CTFEvent, CTFFlag, CTFHint, CTFParticipant, CTFSubmission
-from ctf.services.challenge import add_flag
+from ctf.services.challenge._flag_crud import add_flag
 from ctf.services.hint import use_hint
-from ctf.services.scoring import calculate_score
+from ctf.services.scoring._read import calculate_score
 from ctf.services.submission import submit_flag
 
 
@@ -249,6 +249,19 @@ class TestExactFlagSubmissions:
         assert correct.submitted_flag == "  FLAG{exact}  "
         assert incorrect.is_correct is False
         assert incorrect.points_awarded == 0
+
+    def test_flag_format_is_guidance_not_enforced(self, participant, challenge):
+        """A correct flag outside the challenge's flag_format still scores (#2658)."""
+        add_flag(
+            challenge.id,
+            {"flag": "plain-answer", "flag_type": "static"},
+            actor_id=challenge.event.created_by_id,
+        )
+
+        result = submit_flag(participant.id, challenge.id, "plain-answer")
+
+        assert challenge.flag_format == "FLAG{...}"
+        assert result.is_correct is True
 
 
 # ── Fixtures for attempt limit tests ─────────────────────────────────────

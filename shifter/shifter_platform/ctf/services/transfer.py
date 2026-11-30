@@ -19,6 +19,8 @@ reported and skipped, valid entries land (CTF-1101).
 
 from __future__ import annotations
 
+import csv
+import io
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +28,13 @@ from django.db import transaction
 
 from ctf.enums import ChallengeDifficulty
 from ctf.exceptions import CTFNotFoundError, CTFValidationError
-from ctf.models import CTFChallenge, CTFEvent, CTFFlag, CTFHint
+from ctf.models import CTFChallenge, CTFEvent, CTFFlag, CTFHint, CTFHintUsage, CTFSubmission
+from ctf.services import get_event_stats
+from ctf.services.challenge._challenge_write import create_challenge
+from ctf.services.challenge._flag_crud import _flag_value_for_payload
+from ctf.services.challenge._flag_verify import validate_http_flag_config
+from ctf.services.content_hydration_drift import mark_content_hydration_drift
+from ctf.services.scoring._read import get_scoreboard
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -209,8 +217,6 @@ def _import_entry(
 
 def _create_from_ctfd(event: CTFEvent, entry: dict[str, Any], *, actor_id: object) -> CTFChallenge:
     """Create one challenge from a CTFd-shaped entry (plaintext flags)."""
-    from ctf.services.challenge import create_challenge
-
     first_flag = _first_ctfd_flag(entry)
     data: dict[str, Any] = {
         "name": str(entry.get("name")).strip(),
@@ -287,7 +293,6 @@ def _create_from_shifter(event: CTFEvent, entry: dict[str, Any], *, actor_id: ob
     valid_flags = [f for f in (entry.get("flags") or []) if isinstance(f, dict) and f.get("value")]
     if not valid_flags:
         raise CTFValidationError("BigRAE entry has no flags", code="CTF_INVALID_IMPORT")
-    from ctf.services.content_hydration import mark_content_hydration_drift
 
     mark_content_hydration_drift(
         event.pk,
@@ -307,8 +312,6 @@ def _create_shifter_flags(challenge: CTFChallenge, flags: list[Any]) -> None:
     flags are normalized, regex patterns pass the ReDoS policy, and validator
     configs are checked. An invalid flag fails the whole entry.
     """
-    from ctf.services.challenge import _flag_value_for_payload, validate_http_flag_config
-
     for flag in flags:
         if not isinstance(flag, dict) or not flag.get("value"):
             continue
@@ -345,10 +348,6 @@ def _create_shifter_hints(challenge: CTFChallenge, hints: list[Any]) -> None:
 
 def export_event_results(event_id: UUID) -> dict[str, Any]:
     """Export final rankings, per-participant solves, hint usage, and stats (CTF-1103)."""
-    from ctf.models import CTFHintUsage, CTFSubmission
-    from ctf.services import get_event_stats
-    from ctf.services.scoring import get_scoreboard
-
     event = _get_event(event_id)
     rankings = [
         {
@@ -411,9 +410,6 @@ def _csv_cell(value: object) -> object:
 
 def results_csv(results: dict[str, Any]) -> str:
     """Render the rankings section of a results export as CSV (CTF-1103)."""
-    import csv
-    import io
-
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(["rank", "name", "score", "solve_count"])

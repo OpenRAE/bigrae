@@ -9,16 +9,25 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
+from django.utils.html import escape
 from django.views.decorators.debug import sensitive_variables
 
+import ctf.services.participant.accounts as participant_accounts
 from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationError
 from ctf.models import CTFParticipant
+from ctf.services._audit_attribution import _actor_fields
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.notification._email import _build_ctf_login_url, _send_email
+from ctf.services.participant.accounts import _validate_participant_password
+from ctf.services.participant.queries import live_participant_for_user
+from management.services import set_ctf_password_change_required
+from shared.api_tokens.models import ApiToken
+from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
     from ctf.services.actors import EventActor
-    from shared.audit import RequestAudit
 
 _PASSWORD_KINDS = frozenset({"generated", "set"})
 
@@ -57,15 +66,6 @@ def _audit_participant_password_issuance(
     request_audit: RequestAudit | None,
 ) -> None:
     """Strict-audit the mutation with identifiers only."""
-    from ctf.services.audit import _actor_fields
-    from shared.audit import (
-        AuditAction,
-        AuditEntityType,
-        AuditEvent,
-        RequestAudit,
-        audit_log,
-    )
-
     attribution = request_audit or RequestAudit()
     user_id = participant.user_id
     if user_id is None:
@@ -102,7 +102,6 @@ def reset_participant_password(
     """Issue one generated or organizer-supplied participant password."""
     if kind not in _PASSWORD_KINDS or (kind == "generated" and password is not None):
         raise CTFValidationError("Invalid participant password request", code="CTF_INVALID_PASSWORD_REQUEST")
-    from ctf.services.authorization import admit_event_actions
 
     try:
         candidate = CTFParticipant.objects.select_related("event").get(pk=participant_id)
@@ -111,8 +110,6 @@ def reset_participant_password(
     actor = admit_event_actions(actor, candidate.event, "event.manage_participants")
     with transaction.atomic():
         participant, user = _locked_password_target(participant_id)
-        from ctf.services.authorization import assert_event_action
-        from ctf.services.participant.accounts import generate_participant_password
 
         try:
             assert_event_action(actor, participant.event, "event.manage_participants")
@@ -124,16 +121,13 @@ def reset_participant_password(
         if kind == "set":
             if password is None:
                 raise CTFValidationError("A new password is required", code="CTF_INVALID_PASSWORD_REQUEST")
-            from ctf.services.participant.accounts import _validate_participant_password
 
             _validate_participant_password(password, user=user)
             issued_password = password
         else:
-            issued_password = generate_participant_password(user=user)
+            issued_password = participant_accounts.generate_participant_password(user=user)
         user.set_password(issued_password)
         user.save(update_fields=["password"])
-        from management.services import set_ctf_password_change_required
-        from shared.api_tokens.models import ApiToken
 
         set_ctf_password_change_required(user, True)
         ApiToken.objects.filter(created_by=user, revoked_at__isnull=True).update(revoked_at=timezone.now())
@@ -158,10 +152,6 @@ def reset_participant_credentials(participant_id: UUID) -> CTFParticipant:
     with transaction.atomic():
         participant, user = _locked_password_target(participant_id)
     if participant.email:
-        from django.utils.html import escape
-
-        from ctf.services.notification import _build_ctf_login_url, _send_email
-
         login_url = _build_ctf_login_url()
         username = user.username
         _send_email(
@@ -178,7 +168,6 @@ def participant_password_is_reused(user: User, candidate: str) -> bool:
     """Check current and explicit event-shared credentials inside the service."""
     if user.check_password(candidate):
         return True
-    from ctf.services.participant.accounts import live_participant_for_user
 
     participant = live_participant_for_user(user)
     if participant is None:

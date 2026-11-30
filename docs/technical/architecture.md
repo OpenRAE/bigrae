@@ -269,6 +269,13 @@ code-owned Content Security Policy (ADR-036). Browsers load images only from the
 portal origin, so organizer images from other hosts are copied into platform
 storage first; see the [CSP enforcement design](https://github.com/Brad-Edwards/bigrae/blob/dev/docs/architecture/browser-csp-enforcement-design-2090.md).
 
+On AWS, the EKS management helpers have no internet egress. The OpenFGA
+rotation function and the operator access node reach AWS APIs only through
+private-DNS VPC interface endpoints for Secrets Manager and Session Manager.
+The portal Redis rotation function uses the portal VPC endpoints in the same
+way. The self-hosted GitHub runner keeps internet egress, because it must
+reach GitHub.
+
 ADR-056 defines provider-enforced guest containment. ADR-057 separates GKE
 Dataplane V2 NetworkPolicy reachability, Google Workload Identity, Job admission,
 and application authorization. The Helm chart renders the NetworkPolicies.
@@ -485,7 +492,7 @@ backed by `.importlinter` and model-boundary checks. The following is its reader
 | `workspaces` | Account/organization/workspace ancestry and membership | `workspaces.services`; shared contracts |
 | `shared` | Neutral contracts, auth primitives, audit, cloud interfaces | Public contracts; no domain/model imports. Only `shared.raes` imports RAES |
 | `config` | Settings, provider adapters, root routing, composition | Explicit public composition seams; no domain model imports |
-| `shifter/engine/provisioner` | Independent provider/guest executor | Versioned immutable inputs/results and standalone plain-data RAES reader; no Django/domain ORM dependency |
+| `shifter/engine/provisioner` | Independent provider/guest executor, with one package for each responsibility | Versioned immutable inputs/results and standalone plain-data RAES reader; no Django/domain ORM dependency |
 | `shifter/environment-packs` | BigRAE-owned bootstrap and validation content | Current RAES packs registered through the same CMS validation boundary as external content |
 | `shifter/installation` | Root config, backend bundles, runtime inventories | Typed bundle validation/rendering; backend selection before mutation |
 | `shifter/shifter_client` | Native Google service transport | Renewable provider credentials and relative authenticated API calls; no application internals |
@@ -500,6 +507,10 @@ allowlists remain authoritative when a table entry is broader.
 for example `engine.services._range` and `engine.services._vpn`.
 Each package initializer re-exports only the names that the facade uses.
 The leading underscore keeps these packages inside the private-module rule.
+
+Inside `ctf`, every import is at module level, and no CTF module can import itself again (ADR-001-R6).
+The `ctf.services.<package>` sub-packages re-export nothing; a module imports the module that defines a name.
+An Import Linter contract counts the parent-package `__init__` modules that Python runs before a submodule.
 
 The identity-cutover command composes the tenancy-owned hierarchy verifier
 directly through `workspaces.services.verify_identity_cutover_hierarchy`.

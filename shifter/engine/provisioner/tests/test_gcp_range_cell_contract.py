@@ -13,8 +13,8 @@ from shared.range_cells import (
     validate_scenario_artifact,
 )
 
-from range_terraform_runner import apply_range
-from terraform_vars import RangeVariableContext, build_range_variables
+from range_terraform.runner import apply_range
+from range_terraform.variables import RangeVariableContext, build_range_variables
 
 
 def _envelope(payload: dict[str, object]) -> dict[str, object]:
@@ -163,8 +163,8 @@ def test_contract_request_cannot_fall_back_to_an_unsafe_backend(monkeypatch, env
     gdc_network_apply = MagicMock()
     terraform_apply = MagicMock()
     request = _contract_request()
-    monkeypatch.setattr("range_terraform_runner.gdc_range_networks.apply_range_networks", gdc_network_apply)
-    monkeypatch.setattr("range_terraform_runner.terraform_base.apply", terraform_apply)
+    monkeypatch.setattr("range_terraform.runner.gdc_networks.apply_range_networks", gdc_network_apply)
+    monkeypatch.setattr("range_terraform.runner.terraform_base.apply", terraform_apply)
 
     with (
         patch.dict("os.environ", environment, clear=True),
@@ -188,7 +188,7 @@ def test_contract_request_routes_to_gce_without_reclassification():
 
 
 def test_invalid_persisted_artifact_fails_before_ngfw_or_provider_work(monkeypatch):
-    from terraform_ops import run_range_terraform
+    from range_terraform.ops import run_range_terraform
 
     malformed_envelope = {
         "spec_schema": "range_spec",
@@ -197,7 +197,7 @@ def test_invalid_persisted_artifact_fails_before_ngfw_or_provider_work(monkeypat
         "digest": "sha256:" + "0" * 64,
     }
     monkeypatch.setattr(
-        "terraform_ops.get_range_data_by_request_id",
+        "range_terraform.ops.get_range_data_by_request_id",
         MagicMock(
             return_value={
                 "range_id": 42,
@@ -213,10 +213,10 @@ def test_invalid_persisted_artifact_fails_before_ngfw_or_provider_work(monkeypat
     dispatch = MagicMock()
     cleanup = MagicMock()
     update_status = MagicMock()
-    monkeypatch.setattr("terraform_ops._ensure_ngfw_ready_for_provisioning", ngfw_ready)
-    monkeypatch.setattr("terraform_ops._dispatch_terraform_operation", dispatch)
-    monkeypatch.setattr("terraform_ops._attempt_terraform_auto_cleanup", cleanup)
-    monkeypatch.setattr("terraform_ops.update_range_status", update_status)
+    monkeypatch.setattr("range_terraform.ops._ensure_ngfw_ready_for_provisioning", ngfw_ready)
+    monkeypatch.setattr("range_terraform.ops._dispatch_terraform_operation", dispatch)
+    monkeypatch.setattr("range_terraform.ops._attempt_terraform_auto_cleanup", cleanup)
+    monkeypatch.setattr("range_terraform.ops.update_range_status", update_status)
 
     with (
         patch.dict("os.environ", {"CLOUD_PROVIDER": "gcp", "GCP_RANGE_BACKEND": "gce"}, clear=True),
@@ -235,11 +235,11 @@ def test_invalid_persisted_artifact_fails_before_ngfw_or_provider_work(monkeypat
 
 
 def test_valid_persisted_artifact_is_bound_before_operation_dispatch(monkeypatch):
-    from terraform_ops import run_range_terraform
+    from range_terraform.ops import run_range_terraform
 
     artifact = build_scenario_artifact(_envelope({"scenario_id": "scenario-a", "user_id": 7, "subnets": []}))
     monkeypatch.setattr(
-        "terraform_ops.get_range_data_by_request_id",
+        "range_terraform.ops.get_range_data_by_request_id",
         MagicMock(
             return_value={
                 "range_id": 42,
@@ -252,7 +252,7 @@ def test_valid_persisted_artifact_is_bound_before_operation_dispatch(monkeypatch
         ),
     )
     dispatch = MagicMock()
-    monkeypatch.setattr("terraform_ops._dispatch_terraform_operation", dispatch)
+    monkeypatch.setattr("range_terraform.ops._dispatch_terraform_operation", dispatch)
 
     with patch.dict("os.environ", {"CLOUD_PROVIDER": "gcp", "GCP_RANGE_BACKEND": "gce"}, clear=True):
         run_range_terraform("up", "request-a")
@@ -263,7 +263,7 @@ def test_valid_persisted_artifact_is_bound_before_operation_dispatch(monkeypatch
 
 def test_reloaded_gce_range_can_destroy_without_scenario_cidrs(monkeypatch):
     """A later worker may destroy from membership even if no CIDRs are rehydrated."""
-    from terraform_ops import run_range_terraform
+    from range_terraform.ops import run_range_terraform
 
     artifact = build_scenario_artifact(_envelope(_contract_request()["scenario_artifact"]["payload"]))
     range_data = {
@@ -276,14 +276,14 @@ def test_reloaded_gce_range_can_destroy_without_scenario_cidrs(monkeypatch):
         "instantiation_purpose": "live_fire",
     }
     destroy = MagicMock()
-    monkeypatch.setattr("terraform_ops.get_range_data_by_request_id", MagicMock(return_value=range_data))
+    monkeypatch.setattr("range_terraform.ops.get_range_data_by_request_id", MagicMock(return_value=range_data))
     monkeypatch.setattr("components.network.read_range_subnets", MagicMock(return_value=()))
-    monkeypatch.setattr("terraform_ops.range_terraform_runner.destroy_range", destroy)
-    monkeypatch.setattr("terraform_ops.range_terraform_runner.cleanup_range_state", MagicMock())
-    monkeypatch.setattr("terraform_ops._remove_ngfw_attachments_for_destroy", MagicMock())
-    monkeypatch.setattr("terraform_ops._post_destroy_cleanup", MagicMock())
-    monkeypatch.setattr("terraform_ops._maybe_pause_user_ngfw", MagicMock())
-    monkeypatch.setattr("terraform_ops.update_range_status", MagicMock())
+    monkeypatch.setattr("range_terraform.ops.runner.destroy_range", destroy)
+    monkeypatch.setattr("range_terraform.ops.runner.cleanup_range_state", MagicMock())
+    monkeypatch.setattr("range_terraform.ops._remove_ngfw_attachments_for_destroy", MagicMock())
+    monkeypatch.setattr("range_terraform.ops._post_destroy_cleanup", MagicMock())
+    monkeypatch.setattr("range_terraform.ops._maybe_pause_user_ngfw", MagicMock())
+    monkeypatch.setattr("range_terraform.ops.update_range_status", MagicMock())
 
     with patch.dict("os.environ", {"CLOUD_PROVIDER": "gcp", "GCP_RANGE_BACKEND": "gce"}, clear=True):
         run_range_terraform("destroy", "request-a")
@@ -301,11 +301,11 @@ def test_cidr_reservation_does_not_rewrite_authored_scenario_content(monkeypatch
     realized spec must be a separate object from the one passed in.
     """
     from config import RangeNetworkConfig
-    from terraform_ops import _reserve_range_subnet_cidrs
+    from range_terraform.ops import _reserve_range_subnet_cidrs
 
     range_spec = {"scenario_id": "scenario-a", "subnets": [{"name": "attack", "uuid": "subnet-a"}]}
     monkeypatch.setattr(
-        "range_subnet_allocation.load_range_network_config",
+        "subnet_allocation.load_range_network_config",
         MagicMock(return_value=RangeNetworkConfig("range-vpc", "10.50.0.0/16", "us-central1")),
     )
     monkeypatch.setattr("components.network.reserve_range_subnets", MagicMock(return_value=("10.50.2.0/28",)))

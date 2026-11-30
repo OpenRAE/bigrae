@@ -27,7 +27,7 @@ zone: the first AZ the account exposes in the region.
   (`platform/terraform/modules/engine-provisioner/task_definition.tf`), read by
   `get_range_availability_zone` (`shifter/engine/provisioner/config.py`) and
   passed to the runtime module as `availability_zone`
-  (`shifter/engine/provisioner/terraform_vars.py`).
+  (`shifter/engine/provisioner/range_terraform/variables.py`).
 - **Runtime range subnets and instances** are placed in `var.availability_zone`
   (`shifter/engine/provisioner/terraform/modules/range/main.tf`
   `aws_subnet.range`), so every subnet of every concurrent range shares the one

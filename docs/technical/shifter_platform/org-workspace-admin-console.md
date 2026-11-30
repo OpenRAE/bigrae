@@ -153,7 +153,7 @@ contextual subset `status-quo` (inherit the deployment baseline) or `none`
 Enforcement uses each cloud's native primitives behind the existing provider
 seams; the provisioner never reads workspace state.
 
-- **AWS.** `terraform_vars` maps the pinned mode to the runtime route-table
+- **AWS.** `range_terraform.variables` maps the pinned mode to the runtime route-table
   bridge: `none` yields no participant default route, NAT, or internet-gateway
   path and no S3 endpoint association; `status-quo` inherits the deployment
   baseline. The deployment-owned `RANGE_EGRESS_MODE` never overrides a pinned

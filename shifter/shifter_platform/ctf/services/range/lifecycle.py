@@ -14,8 +14,15 @@ from uuid import UUID
 
 from django.conf import settings
 
+import ctf.bridges as ctf_bridges
+from ctf.bridges import cms_start_range, cms_stop_range
 from ctf.exceptions import CTFNotFoundError, CTFRangeError
-from ctf.models import CTFEvent, CTFParticipant
+from ctf.models import CTFEvent, CTFParticipant, CTFSpareRange
+from ctf.services.actors import event_actor_credential
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.range.launch_cleanup import cleanup_cancelled_launches
+from ctf.services.range.launch_intents import cancel_event_launches
+from ctf.services.range.spares import cleanup_event_spares
 from ctf.services.range.status import _get_participant_with_range
 from shared.credentials import CredentialContext
 from shared.log_sanitize import safe_log_value
@@ -25,9 +32,6 @@ logger = logging.getLogger(__name__)
 
 def _authorize_participant_range(participant: CTFParticipant, actor: object) -> CredentialContext:
     """Return the exact credential after event range authorization."""
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.authorization import assert_event_action
-
     credential = event_actor_credential(actor)
     assert_event_action(credential, participant.event, "event.manage_ranges")
     return credential
@@ -38,8 +42,6 @@ def stop_participant_range(participant_id: UUID, *, actor: object) -> dict[str, 
     logger.info("Stopping range for participant %s", safe_log_value(participant_id))
     participant = _get_participant_with_range(participant_id)
     credential = _authorize_participant_range(participant, actor)
-
-    from ctf.bridges import cms_stop_range
 
     # guaranteed by _get_participant_with_range
     assert participant.range_instance_id is not None
@@ -54,8 +56,6 @@ def start_participant_range(participant_id: UUID, *, actor: object) -> dict[str,
     logger.info("Starting range for participant %s", safe_log_value(participant_id))
     participant = _get_participant_with_range(participant_id)
     credential = _authorize_participant_range(participant, actor)
-
-    from ctf.bridges import cms_start_range
 
     # guaranteed by _get_participant_with_range
     assert participant.range_instance_id is not None
@@ -135,15 +135,9 @@ def cleanup_event_ranges(event_id: UUID, *, actor: object) -> dict[str, Any]:
             details={"event_id": str(event_id)},
         ) from None
 
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.authorization import admit_event_actions
-    from ctf.services.range.launch_cleanup import cleanup_cancelled_launches
-    from ctf.services.range.launch_intents import cancel_event_launches
-
     credential = event_actor_credential(actor)
     admission = admit_event_actions(credential, event, "event.manage_ranges")
     intents = cancel_event_launches(event_id, admission)
-    from ctf.models import CTFSpareRange
 
     consumed_spares = set(
         CTFSpareRange.objects.filter(event=event, consumed_by__isnull=False).values_list("pk", flat=True)
@@ -201,8 +195,6 @@ def _cleanup_event_spares_best_effort(event_id: UUID, credential: CredentialCont
     Best-effort: a spare-cleanup failure must never abort the participant-range
     cleanup this runs after, so it is logged and swallowed here.
     """
-    from ctf.services.range.spares import cleanup_event_spares
-
     try:
         return cleanup_event_spares(event_id, actor=credential)
     except Exception:
@@ -231,12 +223,10 @@ def _destroy_single_range(participant: CTFParticipant, credential: CredentialCon
     "destroyed" or verified-cleanup signal -- callers must not report completion
     from it.
     """
-    from ctf.bridges import cms_destroy_recovery_range
-
     if participant.range_instance_id is None:
         logger.warning("No range_instance_id for participant %s, skipping destroy", participant.pk)
         return False
-    cms_destroy_recovery_range(credential, participant.event_id, participant.range_instance_id)
+    ctf_bridges.cms_destroy_recovery_range(credential, participant.event_id, participant.range_instance_id)
     participant.range_status = "destroying"
     participant.save(update_fields=["range_status", "updated_at"])
     return True

@@ -157,7 +157,8 @@ class TestCancellationNotice:
     def test_cancel_emails_each_registered_participant(
         self, ctf_event_active, authenticated_organizer_client, mailoutbox
     ):
-        from ctf.services.communication import delivery, run_release_communication_task
+        from ctf.services.communication import delivery
+        from ctf.services.communication.scheduling import run_release_communication_task
 
         self._participant(ctf_event_active, "ada")
         self._participant(ctf_event_active, "bob")
@@ -184,8 +185,9 @@ class TestCancellationNotice:
         from uuid import uuid4
 
         from ctf.exceptions import CTFCommunicationError
-        from ctf.services.communication import AdmissionActor, CampaignDraft, release_campaign
-        from ctf.services.communication.campaigns import create_system_event_campaign
+        from ctf.services.communication.admission import AdmissionActor
+        from ctf.services.communication.campaigns import CampaignDraft, create_system_event_campaign
+        from ctf.services.communication.release import release_campaign
 
         def draft(kind):
             return CampaignDraft(
@@ -217,8 +219,10 @@ class TestCancellationNotice:
 
         from ctf.enums_communication import DeliveryStatus
         from ctf.models import CTFEvent, DeliveryAttempt
-        from ctf.services.communication import AdmissionActor, CampaignDraft, delivery, release_campaign
-        from ctf.services.communication.campaigns import create_system_event_campaign
+        from ctf.services.communication import delivery
+        from ctf.services.communication.admission import AdmissionActor
+        from ctf.services.communication.campaigns import CampaignDraft, create_system_event_campaign
+        from ctf.services.communication.release import release_campaign
 
         self._participant(ctf_event_active, "ada")
         draft = CampaignDraft(
@@ -371,7 +375,9 @@ class TestEventEndCleanupWindow:
             scheduled_for=timezone.now(),
         )
         called = []
-        monkeypatch.setattr("ctf.services.range.cleanup_event_ranges", lambda event_id: called.append(event_id))
+        monkeypatch.setattr(
+            "ctf.services.event._lifecycle.cleanup_event_ranges", lambda event_id: called.append(event_id)
+        )
 
         _handle_event_end(end_task)
 
@@ -390,7 +396,9 @@ class TestEventEndCleanupWindow:
             scheduled_for=timezone.now(),
         )
         called = []
-        monkeypatch.setattr("cms.services.expire_due_ranges", lambda: called.append("due") or {"expired": 0})
+        monkeypatch.setattr(
+            "ctf.services.event._lifecycle.expire_due_ranges", lambda: called.append("due") or {"expired": 0}
+        )
 
         _handle_event_end(end_task)
 
@@ -400,7 +408,7 @@ class TestEventEndCleanupWindow:
 class TestCleanupWarning:
     def test_warning_email_counts(self, ctf_event_active, monkeypatch, settings):
         settings.EMAIL_DELIVERY_AVAILABLE = False
-        from ctf.services.notification import send_cleanup_warning
+        from ctf.services.notification.delivery_milestones import send_cleanup_warning
 
         CTFParticipant.objects.create(
             event=ctf_event_active,
@@ -411,7 +419,7 @@ class TestCleanupWarning:
         )
         sent = []
         monkeypatch.setattr(
-            "ctf.services.notification._send_email",
+            "ctf.services.notification._email._send_email",
             lambda **kwargs: sent.append(kwargs["recipient"]),
         )
         result = send_cleanup_warning(ctf_event_active.pk)

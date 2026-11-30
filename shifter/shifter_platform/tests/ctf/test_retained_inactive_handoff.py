@@ -7,7 +7,7 @@ import pytest
 
 from ctf.exceptions import CTFStateError, CTFValidationError
 from ctf.models import CTFEventAuthorityTransition
-from ctf.services.event import assign_event_staff, transfer_event_ownership
+from ctf.services.event.staff import assign_event_staff, transfer_event_ownership
 from shared.authorization import AuthorizationProviderError, PolicyEffect, configured_authorization_provider
 from tests.ctf.test_event_staff_api import helper_organizer as helper_organizer
 

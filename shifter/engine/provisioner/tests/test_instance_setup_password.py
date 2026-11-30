@@ -7,10 +7,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import instance_password_setup as password_setup
-import instance_setup
 from executors.base import ExecutorError
-from orchestrators.setup_orchestrator import SetupError
+from instances import password_setup, setup
+from orchestrators.setup.orchestrator import SetupError
 
 
 def _execution(*, stdout: str = "") -> password_setup.GuestExecutionContext:
@@ -108,7 +107,7 @@ def _patch_aws_password_execution_dependencies(monkeypatch, ssh_executor):
     secrets_store.get_secret.return_value = "PRIVATE KEY"
     monkeypatch.setattr("cloud.get_secrets_store", lambda: secrets_store)
     constructor = MagicMock(return_value=ssh_executor)
-    monkeypatch.setattr("executors.guest_ssh_executor.GuestSSHExecutor", constructor)
+    monkeypatch.setattr("executors.guest_ssh.direct.GuestSSHExecutor", constructor)
     return constructor
 
 
@@ -311,13 +310,13 @@ def test_password_plan_failure_is_a_setup_error():
 
 def test_instance_setup_wrapper_passes_only_context_username(monkeypatch):
     push = MagicMock()
-    monkeypatch.setattr(instance_setup, "_push_local_password_or_raise", push)
+    monkeypatch.setattr(setup, "_push_local_password_or_raise", push)
     execution = _execution()
     orchestrator = MagicMock()
     instance_data = {"rdp_password_secret_arn": "arn:guest-password"}
-    ctx = instance_setup._InstanceSetupCtx("workstation", "public-key", "", "Administrator")
+    ctx = setup._InstanceSetupCtx("workstation", "public-key", "", "Administrator")
 
-    instance_setup._set_local_password_or_raise(
+    setup._set_local_password_or_raise(
         orchestrator,
         execution,
         ctx,

@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 from django.utils import timezone
 
-from ctf.services.event import assign_event_staff, revoke_event_staff, transfer_event_ownership
+from ctf.services.event.staff import assign_event_staff, revoke_event_staff, transfer_event_ownership
 from ctf.services.notification.realtime import event_topic
 from shared.authorization import (
     AuthorizationDecision,
@@ -126,7 +126,7 @@ def test_current_native_human_recipients_need_no_group_and_services_are_not_brow
         raise AssertionError("Recipient projection must not perform remote policy I/O")
 
     monkeypatch.setattr(provider, "check", remote_call_is_forbidden)
-    from ctf.services.event.staff import event_notification_organizers
+    from ctf.services.event._staff_policy import event_notification_organizers
 
     with transaction.atomic():
         recipients = set(event_notification_organizers(ctf_event).values())

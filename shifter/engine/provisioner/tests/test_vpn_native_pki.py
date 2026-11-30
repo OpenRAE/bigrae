@@ -17,7 +17,7 @@ from shifter_openvpn.config import Config
 from shifter_openvpn.server_config import render
 
 from tests.conftest import build_vpn_issuer_payload
-from vpn_access import OpenVpnPoolEndpoint, build_signed_crl, load_issuer, mint_individual_profile
+from vpn.profiles import OpenVpnPoolEndpoint, build_signed_crl, load_issuer, mint_individual_profile
 
 
 def test_native_openvpn_verified_identity_revocation_and_independent_client(tmp_path):

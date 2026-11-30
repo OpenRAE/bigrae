@@ -10,15 +10,13 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from django.db import transaction
 from django.utils import timezone
 
+import ctf.services.communication.scheduling as communication_scheduling
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import CommunicationCampaign, CTFEvent, CTFParticipant
-from ctf.services.communication import (
-    AdmissionActor,
-    CampaignDraft,
-    create_system_event_campaign,
-    release_campaign,
-)
-from ctf.services.communication.adapters import registered_channels
+from ctf.services.communication.adapters.registry import registered_channels
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_system_event_campaign
+from ctf.services.communication.release import release_campaign
 
 logger = logging.getLogger(__name__)
 
@@ -89,8 +87,6 @@ def _declare(
     shared authoring budget; release admission still applies. A refusal raises
     ``CTFCommunicationError`` and rolls back only this savepoint.
     """
-    from ctf.services.communication.scheduling import schedule_declaration
-
     with transaction.atomic():
         event = CTFEvent.objects.select_for_update(of=("self",)).select_related("created_by").get(pk=event_id)
         campaign = CommunicationCampaign.objects.filter(pk=identity).first()
@@ -117,7 +113,7 @@ def _declare(
         elif "email" not in registered_channels():
             result["outcome"] = "channel_unavailable"
         else:
-            intent = schedule_declaration(
+            intent = communication_scheduling.schedule_declaration(
                 campaign,
                 due_at=datetime.fromisoformat(campaign.trigger_spec["due_at"]),
                 occurrence_key="notice",

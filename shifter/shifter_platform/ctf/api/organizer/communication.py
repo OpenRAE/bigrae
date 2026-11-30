@@ -42,22 +42,21 @@ from ctf.api.serializers.communication_console import (
 from ctf.communication_contracts import ORGANIZER_AUDIENCE_KIND
 from ctf.exceptions import CTFCommunicationError, CTFError
 from ctf.models import CommunicationCampaign, MessageRevision
-from ctf.services.communication import (
-    AdmissionActor,
-    CampaignDraft,
-    cancel_campaign,
-    create_campaign,
-    release_campaign,
-    reporting,
-    revise_message,
-    schedule_declaration,
-)
+from ctf.services.communication import reporting, targets
+from ctf.services.communication.adapters.registry import registered_channels
+from ctf.services.communication.admission import AdmissionActor, prepare_collection_actor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign, revise_message
+from ctf.services.communication.lifecycle import cancel_campaign
 from ctf.services.communication.read_admission import authorized_campaign
+from ctf.services.communication.release import release_campaign
+from ctf.services.communication.scheduling import schedule_declaration
 from shared.api.closed_serializer import ClosedSerializer
+from shared.api.errors import api_error_response
 from shared.api.permissions import IsAuthenticatedSessionOrApiToken
 from shared.api.principals import authenticated_credential
 from shared.api_tokens.permissions import require_scope
 from shared.api_tokens.scopes import CTF_COMMUNICATION_READ, CTF_COMMUNICATION_WRITE
+from shared.audit import get_request_id
 
 
 class CampaignQuerySerializer(ClosedSerializer):
@@ -86,8 +85,6 @@ class CampaignListSerializer(serializers.Serializer):
 
 def request_actor(request: Request) -> AdmissionActor:
     """Use the canonical principal credential independently of request.user."""
-    from shared.audit import get_request_id
-
     return AdmissionActor(credential=authenticated_credential(request), request_id=get_request_id(request))
 
 
@@ -120,8 +117,6 @@ class CommunicationView(APIView):
         if isinstance(exc, CTFError):
             return ctf_error_response(self.request, exc)
         if isinstance(exc, serializers.ValidationError):
-            from shared.api.errors import api_error_response
-
             return api_error_response(code="invalid", message="Invalid request", status_code=400, request=self.request)
         return super().handle_exception(exc)
 
@@ -154,7 +149,6 @@ class CommunicationListView(CommunicationView):
             binding = ws.resolve_resource_scope(scope)
         except ws.AccountScopeError:
             raise CTFCommunicationError("Unavailable", code="CTF_COMMUNICATION_WORKSPACE_DENIED") from None
-        from ctf.services.communication.admission import prepare_collection_actor
 
         collection_actor = prepare_collection_actor(request_actor(request), required_scope=CTF_COMMUNICATION_READ)
         start, limit = query["offset"], query["limit"]
@@ -244,7 +238,6 @@ class CommunicationReleaseView(CommunicationView):
             revision = MessageRevision.objects.filter(pk=data["revision_id"], campaign=campaign).first()
             if revision is None:
                 raise CTFCommunicationError("Unavailable", code="CTF_COMMUNICATION_NOT_FOUND")
-        from ctf.services.communication.adapters import registered_channels
 
         if set(campaign.channels) - set(registered_channels()):
             raise CTFCommunicationError("Channel unavailable", code="CTF_COMMUNICATION_CHANNEL_UNAVAILABLE")
@@ -283,7 +276,7 @@ class CommunicationTargetsView(CommunicationView):
     def get(self, request: Request) -> Response:
         """Project authorized workspace targets through the shared discovery helper."""
         query = validate_query(request, CommunicationTargetQuerySerializer)
-        data = reporting.list_targets(
+        data = targets.list_targets(
             request_actor(request),
             workspace_uuid=query.get("workspace_id"),
             limit=query["limit"],
@@ -304,7 +297,7 @@ class CommunicationTargetOptionsView(CommunicationView):
         """List current communication parents and events under the request credential."""
         query = validate_query(request, CommunicationTargetOptionsQuerySerializer)
         parent_type = next((name for name in ("account", "organization", "workspace") if name in query), None)
-        data = reporting.list_target_options(
+        data = targets.list_target_options(
             request_actor(request),
             parent_type=parent_type,
             parent_uuid=query[parent_type] if parent_type is not None else None,

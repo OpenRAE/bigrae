@@ -22,16 +22,23 @@ from config import (
     GCERangeCellConfig,
     GCERangeImageProfile,
 )
-from gcp_range_cell_escape_checks import find_cross_range_leaks
-from gcp_range_cell_firewall import SHARED_GUEST_TAG, SHARED_VPN_CHANNEL_TAGS, isolation_firewall_name
-from gcp_range_cell_types import GceEgressPolicy
-from raes_access import RealizedAccessBinding
-from raes_gce_image import resolve_gce_image_from_runtime_profile
-from raes_gcp_firewall import node_tag
-from raes_gcp_plan import RaesGcePlanError, RaesGcePlanOptions, build_raes_range_cell_plan
-from raes_gcp_vpn_plan import RaesGceVpnAccess, vpn_pool_firewall_name
-from raes_identity import RESERVED_MANAGEMENT_LOGIN
-from raes_plan import RaesPlan, RaesPlanAcl, RaesPlanImage, RaesPlanNetwork, RaesPlanNode, RaesPlanServicePort
+from gcp.range_cell.escape_checks import find_cross_range_leaks
+from gcp.range_cell.firewall import SHARED_GUEST_TAG, SHARED_VPN_CHANNEL_TAGS, isolation_firewall_name
+from gcp.range_cell.types import GceEgressPolicy
+from realization.gcp.firewall import node_tag
+from realization.gcp.image import resolve_gce_image_from_runtime_profile
+from realization.gcp.plan import RaesGcePlanError, RaesGcePlanOptions, build_raes_range_cell_plan
+from realization.gcp.vpn_plan import RaesGceVpnAccess, vpn_pool_firewall_name
+from realization.plan.access import RealizedAccessBinding
+from realization.plan.identity import RESERVED_MANAGEMENT_LOGIN
+from realization.plan.reader import (
+    RaesPlan,
+    RaesPlanAcl,
+    RaesPlanImage,
+    RaesPlanNetwork,
+    RaesPlanNode,
+    RaesPlanServicePort,
+)
 
 
 def _config(
@@ -275,7 +282,7 @@ class TestSubnets:
         # #1568: a non-IPv4 (IPv6) subnet is an unsupported capability. This pure plan
         # builder is the provisioner backstop for persisted/replayed plans -- it fails
         # loud BEFORE apply reaches any _ensure_* client mutation. The error text is
-        # forwarded by raes_range_ops into failure events, so it must not echo the
+        # forwarded by realization.range.ops into failure events, so it must not echo the
         # authored network literal.
         authored_cidr = "fd00:dead:beef::/64"
         plan = _plan((_node(),), (_network(cidr=authored_cidr),))
@@ -941,7 +948,7 @@ class TestRangeAuditTelemetry:
         assert plan["telemetry"]["vpc_flow_logs"]["enabled"] is True
 
     def test_none_range_logs_flows_without_gaining_a_nat_path(self):
-        from gcp_range_cell_resources import subnetwork_resource
+        from gcp.range_cell.resources import subnetwork_resource
 
         plan = build_raes_range_cell_plan(
             "req-1",

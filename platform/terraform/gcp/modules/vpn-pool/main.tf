@@ -438,7 +438,7 @@ resource "google_compute_firewall" "pool_egress_deny" {
 # Shared-guest firewall layout: the pool reaches only hosts that the provisioner
 # tags as authorized OpenVPN targets, on that host's participant channel. The tag
 # values must match SHARED_VPN_CHANNEL_TAGS in
-# shifter/engine/provisioner/gcp_range_cell_firewall.py.
+# shifter/engine/provisioner/gcp/range_cell/firewall.py.
 resource "google_compute_firewall" "pool_guest_channel" {
   for_each = var.shared_guest_firewalls ? { ssh = "22", rdp = "3389" } : {}
 

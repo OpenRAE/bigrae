@@ -304,7 +304,7 @@ The first slice intentionally stays small:
   tracked test files for `patch()` / mock `.patch()` string targets and
   statically resolvable `patch.object(imported_module_or_class, ...)`
   calls, then compares `(test file, target)` counts against
-  `scripts/adr_guard/boundary_mock_baseline.json`. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded.
+  `scripts/adr_guard/boundary_mock_baseline.json`. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded. Issue #2866 replaced CTF facade patches with behavioral and stdlib-boundary tests and lowered the baseline from 407 to 339.
 
 - `documentation-coverage`
   Enforces ADR-022-R1 (GEN-001): every major platform feature listed in
@@ -347,6 +347,12 @@ The first slice intentionally stays small:
 
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
+  The `acyclic_runtime_imports` contract in `shifter/shifter_platform/scripts/import_contracts.py` fails on a runtime import cycle that includes a CTF module (ADR-001-R6).
+  It counts the ancestor package `__init__` modules that Python runs before a submodule, and it excludes `TYPE_CHECKING` imports.
+
+- `ctf-import-placement`
+  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf`.
+  It fails on a function-local import anywhere in `ctf`, migrations included, and ignores `noqa` comments (ADR-001-R6).
 
 - `makemigrations --check --dry-run`
   Fails when a model or field-choices change ships without its migration. Runs in the Quality workflow. The old `missing-migrations-shifter-platform` hook is no longer configured. Adding a `TextChoices` member alters the field, so enum
@@ -557,14 +563,25 @@ The first slice intentionally stays small:
   `docs/adr/exceptions.yaml` entry (`rule_id: ADR-004-R11`, owner, reason with
   the Checkov policy ID, `expires_on`, `paths`).
 
-  Making the Trivy configuration scan blocking is tracked separately in #2566;
-  the [#2558 architecture preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/blocking-config-security-preflight-2558.md)
-  records the cross-repository contracts for that follow-up.
+- `trivy-config`
+  Trivy configuration scan of the first-party Dockerfiles and Terraform
+  (`security-trivy-config` job). A **blocking gate** under ADR-004-R11 since
+  #2566. The job scans `shifter/engine`, `shifter/shifter_platform`,
+  `shifter/packer`, and `platform/terraform`. It runs every root and fails on
+  any finding. The Trivy binary is checksum-pinned, and the checks bundle is
+  pinned by digest. Change the digest only on purpose.
+
+  An exception uses an exact-resource `trivy:ignore:<ID>:exp:<date>` comment.
+  Trivy cannot ignore an absence check inline, so those entries go in
+  `.trivyignore-config.yaml`. Each exception has a matching
+  `docs/adr/exceptions.yaml` entry with the same expiry. The root
+  `.trivyignore.yaml` stays the exact-release image policy. See the
+  [#2566 design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/blocking-trivy-config-design-2566.md).
 
   ADR-008-R5's [#2564 CMEK design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/gcp-gcs-cmek-design-2564.md)
   puts every Terraform-owned GCS bucket on a customer-managed key. A
   `trivy config` scan of `platform/terraform/gcp` reports no GCP-0066 finding,
-  with no exception. #2566 makes that scan a CI gate. The `terraform test` contracts of `modules/gcs-cmek`,
+  with no exception. The `security-trivy-config` gate enforces it since #2566. The `terraform test` contracts of `modules/gcs-cmek`,
   `modules/portal/gcs`, `modules/image-export-storage`,
   `modules/raes-package-storage`, and `global/cicd-oidc` enforce the keys and
   the lifecycle KMS roles.

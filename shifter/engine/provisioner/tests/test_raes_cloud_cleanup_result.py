@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from shared.operation_results import ResultStep, parse_result_payload
 
-from raes_range_cloud import restore_cloud_projects
+from realization.range.cloud import restore_cloud_projects
 
 
 @pytest.mark.parametrize("count", [1, 2])

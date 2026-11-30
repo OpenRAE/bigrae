@@ -107,7 +107,7 @@ echo "=== GCE-native networking: single systemd-networkd stack for Kali guests =
 #      raising interfaces systemd-networkd already owns; and
 #   2. NetworkManager races systemd-networkd for the primary NIC, and neither
 #      brings the link up quickly enough for google-guest-agent. The 2.x agent's
-#      instance_setup reaches the metadata server (169.254.169.254) within a
+#      instances.setup reaches the metadata server (169.254.169.254) within a
 #      ~10-second retry window at boot; when the NIC is not up in time the agent
 #      fails, DESTRUCTIVELY "rolls back" the network config (tearing the link
 #      down), and restart-loops forever. Because the agent provides the oslogin

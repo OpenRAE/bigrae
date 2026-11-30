@@ -22,7 +22,7 @@ pytestmark = pytest.mark.django_db
 User = get_user_model()
 
 #: The reserved guest login the RAES provisioner injects for its own management
-#: reachability (``raes_gcp_plan._DEFAULT_SSH_USERNAME``). It is never brokered.
+#: reachability (``realization.gcp.plan._DEFAULT_SSH_USERNAME``). It is never brokered.
 _MANAGEMENT_USER = "raes"
 
 

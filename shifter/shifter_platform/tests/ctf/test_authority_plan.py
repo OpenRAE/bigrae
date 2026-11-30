@@ -4,7 +4,7 @@ import pytest
 
 from ctf.exceptions import CTFStateError
 from ctf.models import CTFEventAuthorityTransition
-from ctf.services.event import assign_event_staff, transfer_event_ownership
+from ctf.services.event.staff import assign_event_staff, transfer_event_ownership
 from shared.authorization import AuthorizationProviderError, configured_authorization_provider
 from tests.ctf._api_flow_helpers import call_json
 from tests.ctf.test_event_staff_api import helper_organizer as helper_organizer
@@ -100,7 +100,7 @@ def test_http_transfer_exposes_pending_receipt_and_exact_retry(
 def test_interrupted_handoff_uses_retained_effects_after_role_catalog_changes(
     ctf_event, organizer_credential, helper_organizer, monkeypatch
 ):
-    from ctf.services.event import staff
+    from ctf.services.event import authority_plan
 
     recipient = helper_organizer.identity_principal.uuid
     assign_event_staff(ctf_event.pk, organizer_credential, recipient, "co_organizer")
@@ -115,7 +115,7 @@ def test_interrupted_handoff_uses_retained_effects_after_role_catalog_changes(
         transfer_event_ownership(ctf_event.pk, organizer_credential, recipient)
     transition = CTFEventAuthorityTransition.objects.get(event=ctf_event, state="pending")
     original_plan = transition.effect_plan
-    monkeypatch.setattr(staff, "actions_for_role", lambda role: frozenset({"event.read"}))
+    monkeypatch.setattr(authority_plan, "actions_for_role", lambda role: frozenset({"event.read"}))
     monkeypatch.setattr(provider, "write_relationships", write)
     assert transfer_event_ownership(ctf_event.pk, organizer_credential, recipient).owner_principal_uuid == recipient
     transition.refresh_from_db()

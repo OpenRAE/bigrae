@@ -18,8 +18,8 @@ import pytest
 from django.test import override_settings
 
 from ctf.exceptions import CTFValidationError
-from ctf.services.challenge import _flag_value_for_payload
-from ctf.services.regex_policy import UnsafeRegexError, safe_fullmatch, validate_pattern
+from ctf.regex_policy import UnsafeRegexError, safe_fullmatch, validate_pattern
+from ctf.services.challenge._flag_crud import _flag_value_for_payload
 
 # A pattern the backtracking engine genuinely blows up on (verified: without a
 # timeout this does not terminate in reasonable time). Paired with an input that
@@ -81,7 +81,7 @@ class TestSafeFullmatch:
         def _raise_timeout(*args, **kwargs):
             raise TimeoutError
 
-        monkeypatch.setattr("ctf.services.regex_policy.regex.fullmatch", _raise_timeout)
+        monkeypatch.setattr("ctf.regex_policy.regex.fullmatch", _raise_timeout)
         assert safe_fullmatch(r"flag", "flag", case_sensitive=True) is False
 
 

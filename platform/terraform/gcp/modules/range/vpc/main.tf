@@ -182,6 +182,9 @@ resource "google_compute_router_nat" "range_nat_extra" {
   }
 }
 
+# GCP-0074 reports a large port range, but this rule denies all ingress.
+# See ADR-004-R11 exception range-deny-ingress-port-range.
+#trivy:ignore:GCP-0074:exp:2027-11-25
 resource "google_compute_firewall" "range_deny_ingress_all" {
   name        = "${var.name_prefix}-range-deny-ingress-all"
   project     = var.project_id
@@ -281,7 +284,7 @@ resource "google_compute_firewall" "range_egress_allow_allowlist" {
 
 # Shared-guest firewall layout. These fixed rules replace the per-range access,
 # egress and deny rules, so a range creates only its isolation rule. The tag
-# value must match SHARED_GUEST_TAG in shifter/engine/provisioner/gcp_range_cell_firewall.py.
+# value must match SHARED_GUEST_TAG in shifter/engine/provisioner/gcp/range_cell/firewall.py.
 locals {
   shared_guest_tag = "shifter-range-guest"
 }

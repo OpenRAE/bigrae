@@ -15,8 +15,16 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from django.db.models import Q
+
+import ctf.services.range.capacity as range_capacity
 from ctf.exceptions import CTFError, CTFNotFoundError
-from ctf.models import CTFEvent, CTFParticipant
+from ctf.models import CTFEvent, CTFParticipant, CTFRangeLaunch
+from ctf.services.actors import event_actor_credential
+from ctf.services.authorization import assert_event_action
+from ctf.services.notification._organizer import notify_organizer_capacity_outcome, notify_organizer_provision_failure
+from ctf.services.notification.delivery_milestones import notify_participant_provision_failure
+from ctf.services.range.capacity import declare_event_capacity
 from ctf.services.range.provision import (
     _interruptible_sleep,
     _is_already_assigned_error,
@@ -143,8 +151,6 @@ def provision_event_ranges_throttled(
         ) from None
     if actor is None:
         raise ValueError("Range provisioning authority unavailable")
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.authorization import assert_event_action
 
     credential = event_actor_credential(actor)
     assert_event_action(credential, event, "event.manage_ranges")
@@ -156,10 +162,6 @@ def provision_event_ranges_throttled(
         event_id,
         spinup_window_seconds,
     )
-
-    from django.db.models import Q
-
-    from ctf.models import CTFRangeLaunch
 
     pending = CTFRangeLaunch.objects.filter(event_id=event_id, dispatched_at=None).values_list("pk", flat=True)
     participants = list(
@@ -268,10 +270,8 @@ def _declare_and_assess(event_id: UUID) -> dict[str, Any] | None:
     metric refuses here rather than letting the event discover the shortfall
     mid-spinup.
     """
-    from ctf.services.range.capacity import assess_declared_capacity, declare_event_capacity
-
     declare_event_capacity(event_id, source="spin_up_ranges")
-    return assess_declared_capacity(event_id, source="spin_up_ranges")
+    return range_capacity.assess_declared_capacity(event_id, source="spin_up_ranges")
 
 
 def _capacity_refused_result(event_id: UUID, capacity: dict[str, Any]) -> dict[str, Any]:
@@ -296,8 +296,6 @@ def _capacity_refused_result(event_id: UUID, capacity: dict[str, Any]) -> dict[s
 def _notify_capacity_outcome(event_id: UUID, capacity: dict[str, Any]) -> None:
     """Tell the organizer about a refusal or warning; never raises into spin-up."""
     try:
-        from ctf.services.notification import notify_organizer_capacity_outcome
-
         notify_organizer_capacity_outcome(event_id, capacity)
     except Exception:
         logger.exception("Failed to notify organizer of capacity outcome for event %s", event_id)
@@ -329,10 +327,6 @@ def _notify_provision_failures(event_id: UUID, errors: list[dict[str, str]]) -> 
     """
     if not errors:
         return
-    from ctf.services.notification import (
-        notify_organizer_provision_failure,
-        notify_participant_provision_failure,
-    )
 
     try:
         notify_organizer_provision_failure(event_id, errors)

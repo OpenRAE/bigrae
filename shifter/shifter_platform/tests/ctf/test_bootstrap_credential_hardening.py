@@ -144,7 +144,7 @@ def test_resend_invite_does_not_mutate_password(
     monkeypatch,
 ):
     sent: list[dict] = []
-    monkeypatch.setattr("ctf.services.notification._send_email", lambda **kwargs: sent.append(kwargs))
+    monkeypatch.setattr("ctf.services.participant.credentials._send_email", lambda **kwargs: sent.append(kwargs))
     participant = create_participant_accounts(
         ctf_event.id,
         count=1,

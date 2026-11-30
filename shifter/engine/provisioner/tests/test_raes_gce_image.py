@@ -14,8 +14,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from shared.runtime_plugin_binding import RuntimeTargetImageProfile
 
-from raes_gce_image import RaesGceImageError, resolve_gce_image, resolve_gce_image_from_runtime_profile
-from raes_plan import RaesPlanImage, RaesPlanNode
+from realization.gcp.image import RaesGceImageError, resolve_gce_image, resolve_gce_image_from_runtime_profile
+from realization.plan.reader import RaesPlanImage, RaesPlanNode
 
 
 def _node(*, image=None, ram_mib=None, vcpus=None, address="node.a") -> RaesPlanNode:

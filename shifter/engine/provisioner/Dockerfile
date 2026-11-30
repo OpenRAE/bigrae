@@ -43,7 +43,7 @@ COPY --from=terraform-source /out/terraform /usr/local/bin/terraform
 
 # kubectl and the KubeVirt `virt` plugin (virtctl, installed as `kubectl-virt`)
 # drive GDC VM Runtime guest start/stop for range pause/resume (issue #614,
-# gdc_vmruntime_assets.run_power_operation). Both are installed ONLY when
+# gdc.vm_runtime.assets.run_power_operation). Both are installed ONLY when
 # INSTALL_KUBEVIRT=true (GDC deployments). The default GCE range backend never
 # invokes them (GCE pause/resume uses the Compute API, and the provisioner uses
 # the Kubernetes Python client), so the default image omits both — no GDC tooling
@@ -179,5 +179,8 @@ ENV HOME=/home/appuser \
 # `runAsNonRoot: true` can verify the user is non-root without resolving names.
 USER 10001:10001
 
+# The provisioner runs one Kubernetes Job and exits. It is not a service, so
+# it has no health check.
+HEALTHCHECK NONE
 # Entrypoint receives operation as argument
 ENTRYPOINT ["python", "main.py"]

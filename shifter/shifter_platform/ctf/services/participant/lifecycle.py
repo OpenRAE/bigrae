@@ -7,10 +7,20 @@ from contextlib import suppress
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from django.contrib.auth.models import Group
 from django.db import transaction
 
 from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationError
 from ctf.models import CTFEvent, CTFParticipant, CTFTeam
+from ctf.models.participant_eligibility import eligible_participant_q
+from ctf.services.communication.lifecycle import on_participant_removed
+from ctf.services.participant.accounts import anonymize_participant_account, provision_participant_seat
+from ctf.services.participant.credentials import reset_participant_credentials
+from ctf.services.participant.moderation import refresh_participant_standing
+from ctf.services.range.tasks import request_event_provisioning
+from ctf.services.webhook import emit_webhook
+from management.services import get_user_profile, set_active_ctf_event
+from shared.auth import CTF_PARTICIPANT_GROUP
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -74,8 +84,6 @@ def add_participant(
             ) from None
 
     with transaction.atomic():
-        from ctf.services.range import request_event_provisioning
-
         with suppress(CTFPermissionError):
             request_event_provisioning(event.pk, source="participant_accounts", actor_id=actor, defer_if_busy=True)
             # A participant manager is not implicitly a range manager.
@@ -112,8 +120,6 @@ def add_participant(
                     details={"team_id": str(locked_team.pk)},
                 )
 
-        from ctf.services.participant.accounts import provision_participant_seat
-
         # Organizer add is immediate seat provisioning: the participation is
         # registered with a fresh isolated account in one step (no transient
         # INVITED hop, no invitation awaiting acceptance).
@@ -127,8 +133,6 @@ def add_participant(
         )
 
     # CTF-1203: new-registration webhook, post-commit and best-effort.
-    from ctf.services.webhook import emit_webhook
-
     emit_webhook(
         event,
         "participant_registered",
@@ -163,22 +167,16 @@ def delete_participant(participant_id: UUID) -> bool:
     with transaction.atomic():
         # Clear CTF participant profile if user was linked
         if participant.user is not None:
-            from ctf.services.participant.accounts import anonymize_participant_account
-
             anonymize_participant_account(participant.pk)
 
         participant.delete(soft=True)
 
         # A removed member no longer counts toward the team score.
-        from ctf.services.participant.moderation import refresh_participant_standing
-
         refresh_participant_standing(participant)
 
         # Stop this participation's unclaimed communications and erase its delivery
         # coordinate in the same transaction as the removal; the immutable snapshot
         # identity survives as bounded evidence (#2099, AC3).
-        from ctf.services.communication import on_participant_removed
-
         on_participant_removed(participant)
 
     logger.info("Deleted participant %s", safe_log_value(participant_id))
@@ -188,8 +186,6 @@ def delete_participant(participant_id: UUID) -> bool:
 
 def resend_login_info(participant_id: UUID) -> CTFParticipant:
     """Compatibility facade for resending non-secret login information."""
-    from ctf.services.participant.credentials import reset_participant_credentials
-
     return reset_participant_credentials(participant_id)
 
 
@@ -202,11 +198,6 @@ def _set_ctf_participant_profile(user: User, event: CTFEvent) -> None:
     caller ignores the value, and ctf must not surface a ``management`` model type
     across the layer boundary — ADR-001).
     """
-    from django.contrib.auth.models import Group
-
-    from management.services import set_active_ctf_event
-    from shared.auth import CTF_PARTICIPANT_GROUP
-
     participant_group, _ = Group.objects.get_or_create(name=CTF_PARTICIPANT_GROUP)
     user.groups.add(participant_group)
 
@@ -228,12 +219,6 @@ def _clear_ctf_participant_profile(user: User, event: CTFEvent) -> None:
     they still belong to (#1142). When another eligible participation exists,
     re-point ``active_ctf_event`` to it and keep the group.
     """
-    from django.contrib.auth.models import Group
-
-    from ctf.services.participant.queries import eligible_participant_q
-    from management.services import get_user_profile, set_active_ctf_event
-    from shared.auth import CTF_PARTICIPANT_GROUP
-
     profile = get_user_profile(user)
     if profile.active_ctf_event_id != event.pk:
         return

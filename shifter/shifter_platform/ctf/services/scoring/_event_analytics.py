@@ -9,9 +9,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from django.db.models import Count, Q
+from django.db.models.functions import TruncHour
 
-from ctf.models import CTFChallenge, CTFEvent, CTFParticipant, CTFSubmission
-from ctf.services.participant import ranked_participant_q
+from ctf.exceptions import CTFNotFoundError
+from ctf.models import CTFChallenge, CTFEvent, CTFHintUsage, CTFParticipant, CTFSubmission
+from ctf.services.participant.queries import ranked_participant_q
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -21,8 +23,6 @@ _HISTOGRAM_BUCKETS = 10
 
 def get_event_analytics(event_id: UUID) -> dict[str, Any]:
     """Return dashboard aggregates: score histogram, solve timeline, challenge and engagement stats."""
-    from ctf.exceptions import CTFNotFoundError
-
     try:
         event = CTFEvent.objects.get(pk=event_id)
     except CTFEvent.DoesNotExist:
@@ -56,8 +56,6 @@ def _score_histogram(scores: list[int]) -> list[dict[str, int]]:
 
 def _solve_timeline(event: CTFEvent) -> list[dict[str, Any]]:
     """Correct solves grouped per hour across the event."""
-    from django.db.models.functions import TruncHour
-
     rows = (
         CTFSubmission.objects.filter(participant__event=event, is_correct=True)
         .annotate(hour=TruncHour("submitted_at"))
@@ -92,8 +90,6 @@ def _challenge_analysis(event: CTFEvent, ranked_count: int) -> list[dict[str, An
 
 def _engagement(event: CTFEvent) -> dict[str, Any]:
     """Cohort engagement: activity, breadth of attempts, hint appetite."""
-    from ctf.models import CTFHintUsage
-
     participants = CTFParticipant.objects.filter(event=event, registered_at__isnull=False)
     total = participants.count()
     active = participants.filter(last_active_at__isnull=False).count()

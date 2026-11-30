@@ -35,6 +35,7 @@ Without a briefing, use the standard help and organizer instructions.
 ## Your range
 
 1. Open **Range** to inspect provisioning and access details.
+   The page shows the name of the scenario for your range.
 2. Wait for the assigned range to become ready.
 3. Use [Terminal](terminal.md) for the supported guest channels.
 4. Use **Download VPN profile** only when the ready range advertises that capability.
@@ -76,6 +77,9 @@ Use only targets within the event's authorization.
 2. Enter it in the challenge submission form.
 3. Submit it and read the result.
 
+When a challenge has flag-format guidance, the submission form shows it above the flag field.
+The guidance is a hint only. The server does not reject a flag that has a different format.
+
 The server validates submissions against the configured flag type.
 Static flag values are stored as normalized plaintext; they are not protected by a one-way hash.
 Organizers must protect authoring access and exports accordingly.
@@ -103,7 +107,19 @@ You can still submit the flag for your individual score.
 
 Brackets provide separate cohort standings when the organizer uses them.
 
+## Challenge statistics
+
+The challenge page shows per-challenge statistics when the organizer enables them for the event.
+The statistics are the solve count, the solve rate, the attempt count, and the first solver's name.
+The statistics refresh while the page is open.
+The page hides the statistics when the organizer does not enable them.
+
 A captain can rename the team, remove members, and transfer captaincy.
+A captain can regenerate the invite code at any time.
+A regenerated code can be single-use or multi-use.
+A captain can also set an expiry on the code.
+The platform rejects an expired, used, or replaced code.
+
 Disbanding requires the current members to have no recorded correct solve.
 A zero-point solve still prevents disbanding.
 The same rule applies when the last member leaves.

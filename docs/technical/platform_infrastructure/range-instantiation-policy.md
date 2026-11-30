@@ -92,9 +92,9 @@ Four layers, each independent:
    `Range.instantiation_purpose` columns. `BackendAdmission` is a constructible
    dataclass, so `admitted=True` from an arbitrary in-process caller is not by
    itself authority.
-3. **Provisioner defense in depth**—`range_terraform_runner.apply_range()`
+3. **Provisioner defense in depth**—`range_terraform.runner.apply_range()`
    evaluates the policy again before any GDC apply call. The purpose comes from
-   the locked Engine row projected by `provisioner_db`, never from argv, the Job
+   the locked Engine row projected by `db`, never from argv, the Job
    environment, or scenario content. A provision whose persisted binding no
    longer matches the deploy selector fails closed rather than re-routing.
 4. **Adapter availability**—policy approval is not adapter support. RAES-native

@@ -32,9 +32,12 @@ from uuid import UUID
 
 from django.db import transaction
 
+from ctf.bridges import cms_is_event_range_cleanup_verified_absent
 from ctf.enums import RecoveryFailureCategory, RecoveryPhase, RecoveryStrategy
 from ctf.exceptions import CTFError, CTFNotFoundError, CTFRangeError, CTFValidationError
 from ctf.models import CTFEvent, CTFParticipant, CTFRangeRecovery
+from ctf.services.actors import event_actor_credential, event_actor_user_id
+from ctf.services.authorization import admit_event_actions, assert_event_action
 from ctf.services.range.recovery_steps import (
     _complete_recovery,
     _ensure_old_range_blocked,
@@ -73,8 +76,6 @@ def _claim_recovery(
     precedes the participant lock and serializes recovery with cancellation.
     The locked participant query avoids nullable related-row joins.
     """
-    from ctf.services.authorization import admit_event_actions
-
     try:
         candidate = CTFParticipant.objects.select_related("event").get(pk=participant_id)
     except CTFParticipant.DoesNotExist:
@@ -108,8 +109,6 @@ def _claim_recovery(
         old_range_instance_id = _recoverable_old_range(participant, candidate.range_request_id, retained_old_id)
 
         _validate_strategy(strategy)
-        from ctf.services.actors import event_actor_credential, event_actor_user_id
-        from ctf.services.authorization import assert_event_action
 
         assert_event_action(operator, participant.event, "event.manage_ranges")
         credential = event_actor_credential(operator)
@@ -229,7 +228,6 @@ def recover_participant_range(
     )
 
     participant, recovery, old_range_instance_id = _claim_recovery(participant_id, strategy, operator)
-    from ctf.services.actors import event_actor_credential
 
     credential = event_actor_credential(operator)
 
@@ -282,8 +280,6 @@ def get_recovery_status(participant_id: UUID) -> dict[str, Any] | None:
 def _verified_retained_old_range(candidate: CTFParticipant, strategy: str) -> int | None:
     """Verified exact old-generation cleanup may preserve a previously admitted recovery."""
     if candidate.range_instance_id is None and candidate.range_request_id is not None:
-        from ctf.bridges import cms_is_event_range_cleanup_verified_absent
-
         retained = (
             CTFRangeRecovery.objects.filter(participant=candidate, strategy=strategy)
             .exclude(phase=RecoveryPhase.COMPLETED.value)

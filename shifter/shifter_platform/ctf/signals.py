@@ -7,27 +7,28 @@ from __future__ import annotations
 
 import logging
 from functools import partial
-from typing import TYPE_CHECKING
 
 from django.db import transaction
 from django.db.models import Model, QuerySet
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
+import ctf.bridges as ctf_bridges
 from cms.services import range_status_changed
-from shared.enums import ResourceStatus
-
-if TYPE_CHECKING:
-    from ctf.models import CTFParticipant
-
-logger = logging.getLogger(__name__)
-
-from ctf.models import (  # noqa: E402  # Django signal senders are imported after setup
+from ctf.enums import SpareRangeStatus
+from ctf.models import (
     CTFChallenge,
     CTFEvent,
     CTFEventPage,
     CTFNotification,
+    CTFParticipant,
+    CTFSpareRange,
 )
+from ctf.services.content_images import sync_event_content_images
+from ctf.services.range.status import notify_range_ready
+from shared.enums import ResourceStatus
+
+logger = logging.getLogger(__name__)
 
 
 def _lock_events(rows: QuerySet) -> None:
@@ -45,8 +46,6 @@ def _declare_range_ready(participant: CTFParticipant, *, publish: bool) -> None:
 
     A database failure propagates, so the outbox retries the whole delivery.
     """
-    from ctf.services.range.status import notify_range_ready
-
     notify_range_ready(participant, publish=publish)
 
 
@@ -59,8 +58,6 @@ def sync_ctf_participant_range_status(
     **kwargs: object,
 ) -> None:
     """Update CTFParticipant.range_status when CMS reports a status change."""
-    from ctf.models import CTFParticipant
-
     matched = CTFParticipant.objects.filter(range_instance_id=range_instance_id)
     # Delivery runs after the CMS commit, so recovery can repoint a participant
     # first. Lock events, then participants, as provisioning and recovery do; the
@@ -80,9 +77,7 @@ def sync_ctf_participant_range_status(
             # Verified terminal cleanup: the range's resources are confirmed gone,
             # so return its capacity draw BEFORE dropping the linkage. Propagate
             # failure so durable delivery retries instead of losing the draw key.
-            from ctf.bridges import cms_release_range_capacity
-
-            cms_release_range_capacity(participant.pk)
+            ctf_bridges.cms_release_range_capacity(participant.pk)
             participant.range_instance_id = None
             participant.range_status = ""
             participant.save(update_fields=["range_instance_id", "range_status", "updated_at"])
@@ -129,9 +124,6 @@ def sync_ctf_spare_range_status(
     changes are the participant-range projection's concern
     (:func:`sync_ctf_participant_range_status`), not the pool's.
     """
-    from ctf.enums import SpareRangeStatus
-    from ctf.models import CTFSpareRange
-
     status_map = {
         ResourceStatus.READY.value: SpareRangeStatus.READY.value,
         ResourceStatus.FAILED.value: SpareRangeStatus.FAILED.value,
@@ -194,6 +186,5 @@ def sync_content_images_on_save(
     event_id = instance.pk if sender is CTFEvent else getattr(instance, "event_id", None)
     if event_id is None:
         return
-    from ctf.services.content_images import sync_event_content_images
 
     transaction.on_commit(partial(sync_event_content_images, event_id))

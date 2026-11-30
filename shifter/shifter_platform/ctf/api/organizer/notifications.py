@@ -22,7 +22,9 @@ from ctf.api.organizer._base import (
     _pagination_window,
     _resolve_owned_event,
 )
+from ctf.api.retired_notifications import retired_notification_response
 from ctf.api.serializers import NotificationListResponseSerializer
+from ctf.models import CTFNotification
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +37,6 @@ class SendLoginInfoView(APIView):
 
     @extend_schema(exclude=True)
     def post(self, request: Request, **kwargs: Any) -> Response:
-        from ctf.api.retired_notifications import retired_notification_response
 
         return retired_notification_response(request)
 
@@ -50,8 +51,6 @@ class NotificationListView(APIView):
     @extend_schema(responses=NotificationListResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the notifications for an owned event, newest first."""
-        from ctf.models import CTFNotification
-
         try:
             event = _resolve_owned_event(request, event_id, capability="notifications")
         except _CtfApiError as exc:
@@ -77,7 +76,6 @@ class NotificationListView(APIView):
 
     @extend_schema(exclude=True)
     def post(self, request: Request, **kwargs: Any) -> Response:
-        from ctf.api.retired_notifications import retired_notification_response
 
         return retired_notification_response(request)
 
@@ -90,7 +88,6 @@ class NotificationCancelScheduleView(APIView):
 
     @extend_schema(exclude=True)
     def post(self, request: Request, **kwargs: Any) -> Response:
-        from ctf.api.retired_notifications import retired_notification_response
 
         return retired_notification_response(request)
 
@@ -103,6 +100,5 @@ class NotificationSendView(APIView):
 
     @extend_schema(exclude=True)
     def post(self, request: Request, **kwargs: Any) -> Response:
-        from ctf.api.retired_notifications import retired_notification_response
 
         return retired_notification_response(request)

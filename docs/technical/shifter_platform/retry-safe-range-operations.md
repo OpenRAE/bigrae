@@ -65,7 +65,7 @@ another actor's operation, and a revoked actor cannot authenticate.
 ## Provider inventory/readback evidence
 
 Verified terminal cleanup requires an **independent inventory/readback** of the
-owned provider resources, not a logical lifecycle status (ADR-063-R4). After deletion, the provisioner (`raes_gcp_inventory.inventory_raes_range_cell`) independently reads every owned instance, address, router, firewall, subnet, and network. NotFound means absent; a returned resource is a residual. A provider error means `INCOMPLETE`, never empty success. The terminal destroy payload carries bounded `cleanup_inventory`, validated by `shared.operation_result_payloads`. Engine records durable `RangeCleanupVerification` scope and observation time in the same transaction as the DESTROYED transition.
+owned provider resources, not a logical lifecycle status (ADR-063-R4). After deletion, the provisioner (`realization.gcp.inventory.inventory_raes_range_cell`) independently reads every owned instance, address, router, firewall, subnet, and network. NotFound means absent; a returned resource is a residual. A provider error means `INCOMPLETE`, never empty success. The terminal destroy payload carries bounded `cleanup_inventory`, validated by `shared.operation_result_payloads`. Engine records durable `RangeCleanupVerification` scope and observation time in the same transaction as the DESTROYED transition.
 
 Immutable `OperationInput` preserves resource identity across producer and pack upgrades. Independent inventory detects residuals despite configuration drift.
 

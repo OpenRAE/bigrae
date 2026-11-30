@@ -18,8 +18,10 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
+from ctf.enums import ChallengeVisibility, ScheduledTaskStatus, ScheduledTaskType
 from ctf.exceptions import CTFNotFoundError
-from ctf.models import CTFChallenge
+from ctf.models import CTFChallenge, CTFScheduledTask
+from ctf.services.notification.live import request_challenge_released
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +40,6 @@ def release_challenge(challenge_id: UUID) -> CTFChallenge:
     Raises:
         CTFNotFoundError: If challenge doesn't exist.
     """
-    from ctf.enums import ChallengeVisibility
-
     try:
         challenge = CTFChallenge.objects.select_related("event").get(pk=challenge_id)
     except CTFChallenge.DoesNotExist:
@@ -47,8 +47,6 @@ def release_challenge(challenge_id: UUID) -> CTFChallenge:
             f"Challenge {challenge_id} not found",
             details={"challenge_id": str(challenge_id)},
         ) from None
-
-    from ctf.services.notification.live import request_challenge_released
 
     if challenge.visibility == ChallengeVisibility.VISIBLE.value and challenge.release_time is not None:
         # A time-gated visible challenge appears when its release time passes; send its notice (#2973).
@@ -78,9 +76,6 @@ def _sync_release_task(challenge: CTFChallenge) -> None:
     Cancels any existing pending release task for the challenge, then creates
     a new one if the challenge is HIDDEN or VISIBLE with a future release_time.
     """
-    from ctf.enums import ChallengeVisibility, ScheduledTaskStatus, ScheduledTaskType
-    from ctf.models import CTFScheduledTask
-
     # Cancel any existing pending release task for this challenge
     pending = CTFScheduledTask.objects.filter(
         event=challenge.event,

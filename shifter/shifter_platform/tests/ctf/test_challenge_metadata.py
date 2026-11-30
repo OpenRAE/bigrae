@@ -101,7 +101,7 @@ class TestChallengeVisibility:
 
     def test_hidden_excluded_from_available(self, event, visible_challenge, hidden_challenge):
         """get_available_challenges excludes hidden challenges."""
-        from ctf.services.challenge import get_available_challenges
+        from ctf.services.challenge._challenge_read import get_available_challenges
 
         available = list(get_available_challenges(event.pk))
         assert visible_challenge in available
@@ -109,7 +109,7 @@ class TestChallengeVisibility:
 
     def test_locked_included_in_available(self, event, visible_challenge, locked_challenge):
         """get_available_challenges includes locked challenges."""
-        from ctf.services.challenge import get_available_challenges
+        from ctf.services.challenge._challenge_read import get_available_challenges
 
         available = list(get_available_challenges(event.pk))
         assert visible_challenge in available
@@ -117,7 +117,7 @@ class TestChallengeVisibility:
 
     def test_organizer_sees_all(self, event, visible_challenge, hidden_challenge, locked_challenge):
         """include_unreleased=True returns all visibility states."""
-        from ctf.services.challenge import get_available_challenges
+        from ctf.services.challenge._challenge_read import get_available_challenges
 
         all_challenges = list(get_available_challenges(event.pk, include_unreleased=True))
         assert visible_challenge in all_challenges
@@ -126,7 +126,7 @@ class TestChallengeVisibility:
 
     def test_visibility_in_mutable_fields(self):
         """visibility is in the mutable fields set."""
-        from ctf.services.challenge import _CHALLENGE_MUTABLE_FIELDS
+        from ctf.services.challenge._challenge_write import _CHALLENGE_MUTABLE_FIELDS
 
         assert "visibility" in _CHALLENGE_MUTABLE_FIELDS
 
@@ -327,7 +327,7 @@ class TestChallengeSolutions:
 
     def test_solution_in_mutable_fields(self):
         """Solution is in the challenge mutable fields whitelist."""
-        from ctf.services.challenge import _CHALLENGE_MUTABLE_FIELDS
+        from ctf.services.challenge._challenge_write import _CHALLENGE_MUTABLE_FIELDS
 
         assert "solution" in _CHALLENGE_MUTABLE_FIELDS
 

@@ -39,7 +39,7 @@ def login_participant(participant):
 @pytest.fixture
 def participant_remote(launch_event, organizer_credential, monkeypatch):
     from ctf.services.participant.accounts import create_participant_accounts
-    from ctf.services.range import provision_participant_range
+    from ctf.services.range.provision import provision_participant_range
 
     launch_event.status = "active"
     launch_event.event_start = timezone.now() - timedelta(minutes=5)

@@ -15,16 +15,16 @@ from __future__ import annotations
 
 from django.utils import timezone
 
+from ctf.enums import EventStatus
 from ctf.exceptions import CTFStateError, CTFValidationError
 from ctf.models import CTFChallenge, CTFEvent, CTFParticipant
+from ctf.models.participant_eligibility import _PLAYING_PARTICIPANT_STATUSES
 
 from ._prerequisites import _assert_prerequisites_met
 
 
 def _assert_participant_eligible(participant: CTFParticipant) -> None:
     """Raise CTFStateError unless the participant is registered and non-disqualified."""
-    from ctf.services.participant.queries import _PLAYING_PARTICIPANT_STATUSES
-
     # Participant eligibility: aligned with `eligible_participant_q`.
     if participant.registered_at is None or participant.status not in _PLAYING_PARTICIPANT_STATUSES:
         raise CTFStateError(
@@ -38,8 +38,6 @@ def _assert_participant_eligible(participant: CTFParticipant) -> None:
 
 def _assert_event_active_and_in_window(event: CTFEvent) -> None:
     """Raise CTFStateError unless the event is ACTIVE and within its competition window."""
-    from ctf.enums import EventStatus
-
     if event.status != EventStatus.ACTIVE.value:
         raise CTFStateError(
             f"Event is not active (status: {event.status})",
@@ -148,8 +146,6 @@ def assert_challenge_readable_for_participant(
     Submit/hint/file-download endpoints continue to use
     `assert_challenge_available_for_participant`.
     """
-    from ctf.services.participant.queries import _PLAYING_PARTICIPANT_STATUSES
-
     if participant.registered_at is None or participant.status not in _PLAYING_PARTICIPANT_STATUSES:
         raise CTFStateError(
             "Participant is not eligible",

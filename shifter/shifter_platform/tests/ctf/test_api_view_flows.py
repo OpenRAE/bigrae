@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import threading
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -201,7 +201,7 @@ class TestParticipantScopedApi:
             body={"flag": "FLAG{guess}"},
         )
         # submit_flag enforces the same availability policy as hint unlock and
-        # rating (ctf.services.challenge.assert_challenge_available_for_participant):
+        # rating (ctf.services.challenge._access.assert_challenge_available_for_participant):
         # the ctf_event fixture is in REGISTRATION, not an active window, so the
         # precondition refuses the submission with 400 before verify_flag runs.
         # This pins the deterministic precondition outcome rather than accepting an
@@ -241,7 +241,7 @@ class TestParticipantScopedApi:
             authenticated_participant_client, "post", "api_use_hint", kwargs={"challenge_id": ctf_challenge.id}, body={}
         )
         # The hint exists, but use_hint enforces the same availability policy as
-        # flag submission (ctf.services.challenge.assert_challenge_available_for_participant):
+        # flag submission (ctf.services.challenge._access.assert_challenge_available_for_participant):
         # the ctf_event fixture is not in an active window, so the unlock is
         # deterministically refused with 400. This pins the precondition outcome
         # rather than accepting an unreachable 200.
@@ -346,7 +346,7 @@ class TestParticipantManagementApi:
         """
         from django.test import override_settings
 
-        from ctf.services.participant import add_participant
+        from ctf.services.participant.lifecycle import add_participant
 
         participant = add_participant(
             event_id=ctf_event.id,
@@ -495,15 +495,13 @@ class TestNotificationApi:
         assert "notifications" in resp.json()
 
     def test_list_post_announce(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        mock_notif = MagicMock(id=uuid4(), subject="S", status="sent", sent_count=0)
-        with patch("ctf.services.notification.send_announcement", return_value=mock_notif):
-            resp = _json(
-                authenticated_organizer_client,
-                "post",
-                "api_notification_list",
-                kwargs={"event_id": ctf_event.id},
-                body={"subject": "S", "body": "B"},
-            )
+        resp = _json(
+            authenticated_organizer_client,
+            "post",
+            "api_notification_list",
+            kwargs={"event_id": ctf_event.id},
+            body={"subject": "S", "body": "B"},
+        )
         assert resp.status_code == 410
 
     def test_list_post_missing(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
@@ -573,7 +571,7 @@ class TestRangeApi:
     def test_participant_range_action(
         self, authenticated_organizer_client: Client, ctf_participant: CTFParticipant, route, service_fn
     ):
-        with patch(f"ctf.services.range.{service_fn}", return_value={"status": "ok"}) as action:
+        with patch(f"ctf.api.organizer.ranges.{service_fn}", return_value={"status": "ok"}) as action:
             resp = _json(authenticated_organizer_client, "post", route, kwargs={"participant_id": ctf_participant.id})
         assert resp.status_code == 200
         from shared.credentials import CredentialContext
@@ -614,7 +612,7 @@ class TestRangeApi:
         """
         from django.test import override_settings
 
-        from ctf.services.participant import add_participant
+        from ctf.services.participant.lifecycle import add_participant
 
         add_participant(
             event_id=ctf_event.id,

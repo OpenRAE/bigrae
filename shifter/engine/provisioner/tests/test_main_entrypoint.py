@@ -45,9 +45,13 @@ def _install_entrypoint_fakes(monkeypatch) -> dict[str, Recorder]:
         "run_raes_range_activate": Recorder(),
     }
     _install_module(monkeypatch, "logging_config", configure_logging=calls["configure_logging"])
-    _install_module(monkeypatch, "ngfw_runtime_ops", run_ngfw_operation=calls["run_ngfw_operation"])
-    _install_module(monkeypatch, "ngfw_terraform", run_ngfw_terraform=calls["run_ngfw_terraform"])
-    _install_module(monkeypatch, "terraform_ops", run_range_terraform=calls["run_range_terraform"])
+    _install_module(
+        monkeypatch,
+        "ngfw",
+        run_ngfw_operation=calls["run_ngfw_operation"],
+        run_ngfw_terraform=calls["run_ngfw_terraform"],
+    )
+    _install_module(monkeypatch, "range_terraform", run_range_terraform=calls["run_range_terraform"])
     _install_module(
         monkeypatch,
         "range_ops",
@@ -56,7 +60,7 @@ def _install_entrypoint_fakes(monkeypatch) -> dict[str, Recorder]:
     )
     _install_module(
         monkeypatch,
-        "raes_range_ops",
+        "realization.range",
         run_raes_range_provision=calls["run_raes_range_provision"],
         run_raes_range_destroy=calls["run_raes_range_destroy"],
         run_raes_range_activate=calls["run_raes_range_activate"],
@@ -229,7 +233,7 @@ def test_raes_destroy_threads_operation_id(monkeypatch) -> None:
 
 
 def test_raes_dispatch_without_a_generation_passes_none_through(monkeypatch) -> None:
-    # main.py does not decide the policy; raes_range_ops refuses. Threading None
+    # main.py does not decide the policy; realization.range.ops refuses. Threading None
     # explicitly is what lets it refuse instead of silently realizing unfenced.
     calls = _install_entrypoint_fakes(monkeypatch)
 

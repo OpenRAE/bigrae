@@ -25,9 +25,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import ngfw_runtime
 from config import resolve_ngfw_attachment_config
-from gdc_vmseries_assets import _delete_bootstrap_iso, _upload_bootstrap_iso
+from gdc.vmseries.assets import _delete_bootstrap_iso, _upload_bootstrap_iso
+from ngfw import runtime
 
 
 def _install_fake_gcs(storage_module: ModuleType, exceptions_module: ModuleType):
@@ -119,7 +119,7 @@ class TestBootstrapIsoUrlRedaction:
         storage_module = self._storage_module()
         with (
             _install_fake_gcs(storage_module, self._exceptions_module()),
-            caplog.at_level(logging.INFO, logger="gdc_vmseries_assets"),
+            caplog.at_level(logging.INFO, logger="gdc.vmseries.assets"),
         ):
             url = _upload_bootstrap_iso(
                 config=self._config(),
@@ -141,7 +141,7 @@ class TestBootstrapIsoUrlRedaction:
         url = f"gs://{self._BUCKET}/bootstrap/ngfw/{self._INSTANCE}/bootstrap.iso"
         with (
             _install_fake_gcs(storage_module, self._exceptions_module()),
-            caplog.at_level(logging.INFO, logger="gdc_vmseries_assets"),
+            caplog.at_level(logging.INFO, logger="gdc.vmseries.assets"),
         ):
             _delete_bootstrap_iso(url)
         storage_module.Client.assert_called()
@@ -165,10 +165,10 @@ class TestNgfwRuntimeIpRedaction:
         monkeypatch.setenv("AWS_REGION", "us-east-2")
         with (
             patch("boto3.client", side_effect=RuntimeError("secrets boundary unavailable")),
-            caplog.at_level(logging.INFO, logger="ngfw_runtime"),
+            caplog.at_level(logging.INFO, logger="ngfw.runtime"),
             pytest.raises(RuntimeError),
         ):
-            ngfw_runtime.configure_ngfw_subnets(
+            runtime.configure_ngfw_subnets(
                 subnets=[{"cidr": "10.1.0.0/24"}],
                 range_id=42,
                 management_ip="10.200.0.20",

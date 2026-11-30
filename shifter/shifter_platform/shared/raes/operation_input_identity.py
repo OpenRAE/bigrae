@@ -82,7 +82,7 @@ def plan_image_lookup_keys(plan: object) -> tuple[str, ...]:
     resources = _require_mapping(plan, "raes plan").get("resources")
     if resources is None:
         # A plan with no resources block yields no image lookups. Validating the
-        # plan itself is the provisioner's fail-closed ``raes_plan.parse_plan``;
+        # plan itself is the provisioner's fail-closed ``realization.plan.parse_plan``;
         # scoping the registry projection must not become a second plan parser.
         return ()
     if not isinstance(resources, Mapping):

@@ -33,16 +33,16 @@ class TestStepResultConsolidation:
         assert not hasattr(base, "Orchestrator")
 
     def test_setup_types_reexports_base_step_result(self):
-        """orchestrators._setup_types.StepResult IS orchestrators.base.StepResult."""
-        from orchestrators._setup_types import StepResult as setup_step_result
+        """orchestrators.setup._types.StepResult IS orchestrators.base.StepResult."""
         from orchestrators.base import StepResult as base_step_result
+        from orchestrators.setup._types import StepResult as setup_step_result
 
         assert setup_step_result is base_step_result
 
     def test_setup_orchestrator_reexports_same_step_result(self):
         """SetupOrchestrator's public StepResult re-export is the same type."""
         from orchestrators.base import StepResult as base_step_result
-        from orchestrators.setup_orchestrator import StepResult as setup_orch_step_result
+        from orchestrators.setup.orchestrator import StepResult as setup_orch_step_result
 
         assert setup_orch_step_result is base_step_result
 

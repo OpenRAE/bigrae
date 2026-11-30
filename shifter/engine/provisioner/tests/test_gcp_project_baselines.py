@@ -8,7 +8,7 @@ from cryptography.fernet import Fernet
 from shared.gcp_project_registration import GcpProjectRegistrationInput
 from shared.gcp_range_projects import GcpProjectLease, GcpProjectState, decode_project_baseline
 
-from gcp_project_baselines import capture_project_baseline, load_project_baseline
+from gcp.project.baselines import capture_project_baseline, load_project_baseline
 
 
 class Store:
@@ -143,7 +143,7 @@ def sdk_errors(monkeypatch):
 
 
 def test_gcs_store_reads_bounded_exact_generation_and_create_only(sdk_errors):
-    from gcp_project_baselines import GcsBaselineStore
+    from gcp.project.baselines import GcsBaselineStore
 
     blob = Mock(size=7, generation=123, download_as_bytes=Mock(return_value=b"example"))
     client = Mock()
@@ -164,7 +164,7 @@ def test_gcs_store_reads_bounded_exact_generation_and_create_only(sdk_errors):
 
 @pytest.mark.parametrize("failure", ["oversized", "generation", "short-read", "read-denied", "download-denied"])
 def test_gcs_store_never_trusts_changed_or_incomplete_material(sdk_errors, failure):
-    from gcp_project_baselines import GcsBaselineStore
+    from gcp.project.baselines import GcsBaselineStore
 
     blob = Mock(size=7, generation=123, download_as_bytes=Mock(return_value=b"example"))
     client = Mock()
@@ -184,7 +184,7 @@ def test_gcs_store_never_trusts_changed_or_incomplete_material(sdk_errors, failu
 
 
 def test_only_confirmed_not_found_allows_first_capture(sdk_errors):
-    from gcp_project_baselines import GcsBaselineStore
+    from gcp.project.baselines import GcsBaselineStore
 
     client = Mock()
     client.bucket.return_value.blob.return_value.reload.side_effect = sdk_errors.NotFound()
@@ -192,7 +192,7 @@ def test_only_confirmed_not_found_allows_first_capture(sdk_errors):
 
 
 def test_reenable_verifies_original_baseline_and_never_recaptures_drift(capture):
-    from gcp_project_baselines import verify_project_baseline
+    from gcp.project.baselines import verify_project_baseline
 
     receipt = run(capture)
     original, _operation_id, inventory, store, cipher = capture

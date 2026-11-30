@@ -6,9 +6,9 @@ import pytest
 from cryptography.fernet import Fernet
 from shared.persisted_envelope import ensure_wrapped_persisted_spec
 
-from gdc_vmseries_assets import _build_init_cfg
-from ngfw_terraform_state import _build_tf_variables
-from provisioner_db_ngfw import get_ngfw_data_by_request_id
+from db.ngfw import get_ngfw_data_by_request_id
+from gdc.vmseries.assets import _build_init_cfg
+from ngfw.provider_state import _build_tf_variables
 
 
 @pytest.mark.parametrize("wrapped", [False, True])

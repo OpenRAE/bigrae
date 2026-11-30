@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+import ctf.services.content_hydration as content_hydration_service
+
 if TYPE_CHECKING:
     from ctf.services.actors import EventActionAdmission
 
@@ -12,11 +14,20 @@ from django.db import transaction
 from pydantic import BaseModel, ConfigDict
 
 from ctf.exceptions import CTFStateError, CTFValidationError
-from ctf.models import CTFEvent
+from ctf.models import CTFEvent, CTFParticipant, CTFSpareRange
+from ctf.services.actors import fence_event_actor
+from ctf.services.authorization import admit_event_actions
 from ctf.services.content_resolution import ResolvedCtfContent, resolve_scenario_ctf_content
 from ctf.services.credential_scope import _event_initialization_scope
-from shared.credentials import CredentialContext, resolve_current_credential
+from ctf.services.unified_authorization import require_event_creation
+from shared.audit import AuditEvent, audit_log, principal_actor_fields
+from shared.authorization import AuthorizationRequest, configured_authorization_provider
+from shared.authorization.policy import scope_parent
+from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
 from shared.operation_authority import CredentialReference
+from workspaces.services import resource_scope_from_ids
+
+from . import relationships
 
 
 class _InitializationIntent(BaseModel):
@@ -71,12 +82,6 @@ def resume_event_initialization(
     _admitted_actor: object | None = None,
 ) -> CTFEvent:
     """Resume the stored command under live creator or explicitly supplied recovery authority."""
-    from ctf.services.unified_authorization import require_event_creation
-    from shared.authorization.policy import scope_parent
-    from workspaces.services import resource_scope_from_ids
-
-    from .relationships import publish_event_relationships
-
     event = CTFEvent.objects.get(pk=event_uuid)
     if event.initialization_intent is None:
         return event
@@ -84,7 +89,7 @@ def resume_event_initialization(
     content = resolved_content or resolve_scenario_ctf_content(event.scenario_id)
     if (content.evidence.declared_digest if content is not None else None) != intent.content_digest:
         raise CTFStateError("Event initialization content changed")
-    event = publish_event_relationships(event.pk)
+    event = relationships.publish_event_relationships(event.pk)
     scope = resource_scope_from_ids(
         kind=event.scope_kind,
         account_id=event.account_id,
@@ -98,14 +103,6 @@ def resume_event_initialization(
 
 def abort_event_initialization(event_uuid: UUID, credential: CredentialContext) -> None:
     """Remove an unusable pending declaration under current owning-parent authority."""
-    from ctf.models import CTFParticipant, CTFSpareRange
-    from ctf.services.unified_authorization import require_event_creation
-    from shared.audit import AuditEvent, audit_log, principal_actor_fields
-    from shared.authorization import AuthorizationRequest, configured_authorization_provider
-    from shared.authorization.policy import scope_parent
-    from shared.credentials import resolve_local_credential
-    from workspaces.services import resource_scope_from_ids
-
     credential = resolve_current_credential(credential)
     event = CTFEvent.objects.get(pk=event_uuid)
     if event.initialization_intent is None:
@@ -151,8 +148,6 @@ def abort_event_initialization(event_uuid: UUID, credential: CredentialContext) 
 
 def _prepare_initialization(event: CTFEvent, content: ResolvedCtfContent | None, actor: object) -> EventActionAdmission:
     """Admit content work before taking the event transaction lock."""
-    from ctf.services.authorization import admit_event_actions
-
     with _event_initialization_scope(event.pk, event.owner_principal_uuid):
         actions = ["event.manage_config"]
         if content is not None:
@@ -166,11 +161,8 @@ def _commit_initialization(
     admission: EventActionAdmission,
 ) -> CTFEvent:
     """Fence the admitted declaration and commit content state atomically."""
-    from ctf.services.content_hydration import hydrate_event_ctf_content
-
     with _event_initialization_scope(event.pk, event.owner_principal_uuid), transaction.atomic():
         locked = CTFEvent.objects.select_for_update().get(pk=event.pk)
-        from ctf.services.actors import fence_event_actor
 
         fence_event_actor(admission)
         if locked.initialization_intent is None:
@@ -181,7 +173,7 @@ def _commit_initialization(
         ):
             raise CTFStateError("Event initialization changed")
         if content is not None:
-            hydrate_event_ctf_content(locked.pk, content, actor_id=admission)
+            content_hydration_service.hydrate_event_ctf_content(locked.pk, content, actor_id=admission)
         locked.initialization_intent = None
         locked.save(update_fields=["initialization_intent", "updated_at"])
         return locked

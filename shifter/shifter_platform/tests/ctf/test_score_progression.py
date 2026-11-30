@@ -14,14 +14,9 @@ from django.utils import timezone
 
 from ctf.enums import ChallengeCategory, ParticipantRole, ParticipantStatus
 from ctf.models import CTFAward, CTFBracket, CTFChallenge, CTFParticipant, CTFSubmission, CTFTeam
-from ctf.services.scoring import (
-    PROGRESSION_LIMIT,
-    get_score_progression,
-    get_scoreboard,
-    get_team_scoreboard,
-    recompute_participant_score,
-    recompute_team_score,
-)
+from ctf.services.scoring._maintenance import recompute_participant_score, recompute_team_score
+from ctf.services.scoring._progression import PROGRESSION_LIMIT, get_score_progression
+from ctf.services.scoring._read import get_scoreboard, get_team_scoreboard
 
 from ._api_flow_helpers import call_json
 
@@ -212,7 +207,7 @@ def test_team_bracket_series_count_only_bracket_members(started_team_event):
 
 
 def test_deleted_member_points_leave_team_history_and_boards(started_team_event):
-    from ctf.services.participant import delete_participant
+    from ctf.services.participant.lifecycle import delete_participant
 
     start = started_team_event.event_start
     freeze_at = start + timedelta(hours=1)

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from raes_access import RaesAccessError, join_participant_access
-from raes_composition import RaesPlanAccount
-from raes_identity import RESERVED_MANAGEMENT_LOGIN
-from raes_plan_types import RaesPlan, RaesPlanNode
+from realization.plan.access import RaesAccessError, join_participant_access
+from realization.plan.composition import RaesPlanAccount
+from realization.plan.identity import RESERVED_MANAGEMENT_LOGIN
+from realization.plan.types import RaesPlan, RaesPlanNode
 
 _WEB = "provision.node.web"
 _DC = "provision.node.dc"

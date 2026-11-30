@@ -49,18 +49,18 @@ variable "tags" {
 }
 
 variable "enable_replication" {
-  description = "Enable replication group with automatic failover (false for single-node)"
+  description = "Enable the encrypted ElastiCache replication group (automatic failover, AUTH, in-transit and at-rest encryption). When false, the module provisions no cache cluster; the plaintext single-node path was removed (#3034)."
   type        = bool
 }
 
 variable "secrets_kms_key_arn" {
-  description = "ARN of the portal Secrets Manager CMK used to encrypt the Redis AUTH token secret. Required when enable_replication is true (the AUTH/in-transit path stores the token in Secrets Manager); ignored on the single-node path. Default empty so non-replication callers need not pass it."
+  description = "ARN of the portal Secrets Manager CMK used to encrypt the Redis AUTH token secret. Required when enable_replication is true (the AUTH/in-transit path stores the token in Secrets Manager); unused when enable_replication is false (no cache cluster). Default empty so non-replication callers need not pass it."
   type        = string
   default     = ""
 }
 
 variable "redis_at_rest_kms_key_arn" {
-  description = "ARN of the dedicated Redis data-at-rest CMK used to encrypt the replication group's storage and its automated snapshots (#1059). Required when enable_replication is true (enforced by a precondition on the replication group); ignored on the single-node dev-only plaintext path. Kept distinct from secrets_kms_key_arn, which encrypts the AUTH token secret, not the cache storage. Default empty so non-replication callers need not pass it."
+  description = "ARN of the dedicated Redis data-at-rest CMK used to encrypt the replication group's storage and its automated snapshots (#1059). Required when enable_replication is true (enforced by a precondition on the replication group); unused when enable_replication is false (no cache cluster). Kept distinct from secrets_kms_key_arn, which encrypts the AUTH token secret, not the cache storage. Default empty so non-replication callers need not pass it."
   type        = string
   default     = ""
 }
@@ -101,7 +101,7 @@ variable "portal_asg_name" {
 }
 
 variable "is_active_channel_backend" {
-  description = "True when this Redis is the active Django Channels backend for the environment (the env-root enable_redis posture). When true, the module requires the AUTH + in-transit encryption path (enable_replication = true); the single-node path is dev-only plaintext and must not back a live channel layer."
+  description = "True when this Redis is the active Django Channels backend for the environment (the env-root enable_redis posture). When true, the module requires the AUTH + in-transit encryption path (enable_replication = true); a non-replication Redis provisions no cache cluster and must not back a live channel layer."
   type        = bool
   default     = false
 }
@@ -153,4 +153,14 @@ variable "lambda_code_signing" {
     signing_profile_name    = string
     code_signing_config_arn = string
   })
+}
+
+variable "aws_endpoints_security_group_id" {
+  description = "Security group of the VPC interface endpoints. The rotation function sends HTTPS only to it."
+  type        = string
+
+  validation {
+    condition     = can(regex("^sg-", var.aws_endpoints_security_group_id))
+    error_message = "aws_endpoints_security_group_id must be a security group ID."
+  }
 }
