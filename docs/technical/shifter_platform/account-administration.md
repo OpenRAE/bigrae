@@ -6,7 +6,7 @@ ADR-066 S4 composes policy-aware services with DRF, the existing policy journal,
 Django locks/constraints, strict shared.audit writes, signed invitations and the
 existing React query client. S8 mounts these domain routes in the production
 API composition. `config.account_admin_urls` also remains a standalone test
-and schema URLConf. Domain routing modules own their paths. The implementation introduces no
+URLConf. Domain routing modules own their paths. The implementation introduces no
 new authentication provider, policy evaluator, audit store or environment key.
 
 Organization/workspace memberships retain legacy user/role rows alongside
@@ -58,23 +58,14 @@ registered model admins authorize reads and filter before counting. Canonical
 DRF/browser commands replace direct lifecycle, invitation and quota writes.
 S8 installs the policy-aware site and the retained registrations.
 
-The prepared OpenAPI artifact is derived from the same DRF serializers as the
-prepared routes. Method docstrings appear in this artifact. After changing them,
-regenerate both this artifact and the ordinary API contract. Generate the
-prepared artifact and its client with:
+Account administration operations are part of the published `openapi/v1.json`
+contract. Method docstrings appear in that contract. After changing them,
+regenerate the contract and `frontend/src/api/schema.d.ts`. Run
+`npm --prefix frontend run gen:api` from `shifter/shifter_platform`. The SPA client
+`frontend/src/api/account-administration.ts` takes its types from
+`schema.d.ts`.
 
-```bash
-cd shifter/shifter_platform
-TESTING=1 TEST_DB_BACKEND=sqlite uv run python manage.py spectacular \
-  --urlconf config.account_admin_urls --format openapi-json \
-  --file openapi/account-admin-prepared.json --validate --fail-on-warn
-cd frontend
-./node_modules/.bin/openapi-typescript ../openapi/account-admin-prepared.json \
-  -o src/api/account-admin-schema.d.ts
-```
-
-The ordinary API contract describes the mounted production routes. The
-SPA routes account and platform pages through action-derived navigation hints;
+The SPA routes account and platform pages through action-derived navigation hints;
 individual presentation comes from the principal/account context. Parent scope
 keys reset child drafts, query keys contain exact paths, and policy mutations
 reuse the existing frozen idempotency and reconciliation behavior.
@@ -112,11 +103,6 @@ Personal credential commands lock the owner before the token, matching lifecycle
 revocation. Metadata email changes require that owner's human session under the
 same locked user boundary. The administrative grant alone cannot redirect a
 password reset to another recipient.
-
-The exact generated TypeScript declaration follows the existing schema analysis
-exclusion recorded as an owned, time-bounded ADR-003-R7 exception. DRF drift,
-TypeScript compilation and consumer tests remain enforced; handwritten code is
-fully analyzed.
 
 ## Discovery and publication recovery
 
