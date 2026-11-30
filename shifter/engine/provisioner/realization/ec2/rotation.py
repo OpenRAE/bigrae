@@ -81,6 +81,7 @@ class _Rotation:
 
 
 def _instance_keys(node: RaesPlanNode) -> list[str]:
+    """Return the instance keys of every count index of one plan node."""
     return [f"{node.address}#{index}" for index in range(node.count)]
 
 
@@ -163,7 +164,11 @@ def _open(rotation: _Rotation, output: dict[str, Any], *, private_key: str | Non
     """Open the pinned management channel, optionally with an explicit key."""
     kwargs: dict[str, Any] = {"os_type": output["os"], "role": "raes-node"}
     if private_key is not None:
-        kwargs["secret_reader"] = lambda _ref: private_key
+
+        def read_explicit_key(_ref: object) -> str:
+            return private_key
+
+        kwargs["secret_reader"] = read_explicit_key
     execution = rotation.options.execution_builder(output, **kwargs)
     try:
         if execution.wait_for_ready(_READY_SECONDS) is False:
@@ -208,18 +213,21 @@ def _staged_account_ops(rotation: _Rotation, staged: list[tuple[str, str]]) -> R
     secrets, range_id = rotation.options.secrets, rotation.scope.range_id
 
     def password(_range_id: int, instance_key: str, username: str, strength: str) -> tuple[str, str]:
+        """Stage a new account password and return its secret and value."""
         arn = secrets.existing(range_id, "account-password", (instance_key, username))
         value = secrets.stage(arn, rotation.token(arn), lambda: new_password(strength))
         staged.append((arn, rotation.token(arn)))
         return arn, value
 
     def public_key(_range_id: int, instance_key: str, username: str) -> tuple[str, str]:
+        """Stage a new account key pair and return its secret and public key."""
         arn = secrets.existing(range_id, "account-key", (instance_key, username))
         value = secrets.stage(arn, rotation.token(arn), lambda: generate_ssh_keypair()[0])
         staged.append((arn, rotation.token(arn)))
         return arn, derive_ssh_public_key(value)
 
     def refuse(*_args: object) -> None:
+        """Refuse account deletion, which rotation never does."""
         raise Ec2RotationError("credential rotation never deletes an account")
 
     return RaesAccountCredentialOps(

@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from bootstrap_core import info
@@ -112,6 +113,24 @@ def _resolves(runner: ProcessRunner, oras: str, reference: str, env: Mapping[str
     return runner.run([oras, "resolve", reference], env=env, check=False).returncode == 0
 
 
+@dataclass(frozen=True)
+class ImportOptions:
+    """Registry client options for a release image import.
+
+    ``credential_helpers`` maps a registry host to its Docker credential helper;
+    None keeps the Artifact Registry default. ``skip_present`` keeps an image
+    that the root already holds at the release digest, because an immutable ECR
+    tag refuses a second push (#2573).
+    """
+
+    oras: str = "oras"
+    credential_helpers: Mapping[str, str] | None = None
+    skip_present: bool = False
+
+
+_DEFAULT_IMPORT = ImportOptions()
+
+
 def import_release_images(
     runner: ProcessRunner,
     env: Mapping[str, str | None],
@@ -120,19 +139,15 @@ def import_release_images(
     roots: Mapping[str, str],
     source_revision: str,
     workdir: Path,
-    oras: str = "oras",
-    credential_helpers: Mapping[str, str] | None = None,
-    skip_present: bool = False,
+    options: ImportOptions = _DEFAULT_IMPORT,
 ) -> dict[str, str]:
     """Copy each release image and its referrers to the deployment root by digest.
 
     Returns the deployment identity of every image. An image whose repository already is
-    the deployment root (a CI build) keeps its identity unchanged. ``skip_present`` keeps
-    an image that the root already holds at the release digest, because an immutable
-    ECR tag refuses a second push (#2573).
+    the deployment root (a CI build) keeps its identity unchanged.
     """
     hosts = registry_hosts(*release_images.values(), *roots.values())
-    oras_env = {**env, "DOCKER_CONFIG": str(docker_config(workdir, hosts, credential_helpers))}
+    oras_env = {**env, "DOCKER_CONFIG": str(docker_config(workdir, hosts, options.credential_helpers))}
     tag = release_tag(source_revision)
     identities: dict[str, str] = {}
     for name, identity in release_images.items():
@@ -143,13 +158,13 @@ def import_release_images(
         if repository == root:
             identities[name] = identity
             continue
-        if skip_present and _resolves(runner, oras, f"{root}@{digest}", oras_env):
+        if options.skip_present and _resolves(runner, options.oras, f"{root}@{digest}", oras_env):
             identities[name] = f"{root}@{digest}"
             continue
         info(f"Importing release image {name} into the deployment registry")
         try:
-            runner.run([oras, "cp", "--recursive", identity, f"{root}:{tag}"], env=oras_env)
-            resolved = runner.run([oras, "resolve", f"{root}:{tag}"], env=oras_env).stdout.strip()
+            runner.run([options.oras, "cp", "--recursive", identity, f"{root}:{tag}"], env=oras_env)
+            resolved = runner.run([options.oras, "resolve", f"{root}:{tag}"], env=oras_env).stdout.strip()
         except GcpCommandError as exc:
             raise ReleaseImageError(f"cannot import release image {name}: {exc}") from None
         if resolved != digest:

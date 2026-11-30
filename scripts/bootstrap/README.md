@@ -86,8 +86,8 @@ Run `deploy.py <command> --help` for every flag. Failure handling is in
 ## Fresh AWS Account Order
 
 On a **re-used** account (one that previously ran Shifter and was torn down), run
-`account-recovery --env <environment> --profile <profile>` first. See the Account
-Recovery command below.
+`account-recovery --env <environment> --region <region> --profile <profile>`
+first. See the Account Recovery command below.
 
 1. With administrator credentials in the target account, run
    `aws-foundation --environment <environment> --region <region> --state-bucket <state-bucket> --config-bucket <config-bucket> --operator-principal-arn <arn>`.
@@ -198,13 +198,13 @@ CI adapter, the first Identity Platform operator credentials are required unless
 ### Account Recovery (fresh-account leftover detect / sweep)
 ```bash
 # Read-only detection (default): report leftovers that would block a fresh apply.
-./scripts/bootstrap/deploy.py account-recovery --env dev --profile <your-dev-profile>
+./scripts/bootstrap/deploy.py account-recovery --env dev --region <region> --profile <your-dev-profile>
 
 # Delete the owned leftovers (explicit destructive opt-in).
-./scripts/bootstrap/deploy.py account-recovery --env dev --profile <your-dev-profile> --sweep
+./scripts/bootstrap/deploy.py account-recovery --env dev --region <region> --profile <your-dev-profile> --sweep
 
 # Preview the sweep without deleting anything.
-./scripts/bootstrap/deploy.py account-recovery --env dev --profile <your-dev-profile> --sweep --dry-run
+./scripts/bootstrap/deploy.py account-recovery --env dev --region <region> --profile <your-dev-profile> --sweep --dry-run
 ```
 When an account is re-used after an incomplete prior teardown, orphaned control-plane
 residue collides with a fresh `terraform apply` one resource at a time

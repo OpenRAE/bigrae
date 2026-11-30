@@ -34,7 +34,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 logger = logging.getLogger(__name__)
 
 NAMESPACE = "shifter-platform"
-RUNTIME_SECRET = "guacamole-runtime"  # nosec B105 -- Kubernetes Secret object name, not a credential value
+# Kubernetes Secret object name, not a credential value (a Bandit B105 false positive).
+RUNTIME_SECRET = "guacamole-runtime"  # nosec:B105
 RESTART_ANNOTATION = "shifter.dev/platform-credentials-refreshed-at"
 _LOGIN = re.compile(r"[a-z][a-z0-9_]{0,62}", flags=re.ASCII)
 _HEX_KEY = re.compile(r"[0-9a-f]{32,128}", flags=re.ASCII)

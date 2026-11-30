@@ -26,12 +26,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import aws_terraform
 from aws_inputs import LOCK_OBJECT, AwsDeploymentInputs, is_s3_url, load_deployment_inputs, s3_object_url
 from bootstrap_core import get_repo_root, header, info, success
 from gcp_inputs import DeploymentInputError, private_workdir, write_private_file
 from gcp_process import GcpCommandError, ProcessRunner
+
+if TYPE_CHECKING:
+    from aws_rollout import IdentityFiles
 
 #: Release image name -> (core root ECR output, chart images key). The AWS
 #: platform does not run the OpenVPN pool image.
@@ -209,7 +213,7 @@ def import_images(
     source_revision: str,
 ) -> Path:
     """Copy the release images into the deployment ECR; return the chart images file."""
-    from gcp_release_images import import_release_images
+    from gcp_release_images import ImportOptions, import_release_images
 
     roots: dict[str, str] = {}
     for name, (output, _key) in RELEASE_IMAGES.items():
@@ -226,8 +230,7 @@ def import_images(
         roots=roots,
         source_revision=source_revision,
         workdir=inputs.workdir,
-        credential_helpers={ecr_host: "ecr-login"},
-        skip_present=True,
+        options=ImportOptions(credential_helpers={ecr_host: "ecr-login"}, skip_present=True),
     )
     chart_images = {RELEASE_IMAGES[name][1]: identity for name, identity in imported.items()}
     return write_private_file(inputs.workdir / "images.json", json.dumps(chart_images, indent=2, sort_keys=True))
@@ -282,9 +285,20 @@ def verify_portal(runner: ProcessRunner, inputs: AwsDeploymentInputs, env: Mappi
         )
 
 
+def _identity_files(options: AwsDeployOptions) -> IdentityFiles:
+    """Return the optional identity fact files for the rollout."""
+    from aws_rollout import IdentityFiles
+
+    return IdentityFiles(
+        cutover_facts=options.cutover_facts or None,
+        bootstrap_facts=options.bootstrap_facts or None,
+        catalog_credential=options.catalog_credential or None,
+    )
+
+
 def run_aws_deploy(options: AwsDeployOptions, *, runner: ProcessRunner | None = None) -> int:
     """Install or update one AWS deployment from a release and a bundle."""
-    from aws_rollout import IdentityFiles, deploy_eks
+    from aws_rollout import deploy_eks
     from gcp_deploy import load_manifest
     from gcp_release_images import release_identities
 
@@ -325,11 +339,7 @@ def run_aws_deploy(options: AwsDeployOptions, *, runner: ProcessRunner | None = 
             images,
             backend_config_path=aws_terraform.write_backend_config(inputs, "eks"),
             terraform_inputs_path=var_file,
-            identity_files=IdentityFiles(
-                cutover_facts=options.cutover_facts or None,
-                bootstrap_facts=options.bootstrap_facts or None,
-                catalog_credential=options.catalog_credential or None,
-            ),
+            identity_files=_identity_files(options),
             aws_profile=options.profile or None,
         )
         success(f"AWS deployment {inputs.environment} is ready: {evidence.get('health_url', '')}")

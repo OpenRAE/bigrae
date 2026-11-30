@@ -26,6 +26,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from engine.models import InterruptState, ProvisionerLaunchIntent, Range
+from engine.native_operations import INTERRUPT_CLEANUPS, native_hook
 from shared.cloud.exceptions import CloudTaskError
 from shared.cloud.types import TaskInterruptDisposition
 
@@ -150,18 +151,9 @@ def _mark_destroy_enqueued(claimed: ProvisionerLaunchIntent) -> None:
 def _enqueue_destroy(claimed: ProvisionerLaunchIntent) -> bool:
     """Enqueue the canonical RAES destroy for the cancelled range. Idempotent."""
     payload = claimed.payload or {}
-    if payload.get("resource") == "vpn-profile":
-        from engine.services._vpn.profile_operations import enqueue_interrupted_vpn_cleanup
-
-        return enqueue_interrupted_vpn_cleanup(claimed)
-    if payload.get("resource") == "worker-trial":
-        from engine.services._worker.trials import enqueue_interrupted_worker_trial
-
-        return enqueue_interrupted_worker_trial(claimed)
-    if payload.get("resource") == "range-credentials":
-        from engine.services._range_credentials import enqueue_interrupted_rotation
-
-        return enqueue_interrupted_rotation(claimed)
+    cleanup = native_hook(INTERRUPT_CLEANUPS, payload)
+    if cleanup is not None:
+        return bool(cleanup(claimed))
     return _enqueue_provider_destroy(claimed, payload)
 
 

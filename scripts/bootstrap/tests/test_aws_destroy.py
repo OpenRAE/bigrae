@@ -252,7 +252,7 @@ def sweep_ok(monkeypatch):
     monkeypatch.setattr(
         aed,
         "account_recovery",
-        lambda env, profile, *, sweep, dry_run: SimpleNamespace(render=lambda: "clean", failures=[]),
+        lambda env, target, *, sweep, dry_run: SimpleNamespace(render=lambda: "clean", failures=[]),
     )
 
 
@@ -556,7 +556,7 @@ def test_account_recovery_failure_fails_closed(tmp_path, monkeypatch):
     monkeypatch.setattr(
         aed,
         "account_recovery",
-        lambda env, profile, *, sweep, dry_run: SimpleNamespace(render=lambda: "boom", failures=["x"]),
+        lambda env, target, *, sweep, dry_run: SimpleNamespace(render=lambda: "boom", failures=["x"]),
     )
 
     ctx = _ctx(tmp_path)
@@ -587,3 +587,16 @@ def test_dry_run_makes_no_mutations(tmp_path, monkeypatch, sweep_ok):
     aed.teardown(_ctx(tmp_path, dry_run=True))
 
     assert fake.state == _full_state()  # nothing actually destroyed
+
+
+def test_account_recovery_sweep_runs_in_the_deployment_region(tmp_path, monkeypatch):
+    _wire(monkeypatch, _fake())
+    seen = []
+
+    def recovery(env, target, *, sweep, dry_run):
+        seen.append((env, target))
+        return SimpleNamespace(render=lambda: "clean", failures=[])
+
+    monkeypatch.setattr(aed, "account_recovery", recovery)
+    aed.run_account_recovery_sweep(_ctx(tmp_path, region="eu-west-1", profile="deployer"))
+    assert seen == [("dev", aed.AwsTarget("deployer", "eu-west-1"))]

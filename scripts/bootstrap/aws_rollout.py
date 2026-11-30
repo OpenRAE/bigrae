@@ -1403,14 +1403,20 @@ def _guacamole_provision_role_arn(outputs: Mapping[str, object]) -> str:
     return role_arn
 
 
-def _guacamole_provision_job_env(
-    secret_arns: Mapping[str, str],
-    region: str,
-    datastore_arns: Mapping[str, str],
-    iam_users: Mapping[str, str],
-    rds_ca_bundle: bytes,
-    database_target: tuple[str, str, str],
-) -> list[dict[str, str]]:
+@dataclass(frozen=True)
+class _GuacamoleProvisionInputs:
+    """Deployment values that the guacamole database provisioner Job reads."""
+
+    secret_arns: Mapping[str, str]
+    datastore_arns: Mapping[str, str]
+    iam_users: Mapping[str, str]
+    region: str
+    rds_ca_bundle: bytes
+    # (host, port, database name) of the portal database.
+    database_target: tuple[str, str, str]
+
+
+def _guacamole_provision_job_env(inputs: _GuacamoleProvisionInputs) -> list[dict[str, str]]:
     """Env for the provisioner command (it bypasses the portal entrypoint).
 
     The command only needs Django to initialise, not the full platform runtime env.
@@ -1426,39 +1432,34 @@ def _guacamole_provision_job_env(
     return [
         {"name": "ENVIRONMENT", "value": "build"},
         {"name": "CLOUD_PROVIDER", "value": "aws"},
-        {"name": "AWS_REGION", "value": region},
+        {"name": "AWS_REGION", "value": inputs.region},
         {"name": "DJANGO_SECRET_KEY", "value": ephemeral_secret_key},
         {"name": "FIELD_ENCRYPTION_KEY", "value": ephemeral_fernet_key},
         {"name": "OIDC_RP_CLIENT_ID", "value": "build-time-client"},
         {"name": "OIDC_AUTH_DOMAIN", "value": "https://auth.example.test"},
         {"name": "OIDC_ISSUER_URL", "value": "https://issuer.example.test"},
-        {"name": "DB_SECRET_ID", "value": secret_arns["database"]},
+        {"name": "DB_SECRET_ID", "value": inputs.secret_arns["database"]},
         # The RDS-managed master secret holds only the username and the password
         # (#3032); the database target comes from the deployment outputs.
-        {"name": "DB_HOST", "value": database_target[0]},
-        {"name": "DB_PORT", "value": database_target[1]},
-        {"name": "DB_NAME", "value": database_target[2]},
-        {"name": "GUACAMOLE_DB_SECRET_ID", "value": secret_arns[_GUACAMOLE_DB_SECRET_NAME]},
+        {"name": "DB_HOST", "value": inputs.database_target[0]},
+        {"name": "DB_PORT", "value": inputs.database_target[1]},
+        {"name": "DB_NAME", "value": inputs.database_target[2]},
+        {"name": "GUACAMOLE_DB_SECRET_ID", "value": inputs.secret_arns[_GUACAMOLE_DB_SECRET_NAME]},
         # The same Job creates the OpenFGA database and its base logins (#2313).
-        {"name": "OPENFGA_DATASTORE_LOGIN_ARNS", "value": json.dumps(dict(datastore_arns), sort_keys=True)},
+        {"name": "OPENFGA_DATASTORE_LOGIN_ARNS", "value": json.dumps(dict(inputs.datastore_arns), sort_keys=True)},
         # It also creates the runtime RDS IAM logins before the identity probe uses them.
-        {"name": "AWS_DATABASE_IAM_USERS_JSON", "value": json.dumps(dict(iam_users), sort_keys=True)},
+        {"name": "AWS_DATABASE_IAM_USERS_JSON", "value": json.dumps(dict(inputs.iam_users), sort_keys=True)},
         # The master password goes only to a server that proves the RDS identity.
         {"name": "DB_SSLMODE", "value": "verify-full"},
-        {"name": "DB_SSL_ROOT_CERT_PEM_B64", "value": base64.b64encode(rds_ca_bundle).decode("ascii")},
+        {"name": "DB_SSL_ROOT_CERT_PEM_B64", "value": base64.b64encode(inputs.rds_ca_bundle).decode("ascii")},
     ]
 
 
 def _guacamole_provision_manifests(
     *,
     role_arn: str,
-    secret_arns: Mapping[str, str],
-    datastore_arns: Mapping[str, str],
-    iam_users: Mapping[str, str],
-    region: str,
     platform_image: str,
-    rds_ca_bundle: bytes,
-    database_target: tuple[str, str, str],
+    inputs: _GuacamoleProvisionInputs,
 ) -> tuple[dict[str, object], dict[str, object]]:
     """Build the (ServiceAccount, Job) manifests for the guacamole DB provisioner."""
     labels = {_PART_OF_LABEL: "shifter"}
@@ -1511,9 +1512,7 @@ def _guacamole_provision_manifests(
                                 "allowPrivilegeEscalation": False,
                                 "capabilities": {"drop": ["ALL"]},
                             },
-                            "env": _guacamole_provision_job_env(
-                                secret_arns, region, datastore_arns, iam_users, rds_ca_bundle, database_target
-                            ),
+                            "env": _guacamole_provision_job_env(inputs),
                         }
                     ],
                 },
@@ -1558,15 +1557,17 @@ def _provision_guacamole_database(
     """
     service_account, job = _guacamole_provision_manifests(
         role_arn=_guacamole_provision_role_arn(outputs),
-        secret_arns=_guacamole_provision_secret_arns(outputs),
-        datastore_arns=aws_native_identity.datastore_secret_arns(outputs),
-        iam_users=aws_native_identity.database_iam_users(outputs),
-        region=region,
         platform_image=platform_image,
-        rds_ca_bundle=rds_ca_bundle,
-        database_target=(
-            *_guacamole_db_endpoint(outputs),
-            str(_validated_runtime_env(outputs).get("DB_NAME", "")),
+        inputs=_GuacamoleProvisionInputs(
+            secret_arns=_guacamole_provision_secret_arns(outputs),
+            datastore_arns=aws_native_identity.datastore_secret_arns(outputs),
+            iam_users=aws_native_identity.database_iam_users(outputs),
+            region=region,
+            rds_ca_bundle=rds_ca_bundle,
+            database_target=(
+                *_guacamole_db_endpoint(outputs),
+                str(_validated_runtime_env(outputs).get("DB_NAME", "")),
+            ),
         ),
     )
     # A completed Job's pod template is immutable, so clear any prior run first.

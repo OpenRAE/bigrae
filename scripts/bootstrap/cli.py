@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from account_recovery import account_recovery
+from account_recovery import AwsTarget, account_recovery
 from bootstrap_core import (
     HELP_AWS_PROFILE,
     HELP_DRY_RUN,
@@ -496,6 +496,7 @@ def _add_preflight_and_recovery_subparsers(subparsers: argparse._SubParsersActio
         help="Detect (and optionally --sweep) leftover AWS resources from an incomplete prior teardown",
     )
     recovery_parser.add_argument("--env", required=True, help="Deployment name")
+    recovery_parser.add_argument("--region", required=True, help="Deployment AWS region")
     recovery_parser.add_argument("--profile", required=True, help=HELP_AWS_PROFILE)
     recovery_parser.add_argument(
         "--sweep",
@@ -598,7 +599,7 @@ def _handle_preflight(args: argparse.Namespace) -> None:
 
 def _handle_account_recovery(args: argparse.Namespace) -> None:
     """Run account-leftover detection or its explicitly authorized sweep."""
-    account_recovery(args.env, args.profile, sweep=args.sweep, dry_run=args.dry_run)
+    account_recovery(args.env, AwsTarget(args.profile, args.region), sweep=args.sweep, dry_run=args.dry_run)
 
 
 def _handle_aws_command(args: argparse.Namespace) -> None:

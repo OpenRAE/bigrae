@@ -30,6 +30,7 @@ from engine.models import (
     Range,
     Request,
 )
+from engine.native_operations import INPUT_FENCES, native_hook
 from engine.operation_inputs import operation_input_payload
 from shared.cloud import PROVISIONER_CONTAINER_NAME
 from shared.cloud.kubernetes.naming import build_idempotent_job_name
@@ -282,25 +283,9 @@ def _authorize_request_ngfw(
 
 def assert_provisioner_input_matches(payload: dict[str, object], operation_id: UUID) -> None:
     """Fence immutable input at effect admission, independently of failure evidence."""
-    if payload.get("resource") == "range-project":
-        from engine.services._gcp_project.operations import validate_project_operation
-
-        validate_project_operation(payload, operation_id)
-        return
-    if payload.get("resource") == "vpn-profile":
-        from engine.services._vpn.profile_operations import validate_vpn_operation
-
-        validate_vpn_operation(payload, operation_id)
-        return
-    if payload.get("resource") == "worker-trial":
-        from engine.services._worker.trials import validate_worker_trial_operation
-
-        validate_worker_trial_operation(payload, operation_id)
-        return
-    if payload.get("resource") == "range-credentials":
-        from engine.services._range_credentials import validate_rotation_operation
-
-        validate_rotation_operation(payload, operation_id)
+    fence = native_hook(INPUT_FENCES, payload)
+    if fence is not None:
+        fence(payload, operation_id)
         return
     intent = ProvisionerLaunchIntent.objects.filter(operation_id=operation_id).first()
     if intent is not None and intent.authority_kind:

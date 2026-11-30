@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from engine.launch_target import lock_provisioner_target
 from engine.models import GcpRangeProject, Instance, Range
+from engine.native_operations import DISPATCH_FAILURES, native_hook
 
 PROVISIONER_DISPATCH_FAILED = "Provisioner dispatch failed"
 
@@ -117,14 +118,9 @@ def fail_current_provisioner_operation(
     except (KeyError, TypeError, ValueError):
         return False
     target = lock_provisioner_target(payload)
-    if payload.get("resource") == "worker-trial":
-        from engine.services._worker.trials import fail_worker_trial_dispatch
-
-        return fail_worker_trial_dispatch(payload, expected_operation_id)
-    if payload.get("resource") == "range-credentials":
-        from engine.services._range_credentials import fail_rotation_dispatch
-
-        return fail_rotation_dispatch(payload, expected_operation_id)
+    fail_native = native_hook(DISPATCH_FAILURES, payload)
+    if fail_native is not None:
+        return bool(fail_native(payload, expected_operation_id))
     if isinstance(target, GcpRangeProject):
         failed = _fail_project_registration(payload, expected_operation_id, target)
     elif not isinstance(target, (Range, Instance)) or not _generation_still_authorizes_failure(

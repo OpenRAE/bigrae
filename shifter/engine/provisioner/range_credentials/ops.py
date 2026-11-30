@@ -49,7 +49,8 @@ def run_range_credentials_operation(request_id: str, rotation_id: str, operation
     ref = OperationRef(validated.request_id, validated.operation_id)
     try:
         rotated = rotate_ec2_run(_rotation_run(validated.payload, validated.operation_id), validated.operation_id)
-    except Exception as exc:  # noqa: BLE001  # guest boundary: causes can carry credential material; authored failure only
+    except Exception as exc:  # noqa: BLE001
+        # Guest boundary: a cause can carry credential material, so only an authored failure is reported.
         logger.error(
             "Range credential rotation failed rotation_id=%s exc_type=%s",
             rotation_id,

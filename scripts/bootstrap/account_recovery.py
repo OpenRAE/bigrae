@@ -37,13 +37,45 @@ Safety contract (from the #1472 design):
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from bootstrap_core import confirm, error, get_aws_account_id, info, run_cmd, subheader, success, warn
 
-AWS_REGION = "us-east-2"
+_REGION_RE = re.compile(r"^[a-z]{2}(?:-[a-z]+)+-\d$")
+_PROFILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@+=,-]*$")
+
+
+@dataclass(frozen=True)
+class AwsTarget:
+    """The AWS CLI profile and the deployment region that every call uses.
+
+    An empty profile uses the ambient credentials (for example an assumed
+    deploy role). The region is the deployment region, so detection and the
+    sweep never inspect another region.
+    """
+
+    profile: str
+    region: str
+
+    def __post_init__(self) -> None:
+        if not _REGION_RE.fullmatch(self.region):
+            raise ValueError("region must name an AWS region")
+        if self.profile and not _PROFILE_RE.fullmatch(self.profile):
+            raise ValueError("profile must be an AWS CLI profile name")
+
+    @property
+    def account_profile(self) -> str | None:
+        """The profile for the account lookup, or None for ambient credentials."""
+        return self.profile or None
+
+    def aws(self, *args: str) -> list[str]:
+        """Return an ``aws`` argv bound to this profile and region."""
+        scope = ["--profile", self.profile] if self.profile else []
+        return ["aws", *scope, f"--region={self.region}", *args]
+
 
 # Bounded wait for the asynchronous Network Firewall rule-group delete to
 # converge before the sweep reports success (delete-rule-group returns while the
@@ -141,7 +173,7 @@ class AwsQueryError(RuntimeError):
     """
 
 
-def _aws_json(args: list[str], profile: str) -> dict | list:
+def _aws_json(args: list[str], target: AwsTarget) -> dict | list:
     """Run a read-only ``aws ... --output json`` query and parse the result.
 
     Raises :class:`AwsQueryError` on a non-zero exit or unparseable output. A
@@ -150,7 +182,7 @@ def _aws_json(args: list[str], profile: str) -> dict | list:
     conflated: an errored discovery must surface as a failed check, not as
     "absent".
     """
-    cmd = ["aws", "--profile", profile, "--region", AWS_REGION, *args, "--output", "json"]
+    cmd = target.aws(*args, "--output", "json")
     result = run_cmd(cmd, capture=True, check=False, profile=None)
     if result is None or result.returncode != 0:
         rc = getattr(result, "returncode", "n/a")
@@ -198,10 +230,12 @@ class ResourceHandler:
 
     resource_class = "resource"
 
-    def detect(self, environment: str, account_id: str, profile: str) -> list[LeftoverFinding]:
+    def detect(self, environment: str, account_id: str, target: AwsTarget) -> list[LeftoverFinding]:
+        """Return the leftovers of this class for ``environment`` (read-only)."""
         raise NotImplementedError
 
-    def delete(self, finding: LeftoverFinding, profile: str, dry_run: bool) -> Action:
+    def delete(self, finding: LeftoverFinding, target: AwsTarget, dry_run: bool) -> Action:
+        """Delete one owned leftover and return the outcome."""
         raise NotImplementedError
 
     def _absent(self) -> list[LeftoverFinding]:
@@ -220,11 +254,11 @@ class _TaggedHandler(ResourceHandler):
     deleted. A resource that does not match the canonical name is not a candidate.
     """
 
-    def _list(self, profile: str) -> list[tuple[str, str]]:
+    def _list(self, target: AwsTarget) -> list[tuple[str, str]]:
         """Return ``(name, arn)`` pairs for every resource of this class."""
         raise NotImplementedError
 
-    def _fetch_tags(self, arn: str, profile: str) -> dict[str, str]:
+    def _fetch_tags(self, arn: str, target: AwsTarget) -> dict[str, str]:
         raise NotImplementedError
 
     def _delete_cmd(self, identifier: str) -> list[str]:
@@ -239,16 +273,17 @@ class _TaggedHandler(ResourceHandler):
         delete API addresses the resource by ARN (Network Firewall)."""
         return name
 
-    def detect(self, environment: str, account_id: str, profile: str) -> list[LeftoverFinding]:
+    def detect(self, environment: str, account_id: str, target: AwsTarget) -> list[LeftoverFinding]:
+        """Return the leftovers of this class for ``environment`` (read-only)."""
         # A failed _list() raises AwsQueryError and propagates to detect_leftovers,
         # which records the whole class as a failed check (never silently "absent").
         findings: list[LeftoverFinding] = []
-        for name, arn in self._list(profile):
+        for name, arn in self._list(target):
             if not self._name_matches(name, environment):
                 continue  # not a canonical env-named resource -> not a candidate
             identifier = self._finding_identifier(name, arn)
             try:
-                tags = self._fetch_tags(arn, profile)
+                tags = self._fetch_tags(arn, target)
             except AwsQueryError:
                 # Ownership cannot be read -> fail closed: surface it, never delete.
                 findings.append(
@@ -269,8 +304,9 @@ class _TaggedHandler(ResourceHandler):
                 )
         return findings or self._absent()
 
-    def delete(self, finding: LeftoverFinding, profile: str, dry_run: bool) -> Action:
-        cmd = ["aws", "--profile", profile, "--region", AWS_REGION, *self._delete_cmd(finding.identifier)]
+    def delete(self, finding: LeftoverFinding, target: AwsTarget, dry_run: bool) -> Action:
+        """Delete one owned leftover and return the outcome."""
+        cmd = target.aws(*self._delete_cmd(finding.identifier))
         result = run_cmd(cmd, dry_run=dry_run, check=False, profile=None)
         if dry_run:
             return Action.WOULD_DELETE
@@ -282,8 +318,8 @@ class RdsParameterGroupHandler(_TaggedHandler):
 
     resource_class = "rds-db-parameter-group"
 
-    def _list(self, profile: str) -> list[tuple[str, str]]:
-        data = _aws_json(["rds", "describe-db-parameter-groups"], profile)
+    def _list(self, target: AwsTarget) -> list[tuple[str, str]]:
+        data = _aws_json(["rds", "describe-db-parameter-groups"], target)
         groups = (data or {}).get("DBParameterGroups", []) if isinstance(data, dict) else []
         # The default.* AWS-managed families are never ours and cannot be deleted.
         return [
@@ -292,8 +328,8 @@ class RdsParameterGroupHandler(_TaggedHandler):
             if not g["DBParameterGroupName"].startswith("default.")
         ]
 
-    def _fetch_tags(self, arn: str, profile: str) -> dict[str, str]:
-        data = _aws_json(["rds", "list-tags-for-resource", "--resource-name", arn], profile)
+    def _fetch_tags(self, arn: str, target: AwsTarget) -> dict[str, str]:
+        data = _aws_json(["rds", "list-tags-for-resource", "--resource-name", arn], target)
         return _tag_list_to_dict((data or {}).get("TagList") if isinstance(data, dict) else None)
 
     def _delete_cmd(self, identifier: str) -> list[str]:
@@ -305,13 +341,13 @@ class RdsEventSubscriptionHandler(_TaggedHandler):
 
     resource_class = "rds-event-subscription"
 
-    def _list(self, profile: str) -> list[tuple[str, str]]:
-        data = _aws_json(["rds", "describe-event-subscriptions"], profile)
+    def _list(self, target: AwsTarget) -> list[tuple[str, str]]:
+        data = _aws_json(["rds", "describe-event-subscriptions"], target)
         subs = (data or {}).get("EventSubscriptionsList", []) if isinstance(data, dict) else []
         return [(s["CustSubscriptionId"], s["EventSubscriptionArn"]) for s in subs]
 
-    def _fetch_tags(self, arn: str, profile: str) -> dict[str, str]:
-        data = _aws_json(["rds", "list-tags-for-resource", "--resource-name", arn], profile)
+    def _fetch_tags(self, arn: str, target: AwsTarget) -> dict[str, str]:
+        data = _aws_json(["rds", "list-tags-for-resource", "--resource-name", arn], target)
         return _tag_list_to_dict((data or {}).get("TagList") if isinstance(data, dict) else None)
 
     def _delete_cmd(self, identifier: str) -> list[str]:
@@ -323,13 +359,13 @@ class SchedulerScheduleHandler(_TaggedHandler):
 
     resource_class = "scheduler-schedule"
 
-    def _list(self, profile: str) -> list[tuple[str, str]]:
-        data = _aws_json(["scheduler", "list-schedules"], profile)
+    def _list(self, target: AwsTarget) -> list[tuple[str, str]]:
+        data = _aws_json(["scheduler", "list-schedules"], target)
         schedules = (data or {}).get("Schedules", []) if isinstance(data, dict) else []
         return [(s["Name"], s["Arn"]) for s in schedules]
 
-    def _fetch_tags(self, arn: str, profile: str) -> dict[str, str]:
-        data = _aws_json(["scheduler", "list-tags-for-resource", "--resource-arn", arn], profile)
+    def _fetch_tags(self, arn: str, target: AwsTarget) -> dict[str, str]:
+        data = _aws_json(["scheduler", "list-tags-for-resource", "--resource-arn", arn], target)
         return _tag_list_to_dict((data or {}).get("Tags") if isinstance(data, dict) else None)
 
     def _delete_cmd(self, identifier: str) -> list[str]:
@@ -343,13 +379,13 @@ class EcrRepositoryHandler(_TaggedHandler):
 
     resource_class = "ecr-repository"
 
-    def _list(self, profile: str) -> list[tuple[str, str]]:
-        data = _aws_json(["ecr", "describe-repositories"], profile)
+    def _list(self, target: AwsTarget) -> list[tuple[str, str]]:
+        data = _aws_json(["ecr", "describe-repositories"], target)
         repos = (data or {}).get("repositories", []) if isinstance(data, dict) else []
         return [(r["repositoryName"], r["repositoryArn"]) for r in repos]
 
-    def _fetch_tags(self, arn: str, profile: str) -> dict[str, str]:
-        data = _aws_json(["ecr", "list-tags-for-resource", "--resource-arn", arn], profile)
+    def _fetch_tags(self, arn: str, target: AwsTarget) -> dict[str, str]:
+        data = _aws_json(["ecr", "list-tags-for-resource", "--resource-arn", arn], target)
         return _tag_list_to_dict((data or {}).get("tags") if isinstance(data, dict) else None)
 
     def _delete_cmd(self, identifier: str) -> list[str]:
@@ -363,13 +399,13 @@ class NetworkFirewallRuleGroupHandler(_TaggedHandler):
 
     resource_class = "networkfirewall-rule-group"
 
-    def _list(self, profile: str) -> list[tuple[str, str]]:
-        data = _aws_json(["network-firewall", "list-rule-groups"], profile)
+    def _list(self, target: AwsTarget) -> list[tuple[str, str]]:
+        data = _aws_json(["network-firewall", "list-rule-groups"], target)
         groups = (data or {}).get("RuleGroups", []) if isinstance(data, dict) else []
         return [(g["Name"], g["Arn"]) for g in groups]
 
-    def _fetch_tags(self, arn: str, profile: str) -> dict[str, str]:
-        data = _aws_json(["network-firewall", "list-tags-for-resource", "--resource-arn", arn], profile)
+    def _fetch_tags(self, arn: str, target: AwsTarget) -> dict[str, str]:
+        data = _aws_json(["network-firewall", "list-tags-for-resource", "--resource-arn", arn], target)
         return _tag_list_to_dict((data or {}).get("Tags") if isinstance(data, dict) else None)
 
     def _delete_cmd(self, identifier: str) -> list[str]:
@@ -381,32 +417,28 @@ class NetworkFirewallRuleGroupHandler(_TaggedHandler):
         # the canonical-name check in the base handler still runs against the name.
         return arn
 
-    def delete(self, finding: LeftoverFinding, profile: str, dry_run: bool) -> Action:
+    def delete(self, finding: LeftoverFinding, target: AwsTarget, dry_run: bool) -> Action:
+        """Delete one owned leftover and return the outcome."""
         # Network Firewall deletes are ASYNCHRONOUS: delete-rule-group only starts
         # the delete and the group lingers in DELETING for a while. Returning
         # DELETED immediately would let a following apply collide with a
         # still-present group (#1639 codex review), so wait for it to actually go
         # away before reporting success.
         arn = finding.identifier
-        cmd = [
-            "aws",
-            "--profile",
-            profile,
-            "--region",
-            AWS_REGION,
+        cmd = target.aws(
             "network-firewall",
             "delete-rule-group",
             "--rule-group-arn",
             arn,
-        ]
+        )
         result = run_cmd(cmd, dry_run=dry_run, check=False, profile=None)
         if dry_run:
             return Action.WOULD_DELETE
         if result is None or result.returncode != 0:
             return Action.FAILED
-        return self._await_deletion(arn, profile)
+        return self._await_deletion(arn, target)
 
-    def _await_deletion(self, arn: str, profile: str) -> Action:
+    def _await_deletion(self, arn: str, target: AwsTarget) -> Action:
         """Poll until the rule group is CONFIRMED gone.
 
         describe-rule-group returns success while the group still exists
@@ -417,31 +449,26 @@ class NetworkFirewallRuleGroupHandler(_TaggedHandler):
         wait -> FAILED (the idempotent sweep can be re-run).
         """
         for _ in range(_NFW_DELETE_POLL_ATTEMPTS):
-            if self._describe_state(arn, profile) == "gone":
+            if self._describe_state(arn, target) == "gone":
                 return Action.DELETED
             time.sleep(_NFW_DELETE_POLL_DELAY_SECONDS)
         return Action.FAILED
 
-    def _describe_state(self, arn: str, profile: str) -> str:
+    def _describe_state(self, arn: str, target: AwsTarget) -> str:
         """Return ``present`` | ``gone`` | ``unknown`` for a rule group.
 
         ``gone`` only when the describe error is specifically a not-found; any
         other non-zero result is ``unknown`` (transient) so the caller retries
         rather than concluding the group was deleted.
         """
-        cmd = [
-            "aws",
-            "--profile",
-            profile,
-            "--region",
-            AWS_REGION,
+        cmd = target.aws(
             "network-firewall",
             "describe-rule-group",
             "--rule-group-arn",
             arn,
             "--output",
             "json",
-        ]
+        )
         result = run_cmd(cmd, capture=True, check=False, profile=None)
         if result is not None and result.returncode == 0:
             return "present"
@@ -462,8 +489,9 @@ class KmsAliasHandler(ResourceHandler):
     def _prefixes(self, environment: str) -> tuple[str, ...]:
         return (f"alias/shifter-{environment}-", f"alias/{environment}-", f"alias/ecr-{environment}-")
 
-    def detect(self, environment: str, account_id: str, profile: str) -> list[LeftoverFinding]:
-        data = _aws_json(["kms", "list-aliases"], profile)
+    def detect(self, environment: str, account_id: str, target: AwsTarget) -> list[LeftoverFinding]:
+        """Return the leftovers of this class for ``environment`` (read-only)."""
+        data = _aws_json(["kms", "list-aliases"], target)
         aliases = (data or {}).get("Aliases", []) if isinstance(data, dict) else []
         prefixes = self._prefixes(environment)
         findings = [
@@ -473,18 +501,14 @@ class KmsAliasHandler(ResourceHandler):
         ]
         return findings or self._absent()
 
-    def delete(self, finding: LeftoverFinding, profile: str, dry_run: bool) -> Action:
-        cmd = [
-            "aws",
-            "--profile",
-            profile,
-            "--region",
-            AWS_REGION,
+    def delete(self, finding: LeftoverFinding, target: AwsTarget, dry_run: bool) -> Action:
+        """Delete one owned leftover and return the outcome."""
+        cmd = target.aws(
             "kms",
             "delete-alias",
             "--alias-name",
             finding.identifier,
-        ]
+        )
         result = run_cmd(cmd, dry_run=dry_run, check=False, profile=None)
         if dry_run:
             return Action.WOULD_DELETE
@@ -503,10 +527,11 @@ class PortalSsmParameterHandler(ResourceHandler):
     def _path(self, environment: str) -> str:
         return f"/shifter/{environment}/portal/"
 
-    def detect(self, environment: str, account_id: str, profile: str) -> list[LeftoverFinding]:
+    def detect(self, environment: str, account_id: str, target: AwsTarget) -> list[LeftoverFinding]:
+        """Return the leftovers of this class for ``environment`` (read-only)."""
         path = self._path(environment)
         # get-parameters-by-path lists NAMES (WithDecryption is never passed).
-        data = _aws_json(["ssm", "get-parameters-by-path", "--path", path, "--recursive"], profile)
+        data = _aws_json(["ssm", "get-parameters-by-path", "--path", path, "--recursive"], target)
         params = (data or {}).get("Parameters", []) if isinstance(data, dict) else []
         findings = [
             LeftoverFinding(self.resource_class, p["Name"], Action.WOULD_DELETE)
@@ -515,22 +540,18 @@ class PortalSsmParameterHandler(ResourceHandler):
         ]
         return findings or self._absent()
 
-    def delete(self, finding: LeftoverFinding, profile: str, dry_run: bool) -> Action:
+    def delete(self, finding: LeftoverFinding, target: AwsTarget, dry_run: bool) -> Action:
+        """Delete one owned leftover and return the outcome."""
         # Fail closed: never delete a name outside the portal prefix even if a
         # finding is hand-constructed. The prefix is re-derived from the name.
         if "/portal/" not in finding.identifier or not finding.identifier.startswith("/shifter/"):
             return Action.BLOCKED
-        cmd = [
-            "aws",
-            "--profile",
-            profile,
-            "--region",
-            AWS_REGION,
+        cmd = target.aws(
             "ssm",
             "delete-parameter",
             "--name",
             finding.identifier,
-        ]
+        )
         result = run_cmd(cmd, dry_run=dry_run, check=False, profile=None)
         if dry_run:
             return Action.WOULD_DELETE
@@ -545,8 +566,9 @@ class BudgetHandler(ResourceHandler):
 
     resource_class = "budget"
 
-    def detect(self, environment: str, account_id: str, profile: str) -> list[LeftoverFinding]:
-        data = _aws_json(["budgets", "describe-budgets", "--account-id", account_id], profile)
+    def detect(self, environment: str, account_id: str, target: AwsTarget) -> list[LeftoverFinding]:
+        """Return the leftovers of this class for ``environment`` (read-only)."""
+        data = _aws_json(["budgets", "describe-budgets", "--account-id", account_id], target)
         budgets = (data or {}).get("Budgets", []) if isinstance(data, dict) else []
         prefix = f"shifter-{environment}-"
         findings = [
@@ -561,7 +583,8 @@ class BudgetHandler(ResourceHandler):
         ]
         return findings or self._absent()
 
-    def delete(self, finding: LeftoverFinding, profile: str, dry_run: bool) -> Action:
+    def delete(self, finding: LeftoverFinding, target: AwsTarget, dry_run: bool) -> Action:
+        """Delete one owned leftover and return the outcome."""
         # Deliberately never auto-deletes; detection reports it for manual action.
         return Action.BLOCKED
 
@@ -582,14 +605,14 @@ HANDLERS: list[ResourceHandler] = [
 
 
 def detect_leftovers(
-    environment: str, profile: str, *, handlers: list[ResourceHandler] | None = None
+    environment: str, target: AwsTarget, *, handlers: list[ResourceHandler] | None = None
 ) -> RecoveryReport:
     """Read-only detection of state-absent residue for ``environment``."""
-    account_id = get_aws_account_id(profile)
-    report = RecoveryReport(account_id=account_id, environment=environment, region=AWS_REGION)
+    account_id = get_aws_account_id(target.account_profile)
+    report = RecoveryReport(account_id=account_id, environment=environment, region=target.region)
     for handler in handlers or HANDLERS:
         try:
-            report.findings.extend(handler.detect(environment, account_id, profile))
+            report.findings.extend(handler.detect(environment, account_id, target))
         except AwsQueryError as exc:
             # A failed discovery is recorded as a FAILED check, never dropped or
             # silently treated as "absent" (which would false-certify the account
@@ -600,7 +623,7 @@ def detect_leftovers(
 
 def sweep_leftovers(
     report: RecoveryReport,
-    profile: str,
+    target: AwsTarget,
     *,
     dry_run: bool,
     handlers: list[ResourceHandler] | None = None,
@@ -620,12 +643,12 @@ def sweep_leftovers(
         if handler is None:
             swept.append(LeftoverFinding(finding.resource_class, finding.identifier, Action.BLOCKED, "no handler"))
             continue
-        outcome = handler.delete(finding, profile, dry_run)
+        outcome = handler.delete(finding, target, dry_run)
         swept.append(LeftoverFinding(finding.resource_class, finding.identifier, outcome, finding.detail))
     return RecoveryReport(report.account_id, report.environment, report.region, swept)
 
 
-def tenant_is_live(environment: str, profile: str) -> bool:
+def tenant_is_live(environment: str, target: AwsTarget) -> bool:
     """True when a running tenant still occupies ``environment`` in this account.
 
     Leftover recovery targets a TORN-DOWN account whose Terraform state is gone
@@ -642,24 +665,25 @@ def tenant_is_live(environment: str, profile: str) -> bool:
     genuinely clean account is correctly treated as not-live.
     """
     try:
-        asgs = _aws_json(["autoscaling", "describe-auto-scaling-groups"], profile)
-        dbs = _aws_json(["rds", "describe-db-instances"], profile)
+        asgs = _aws_json(["autoscaling", "describe-auto-scaling-groups"], target)
+        dbs = _aws_json(["rds", "describe-db-instances"], target)
     except AwsQueryError:
         return True  # cannot confirm -> fail closed
 
     asg_prefixes = (f"{environment}-portal", f"shifter-{environment}")
-    for asg in asgs.get("AutoScalingGroups", []) if isinstance(asgs, dict) else []:
-        if asg.get("AutoScalingGroupName", "").startswith(asg_prefixes) and asg.get("Instances"):
-            return True
-
+    live_asg = any(
+        asg.get("AutoScalingGroupName", "").startswith(asg_prefixes) and asg.get("Instances")
+        for asg in (asgs.get("AutoScalingGroups", []) if isinstance(asgs, dict) else [])
+    )
     db_prefixes = (f"{environment}-", f"shifter-{environment}")
-    for db in dbs.get("DBInstances", []) if isinstance(dbs, dict) else []:
-        if db.get("DBInstanceIdentifier", "").startswith(db_prefixes):
-            return True
-    return False
+    live_db = any(
+        db.get("DBInstanceIdentifier", "").startswith(db_prefixes)
+        for db in (dbs.get("DBInstances", []) if isinstance(dbs, dict) else [])
+    )
+    return live_asg or live_db
 
 
-def _perform_sweep(report: RecoveryReport, environment: str, profile: str, *, dry_run: bool) -> RecoveryReport:
+def _perform_sweep(report: RecoveryReport, environment: str, target: AwsTarget, *, dry_run: bool) -> RecoveryReport:
     """Confirm and execute the sweep of the owned (would-delete) findings.
 
     Explicit destructive confirmation names the account so an operator cannot
@@ -677,7 +701,7 @@ def _perform_sweep(report: RecoveryReport, environment: str, profile: str, *, dr
         warn("Sweep declined; nothing deleted.")
         return report
 
-    result = sweep_leftovers(report, profile, dry_run=dry_run)
+    result = sweep_leftovers(report, target, dry_run=dry_run)
     info(result.render())
     if result.failures:
         error(f"{len(result.failures)} deletion(s) failed; re-run to retry (deletes are idempotent).")
@@ -686,7 +710,35 @@ def _perform_sweep(report: RecoveryReport, environment: str, profile: str, *, dr
     return result
 
 
-def account_recovery(environment: str, profile: str, *, sweep: bool, dry_run: bool) -> RecoveryReport:
+def _ready_to_sweep(report: RecoveryReport, *, sweep: bool) -> bool:
+    """Report the detection outcome and return True only when a sweep may run."""
+    ready = False
+    if report.failures:
+        # A discovery call failed, so detection is incomplete: the account cannot
+        # be certified clean and a sweep would run on a partial picture. Fail loud
+        # and refuse to sweep (#1639 codex review).
+        warn(
+            f"{len(report.failures)} discovery check(s) failed; detection is incomplete and the account cannot be "
+            "certified clean. Refusing to sweep. Fix access/credentials and re-run."
+        )
+    elif not report.actionable:
+        success("No state-absent leftovers detected; the account is clean for a standup.")
+    else:
+        if report.blocked:
+            warn(
+                f"{len(report.blocked)} resource(s) matched by name but not ownership; review and remove them manually."
+            )
+        if sweep:
+            ready = True
+        else:
+            info(
+                "Detection only. Re-run with --sweep to delete the owned leftovers "
+                "(blocked ones are never auto-deleted)."
+            )
+    return ready
+
+
+def account_recovery(environment: str, target: AwsTarget, *, sweep: bool, dry_run: bool) -> RecoveryReport:
     """CLI entrypoint: detect residue, print the report, optionally sweep.
 
     Detection always runs and is read-only. The sweep is gated on an explicit
@@ -697,36 +749,18 @@ def account_recovery(environment: str, profile: str, *, sweep: bool, dry_run: bo
     for a torn-down account, so it must not treat a running tenant's resources as
     leftovers. Use ``terraform destroy`` to tear down a live tenant first.
     """
-    subheader(f"Account leftover recovery: {environment} ({AWS_REGION})")
+    subheader(f"Account leftover recovery: {environment} ({target.region})")
 
-    if tenant_is_live(environment, profile):
+    if tenant_is_live(environment, target):
         warn(
             f"A live (or unverifiable) tenant is present in {environment}; refusing. Leftover recovery is only "
             "for a torn-down account whose Terraform state is gone. Run `terraform destroy` for a live tenant."
         )
-        return RecoveryReport(get_aws_account_id(profile), environment, AWS_REGION, [])
+        return RecoveryReport(get_aws_account_id(target.account_profile), environment, target.region, [])
 
-    report = detect_leftovers(environment, profile)
+    report = detect_leftovers(environment, target)
     info(report.render())
 
-    if report.failures:
-        # A discovery call failed, so detection is incomplete: the account cannot
-        # be certified clean and a sweep would run on a partial picture. Fail loud
-        # and refuse to sweep (#1639 codex review).
-        warn(
-            f"{len(report.failures)} discovery check(s) failed; detection is incomplete and the account cannot be "
-            "certified clean. Refusing to sweep. Fix access/credentials and re-run."
-        )
+    if not _ready_to_sweep(report, sweep=sweep):
         return report
-
-    if not report.actionable:
-        success("No state-absent leftovers detected; the account is clean for a standup.")
-        return report
-    if report.blocked:
-        warn(f"{len(report.blocked)} resource(s) matched by name but not ownership; review and remove them manually.")
-
-    if not sweep:
-        info("Detection only. Re-run with --sweep to delete the owned leftovers (blocked ones are never auto-deleted).")
-        return report
-
-    return _perform_sweep(report, environment, profile, dry_run=dry_run)
+    return _perform_sweep(report, environment, target, dry_run=dry_run)

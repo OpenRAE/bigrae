@@ -44,6 +44,7 @@ logger = logging.getLogger(__name__)
 _READBACK_ATTEMPTS = 8
 _READBACK_INITIAL_DELAY_SECONDS = 0.5
 _READBACK_MAX_DELAY_SECONDS = 2.0
+_PAYLOAD_UNAVAILABLE = "EC2 credential payload is unavailable"
 
 
 class Ec2SecretError(RuntimeError):
@@ -143,7 +144,7 @@ class Ec2GuestSecrets:
                 created = False
             value = _until_visible(lambda: self._current_value(arn)) if created else self._current_value(arn)
             if not isinstance(value, str) or not 1 <= len(value.encode()) <= 65536:
-                raise Ec2SecretError("EC2 credential payload is unavailable")
+                raise Ec2SecretError(_PAYLOAD_UNAVAILABLE)
             return arn, value
         except ClientError as exc:
             code = exc.response.get("Error", {}).get("Code")
@@ -196,7 +197,7 @@ class Ec2GuestSecrets:
         except BotoCoreError as exc:
             raise Ec2SecretError(f"EC2 credential read failed ({type(exc).__name__})") from None
         if not isinstance(value, str) or not 1 <= len(value.encode()) <= 65536:
-            raise Ec2SecretError("EC2 credential payload is unavailable")
+            raise Ec2SecretError(_PAYLOAD_UNAVAILABLE)
         return value
 
     def stage(self, arn: str, token: str, factory: Callable[[], str]) -> str:
@@ -224,7 +225,7 @@ class Ec2GuestSecrets:
         except BotoCoreError as exc:
             raise Ec2SecretError(f"EC2 credential staging failed ({type(exc).__name__})") from None
         if not isinstance(staged, str) or not 1 <= len(staged.encode()) <= 65536:
-            raise Ec2SecretError("EC2 credential payload is unavailable")
+            raise Ec2SecretError(_PAYLOAD_UNAVAILABLE)
         return staged
 
     def promote(self, arn: str, token: str) -> None:

@@ -211,8 +211,8 @@ def _gcp_secret_checks(component: str | None = None) -> list[SecretCheck]:
     return checks
 
 
-def secret_checks(cloud: Cloud, environment: str, component: str | None = None) -> list[SecretCheck]:
-    """Return the env-var/secret checks for a cloud, environment, and component."""
+def secret_checks(cloud: Cloud, component: str | None = None) -> list[SecretCheck]:
+    """Return the env-var/secret checks for a cloud and component."""
     if cloud is Cloud.GCP:
         return _gcp_secret_checks(component)
     # A GitHub-less AWS deployment reads its inputs from the deployment bundle,
@@ -358,7 +358,7 @@ def run_preflight(
 
     results: list[CheckResult] = []
     if mode is Mode.CI:
-        results.extend(_eval_secret(check, env) for check in secret_checks(cloud, environment, component))
+        results.extend(_eval_secret(check, env) for check in secret_checks(cloud, component))
     else:
         results.extend(_eval_tool(check, tool_exists) for check in tool_checks(cloud, env))
         if cloud is Cloud.GCP:

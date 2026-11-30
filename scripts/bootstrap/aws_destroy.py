@@ -39,7 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from account_recovery import account_recovery
+from account_recovery import AwsTarget, account_recovery
 from bootstrap_core import error, info, run_cmd, subheader, success, warn
 
 _LOCK_TIMEOUT = "-lock-timeout=5m"
@@ -149,9 +149,8 @@ class TeardownContext:
     state_bucket: str
     # Private deployment var file that every root reads (aws_terraform).
     var_file: Path
-    # AWS CLI profile for the account_recovery sweep. In CI this names a
-    # `credential_source = Environment` profile so the sweep uses the assumed
-    # OIDC role; empty falls back to the default credential chain.
+    # AWS CLI profile for every AWS call; empty uses the default credential
+    # chain, for example the assumed deploy role.
     profile: str = ""
     dry_run: bool = False
 
@@ -610,7 +609,7 @@ def run_account_recovery_sweep(ctx: TeardownContext) -> None:
     if ctx.dry_run:
         info("[DRY-RUN] Would run account_recovery sweep.")
         return
-    report = account_recovery(ctx.env, ctx.profile, sweep=True, dry_run=False)
+    report = account_recovery(ctx.env, AwsTarget(ctx.profile, ctx.region), sweep=True, dry_run=False)
     info(report.render())
     if report.failures:
         raise TeardownError(f"account_recovery reported {len(report.failures)} failed check(s)")

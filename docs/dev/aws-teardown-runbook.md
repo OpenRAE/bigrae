@@ -89,9 +89,9 @@ state merely to report success.
 
 ```bash
 # Read-only detection:
-./scripts/bootstrap/deploy.py account-recovery --env <environment> --profile <profile>
+./scripts/bootstrap/deploy.py account-recovery --env <environment> --region <region> --profile <profile>
 # Detect and delete the owned leftovers:
-./scripts/bootstrap/deploy.py account-recovery --env <environment> --profile <profile> --sweep
+./scripts/bootstrap/deploy.py account-recovery --env <environment> --region <region> --profile <profile> --sweep
 ```
 
 It refuses a live deployment and requires matching names plus `Project=shifter`

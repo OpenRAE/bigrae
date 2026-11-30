@@ -24,6 +24,8 @@ from gcp_process import ProcessRunner
 _PUBLIC_ACCESS_BLOCK = json.dumps(
     {"BlockPublicAcls": True, "IgnorePublicAcls": True, "BlockPublicPolicy": True, "RestrictPublicBuckets": True}
 )
+_NONINTERACTIVE = "-input=false"
+_LOCK_TIMEOUT = "-lock-timeout=5m"
 _ENCRYPTION = json.dumps({"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]})
 
 
@@ -146,12 +148,12 @@ def run_foundation(options: FoundationOptions, *, runner: ProcessRunner | None =
     )
     chdir = f"-chdir={get_repo_root() / 'platform' / 'terraform' / 'global' / 'iam'}"
     plan = workdir / "foundation.tfplan"
-    runner.run(["terraform", chdir, "init", "-input=false", "-reconfigure", f"-backend-config={backend}"], env=env)
+    runner.run(["terraform", chdir, "init", _NONINTERACTIVE, "-reconfigure", f"-backend-config={backend}"], env=env)
     runner.run(
-        ["terraform", chdir, "plan", "-input=false", "-lock-timeout=5m", f"-var-file={var_file}", f"-out={plan}"],
+        ["terraform", chdir, "plan", _NONINTERACTIVE, _LOCK_TIMEOUT, f"-var-file={var_file}", f"-out={plan}"],
         env=env,
     )
     if not options.dry_run:
-        runner.run(["terraform", chdir, "apply", "-input=false", "-lock-timeout=5m", str(plan)], env=env)
+        runner.run(["terraform", chdir, "apply", _NONINTERACTIVE, _LOCK_TIMEOUT, str(plan)], env=env)
         success(f"Foundation of {environment} is applied; operators assume shifter-{environment}-deploy")
     return 0

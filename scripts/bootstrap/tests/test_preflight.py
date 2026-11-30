@@ -333,12 +333,12 @@ def _slice_section(text: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
-def _spec_required(cloud: Cloud, environment: str) -> set[str]:
-    return {c.env_var for c in preflight.secret_checks(cloud, environment) if c.required}
+def _spec_required(cloud: Cloud) -> set[str]:
+    return {c.env_var for c in preflight.secret_checks(cloud) if c.required}
 
 
 class TestDocParity:
     def test_gcp_spec_matches_gcp_ci_adapter_doc(self):
         text = GCP_CI_ADAPTER_DOC.read_text()
         doc_required = _required_secrets_in_section(text, "GitHub secrets and variables")
-        assert _spec_required(Cloud.GCP, "gcp-dev") == doc_required
+        assert _spec_required(Cloud.GCP) == doc_required
