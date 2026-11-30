@@ -182,9 +182,9 @@ is a separate concern. Older ECS files do not define the current AWS package.
 
 The AWS bundle owns the Terraform modules and the four parameterized roots under
 `platform/terraform/environments/aws`. Vendor connector templates are not part
-of the package. An AWS deployment runs from a published release: operators use
-`deploy.py aws-deploy`, which reads the deployment input bundle from the
-deployment config bucket or a local directory (ADR-073).
+of the package. An AWS deployment runs from a published release through
+`deploy.py aws-deploy` (ADR-073). The command reads the deployment input bundle
+from the deployment config bucket or a local directory.
 
 GCP uses one Terraform execution root with separate environment values and state metadata.
 
@@ -280,8 +280,8 @@ way. AWS has no self-hosted GitHub runner (#2573).
 
 On GCP, the platform, runner, and image-build networks deny egress by default.
 Explicit allow rules name each destination class. The platform allows its own
-GKE ranges, private services, and the peered range VPC, the control plane on
-TCP 443 and 8132, and public TCP 443. The runner allows public TCP 80 and 443.
+GKE ranges, private services, and the peered range VPC. It also allows the
+control plane on TCP 443 and 8132, and public TCP 443. The runner allows public TCP 80 and 443.
 In the image-build network, only the Packer build identity gets public egress.
 
 ADR-056 defines provider-enforced guest containment. ADR-057 separates GKE
