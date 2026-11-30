@@ -59,6 +59,10 @@ describe("EventDetailPage", () => {
     expect(screen.getByRole("link", { name: "Challenges" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Participants" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Monitoring" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Submissions" })).toHaveAttribute(
+      "href",
+      "/ctf/admin/events/e1/submissions/",
+    );
     expect(screen.getByRole("link", { name: "Open public registration page" })).toHaveAttribute(
       "href",
       EVENT.public_registration_url,

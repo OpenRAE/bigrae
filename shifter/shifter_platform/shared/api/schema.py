@@ -121,9 +121,16 @@ class PlatformAutoSchema(AutoSchema):
     error envelope so the contract is complete without reading Python source.
 
     - ``x-required-scopes``: the exact application scopes a bearer token needs,
-      read from the ``require_scope`` permission on the view (never inferred
+      all of them, read from the view's scope permissions (never inferred
       from the path). Session-authenticated browser requests do not use scopes.
+    - ``x-accepted-scopes``: alternative scopes when a permission admits a
+      token that holds any one of them.
     - Standard error responses referencing :class:`ApiErrorSerializer`.
+
+    A scope permission declares its requirement either as ``require_scope``
+    attributes or through ``schema_scopes(view, method)``, which returns the
+    scopes it accepts for the method; one scope is required, several are
+    alternatives.
     """
 
     def get_operation(
@@ -137,14 +144,16 @@ class PlatformAutoSchema(AutoSchema):
         operation = super().get_operation(path, path_regex, path_prefix, method, registry)
         if operation is None:
             return None
-        scopes = self._required_scopes(method)
-        if scopes:
-            operation["x-required-scopes"] = scopes
+        required, accepted = self._scope_requirements(method)
+        if required:
+            operation["x-required-scopes"] = required
+        if accepted:
+            operation["x-accepted-scopes"] = accepted
         self._add_error_responses(operation)
         return operation
 
-    def _required_scopes(self, method: str) -> list[str]:
-        """Return the token scopes required for ``method`` on the current view.
+    def _scope_requirements(self, method: str) -> tuple[list[str], list[str]]:
+        """Return the required scopes and the alternative scopes for ``method`` on the current view.
 
         Resolves permissions through the view's ``get_permissions()`` so views
         that vary scopes per method (e.g. read on GET, write on PATCH via
@@ -152,12 +161,17 @@ class PlatformAutoSchema(AutoSchema):
         static ``permission_classes`` list.
         """
         attr = "required_read_scope" if method.upper() in _SAFE_METHODS else "required_write_scope"
-        collected: list[str] = []
+        required: list[str] = []
+        accepted: list[str] = []
         for permission in self._resolved_permissions():
+            schema_scopes = getattr(permission, "schema_scopes", None)
+            declared = schema_scopes(self.view, method.upper()) if callable(schema_scopes) else ()
             scope = getattr(permission, attr, None)
-            if isinstance(scope, str) and scope and scope not in collected:
-                collected.append(scope)
-        return collected
+            if isinstance(scope, str) and scope:
+                declared = (scope,)
+            target = required if len(declared) == 1 else accepted
+            target.extend(item for item in declared if item not in target)
+        return required, accepted
 
     def _resolved_permissions(self) -> list[Any]:
         """Return permission instances for the operation being documented.

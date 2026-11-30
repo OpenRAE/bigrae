@@ -71,6 +71,29 @@ describe("router", () => {
     expect(group("ctf/admin")?.handle?.permissionPolicy).toBe("ctf_organizer");
   });
 
+  it("opens the event submission log for event staff without the organizer role (CTF-1305)", async () => {
+    mockUseBootstrap.mockReturnValue({
+      data: {
+        ...STAFF_BOOTSTRAP,
+        permissions: { ...STAFF_BOOTSTRAP.permissions, is_ctf_organizer: false, can_administer_ctf: false },
+      },
+      isLoading: false,
+      error: null,
+    } as ReturnType<typeof useBootstrap>);
+    const memoryRouter = createMemoryRouter(router.routes, {
+      initialEntries: ["/ctf/admin/events/e1/submissions/"],
+    });
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={memoryRouter} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Submissions" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Access denied" })).not.toBeInTheDocument();
+  });
+
   it("mounts the policy-backed account administration surface", () => {
     const paths = collectPaths(router.routes as readonly RouteNode[]);
     expect(paths).toContain("accounts");

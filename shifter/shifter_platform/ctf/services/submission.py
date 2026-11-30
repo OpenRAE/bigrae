@@ -6,10 +6,12 @@ Provides business logic for flag submission and scoring.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, Count, QuerySet
+from django.db.models import Avg, Count, Q, QuerySet
 
 from ctf.enums import LiveNotificationKind, ScoringMode
 from ctf.exceptions import CTFNotFoundError, CTFValidationError
@@ -303,6 +305,49 @@ def get_participant_submissions(
         qs = qs.filter(challenge_id=challenge_id)
 
     return qs.select_related("challenge").order_by("-submitted_at")
+
+
+@dataclass(frozen=True)
+class SubmissionFilters:
+    """Typed organizer filters for one event's submission log (CTF-1305).
+
+    ``search`` is literal text matched case-insensitively against the participant
+    display name, the challenge name, and the stored submitted value.
+    """
+
+    is_correct: bool | None = None
+    participant_id: UUID | None = None
+    challenge_id: UUID | None = None
+    submitted_after: datetime | None = None
+    submitted_before: datetime | None = None
+    search: str = ""
+
+
+def filter_event_submissions(event_id: UUID, filters: SubmissionFilters) -> QuerySet[CTFSubmission]:
+    """Return one event's submissions that match ``filters``, newest first.
+
+    Both the participant and the challenge of each row are constrained to the
+    event before any filter applies, so an ID from another event matches nothing.
+    The caller MUST have authorized submission review for ``event_id``.
+    """
+    qs = CTFSubmission.objects.filter(participant__event_id=event_id, challenge__event_id=event_id)
+    if filters.is_correct is not None:
+        qs = qs.filter(is_correct=filters.is_correct)
+    if filters.participant_id is not None:
+        qs = qs.filter(participant_id=filters.participant_id)
+    if filters.challenge_id is not None:
+        qs = qs.filter(challenge_id=filters.challenge_id)
+    if filters.submitted_after is not None:
+        qs = qs.filter(submitted_at__gte=filters.submitted_after)
+    if filters.submitted_before is not None:
+        qs = qs.filter(submitted_at__lte=filters.submitted_before)
+    if filters.search:
+        qs = qs.filter(
+            Q(participant__name__icontains=filters.search)
+            | Q(challenge__name__icontains=filters.search)
+            | Q(submitted_flag__icontains=filters.search)
+        )
+    return qs.select_related("participant", "challenge").order_by("-submitted_at", "-id")
 
 
 def get_challenge_submissions(challenge_id: UUID) -> QuerySet[CTFSubmission]:

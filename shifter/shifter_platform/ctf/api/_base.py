@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from typing import Any, cast
 
 from django.http import HttpResponse, JsonResponse
+from django.utils.cache import add_never_cache_headers
 from rest_framework import permissions
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -130,6 +131,10 @@ class HasCTFEndpointScope(permissions.BasePermission):
 
     message = "API token is missing the required scope."
 
+    def schema_scopes(self, view: APIView, method: str) -> tuple[str, ...]:
+        """Return the scopes this permission accepts for ``method``, for the OpenAPI contract."""
+        return tuple(_required_scopes_for_method(method, view))
+
     def has_permission(self, request: Request, view: APIView) -> bool:
         auth = getattr(request, "auth", None)
         if not isinstance(auth, ApiToken) and not (
@@ -138,6 +143,19 @@ class HasCTFEndpointScope(permissions.BasePermission):
             return True
         required = _required_scopes_for_method(request.method, view)
         return any(has_scope(auth.scopes, scope) for scope in required)
+
+
+class NeverCachedAPIView(APIView):
+    """API view whose every response, errors included, stays out of shared caches.
+
+    For views whose responses carry submitted flag values (CTF-1305).
+    """
+
+    def finalize_response(self, request: Request, response: Response, *args: object, **kwargs: object) -> Response:
+        """Add no-cache headers after DRF renders the response or the error."""
+        response = super().finalize_response(request, response, *args, **kwargs)
+        add_never_cache_headers(response)
+        return response
 
 
 CTF_AUTH_PERMISSIONS: list[PermissionClass] = [

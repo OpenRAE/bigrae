@@ -252,6 +252,10 @@ class CTFEvent(ImmutableFieldsMixin, LiveNotificationsMixin, CTFBaseModel):
             "Defaults to off (CTF-407)."
         ),
     )
+    submission_history_visible = models.BooleanField(
+        default=True,
+        help_text="Whether participants can view their own submission history (CTF-1305)",
+    )
     scoring_mode = models.CharField(
         max_length=20,
         choices=_scoring_mode_choices,

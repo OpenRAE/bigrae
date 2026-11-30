@@ -283,3 +283,30 @@ describe("EventFormPage (shared participant password, #2975)", () => {
     await waitFor(() => expect(putBody()).toMatchObject({ participant_password_override: "" }));
   });
 });
+
+describe("EventFormPage (participant submission history, CTF-1305)", () => {
+  it("loads the setting and saves it turned off", async () => {
+    routeApi((path, options) => {
+      if (path === "/ctf/scenario-options/") return { scenarios: [] };
+      if (path === "/ctf/events/e1/" && options?.method === "PUT") return { id: "e1", name: "Spring CTF", status: "registration" };
+      if (path === "/ctf/events/e1/") return { ...EVENT, submission_history_visible: true };
+      return {};
+    });
+    const user = setupUser();
+    renderRoute(<EventFormPage mode="edit" />, {
+      path: "/ctf/admin/events/:eventId/edit",
+      initialEntries: ["/ctf/admin/events/e1/edit"],
+    });
+
+    const history = await screen.findByRole("checkbox", { name: "Participants can see their own submission history" });
+    expect(history).toBeChecked();
+
+    await user.click(history);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      const call = mockApi.mock.calls.find(([p, o]) => p === "/ctf/events/e1/" && o?.method === "PUT");
+      expect(call?.[1]?.body).toMatchObject({ submission_history_visible: false });
+    });
+  });
+});

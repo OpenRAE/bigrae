@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import {
   useChangeCtfUsername,
+  useCtfCurrentEvent,
   useCtfProfile,
   useCtfSubmissions,
   useUpdateCtfProfile,
@@ -44,23 +45,36 @@ function supportedTimeZones(): string[] {
 
 /** The participant's own correctly submitted flags, each with its challenge (#3002). */
 function CorrectFlags() {
-  const query = useCtfSubmissions();
+  const event = useCtfCurrentEvent();
+  // The event can turn participant history off (CTF-1305); then no history is read.
+  // The field is optional in the v1 contract; an omitted value means on.
+  const visible = event.isSuccess && event.data.event.submission_history_visible !== false;
+  const query = useCtfSubmissions(visible);
   // A correct row on a deleted challenge carries no value, so it is not listed.
   const correct = (query.data?.submissions ?? []).filter(
     (submission) => submission.is_correct && submission.submitted_flag !== null,
   );
+  const failed = (
+    <Alert variant="destructive" className="mt-3">
+      <AlertTitle>Could not load your correct flags</AlertTitle>
+      <AlertDescription>Please retry.</AlertDescription>
+    </Alert>
+  );
   let body;
-  // Show values only after a completed read. A refetch after a session change
-  // in another tab, active or paused offline, must not show the earlier flags.
-  if (query.isPending || query.fetchStatus !== "idle") {
+  if (event.isError) {
+    body = failed;
+  } else if (event.isSuccess && !visible) {
+    body = (
+      <p className="mt-2 text-sm text-muted-foreground">
+        The organizer turned off submission history for this event.
+      </p>
+    );
+  } else if (query.isPending || query.fetchStatus !== "idle") {
+    // Show values only after a completed read. A refetch after a session change
+    // in another tab, active or paused offline, must not show the earlier flags.
     body = <Skeleton className="mt-3 h-16 w-full" />;
   } else if (query.isError) {
-    body = (
-      <Alert variant="destructive" className="mt-3">
-        <AlertTitle>Could not load your correct flags</AlertTitle>
-        <AlertDescription>Please retry.</AlertDescription>
-      </Alert>
-    );
+    body = failed;
   } else if (correct.length === 0) {
     body = (
       <p className="mt-2 text-sm text-muted-foreground">

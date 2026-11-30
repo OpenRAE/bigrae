@@ -497,17 +497,11 @@ entries. Completed so far:
   and dispatcher routing is verified through each sub-handler's real effect
   Legacy experiment routing was removed by ADR-027 / issue #1195, so dispatcher
   routing no longer includes the deleted experiments handler.
-  The asset-service and S3-helper suites (`test_assets`, `assets/test_s3`) drive
-  the real `cms.assets.services` (create/delete/storage) against real
-  `AgentConfig`/`OperatingSystem`/`AuditLog` rows and the real `cms.assets.s3`
-  helper through the `shared.cloud` AWS adapter, mocked only at the `boto3` S3
-  client boundary (with `AWS_S3_BUCKET_NAME` set so the real not-configured guard
-  is not tripped); the delete fail-fast path is driven with a `boto3` `ClientError`
-  and asserts no soft-delete occurs. The presigned-upload lifecycle suites
+  The presigned-upload lifecycle suites
   (`test_services_upload`, `test_services_upload_cancel`,
   `test_services_upload_complete`) drive `initiate_upload` / `cancel_upload` /
   `complete_upload` against a real user, real quota/extension validation, and a
-  real signed upload token (round-tripped through `generate_upload_token` /
+  real signed upload token (round-tripped through `generate_scoped_upload_token` /
   `verify_upload_token` rather than patched): `initiate_upload` asserts the issued
   token's verified payload; `complete_upload` runs the full verify -> header-inspect
   -> tag -> `create_agent` stack and asserts the persisted `AgentConfig`/`AuditLog`,

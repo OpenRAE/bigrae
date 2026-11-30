@@ -18,12 +18,18 @@ const mockApi = vi.mocked(apiFetch);
 const LIST_PATH = "/ctf/me/challenges/";
 type Handler = (path: string, options?: { method?: string }) => unknown;
 
-/** Answer the challenge list read with `list`, and send every other request to `handle`. */
+/**
+ * Answer the challenge list read with `list` and the attempt history with an
+ * empty page, and send every other request to `handle`.
+ */
 function mockApiRoutes(handle: Handler, list: unknown = []) {
   mockApi.mockImplementation(async (path: string, options?: { method?: string }) => {
     if (path === LIST_PATH) {
       if (list instanceof Error) throw list;
       return list;
+    }
+    if (path.endsWith("/submissions/") && options?.method !== "POST") {
+      return { submissions: [], total: 0, page: 1, next_page: null, history_visible: true };
     }
     return handle(path, options);
   });
@@ -377,6 +383,17 @@ describe("ChallengeDetailPage", () => {
     await screen.findByRole("heading", { name: "SQL Injection" });
     const results = await axe(container);
     expect(results.violations).toEqual([]);
+  });
+
+  it("shows the participant's own attempts below the flag form (CTF-1305)", async () => {
+    mockApiRoutes(() => detail());
+    renderRoute(<ChallengeDetailPage />, ROUTE);
+    const section = await screen.findByRole("region", { name: "Your attempts" });
+    expect(await within(section).findByText("No attempts yet.")).toBeInTheDocument();
+    expect(mockApi).toHaveBeenCalledWith(
+      "/ctf/challenges/c1/submissions/",
+      expect.objectContaining({ query: { page: 1 } }),
+    );
   });
 
   it("shows a locked notice instead of the submit form for a locked challenge", async () => {

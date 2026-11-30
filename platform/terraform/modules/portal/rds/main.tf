@@ -70,6 +70,7 @@ resource "aws_security_group_rule" "ingress_postgres_sg" {
 resource "aws_db_instance" "this" {
   # checkov:skip=CKV_AWS_157:Multi-AZ controlled by var.multi_az; environments choose
   # checkov:skip=CKV_AWS_293:Deletion protection is var.deletion_protection; dev and prod set it to true (#2566), and aws_env_destroy.py lifts it for an intended teardown. See ADR-004-R11 exception rds-deletion-protection-input.
+  # checkov:skip=CKV2_AWS_30:Statement-level logging can capture participant data, submitted flags, and credentials embedded in queries. Connection, duration, and lock-wait logging remain enabled. See ADR-004-R11 exception (#537).
   identifier = "${var.name_prefix}-db"
 
   # Engine

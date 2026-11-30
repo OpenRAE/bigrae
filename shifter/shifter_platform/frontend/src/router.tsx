@@ -19,6 +19,7 @@ import { ChallengesAdminPage } from "@/features/ctf/admin/ChallengesAdminPage";
 import { EventDetailPage } from "@/features/ctf/admin/EventDetailPage";
 import { EventFormPage } from "@/features/ctf/admin/EventFormPage";
 import { EventsListPage } from "@/features/ctf/admin/EventsListPage";
+import { EventSubmissionsPage } from "@/features/ctf/admin/EventSubmissionsPage";
 import { MonitoringPage } from "@/features/ctf/admin/MonitoringPage";
 import { CommunicationDetailPage } from "@/features/ctf/admin/communications/CommunicationDetailPage";
 import { CommunicationsPage } from "@/features/ctf/admin/communications/CommunicationsPage";
@@ -75,6 +76,7 @@ const ctfHandle: RouteHandle = { permissionPolicy: "ctf_participant" };
 // so the more-specific admin paths carry the organizer gate while participant
 // paths keep the participant gate.
 const ctfOrganizerHandle: RouteHandle = { permissionPolicy: "ctf_organizer" };
+const eventStaffHandle: RouteHandle = { permissionPolicy: "authenticated" };
 
 export const router = createBrowserRouter(
   [
@@ -189,6 +191,9 @@ export const router = createBrowserRouter(
             { path: "events/:eventId/alerts", element: <MonitoringPage defaultTab="alerts" /> },
             { path: "events/:eventId/notifications", element: <MonitoringPage defaultTab="notifications" /> },
             { path: "events/:eventId/analytics", element: <MonitoringPage defaultTab="analytics" /> },
+            // Event staff (for example a judge) can review submissions without the
+            // organizer role; the API authorizes the event grant on each read.
+            { path: "events/:eventId/submissions", element: <EventSubmissionsPage />, handle: eventStaffHandle },
             { path: "events/:eventId/brackets", element: <MonitoringPage defaultTab="scoreboard" /> },
             { path: "communications", element: <CommunicationsPage /> },
             { path: "communications/:campaignId", element: <CommunicationDetailPage /> },
