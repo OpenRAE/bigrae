@@ -77,8 +77,8 @@ AWS_DEV_WAF_ACL_ARN = (
 # Regenerated for the live event settings: portal TCP liveness and a 5 s readiness
 # timeout, portal BackendConfig unhealthyThreshold 5, and API_SESSION_TIMEOUT 15.
 GCP_RENDER_SHA256 = {
-    "gcp-prod": "bd15929cfbfc22129c5dc83b0e4f79319bbddd147c7ad4231840b0af843dfb78",
-    "gcp-dev": "0c4d739b7918b3f066dc137044a5c59618d53a271999ee0c3547179fa917925c",
+    "gcp-prod": "1afc851c1f15d730d1bfed680f994f88fee161a477157f35fdeb6d631307e441",
+    "gcp-dev": "32c1179b2175669ec7403dad447fec38c0475b4e156f51b3765d8221b2e85c3c",
 }
 
 
