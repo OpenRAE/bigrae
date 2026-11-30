@@ -54,6 +54,7 @@ interface FormState {
   scoreboard_visibility: string;
   rating_visibility: string;
   participant_challenge_stats_visible: boolean;
+  submission_history_visible: boolean;
   scoring_mode: string;
   live_notifications: LiveNotificationKind[];
   participant_shared_password: string;
@@ -88,6 +89,7 @@ const EMPTY: FormState = {
   scoreboard_visibility: "public",
   rating_visibility: "public",
   participant_challenge_stats_visible: false,
+  submission_history_visible: true,
   scoring_mode: "standard",
   live_notifications: LIVE_NOTIFICATION_OPTIONS.map((option) => option.kind),
   participant_shared_password: "",
@@ -125,6 +127,7 @@ function fromEvent(event: CtfEventDetail): FormState {
     scoreboard_visibility: event.scoreboard_visibility || "public",
     rating_visibility: event.rating_visibility || "public",
     participant_challenge_stats_visible: Boolean(event.participant_challenge_stats_visible),
+    submission_history_visible: event.submission_history_visible ?? true,
     scoring_mode: event.scoring_mode || "standard",
     live_notifications: LIVE_NOTIFICATION_OPTIONS.map((option) => option.kind).filter((kind) =>
       (event.live_notifications ?? []).includes(kind),
@@ -205,6 +208,7 @@ function toPayload(state: FormState): CtfEventWrite {
     scoreboard_visibility: state.scoreboard_visibility,
     rating_visibility: state.rating_visibility,
     participant_challenge_stats_visible: state.participant_challenge_stats_visible,
+    submission_history_visible: state.submission_history_visible,
     scoring_mode: state.scoring_mode,
     live_notifications: state.live_notifications,
     ...sharedPasswordPayload(state),

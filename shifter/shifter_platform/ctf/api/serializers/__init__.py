@@ -109,7 +109,15 @@ from ctf.api.serializers.organizer_ops import (
     SparePoolRequestSerializer,
     SpareProvisionResultSerializer,
 )
+from ctf.api.serializers.organizer_submissions import (
+    EventSubmissionPageSerializer,
+    EventSubmissionRowSerializer,
+    EventSubmissionSearchSerializer,
+)
 from ctf.api.serializers.participant import (
+    ChallengeAttemptListResponseSerializer,
+    ChallengeAttemptQuerySerializer,
+    ChallengeAttemptSerializer,
     ChallengeConnectionInfoSerializer,
     ChallengeRatingSerializer,
     ParticipantAnnouncementListSerializer,
@@ -152,6 +160,9 @@ __all__ = [
     "AwardListResponseSerializer",
     "AwardSerializer",
     "AwardWriteSerializer",
+    "ChallengeAttemptListResponseSerializer",
+    "ChallengeAttemptQuerySerializer",
+    "ChallengeAttemptSerializer",
     "ChallengeConnectionInfoSerializer",
     "ChallengeFileListResponseSerializer",
     "ChallengeFileMetaSerializer",
@@ -185,6 +196,9 @@ __all__ = [
     "EventStaffAssignRequestSerializer",
     "EventStaffListResponseSerializer",
     "EventStaffMemberSerializer",
+    "EventSubmissionPageSerializer",
+    "EventSubmissionRowSerializer",
+    "EventSubmissionSearchSerializer",
     "EventSummarySerializer",
     "EventWriteSerializer",
     "FileDownloadResponseSerializer",

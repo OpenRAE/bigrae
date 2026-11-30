@@ -25,6 +25,7 @@ import type {
   CtfScoreboard,
   CtfScoreboardKind,
   CtfSubmissionList,
+  CtfChallengeAttemptList,
   CtfSubmitFlagResult,
   CtfTeam,
   CtfTeamRegenerateCodeRequest,
@@ -69,11 +70,17 @@ export const ctfKeys = {
   eventPages: (eventId: string) => ["ctf", "event-pages", eventId] as const,
   analytics: (eventId: string) => ["ctf", "analytics", eventId] as const,
   submissions: () => ["ctf", "submissions"] as const,
+  // Under the submissions prefix, so a submission refreshes it (invalidatePlay).
+  challengeAttempts: (challengeId: string, page: number) =>
+    ["ctf", "submissions", "challenge", challengeId, page] as const,
   rangeStatus: () => ["ctf", "range-status"] as const,
   scoreboard: (eventId: string, bracketId?: string, kind?: CtfScoreboardKind) =>
     ["ctf", "scoreboard", eventId, bracketId ?? null, kind ?? null] as const,
   organizerScoreboard: (eventId: string, bracketId?: string) =>
     ["ctf", "organizer-scoreboard", eventId, bracketId ?? null] as const,
+  // The revision stands for the applied filters, so search text stays out of the key.
+  eventSubmissions: (eventId: string, revision: number, page: number) =>
+    ["ctf", "event-submissions", eventId, revision, page] as const,
   // Organizer read keys (distinct namespaces from the participant reads above).
   events: () => ["ctf", "events"] as const,
   event: (id: string) => ["ctf", "event", id] as const,
@@ -155,11 +162,32 @@ export function useCtfTeam() {
  * With the consumer withholding values during a fetch, the page shows only a
  * response for the current session, never a value retained from another account.
  */
-export function useCtfSubmissions() {
+export function useCtfSubmissions(enabled = true) {
   return useQuery({
     queryKey: ctfKeys.submissions(),
+    enabled,
     queryFn: ({ signal }) =>
       apiFetch<CtfSubmissionList>(`${BASE}/submissions/`, { signal }),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: "always",
+  });
+}
+
+/**
+ * One page of the participant's own attempts on one challenge (CTF-1305). The
+ * response carries the challenge event's history setting. Values are personal,
+ * so no data stays after unmount and each read is fresh.
+ */
+export function useCtfChallengeAttempts(challengeId: string, page = 1) {
+  return useQuery({
+    queryKey: ctfKeys.challengeAttempts(challengeId, page),
+    enabled: Boolean(challengeId),
+    queryFn: ({ signal }) =>
+      apiFetch<CtfChallengeAttemptList>(
+        `${BASE}/challenges/${challengeId}/submissions/`,
+        { signal, query: { page } },
+      ),
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: "always",

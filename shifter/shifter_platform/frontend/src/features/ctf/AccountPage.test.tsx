@@ -57,10 +57,20 @@ function submission(overrides: Record<string, unknown>) {
   };
 }
 
-/** Route the mocked reads by path: the profile endpoint and the submission history. */
+/** The current event read; the event permits participant history unless a test turns it off. */
+function currentEvent(historyVisible = true) {
+  return { event: { id: "e1", submission_history_visible: historyVisible }, participant: { id: "p1" } };
+}
+
+/** Answer a non-history read: the current event or the profile. */
+function otherRead(path: string, profile: object = PROFILE) {
+  return Promise.resolve(path.includes("/me/event/") ? currentEvent() : profile);
+}
+
+/** Route the mocked reads by path: the current event, the profile, and the submission history. */
 function mockReads(profile: object, history: object = NO_SUBMISSIONS) {
   mockApi.mockImplementation((path: string) =>
-    Promise.resolve(path.includes("/submissions/") ? history : profile),
+    path.includes("/submissions/") ? Promise.resolve(history) : otherRead(path, profile),
   );
 }
 
@@ -188,7 +198,7 @@ describe("AccountPage", () => {
     mockApi.mockImplementation((path: string) =>
       path.includes("/submissions/")
         ? new Promise((resolve) => (answer = resolve))
-        : Promise.resolve(PROFILE),
+        : otherRead(path),
     );
     renderRoute(<AccountPage />, { queryClient });
     await screen.findByLabelText("Display name");
@@ -216,7 +226,7 @@ describe("AccountPage", () => {
     mockApi.mockImplementation((path: string) =>
       path.includes("/submissions/")
         ? new Promise((resolve) => (answer = resolve))
-        : Promise.resolve(PROFILE),
+        : otherRead(path),
     );
     act(() => {
       focusManager.setFocused(false);
@@ -284,13 +294,48 @@ describe("AccountPage", () => {
     mockApi.mockImplementation((path: string) =>
       path.includes("/submissions/")
         ? Promise.reject(new Error("boom"))
-        : Promise.resolve(PROFILE),
+        : otherRead(path),
     );
     renderRoute(<AccountPage />);
     expect(
       await screen.findByText("Could not load your correct flags"),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Display name")).toHaveValue("Self Player");
+  });
+
+  it("reads no history and says so when the event turns it off (CTF-1305)", async () => {
+    mockApi.mockImplementation((path: string) =>
+      Promise.resolve(
+        path.includes("/me/event/")
+          ? currentEvent(false)
+          : path.includes("/submissions/")
+            ? { submissions: [submission({})], total: 1 }
+            : PROFILE,
+      ),
+    );
+    renderRoute(<AccountPage />);
+    expect(
+      await screen.findByText("The organizer turned off submission history for this event."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("FLAG{web}")).not.toBeInTheDocument();
+    expect(mockApi).not.toHaveBeenCalledWith(
+      expect.stringContaining("/submissions/"),
+      expect.anything(),
+    );
+  });
+
+  it("reads the history when the current event omits the setting (CTF-1305)", async () => {
+    mockApi.mockImplementation((path: string) =>
+      Promise.resolve(
+        path.includes("/me/event/")
+          ? { event: { id: "e1" }, participant: { id: "p1" } }
+          : path.includes("/submissions/")
+            ? { submissions: [submission({})], total: 1 }
+            : PROFILE,
+      ),
+    );
+    renderRoute(<AccountPage />);
+    expect(await screen.findByText("FLAG{web}")).toBeInTheDocument();
   });
 
   it("has no axe violations", async () => {

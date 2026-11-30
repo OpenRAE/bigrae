@@ -168,6 +168,10 @@ class EventDetailSerializer(_EventAccessProjectionMixin, serializers.Serializer)
     attempt_limit_cooldown_seconds = serializers.IntegerField(read_only=True)
     rating_visibility = serializers.CharField(read_only=True)
     participant_challenge_stats_visible = serializers.BooleanField(read_only=True)
+    # Optional in the published v1 response (ADR-040-R3): an addition to an existing object.
+    submission_history_visible = serializers.BooleanField(
+        required=False, help_text="Whether participants can view their own submission history (CTF-1305)"
+    )
     scoring_mode = serializers.CharField(read_only=True)
     scoreboard_visible = serializers.BooleanField(read_only=True)
     scoreboard_visibility = serializers.CharField(read_only=True)
@@ -265,6 +269,7 @@ class EventWriteSerializer(ClosedSerializer):
     attempt_limit_cooldown_seconds = serializers.IntegerField(required=False)
     rating_visibility = serializers.CharField(required=False)
     participant_challenge_stats_visible = serializers.BooleanField(required=False)
+    submission_history_visible = serializers.BooleanField(required=False)
     scoring_mode = serializers.CharField(required=False)
     scoreboard_visibility = serializers.CharField(required=False)
     scoreboard_freeze_at = serializers.DateTimeField(required=False, allow_null=True)
