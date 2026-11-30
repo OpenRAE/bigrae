@@ -19,21 +19,24 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import ctf.views._access as access_views
 from ctf.api._base import CTF_AUTH_PERMISSIONS, _CtfApiError
 from ctf.api.organizer._base import (
     _actor,
     _raise_not_found,
     _resolve_active_participant,
 )
+from ctf.exceptions import CTFError, CTFNotFoundError, CTFRangeError, CTFStateError, CTFVpnProfilePending
+from ctf.services.audit import audit_vpn_profile_download
+from ctf.services.range.vpn import get_vpn_profile, vpn_participant_for_credential
 from shared.api.principals import authenticated_credential
 from shared.api.schema import ApiErrorSerializer
 from shared.api_tokens import scopes
+from shared.credential_delivery import credential_delivery_available
 from shared.credentials import CredentialContext
 from shared.remote_access import OPENVPN_PROFILE_MEDIA_TYPE
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from ctf.models import CTFParticipant
     from shared.remote_access import OpenVpnProfile
 
@@ -67,8 +70,6 @@ class ParticipantVpnProfileView(APIView):
     )
     def post(self, request: Request) -> HttpResponse | Response:
         """Return a no-store credential after role, ownership, state and rate gates."""
-        from ctf.services.audit import audit_vpn_profile_download
-
         try:
             source = True
             credential = None
@@ -103,9 +104,6 @@ class ParticipantVpnProfileView(APIView):
 
 def _vpn_profile_actor(request: Request, *, source: bool) -> tuple[CredentialContext | None, CTFParticipant, int]:
     """Resolve the exact active participation through its existing principal or incumbent service boundary."""
-    from ctf.exceptions import CTFError
-    from ctf.services import range as range_service
-
     credential = None
     if source:
         try:
@@ -113,9 +111,7 @@ def _vpn_profile_actor(request: Request, *, source: bool) -> tuple[CredentialCon
                 request.auth if isinstance(request.auth, CredentialContext) else authenticated_credential(request)
             )
             event_id = UUID(request.query_params["event_id"]) if "event_id" in request.query_params else None
-            participant: CTFParticipant | None = range_service.vpn_participant_for_credential(
-                credential, event_uuid=event_id
-            )
+            participant: CTFParticipant | None = vpn_participant_for_credential(credential, event_uuid=event_id)
         except (ValueError, CTFError):
             _raise_not_found(_VPN_PROFILE_NOT_FOUND)
     else:
@@ -127,12 +123,11 @@ def _vpn_profile_actor(request: Request, *, source: bool) -> tuple[CredentialCon
 
 def _admit_vpn_delivery_rate(actor_id: UUID | int, *, consume: bool) -> None:
     """Check capacity first, then consume only for a profile ready to deliver."""
-    from ctf.views._access import _check_credential_delivery_rate_limit
-    from shared.credential_delivery import credential_delivery_available
-
     try:
         allowed = (
-            _check_credential_delivery_rate_limit(actor_id) if consume else credential_delivery_available(actor_id)
+            access_views._check_credential_delivery_rate_limit(actor_id)
+            if consume
+            else credential_delivery_available(actor_id)
         )
     except Exception as exc:
         logger.exception("CTF VPN profile delivery rate limiter unavailable")
@@ -152,14 +147,9 @@ def _admit_vpn_delivery_rate(actor_id: UUID | int, *, consume: bool) -> None:
 
 def _participant_profile(participant: CTFParticipant, credential: CredentialContext | None) -> OpenVpnProfile:
     """Map existing range-profile states onto the canonical participant HTTP error contract."""
-    from ctf.exceptions import CTFNotFoundError, CTFRangeError, CTFStateError, CTFVpnProfilePending
-    from ctf.services import range as range_service
-
     try:
         profile = (
-            range_service.get_vpn_profile(participant.pk, credential=credential)
-            if credential
-            else range_service.get_vpn_profile(participant.pk)
+            get_vpn_profile(participant.pk, credential=credential) if credential else get_vpn_profile(participant.pk)
         )
     except CTFNotFoundError:
         _raise_not_found(_VPN_PROFILE_NOT_FOUND)

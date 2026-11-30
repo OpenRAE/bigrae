@@ -1,12 +1,4 @@
-"""CTF Event CRUD: create, read, update, delete, and force-delete.
-
-``_cancel_event_tasks`` is resolved through the ``ctf.services.event``
-package at call time (``from ctf.services import event as _e``) rather than
-imported directly, so ``unittest.mock.patch`` targets of the form
-``patch("ctf.services.event._cancel_event_tasks")`` keep working after the
-package split -- see the package ``__init__`` docstring for the full
-rationale.
-"""
+"""CTF Event CRUD: create, read, update, delete, and force-delete."""
 
 from __future__ import annotations
 
@@ -18,14 +10,23 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import QuerySet
 
+from ctf.bridges import cms_fence_pack_reference
 from ctf.enums import EventStatus
-from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
+from ctf.exceptions import CTFStateError, CTFValidationError
 from ctf.models import CTFEvent
+from ctf.services._event_range_lease import reconcile_event_range_leases
+from ctf.services.actors import event_actor_credential, fence_event_actor
+from ctf.services.audit import audit_public_registration_publication
+from ctf.services.content_resolution import resolve_scenario_ctf_content
+from ctf.services.event._queries import resolve_administrable_events
+from ctf.services.participant.accounts import _validate_participant_password
+from shared.api.principals import human_session_credential
+from shared.credentials import resolve_current_credential
 from shared.log_sanitize import safe_log_value
 
-from ._deletion import delete_event, force_delete_event
 from ._validation import validate_content_scenario_access, validate_event_timezone, validate_scoring_mode
 from ._workspace import resolve_event_placement
+from .initialization import initialization_intent, resume_event_initialization
 from .scheduling import _reschedule_event_tasks, _reschedule_live_event_schedule, _reschedule_reminder_tasks
 
 if TYPE_CHECKING:
@@ -79,8 +80,6 @@ def validate_shared_participant_password(event_data: dict[str, Any]) -> None:
     """Apply the participant password policy to a non-empty event-shared initial password."""
     value = event_data.get("participant_password_override")
     if value:
-        from ctf.services.participant.accounts import _validate_participant_password
-
         _validate_participant_password(value)
 
 
@@ -104,8 +103,6 @@ def create_event_for_credential(
         CTFValidationError: If event data is invalid.
     """
     logger.info("Creating CTF event for principal %s", safe_log_value(credential.principal.uuid))
-    from ctf.services.actors import event_actor_credential, fence_event_actor
-    from shared.credentials import resolve_current_credential
 
     if _compatibility_actor is None:
         credential = resolve_current_credential(credential)
@@ -124,16 +121,13 @@ def create_event_for_credential(
     scenario_id = str(safe_data.get("scenario_id", CTFEvent._meta.get_field("scenario_id").default))
     placement = resolve_event_placement(credential, event_data, compatibility_actor=_compatibility_actor)
     validate_content_scenario_access(credential, scenario_id, scope=placement.scope)
-    from ctf.services.content_resolution import resolve_scenario_ctf_content
 
     resolved_content = resolve_scenario_ctf_content(scenario_id)
-    from .initialization import initialization_intent, resume_event_initialization
 
     intent = initialization_intent(credential, resolved_content)
 
     with transaction.atomic():
         fence_event_actor(_compatibility_actor if _compatibility_actor is not None else credential)
-        from ctf.bridges import cms_fence_pack_reference
 
         cms_fence_pack_reference(scenario_id)
         event = CTFEvent.objects.create(
@@ -150,8 +144,6 @@ def create_event_for_credential(
             **safe_data,
         )
         if event.public_registration_enabled:
-            from ctf.services.audit import audit_public_registration_publication
-
             audit_public_registration_publication(
                 actor_id=creator_user.pk if creator_user is not None else None,
                 event_id=event.pk,
@@ -170,8 +162,6 @@ def create_event_for_credential(
 
 def create_event(user: User, event_data: dict[str, Any]) -> CTFEvent:
     """Compatibility entrypoint using the same principal policy as native callers."""
-    from shared.api.principals import human_session_credential
-
     return create_event_for_credential(
         human_session_credential(user), event_data, creator_user=user, _compatibility_actor=user
     )
@@ -212,8 +202,6 @@ def _reschedule_event_if_schedule_changed(
     ):
         _reschedule_live_event_schedule(event)
     if old_cleanup_time is not None and event.get_cleanup_time() != old_cleanup_time:
-        from ctf.services._event_range_lease import reconcile_event_range_leases
-
         reconcile_event_range_leases(event)
 
 
@@ -239,27 +227,6 @@ def _reject_team_config_changes_after_start(event: CTFEvent, event_data: dict[st
         )
 
 
-def get_event(event_id: UUID) -> CTFEvent:
-    """Get a CTF event by ID.
-
-    Args:
-        event_id: UUID of the event.
-
-    Returns:
-        The CTFEvent instance.
-
-    Raises:
-        CTFNotFoundError: If event doesn't exist.
-    """
-    try:
-        return CTFEvent.objects.get(pk=event_id)
-    except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError(
-            f"Event {event_id} not found",
-            details={"event_id": str(event_id)},
-        ) from None
-
-
 def event_pk_if_exists(event_id: UUID) -> UUID | None:
     """Return the event's primary key if it exists, else ``None``.
 
@@ -278,8 +245,6 @@ def list_events_for_organizer(user: User) -> QuerySet[CTFEvent]:
     so this export and ``get_organizer_events`` never become two divergent
     global-access policies (ADR-052-R3).
     """
-    from ctf.services.event._queries import resolve_administrable_events
-
     return resolve_administrable_events(user)
 
 
@@ -307,9 +272,6 @@ def _validate_creation_fields(event_data: dict[str, Any]) -> None:
 __all__ = [
     "create_event",
     "create_event_for_credential",
-    "delete_event",
     "event_pk_if_exists",
-    "force_delete_event",
-    "get_event",
     "list_events_for_organizer",
 ]

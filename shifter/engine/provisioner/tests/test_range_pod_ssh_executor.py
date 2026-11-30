@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from executors.range_pod_ssh_executor import RangePodSSHExecutor
+from executors.guest_ssh.range_pod import RangePodSSHExecutor
 
 
 class _ApiException(Exception):
@@ -144,7 +144,7 @@ def test_runner_manifest_attaches_nad_without_static_ip():
 
 
 def test_ensure_runner_creates_pod_and_waits_ready(monkeypatch):
-    monkeypatch.setattr("executors.range_pod_ssh_executor.time.sleep", lambda *_a, **_k: None)
+    monkeypatch.setattr("executors.guest_ssh.range_pod.time.sleep", lambda *_a, **_k: None)
     core_api = MagicMock()
     core_api.read_namespaced_pod.return_value = _running_pod_with_segment_ip()
     executor = _make_executor(core_api)
@@ -156,7 +156,7 @@ def test_ensure_runner_creates_pod_and_waits_ready(monkeypatch):
 
 
 def test_ensure_runner_tolerates_existing_pod(monkeypatch):
-    monkeypatch.setattr("executors.range_pod_ssh_executor.time.sleep", lambda *_a, **_k: None)
+    monkeypatch.setattr("executors.guest_ssh.range_pod.time.sleep", lambda *_a, **_k: None)
     core_api = MagicMock()
     core_api.create_namespaced_pod.side_effect = _ApiException(status=409)
     core_api.read_namespaced_pod.return_value = _running_pod_with_segment_ip()
@@ -267,7 +267,7 @@ def test_ensure_key_planted_execs_once(monkeypatch):
 
 
 def test_ensure_key_planted_raises_on_failure(monkeypatch):
-    from executors.guest_ssh_executor import GuestSSHConnectionError
+    from executors.guest_ssh.direct import GuestSSHConnectionError
 
     executor = _make_executor(MagicMock())
     monkeypatch.setattr(executor, "_exec", lambda command, timeout_seconds: (1, b"", b"boom"))
@@ -359,7 +359,7 @@ def test_mint_registry_token_returns_access_token(monkeypatch):
 
 
 def test_mint_registry_token_raises_when_no_token(monkeypatch):
-    from executors.guest_ssh_executor import GuestSSHConnectionError
+    from executors.guest_ssh.direct import GuestSSHConnectionError
 
     _install_fake_google_auth(monkeypatch, "")
     executor = _make_executor(MagicMock())
@@ -403,7 +403,7 @@ def test_runner_has_segment_ip_false_when_net1_has_no_ips():
 
 
 def test_ensure_runner_reraises_non_conflict_create_error(monkeypatch):
-    monkeypatch.setattr("executors.range_pod_ssh_executor.time.sleep", lambda *_a, **_k: None)
+    monkeypatch.setattr("executors.guest_ssh.range_pod.time.sleep", lambda *_a, **_k: None)
     core_api = MagicMock()
     core_api.create_namespaced_pod.side_effect = _ApiException(status=500)
     executor = _make_executor(core_api)
@@ -412,7 +412,7 @@ def test_ensure_runner_reraises_non_conflict_create_error(monkeypatch):
 
 
 def test_wait_for_runner_ready_retries_on_404_then_succeeds(monkeypatch):
-    monkeypatch.setattr("executors.range_pod_ssh_executor.time.sleep", lambda *_a, **_k: None)
+    monkeypatch.setattr("executors.guest_ssh.range_pod.time.sleep", lambda *_a, **_k: None)
     core_api = MagicMock()
     core_api.read_namespaced_pod.side_effect = [_ApiException(status=404), _running_pod_with_segment_ip()]
     executor = _make_executor(core_api)
@@ -421,7 +421,7 @@ def test_wait_for_runner_ready_retries_on_404_then_succeeds(monkeypatch):
 
 
 def test_wait_for_runner_ready_reraises_non_404(monkeypatch):
-    monkeypatch.setattr("executors.range_pod_ssh_executor.time.sleep", lambda *_a, **_k: None)
+    monkeypatch.setattr("executors.guest_ssh.range_pod.time.sleep", lambda *_a, **_k: None)
     core_api = MagicMock()
     core_api.read_namespaced_pod.side_effect = _ApiException(status=500)
     executor = _make_executor(core_api)
@@ -430,9 +430,9 @@ def test_wait_for_runner_ready_reraises_non_404(monkeypatch):
 
 
 def test_wait_for_runner_ready_raises_on_failed_phase(monkeypatch):
-    from executors.guest_ssh_executor import GuestSSHConnectionError
+    from executors.guest_ssh.direct import GuestSSHConnectionError
 
-    monkeypatch.setattr("executors.range_pod_ssh_executor.time.sleep", lambda *_a, **_k: None)
+    monkeypatch.setattr("executors.guest_ssh.range_pod.time.sleep", lambda *_a, **_k: None)
     core_api = MagicMock()
     failed = MagicMock()
     failed.to_dict.return_value = {"status": {"phase": "Failed"}, "metadata": {"annotations": {}}}
@@ -443,12 +443,12 @@ def test_wait_for_runner_ready_raises_on_failed_phase(monkeypatch):
 
 
 def test_wait_for_runner_ready_times_out(monkeypatch):
-    from executors.guest_ssh_executor import GuestSSHConnectionError
+    from executors.guest_ssh.direct import GuestSSHConnectionError
 
-    monkeypatch.setattr("executors.range_pod_ssh_executor.time.sleep", lambda *_a, **_k: None)
+    monkeypatch.setattr("executors.guest_ssh.range_pod.time.sleep", lambda *_a, **_k: None)
     # monotonic jumps past the deadline on the second read so the loop exits.
     clock = iter([0.0, 0.0, 10_000.0, 10_000.0, 10_000.0])
-    monkeypatch.setattr("executors.range_pod_ssh_executor.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("executors.guest_ssh.range_pod.time.monotonic", lambda: next(clock))
     core_api = MagicMock()
     pending = MagicMock()
     pending.to_dict.return_value = {"status": {"phase": "Pending"}, "metadata": {"annotations": {}}}
@@ -459,7 +459,7 @@ def test_wait_for_runner_ready_times_out(monkeypatch):
 
 
 def test_ensure_known_hosts_planted_raises_on_failure(monkeypatch):
-    from executors.guest_ssh_executor import GuestSSHConnectionError
+    from executors.guest_ssh.direct import GuestSSHConnectionError
 
     executor = _make_executor_with_host_key(MagicMock())
     monkeypatch.setattr(executor, "_exec", lambda command, timeout_seconds: (1, b"", b"nope"))
@@ -510,7 +510,7 @@ def test_exec_streams_stdout_and_stderr(monkeypatch):
 
 
 def test_exec_raises_on_timeout(monkeypatch):
-    from executors.guest_ssh_executor import TimeoutError as GuestTimeoutError
+    from executors.guest_ssh.direct import TimeoutError as GuestTimeoutError
 
     resp = _FakeStreamResp(returncode=0, chunks=[("x", "")])
     monkeypatch.setattr("kubernetes.stream.stream", lambda *a, **k: resp)

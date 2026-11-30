@@ -10,9 +10,8 @@ It handles:
 import logging
 import os
 
-from ngfw_runtime_ops import run_ngfw_operation
-from ngfw_terraform import run_ngfw_terraform
-from terraform_ops import run_range_terraform
+from ngfw import run_ngfw_operation, run_ngfw_terraform
+from range_terraform import run_range_terraform
 
 logger = logging.getLogger(__name__)
 
@@ -132,27 +131,23 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.resource == "range-project":
-        from gcp_project_registration import run_project_registration
+        from gcp.project import run_project_registration
 
         run_project_registration(args.request_id, args.operation_id, operation=args.operation)
     elif args.resource == "worker-trial":
-        from worker_trial_ops import run_worker_trial_operation
+        from worker_trial import run_worker_trial_operation
 
         run_worker_trial_operation(args.request_id, args.trial_id, args.operation, args.operation_id)
     elif args.resource == "range-credentials":
-        from range_credentials_ops import run_range_credentials_operation
+        from range_credentials import run_range_credentials_operation
 
         run_range_credentials_operation(args.request_id, args.rotation_id, args.operation, args.operation_id)
     elif args.resource == "vpn-profile":
-        from vpn_profile_ops import run_vpn_profile_operation
+        from vpn import run_vpn_profile_operation
 
         run_vpn_profile_operation(args.request_id, args.profile_id, args.operation, args.operation_id)
     elif args.resource == "raes-range":
-        from raes_range_ops import (
-            run_raes_range_activate,
-            run_raes_range_destroy,
-            run_raes_range_provision,
-        )
+        from realization.range import run_raes_range_activate, run_raes_range_destroy, run_raes_range_provision
 
         logger.info("Starting RAES range %s for request_id=%s", args.operation, args.request_id)
         logger.info(_ENVIRONMENT_LOG, os.environ.get("ENVIRONMENT", "unknown"))

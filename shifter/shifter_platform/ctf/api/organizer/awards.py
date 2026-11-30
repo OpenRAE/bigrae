@@ -27,12 +27,13 @@ from ctf.api.serializers import (
     AwardWriteSerializer,
     ParticipantDeleteResultSerializer,
 )
+from ctf.exceptions import CTFNotFoundError
+from ctf.models import CTFAward
+from ctf.services.award import get_participant_awards, grant_award, revoke_award
 from shared.audit import AuditAction
 
 if TYPE_CHECKING:
     from uuid import UUID
-
-    from ctf.models import CTFAward
 
 _AWARD_NOT_FOUND = "Award not found"
 
@@ -58,8 +59,6 @@ class ParticipantAwardsView(APIView):
     @extend_schema(responses=AwardListResponseSerializer)
     def get(self, request: Request, participant_id: UUID) -> Response:
         """Return the participant's awards, newest first."""
-        from ctf.services.award import get_participant_awards
-
         try:
             _resolve_owned_participant(request, participant_id, capability="awards")
         except _CtfApiError as exc:
@@ -71,8 +70,6 @@ class ParticipantAwardsView(APIView):
     @audit_admin_event_mutation("award.grant", action=AuditAction.CREATE)
     def post(self, request: Request, participant_id: UUID) -> Response:
         """Grant a bonus or deduction to the participant and recompute scores."""
-        from ctf.services.award import grant_award
-
         try:
             participant = _resolve_owned_participant(request, participant_id, capability="awards")
         except _CtfApiError as exc:
@@ -99,10 +96,6 @@ class AwardRevokeView(APIView):
     @audit_admin_event_mutation("award.revoke", action=AuditAction.DELETE)
     def post(self, request: Request, award_id: UUID) -> Response:
         """Delete the award and recompute the affected scores."""
-        from ctf.exceptions import CTFNotFoundError
-        from ctf.models import CTFAward
-        from ctf.services.award import revoke_award
-
         award = CTFAward.objects.filter(pk=award_id).select_related("event").first()
         if award is None or not _actor_may_manage(request, award.event, "awards"):
             # One not-found shape for missing and unowned rows (non-enumerating).

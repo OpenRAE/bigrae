@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.contrib.auth.models import User
 
+import ctf.bridges as ctf_bridges
 from ctf.enums import EventCapability, EventStaffRole
-from ctf.exceptions import CTFNotFoundError, CTFPermissionError
 from ctf.models import CTFEvent, CTFEventStaff
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import AnonymousUser
-
-    from ctf.services.actors import EventActor
-
+from management.services import active_human_user_ids, active_human_user_ids_by_principal
 
 _EVENT_MANAGE_STAFF = "event.manage_staff"
 
@@ -88,10 +82,9 @@ def actor_is_active_ctf_organizer(user_id: int | None) -> bool:
     """
     if user_id is None:
         return False
-    from ctf.bridges import get_user_role
 
     user = User.objects.filter(pk=user_id, is_active=True).first()
-    return user is not None and get_user_role(user).is_ctf_organizer
+    return user is not None and ctf_bridges.get_user_role(user).is_ctf_organizer
 
 
 def staff_row_grants_capability(actor_pk: int, event: CTFEvent, capability: str) -> bool:
@@ -112,8 +105,6 @@ def staff_row_grants_capability(actor_pk: int, event: CTFEvent, capability: str)
 
 def eligible_co_organizer_ids(event: CTFEvent) -> list[int]:
     """Project active human co-organizer candidates; delivery checks native policy."""
-    from management.services import active_human_user_ids
-
     principal_uuids = tuple(
         CTFEventStaff.objects.filter(event=event, role=EventStaffRole.CO_ORGANIZER.value)
         .order_by("principal_uuid")
@@ -127,8 +118,6 @@ def event_notification_organizers(event: CTFEvent) -> dict[UUID, int]:
 
     These are delivery candidates only; every delivery and read checks native policy.
     """
-    from management.services import active_human_user_ids_by_principal
-
     principal_uuids = (
         event.owner_principal_uuid,
         *CTFEventStaff.objects.filter(event=event, role=EventStaffRole.CO_ORGANIZER.value)
@@ -136,36 +125,3 @@ def event_notification_organizers(event: CTFEvent) -> dict[UUID, int]:
         .values_list("principal_uuid", flat=True),
     )
     return active_human_user_ids_by_principal(principal_uuids)
-
-
-def actor_has_event_capability(actor: User | AnonymousUser, event: CTFEvent, capability: str) -> bool:
-    """Return whether ``actor`` may exercise ``capability`` on ``event``.
-
-    Admits the owning organizer, a live staff row whose role grants the
-    capability, or the platform-admin override (ADR-052). Delegates to the
-    service-owned authority resolver so callers share one least-authority policy.
-    """
-    from ctf.services.authorization import resolve_event_authority
-
-    return resolve_event_authority(actor, event, capability=capability) is not None
-
-
-def _resolve_owned_event_for_staff(event_id: UUID, actor: EventActor, action: str) -> CTFEvent:
-    """Resolve the live event and require the exact native policy action.
-
-    Ownership and staff rows describe the event; current policy and the actor's
-    credential ceiling authorize this command. Full effect delegation is checked
-    separately before retaining a new transition and while settling its effects.
-    """
-    from ctf.services.authorization import assert_event_action
-
-    try:
-        event = CTFEvent.objects.get(pk=event_id, deleted_at__isnull=True)
-    except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError(f"Event {event_id} not found", details={"event_id": str(event_id)}) from None
-
-    try:
-        assert_event_action(actor, event, action)
-    except CTFPermissionError as exc:
-        raise CTFPermissionError("Event staff authority denied") from exc
-    return event

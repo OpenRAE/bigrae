@@ -259,6 +259,15 @@
     ]
   },
   {
+    "rule_id": "ADR-019-R1",
+    "owner": "@Brad-Edwards",
+    "reason": "Provisioner responsibility packages (#2864): 165 prefixed provisioner modules moved into packages without body changes. 59 baseline entries changed only their patch-target module path, for example ngfw_terraform to ngfw.provisioning. Each test file keeps the same count for each seam, the aggregate allowance stays 407, and no new internal patch target was introduced.",
+    "expires_on": "2027-06-30",
+    "paths": [
+      "scripts/adr_guard/boundary_mock_baseline.json"
+    ]
+  },
+  {
     "rule_id": "ADR-039-R10",
     "owner": "@Brad-Edwards",
     "reason": "The per-range OpenVPN network edge must accept authorized user clients whose public source addresses are not known at range provision or profile download time. The audited var.vpn_public_client_cidr exception is confined by the CIDR checker to shifter/engine/provisioner/terraform/modules/range/vpn.tf, aws_security_group.vpn_nlb, mutual-TLS UDP, and from/to port 1194. The gateway readiness responder remains private to the portal VPC, the target has no public address, and server forwarding remains limited to the authoritative target /32.",

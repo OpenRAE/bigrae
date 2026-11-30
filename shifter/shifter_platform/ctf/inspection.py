@@ -30,6 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+from ctf.s3 import ALLOWED_EXTENSIONS
 from shared.uploads.inspection import (
     FileFormat,
     InspectionError,
@@ -279,9 +280,6 @@ def _verify_rules_match_allowlist() -> None:
     inspection policy for an extension no longer allowed (silent drift).
     Failing fast at import time prevents either failure mode.
     """
-    # local import to avoid cycle at module top
-    from ctf.s3 import ALLOWED_EXTENSIONS
-
     rule_keys = set(_RULES)
     missing = ALLOWED_EXTENSIONS - rule_keys
     extra = rule_keys - ALLOWED_EXTENSIONS

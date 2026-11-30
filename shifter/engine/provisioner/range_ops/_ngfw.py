@@ -13,6 +13,7 @@ from typing import Any
 
 from shared.operation_results import ResultStep
 
+from db import OperationRef, append_operation_step_result
 from events import (
     STATUS_DESTROYED,
     STATUS_FAILED,
@@ -21,8 +22,7 @@ from events import (
     STATUS_READY,
     STATUS_RESUMING,
 )
-from plans.ngfw_stop import NGFWStopPlan
-from provisioner_db_appends import OperationRef, append_operation_step_result
+from plans.ngfw import NGFWStopPlan
 
 logger = logging.getLogger(__name__)
 

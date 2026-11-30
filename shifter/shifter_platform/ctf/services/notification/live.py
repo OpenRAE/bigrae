@@ -25,9 +25,15 @@ from django.db import transaction
 from django.utils import timezone
 
 from ctf.enums import EventStatus, LiveNotificationKind, ScheduledTaskStatus, ScheduledTaskType
+from ctf.models import CTFEvent, CTFParticipant, CTFScheduledTask, CTFTeam
+from ctf.models.participant_eligibility import viewing_participant_q
+from ctf.services.notification.ledger import stage_notice
+from ctf.services.notification.realtime import event_selects, live_kind_enabled, publish_live_hint
+from ctf.services.scoring._read import get_scoreboard, get_team_scoreboard
+from shared.notifications import notifications_enabled
 
 if TYPE_CHECKING:
-    from ctf.models import CTFChallenge, CTFEvent, CTFParticipant, CTFScheduledTask, CTFTeam
+    from ctf.models import CTFChallenge
 
 logger = logging.getLogger(__name__)
 
@@ -46,24 +52,9 @@ _NOTICE_TEXT: dict[LiveNotificationKind, tuple[str, str]] = {
 }
 
 
-def live_kind_enabled(event: CTFEvent, kind: LiveNotificationKind | str) -> bool:
-    """Return True when the deployment capability is on and the event selects ``kind``."""
-    from shared.notifications import notifications_enabled
-
-    return notifications_enabled() and LiveNotificationKind(kind).value in (event.live_notifications or [])
-
-
 def effective_live_kinds(event: CTFEvent) -> list[str]:
     """Return the kinds the event publishes now; empty when the capability is off."""
     return [kind.value for kind in LiveNotificationKind if live_kind_enabled(event, kind)]
-
-
-def event_selects(event_id: UUID, kind: LiveNotificationKind) -> bool:
-    """Return True when the event row lists ``kind``; reads one column only."""
-    from ctf.models import CTFEvent
-
-    kinds = CTFEvent.objects.filter(pk=event_id).values_list("live_notifications", flat=True).first() or []
-    return kind.value in kinds
 
 
 def _board_open(event: CTFEvent) -> bool:
@@ -77,8 +68,6 @@ def request_live_notice(event: CTFEvent, notice: LiveNotificationKind, challenge
     First blood reveals a solve, so it is not declared while the board is hidden
     or frozen.
     """
-    from ctf.models import CTFScheduledTask
-
     if notice not in _NOTICE_TEXT or not live_kind_enabled(event, notice):
         return
     if notice is LiveNotificationKind.FIRST_BLOOD and not _board_open(event):
@@ -108,9 +97,6 @@ def request_position_reconcile(event_id: UUID) -> None:
     already claimed it), a new pending reconcile is inserted. A rare duplicate
     from a race is harmless: the second reconcile finds no change.
     """
-    from ctf.models import CTFScheduledTask
-    from shared.notifications import notifications_enabled
-
     if not notifications_enabled() or not event_selects(event_id, LiveNotificationKind.POSITION_CHANGED):
         return
     covered = CTFScheduledTask.objects.filter(
@@ -133,9 +119,6 @@ def run_live_notice_task(task: CTFScheduledTask) -> None:
     so a retry or a second release collapses onto the first notice. A refused
     admission raises, so the task retries with its existing backoff.
     """
-    from ctf.models import CTFEvent
-    from ctf.services.notification.ledger import stage_notice
-
     metadata = task.metadata or {}
     notice = LiveNotificationKind(str(metadata.get("notice", "")))
     if notice not in _NOTICE_TEXT:
@@ -167,8 +150,6 @@ def run_position_reconcile_task(task: CTFScheduledTask) -> int:
     Returns the number of entries that received a hint. The publish runs after
     the transaction, so no transport work happens under the event lock.
     """
-    from ctf.models import CTFEvent
-
     with transaction.atomic():
         event = CTFEvent.objects.select_for_update().filter(pk=task.event_id, deleted_at__isnull=True).first()
         if (
@@ -180,8 +161,6 @@ def run_position_reconcile_task(task: CTFScheduledTask) -> int:
             return 0
         moved = _store_positions(event)
         recipients = _recipients(event, moved)
-
-    from ctf.services.notification.realtime import publish_live_hint
 
     for entry_id, position in moved:
         publish_live_hint(
@@ -210,9 +189,6 @@ def _store_positions(event: CTFEvent) -> list[tuple[UUID, int]]:
     An entry without a stored position gets one without a hint. An entry that
     left the board loses its stored position, so a return is a new assignment.
     """
-    from ctf.models import CTFParticipant, CTFTeam
-    from ctf.services.scoring import get_scoreboard, get_team_scoreboard
-
     if event.team_mode:
         return _store_board_positions(CTFTeam, "team_id", get_team_scoreboard(event.pk), event)
     return _store_board_positions(CTFParticipant, "participant_id", get_scoreboard(event.pk), event)
@@ -246,9 +222,6 @@ def _store_board_positions[Entry: (CTFParticipant, CTFTeam)](
 
 def _recipients(event: CTFEvent, moved: list[tuple[UUID, int]]) -> dict[UUID, list[int]]:
     """Map each moved entry to the browser accounts of its viewing participants."""
-    from ctf.models import CTFParticipant
-    from ctf.services.participant import viewing_participant_q
-
     if not moved:
         return {}
     field = "team_id" if event.team_mode else "pk"

@@ -10,8 +10,8 @@ from shared.runtime_plugin_binding import RuntimePluginPin, runtime_plugin_reque
 from shared.runtime_plugin_preparation import RuntimePreparation
 from shifter_adapter_sdk.runtime import RuntimePlan, canonical_digest
 
-import runtime_plugin_execution as execution
-from runtime_plugin_preparation import approved_plan, cleanup_preparation, prepared_run
+from runtime_plugin import execution
+from runtime_plugin.preparation import approved_plan, cleanup_preparation, prepared_run
 from tests.test_gcp_project_baselines import capture as capture
 from tests.test_gcp_project_baselines import lease
 from tests.test_gcp_project_baselines import run as capture_baseline
@@ -159,7 +159,7 @@ def test_malformed_preparation_response_cannot_echo_worker_values(approval, monk
 
 
 def test_range_entry_applies_effective_values_and_reports_original_addresses(approval, patched, monkeypatch):
-    import raes_range_ops as ops
+    from realization.range import ops
 
     run, result, snapshot = approval
     monkeypatch.setattr(ops, "get_raes_operation_input", lambda *_args, **_kwargs: run)
@@ -181,7 +181,7 @@ def test_range_entry_applies_effective_values_and_reports_original_addresses(app
 
 
 def test_pre_effect_cleanup_never_creates_provider_clients(approval, patched, monkeypatch):
-    import raes_range_ops as ops
+    from realization.range import ops
 
     run, _, snapshot = approval
     absent = RuntimePreparation(state="unprepared", plan_digest=snapshot.plan_digest, pin_digest=snapshot.pin_digest)

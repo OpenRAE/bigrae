@@ -164,7 +164,7 @@ class SSHConsumer(AsyncWebsocketConsumer):
                 self.instance_uuid,
             )
 
-    async def _open_ssh(self, user: Any, instance_uuid: str, client_ip: str | None) -> bool:
+    async def _open_ssh(self, user: User | CredentialContext, instance_uuid: str, client_ip: str | None) -> bool:
         """Open the SSH connection; return True on success.
 
         On failure, releases the session slot, audits/logs as appropriate, and

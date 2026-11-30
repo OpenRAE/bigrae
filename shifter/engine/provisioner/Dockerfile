@@ -43,7 +43,7 @@ COPY --from=terraform-source /out/terraform /usr/local/bin/terraform
 
 # kubectl and the KubeVirt `virt` plugin (virtctl, installed as `kubectl-virt`)
 # drive GDC VM Runtime guest start/stop for range pause/resume (issue #614,
-# gdc_vmruntime_assets.run_power_operation). Both are installed ONLY when
+# gdc.vm_runtime.assets.run_power_operation). Both are installed ONLY when
 # INSTALL_KUBEVIRT=true (GDC deployments). The default GCE range backend never
 # invokes them (GCE pause/resume uses the Compute API, and the provisioner uses
 # the Kubernetes Python client), so the default image omits both — no GDC tooling

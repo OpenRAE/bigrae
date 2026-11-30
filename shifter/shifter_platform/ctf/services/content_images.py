@@ -30,20 +30,28 @@ from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import F, Q
 from django.utils import timezone
 
+import ctf.services.principal_participation as principal_participation
 from ctf.content_images import extract_image_urls, is_admissible_image_url
-from ctf.enums import EventCapability
-from ctf.services._content_image_authority import can_read_content_image as can_read_content_image
+from ctf.enums import EventCapability, NotificationStatus, NotificationType
+from ctf.exceptions import CTFError, CTFPermissionError, CTFStateError, CTFValidationError
+from ctf.models import ContentImageStatus, CTFChallenge, CTFContentImage, CTFEvent, CTFEventPage, CTFNotification
+from ctf.models.event import RESERVED_BRIEFING_SLUG
+from ctf.services.challenge._access import assert_challenge_readable_for_participant
+from ctf.services.unified_authorization import require_event_action
+from ctf.validators import _ssrf
 from shared.cloud import get_object_storage
 from shared.cloud.exceptions import CloudStorageError
+from shared.credentials import CredentialContext, CredentialUnavailable, resolve_current_credential
 from shared.log_sanitize import safe_log_fingerprint
 from shared.uploads.inspection import MagicSignature
 
 if TYPE_CHECKING:
     from uuid import UUID
 
-    from ctf.models import CTFContentImage, CTFParticipant
+    from ctf.models import CTFParticipant
 
 logger = logging.getLogger(__name__)
 
@@ -129,9 +137,6 @@ def _collect_urls(logo_url: str, texts: list[str]) -> list[str]:
 def _page_bodies(event_id: UUID) -> list[str]:
     """Return the bodies of the event pages that can show images."""
     # The briefing renders without images (BriefingPage), so it needs no copy.
-    from ctf.models import CTFEventPage
-    from ctf.models.event import RESERVED_BRIEFING_SLUG
-
     return list(
         CTFEventPage.objects.filter(event_id=event_id)
         .exclude(slug=RESERVED_BRIEFING_SLUG)
@@ -141,9 +146,6 @@ def _page_bodies(event_id: UUID) -> list[str]:
 
 def _announcement_bodies(event_id: UUID, *, sent_only: bool) -> list[str]:
     """Return the announcement bodies of the event; only sent ones when ``sent_only``."""
-    from ctf.enums import NotificationStatus, NotificationType
-    from ctf.models import CTFNotification
-
     rows = CTFNotification.objects.filter(event_id=event_id, notification_type=NotificationType.ANNOUNCEMENT.value)
     if sent_only:
         rows = rows.filter(status=NotificationStatus.SENT.value)
@@ -152,8 +154,6 @@ def _announcement_bodies(event_id: UUID, *, sent_only: bool) -> list[str]:
 
 def event_image_urls(event_id: UUID) -> list[str]:
     """Return every external image URL the event's organizer content uses."""
-    from ctf.models import CTFChallenge, CTFEvent
-
     event = CTFEvent.objects.filter(pk=event_id).only("logo_url", "rules").first()
     if event is None:
         return []
@@ -171,10 +171,6 @@ def participant_visible_image_urls(participant: CTFParticipant) -> set[str]:
     sent announcements, readable challenges (``assert_challenge_readable_for_participant``),
     and solutions only once the event has ended (the detail projection's rule).
     """
-    from ctf.exceptions import CTFStateError, CTFValidationError
-    from ctf.models import CTFChallenge
-    from ctf.services.challenge import assert_challenge_readable_for_participant
-
     event = participant.event
     show_solutions = event.status in _SOLUTION_VISIBLE_STATUSES
     texts: list[str] = [event.rules]
@@ -198,8 +194,6 @@ def sync_event_content_images(event_id: UUID) -> None:
     ``FOR NO KEY UPDATE`` leaves inserts of rows that reference the event free.
     Stored copies are deleted only after the row deletion commits.
     """
-    from ctf.models import CTFContentImage, CTFEvent
-
     with transaction.atomic():
         CTFEvent.objects.select_for_update(no_key=True).filter(pk=event_id).values_list("pk", flat=True).first()
         wanted = {_digest(url): url for url in event_image_urls(event_id)}
@@ -267,8 +261,6 @@ def _read_bounded(response: http.client.HTTPResponse) -> bytes:
 
 def _fetch_image(url: str, deadline: float) -> tuple[bytes, str]:
     """Fetch and validate one image before ``deadline``; return ``(bytes, content_type)``."""
-    from ctf.validators import _ssrf
-
     if not url.lower().startswith("https://"):
         raise _CopyError(FailureCode.INSECURE_SCHEME)
     try:
@@ -307,10 +299,6 @@ def _store(image: CTFContentImage, data: bytes, content_type: str) -> str:
 
 def _claim_next() -> CTFContentImage | None:
     """Claim one due pending row under a short lease (multi-scheduler safe)."""
-    from django.db.models import F, Q
-
-    from ctf.models import ContentImageStatus, CTFContentImage
-
     now = timezone.now()
     with transaction.atomic():
         image = (
@@ -333,8 +321,6 @@ def _claim_next() -> CTFContentImage | None:
 
 def _copy_one(image: CTFContentImage, deadline: float) -> None:
     """Copy one claimed image before ``deadline`` and record the result on its row."""
-    from ctf.models import ContentImageStatus, CTFContentImage
-
     try:
         data, content_type = _fetch_image(image.source_url, deadline)
         # Never start an upload after the deadline; the copy retries later.
@@ -396,8 +382,6 @@ def ingest_pending_content_images(
 
 def content_image_map(event_id: UUID) -> dict[str, str]:
     """Return ``{source_url: portal URL}`` for the event's ready copies."""
-    from ctf.models import ContentImageStatus, CTFContentImage
-
     rows = CTFContentImage.objects.filter(event_id=event_id, status=ContentImageStatus.READY).values_list(
         "source_url", "id"
     )
@@ -410,8 +394,6 @@ def participant_image_state(participant: CTFParticipant) -> tuple[dict[str, str]
     The pending count lets the SPA poll until copies finish without revealing the
     source URLs of copies that are not ready.
     """
-    from ctf.models import ContentImageStatus, CTFContentImage
-
     visible = participant_visible_image_urls(participant)
     ready = {url: path for url, path in content_image_map(participant.event_id).items() if url in visible}
     pending_urls = CTFContentImage.objects.filter(
@@ -439,6 +421,49 @@ def read_content_image(image: CTFContentImage) -> bytes | None:
         logger.warning("content image integrity mismatch image=%s", image.pk)
         return None
     return data
+
+
+def require_content_image_participant(credential: CredentialContext, event_uuid: UUID) -> CTFParticipant:
+    """Admit visible-image discovery with current proof and exact participation."""
+    try:
+        return principal_participation.viewing_participant_for_credential(credential, event_uuid)
+    except CredentialUnavailable:
+        raise CTFError("Image authority unavailable", code="CTF_AUTHORITY_UNAVAILABLE") from None
+    except ValueError:
+        raise CTFPermissionError("Image access denied") from None
+
+
+def can_read_content_image(credential: CredentialContext, image: CTFContentImage) -> bool:
+    """Require current challenge-management policy or exact eligible participation.
+
+    Policy outages never fall back to a participant row. Legacy user, owner and
+    staff flags grant no authority, and services never inherit a human's access.
+    """
+    if not isinstance(credential, CredentialContext):
+        return False
+    try:
+        current = resolve_current_credential(credential)
+        allowed = _can_manage_images(current, image.event_id)
+        if not allowed:
+            participant = require_content_image_participant(current, image.event_id)
+            allowed = image.source_url in participant_visible_image_urls(participant)
+        # Recheck local proof after provider I/O and visibility projection.
+        return allowed and resolve_current_credential(current) == current
+    except CredentialUnavailable:
+        raise CTFError("Image authority unavailable", code="CTF_AUTHORITY_UNAVAILABLE") from None
+    except (ValueError, CTFPermissionError):
+        return False
+
+
+def _can_manage_images(credential: CredentialContext, event_uuid: UUID) -> bool:
+    """Keep privileged collection access separate from the participant fallback."""
+    if credential.kind == "temporary":
+        return False
+    try:
+        require_event_action(credential, event_uuid, "event.manage_challenges")
+    except CTFPermissionError:
+        return False
+    return True
 
 
 __all__ = [

@@ -18,9 +18,10 @@ from django.utils import timezone
 from ctf.enums import ParticipantStatus
 from ctf.enums_communication import DeliveryStatus, IntentDeliveryState
 from ctf.models import CommunicationIntent, CTFEvent, CTFParticipant, DeliveryAttempt, RecipientSnapshot
-from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
 from ctf.services.communication import delivery as delivery_svc
-from ctf.services.communication.adapters import get_adapter, registered_channels
+from ctf.services.communication.adapters.registry import get_adapter, registered_channels
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
 from shared import email as shared_email
 from tests.ctf._account_scope import individual_account_uuid
 from tests.ctf.conftest import individual_event_scope
@@ -273,6 +274,12 @@ def test_organizer_announcement_renders_its_default_pair_with_snapshot_event_fac
     assert portal in message.body
 
 
+def _notice_sender(name: str):
+    from ctf.services.notification import _participant, delivery_milestones
+
+    return getattr(_participant if name == "send_reminder" else delivery_milestones, name)
+
+
 @pytest.mark.parametrize(
     "sender,marker",
     [
@@ -283,13 +290,12 @@ def test_organizer_announcement_renders_its_default_pair_with_snapshot_event_fac
 )
 def test_each_event_notice_kind_renders_its_own_default_pair(ctf_event, mailoutbox, sender, marker):
     from ctf.models import CommunicationCampaign
-    from ctf.services import notification
 
     ctf_event.event_timezone = "Asia/Tokyo"
     ctf_event.save(update_fields=["event_timezone"])
     _participant(ctf_event, "ada@test.com")
 
-    staged = getattr(notification, sender)(ctf_event.pk)
+    staged = _notice_sender(sender)(ctf_event.pk)
     delivery_svc.run_once()
 
     assert staged["outcome"] == "accepted"
@@ -310,7 +316,7 @@ def test_reminder_shows_the_start_in_each_recipients_own_time_zone(ctf_event, ma
     """One instant renders per recipient: own zone, then event zone, then UTC (#582)."""
     from datetime import UTC, datetime
 
-    from ctf.services.notification import send_reminder
+    from ctf.services.notification._participant import send_reminder
 
     # 2027-03-14 14:30 UTC is just after the US daylight-saving change.
     start = datetime(2027, 3, 14, 14, 30, tzinfo=UTC)
@@ -343,7 +349,7 @@ def test_reminder_shows_the_start_in_each_recipients_own_time_zone(ctf_event, ma
 def test_reminder_falls_back_to_utc_when_the_event_zone_is_not_valid(ctf_event, mailoutbox):
     from datetime import UTC, datetime
 
-    from ctf.services.notification import send_reminder
+    from ctf.services.notification._participant import send_reminder
 
     start = datetime(2027, 1, 5, 8, 0, tzinfo=UTC)
     CTFEvent.objects.filter(pk=ctf_event.pk).update(
@@ -379,11 +385,10 @@ def _release_declared(declared):
 )
 def test_each_participant_notice_kind_renders_its_own_default_pair(ctf_event, mailoutbox, sender, kind, marker):
     from ctf.models import CommunicationCampaign
-    from ctf.services import notification
 
     participant = _participant(ctf_event, "ada@test.com")
 
-    staged = getattr(notification, sender)(participant.pk)
+    staged = _notice_sender(sender)(participant.pk)
     assert staged["outcome"] == "declared"
     _release_declared(staged)
     delivery_svc.run_once()

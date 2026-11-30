@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from guest_host_keys import MANAGEMENT_KEYS_MARKER
+from guest.host_keys import MANAGEMENT_KEYS_MARKER
 
 from .base import SetupStep
 

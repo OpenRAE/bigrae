@@ -24,6 +24,8 @@ from ctf.models.event import (
     MAX_EVENT_PAGES_PER_EVENT,
     RESERVED_BRIEFING_SLUG,
 )
+from ctf.services.audit import audit_event_page
+from ctf.services.authorization import assert_event_action
 
 _EVENT_MANAGE_CONTENT = "event.manage_content"
 
@@ -78,8 +80,6 @@ def create_event_page(
     controlled validation response rather than a 500).
     """
     if actor_id is not None:
-        from ctf.services.authorization import assert_event_action
-
         assert_event_action(actor_id, event, _EVENT_MANAGE_CONTENT)
     if len(body) > MAX_EVENT_PAGE_BODY_CHARS:
         raise CTFValidationError("Page body exceeds the maximum length.")
@@ -110,8 +110,6 @@ def update_event_page(
 ) -> CTFEventPage:
     """Apply the given ``title``/``body``/``order`` subset with bounds; slug is stable."""
     if actor_id is not None:
-        from ctf.services.authorization import assert_event_action
-
         assert_event_action(actor_id, page.event, _EVENT_MANAGE_CONTENT)
     body = fields.get("body")
     if isinstance(body, str) and len(body) > MAX_EVENT_PAGE_BODY_CHARS:
@@ -127,8 +125,6 @@ def update_event_page(
 def delete_event_page(page: CTFEventPage, *, actor_id: object | None = None) -> None:
     """Soft-delete the page; soft-deleting the reserved briefing restores fallback."""
     if actor_id is not None:
-        from ctf.services.authorization import assert_event_action
-
         assert_event_action(actor_id, page.event, _EVENT_MANAGE_CONTENT)
     page.delete(soft=True)
     _audit(actor_id, event_id=page.event_id, page=page, action="delete")
@@ -138,7 +134,6 @@ def _audit(actor_id: object | None, *, event_id: UUID, page: CTFEventPage, actio
     """Record the mutation with ids/lengths only; guidance body never enters audit."""
     if actor_id is None:
         return
-    from ctf.services.audit import audit_event_page
 
     audit_event_page(
         actor_id=actor_id,

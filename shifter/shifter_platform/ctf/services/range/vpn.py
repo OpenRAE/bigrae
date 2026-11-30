@@ -7,13 +7,17 @@ from uuid import UUID
 
 from django.utils import timezone
 
+from ctf.bridges import cms_get_openvpn_profile
+from ctf.models import CTFParticipant
+from ctf.models.participant_eligibility import eligible_participant_q
+from ctf.services.principal_participation import participant_for_credential
 from ctf.services.range.status import _get_participant_with_range
+from shared.credentials import resolve_current_credential
 from shared.remote_access import OpenVpnProfile
 
-if TYPE_CHECKING:
-    from uuid import UUID
+from .participation import require_assigned_range_participation
 
-    from ctf.models import CTFParticipant
+if TYPE_CHECKING:
     from shared.credentials import CredentialContext
 
 
@@ -22,18 +26,11 @@ _PARTICIPATION_DENIED = "Participation denied"
 
 def admit_assigned_range_vpn(credential: CredentialContext, request_id: UUID, event_uuid: UUID | None) -> None:
     """Require current event participation and the exact assigned range."""
-    from .participation import require_assigned_range_participation
-
     require_assigned_range_participation(credential, request_id, event_uuid)
 
 
 def vpn_participant_for_credential(credential: CredentialContext, *, event_uuid: UUID | None = None) -> CTFParticipant:
     """Resolve a live participation, requiring selection when it is ambiguous."""
-    from ctf.models import CTFParticipant
-    from ctf.services.participant import eligible_participant_q
-    from ctf.services.principal_participation import participant_for_credential
-    from shared.credentials import resolve_current_credential
-
     credential = resolve_current_credential(credential)
     event_uuid = event_uuid or credential.event_uuid
     if event_uuid is None:
@@ -55,13 +52,7 @@ def vpn_participant_for_credential(credential: CredentialContext, *, event_uuid:
 
 def get_vpn_profile(participant_id: UUID, *, credential: CredentialContext | None = None) -> OpenVpnProfile:
     """Resolve the current participant-owned profile; accept no caller target ids."""
-    from ctf.bridges import cms_get_openvpn_profile
-
     if credential is not None:
-        from ctf.models import CTFParticipant
-        from ctf.services.principal_participation import participant_for_credential
-        from shared.credentials import resolve_current_credential
-
         current = resolve_current_credential(credential)
         target = CTFParticipant.objects.get(pk=participant_id)
         participant = participant_for_credential(current, target.event_id)

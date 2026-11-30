@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from gce_range_cell_power import run_power_operation
+from gcp.range_cell.power import run_power_operation
 
 
 def _clients(status: str) -> SimpleNamespace:

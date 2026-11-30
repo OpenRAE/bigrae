@@ -90,7 +90,7 @@ def test_automatic_start_activates_and_declares_the_alert(ctf_event):
 
 
 def test_start_alert_commits_with_the_transition(ctf_event):
-    from ctf.services.event import start_event_automatically
+    from ctf.services.event.automation import start_event_automatically
 
     event = _due_start(ctf_event)
     with pytest.raises(RuntimeError), transaction.atomic():
@@ -115,7 +115,7 @@ def test_early_start_task_reschedules_without_side_effects(ctf_event):
 
 def test_refused_start_retries_and_alerts_once(ctf_event, content_not_ready):
     from ctf.management.commands.run_ctf_scheduler import _handle_event_start
-    from ctf.services.event import AutomaticStartRefused
+    from ctf.services.event.automation import AutomaticStartRefused
 
     event = _due_start(ctf_event)
     for _ in range(2):
@@ -179,7 +179,7 @@ def test_no_late_alert_when_every_range_is_ready_or_cohort_is_empty(ctf_event):
 
 def test_late_alert_is_checked_even_when_start_is_refused(ctf_event, content_not_ready):
     from ctf.management.commands.run_ctf_scheduler import _handle_event_start
-    from ctf.services.event import AutomaticStartRefused
+    from ctf.services.event.automation import AutomaticStartRefused
 
     event = _due_start(ctf_event)
     _participant(event, "building", range_status="provisioning", range_instance_id=12)
@@ -202,7 +202,7 @@ def test_automatic_end_ends_active_or_paused_events_and_alerts(ctf_event_active,
 
 
 def test_end_alert_commits_with_the_transition(ctf_event_active):
-    from ctf.services.event import complete_event
+    from ctf.services.event._lifecycle import complete_event
 
     event = _move(ctf_event_active, event_end=timezone.now() - timedelta(minutes=1))
     with pytest.raises(RuntimeError), transaction.atomic():
@@ -228,7 +228,7 @@ def test_end_replay_reapplies_idempotent_end_effects(ctf_event_active):
 
 
 def test_manual_end_sends_no_automatic_alert(ctf_event_active):
-    from ctf.services.event import complete_event
+    from ctf.services.event._lifecycle import complete_event
 
     assert complete_event(ctf_event_active) is True
     assert _alerts(ctf_event_active) == {}
@@ -304,7 +304,7 @@ def test_refused_start_task_is_requeued_with_backoff_not_completed(ctf_event, co
 
 
 def test_manual_end_of_a_paused_event_stays_refused(ctf_event_active):
-    from ctf.services.event import complete_event
+    from ctf.services.event._lifecycle import complete_event
 
     event = _move(ctf_event_active, status=EventStatus.PAUSED.value)
     assert complete_event(event) is False
@@ -315,7 +315,7 @@ def test_manual_end_of_a_paused_event_stays_refused(ctf_event_active):
 def test_start_alert_survives_an_exhausted_system_authoring_budget(ctf_event, settings):
     from ctf.exceptions import CTFCommunicationError
     from ctf.management.commands.run_ctf_scheduler import _handle_event_start
-    from ctf.services.notification import send_reminder
+    from ctf.services.notification._participant import send_reminder
 
     settings.CTF_COMMUNICATION_RATE_PER_ACTOR = 1
     event = _due_start(ctf_event)
@@ -343,7 +343,7 @@ def unresolvable_alert_scope(ctf_event):
 
 def test_failed_start_alert_is_retained_on_the_task_and_recovered(ctf_event, unresolvable_alert_scope):
     from ctf.management.commands.run_ctf_scheduler import _handle_event_start
-    from ctf.services.event import AlertDeclarationPending
+    from ctf.services.event.automation import AlertDeclarationPending
 
     event = _due_start(ctf_event)
     task = _task(event, ScheduledTaskType.EVENT_START.value)
@@ -367,7 +367,7 @@ def test_failed_start_alert_is_retained_on_the_task_and_recovered(ctf_event, unr
 
 def test_failed_end_alert_is_retained_on_the_task_and_recovered(ctf_event_active):
     from ctf.management.commands.run_ctf_scheduler import _handle_event_end
-    from ctf.services.event import AlertDeclarationPending
+    from ctf.services.event.automation import AlertDeclarationPending
     from workspaces.models import Account, Organization
 
     event = _move(ctf_event_active, event_end=timezone.now() - timedelta(minutes=1))
@@ -386,7 +386,7 @@ def test_failed_end_alert_is_retained_on_the_task_and_recovered(ctf_event_active
 
 def test_start_retry_after_the_end_time_never_activates(ctf_event, content_not_ready, settings):
     from ctf.management.commands.run_ctf_scheduler import _handle_event_start
-    from ctf.services.event import AutomaticStartRefused
+    from ctf.services.event.automation import AutomaticStartRefused
 
     event = _due_start(ctf_event)
     with pytest.raises(AutomaticStartRefused):

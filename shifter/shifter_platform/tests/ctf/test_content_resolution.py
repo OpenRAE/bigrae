@@ -75,7 +75,7 @@ def _storage(raw: bytes) -> Mock:
 def test_resolver_binds_identity_digest_and_bundle(monkeypatch) -> None:
     raw = _raw_bundle()
     storage = _storage(raw)
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
     with override_settings(
         CTF_CONTENT_BUCKET="private-content",
         CTF_CONTENT_MAX_BYTES=1024 * 1024,
@@ -92,7 +92,7 @@ def test_resolver_binds_identity_digest_and_bundle(monkeypatch) -> None:
 @pytest.mark.django_db
 def test_digest_mismatch_fails_before_parse(monkeypatch) -> None:
     raw = _raw_bundle()
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: _storage(raw))
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: _storage(raw))
     with (
         override_settings(
             CTF_CONTENT_BUCKET="private-content",
@@ -116,7 +116,7 @@ def test_storage_failures_are_safely_classified(monkeypatch, caplog, storage_err
     raw = _raw_bundle()
     storage = _storage(raw)
     storage.download_object.side_effect = storage_error
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
     resolver_logger = logging.getLogger("ctf.services.content_resolution")
     with (
         override_settings(
@@ -141,7 +141,7 @@ def test_declared_oversized_object_is_rejected_before_download(monkeypatch) -> N
     raw = _raw_bundle()
     storage = _storage(raw)
     storage.head_object.return_value = {"content_length": len(raw) + 1}
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
     with (
         override_settings(
             CTF_CONTENT_BUCKET="private-content",
@@ -159,7 +159,7 @@ def test_download_larger_than_declared_is_rejected(monkeypatch) -> None:
     raw = _raw_bundle()
     storage = _storage(raw)
     storage.head_object.return_value = {"content_length": 1}
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
     with (
         override_settings(
             CTF_CONTENT_BUCKET="private-content",
@@ -174,7 +174,7 @@ def test_download_larger_than_declared_is_rejected(monkeypatch) -> None:
 
 def test_bundle_scenario_must_match_selected_reference(monkeypatch) -> None:
     raw = _raw_bundle()
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: _storage(raw))
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: _storage(raw))
     with (
         override_settings(
             CTF_CONTENT_BUCKET="private-content",
@@ -189,7 +189,7 @@ def test_bundle_scenario_must_match_selected_reference(monkeypatch) -> None:
 
 def test_unconfigured_scenario_performs_no_storage_call(monkeypatch) -> None:
     storage = Mock()
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("ctf.services.content_resolution.get_object_storage", lambda: storage)
     with override_settings(
         CTF_CONTENT_REFERENCES=load_ctf_content_references_json(
             "",

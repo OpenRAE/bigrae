@@ -1,6 +1,6 @@
 """Tests for the #1564 post-boot RAES content-delivery orchestration.
 
-Covers the two halves of ``raes_content_delivery``:
+Covers the two halves of ``realization.guest.content_delivery``:
 
 - ``assert_content_delivery_bindings_complete``: the fail-closed gate joining
   source-backed content items to their delivery bindings by compiled resource
@@ -33,14 +33,14 @@ from cloud.exceptions import CloudStorageError
 from config import RaesContentDeliveryConfig
 from executors.base import CommandResult
 from executors.factory import GuestExecutionContext
-from raes_content_delivery import (
+from realization.guest.content_delivery import (
     RaesContentDeliveryError,
     RaesContentDeliveryOps,
     assert_content_delivery_bindings_complete,
     realize_raes_content_delivery,
 )
-from raes_gcp_composition import RaesGceCompositionError
-from raes_plan import RaesPlan, RaesPlanContent, RaesPlanFeature, RaesPlanNode
+from realization.plan.bootstrap import RaesGceCompositionError
+from realization.plan.reader import RaesPlan, RaesPlanContent, RaesPlanFeature, RaesPlanNode
 
 
 def _content(**kw) -> RaesPlanContent:

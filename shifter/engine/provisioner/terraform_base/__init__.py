@@ -1,7 +1,7 @@
 """Shared Terraform runner helpers.
 
-Provides common functions used by both terraform_runner.py (NGFW) and
-range_terraform_runner.py (Range). Each caller passes a state key prefix
+Provides common functions used by both ngfw/terraform_runner.py (NGFW) and
+range_terraform/runner.py (Range). Each caller passes a state key prefix
 and label to distinguish its state path and log messages.
 
 Backends:

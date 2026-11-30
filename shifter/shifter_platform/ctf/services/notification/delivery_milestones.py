@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
 from uuid import UUID
 
+from ctf.models import CTFEvent, CTFParticipant
 from ctf.services.notification.ledger import (
     declare_notice,
     declare_participant_notice,
@@ -12,15 +12,9 @@ from ctf.services.notification.ledger import (
     stage_notice,
 )
 
-if TYPE_CHECKING:
-    from ctf.models import CTFEvent
-
 
 def send_cleanup_warning(event_id: UUID) -> dict[str, str]:
     """Stage the non-secret notice for the scheduled cleanup occurrence."""
-
-    from ctf.models import CTFEvent
-
     event = CTFEvent.objects.get(pk=event_id)
     return stage_notice(
         event_id,
@@ -83,8 +77,6 @@ def send_registration_confirmation(participant_id: UUID) -> dict[str, str]:
     The occurrence is the participation itself: a later range never changes it.
     The template adds the event name, start, end and timezone.
     """
-    from ctf.models import CTFParticipant
-
     return declare_participant_notice(
         CTFParticipant.objects.get(pk=participant_id),
         kind="registration",

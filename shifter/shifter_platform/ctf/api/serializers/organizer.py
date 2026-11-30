@@ -9,17 +9,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from django.urls import reverse
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from ctf.enums import LiveNotificationKind
+from ctf.enums import EventStatus, LiveNotificationKind
 
 # Imported at runtime (not TYPE_CHECKING): drf-spectacular calls typing.get_type_hints
 # on the SerializerMethodField methods, which evaluates the ``event: CTFEvent``
 # annotations, so the name must resolve at runtime.
-from ctf.models import CTFEvent
+from ctf.models import CTFContentHydrationReceipt, CTFEvent
 from shared.api.closed_serializer import ClosedSerializer
 from shared.identity_scope import ResourceScope
+from shared.site_url import SiteUrlUnavailable, validated_site_url
+from workspaces.services import resolve_resource_scope, resource_scope_from_ids
 
 # ---------------------------------------------------------------------------
 # Organizer serializers (event management)
@@ -131,8 +134,6 @@ class EventListQuerySerializer(serializers.Serializer):
 
     def validate_status(self, value: str) -> str:
         """Reject a status that is not a known ``EventStatus`` value."""
-        from ctf.enums import EventStatus
-
         if value and value not in {s.value for s in EventStatus}:
             raise serializers.ValidationError("Unknown event status.")
         return value
@@ -182,7 +183,6 @@ class EventDetailSerializer(_EventAccessProjectionMixin, serializers.Serializer)
 
     @staticmethod
     def _scope(event: CTFEvent) -> ResourceScope:
-        from workspaces.services import resource_scope_from_ids
 
         return resource_scope_from_ids(
             kind=event.scope_kind,
@@ -218,10 +218,6 @@ class EventDetailSerializer(_EventAccessProjectionMixin, serializers.Serializer)
     @extend_schema_field(serializers.URLField(allow_null=True))
     def get_public_registration_url(self, event: CTFEvent) -> str | None:
         """Build the share URL only from the validated installation origin."""
-        from django.urls import reverse
-
-        from shared.site_url import SiteUrlUnavailable, validated_site_url
-
         try:
             origin = validated_site_url()
         except SiteUrlUnavailable:
@@ -231,8 +227,6 @@ class EventDetailSerializer(_EventAccessProjectionMixin, serializers.Serializer)
     @extend_schema_field(ManagedContentSummarySerializer(allow_null=True))
     def get_managed_content(self, event: CTFEvent) -> dict[str, object] | None:
         """Return the event's managed-content summary, or None when unmanaged."""
-        from ctf.models import CTFContentHydrationReceipt
-
         receipt = CTFContentHydrationReceipt.objects.filter(event=event).first()
         if receipt is None:
             return None
@@ -404,9 +398,6 @@ class CtfScenarioListQuerySerializer(ClosedSerializer):
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         """Require content placement to match current owning account ancestry."""
-        from shared.identity_scope import ResourceScope
-        from workspaces.services import resolve_resource_scope
-
         try:
             resolve_resource_scope(
                 ResourceScope(

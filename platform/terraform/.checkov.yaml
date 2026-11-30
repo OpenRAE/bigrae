@@ -80,9 +80,5 @@ skip-check:
   # CKV_AWS_157 — RDS Multi-AZ controlled by var.multi_az / var.db_multi_az.
   - CKV_AWS_157
 
-  # ── Container networking ────────────────────────────────────────────────────
-  # CKV_AWS_341 — Launch template hop_limit=2 required for bridged containers.
-  - CKV_AWS_341
-
   # ── Guacamole ALB target group HTTP (TLS terminates at ALB) ─────────────────
   - CKV_AWS_378

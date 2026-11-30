@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from raes_plan import RaesPlanError, parse_plan
+from realization.plan.reader import RaesPlanError, parse_plan
 
 
 def _plan():
@@ -318,7 +318,7 @@ def test_cleanup_does_not_accept_an_unreviewed_producer(pair):
 
 
 def test_old_cleanup_preserves_resource_names_and_public_key_secret_identity():
-    from raes_plan_contract import prepare_envelope
+    from realization.plan.contract import prepare_envelope
 
     old = _plan()
     old.update(contract_version="raes-provisioning-plan-v1", raes_version="2.0.0")

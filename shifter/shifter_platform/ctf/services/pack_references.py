@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ctf.models import CTFEvent, CTFScheduledTask
 from shared.pack_references import PackReference, PackReferenceSet, bind_pack_reference_projection
 
 from ..enums import EVENT_TERMINAL_STATUSES, ScheduledTaskStatus, ScheduledTaskType
@@ -28,8 +29,6 @@ _LAUNCHING_TASK_STATUSES = (ScheduledTaskStatus.PENDING.value, ScheduledTaskStat
 
 def project_ctf_pack_references(scenario_id: str, limit: int, actor: User | None) -> PackReferenceSet:
     """Return at most ``limit`` CTF references to ``scenario_id`` and their total."""
-    from ctf.models import CTFEvent, CTFScheduledTask
-
     events = CTFEvent.objects.filter(scenario_id=scenario_id).exclude(
         status__in=[status.value for status in EVENT_TERMINAL_STATUSES]
     )

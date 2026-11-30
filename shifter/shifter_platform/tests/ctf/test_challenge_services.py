@@ -464,7 +464,7 @@ class TestFlagServiceFunctions:
 
         assert flag_obj.case_sensitive is False
         # Verify the hash works with lowercased input
-        from ctf.services.challenge import verify_single_flag
+        from ctf.services.challenge._flag_verify import verify_single_flag
 
         assert verify_single_flag(flag_obj, "flag{testvalue}") is True
         assert verify_single_flag(flag_obj, "FLAG{TESTVALUE}") is True

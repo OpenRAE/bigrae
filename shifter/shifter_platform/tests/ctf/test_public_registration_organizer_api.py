@@ -173,7 +173,7 @@ def test_strict_disposition_audit_failure_rolls_back(ctf_event, organizer_user):
 
 def test_strict_publication_audit_failure_rolls_back_enabled_event_creation(organizer_user):
     from ctf.models import CTFEvent
-    from ctf.services.event import create_event
+    from ctf.services.event._crud import create_event
 
     now = timezone.now()
     original = get_audit_writer()

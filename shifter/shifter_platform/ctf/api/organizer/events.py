@@ -4,13 +4,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import ctf.bridges as ctf_bridges
+import ctf.services as ctf_services
+import ctf.services.unified_authorization as unified_authorization
 from ctf.api._base import CTF_ORGANIZER_PERMISSIONS, _CtfApiError
 from ctf.api.organizer._audit import (
     _audit_admin_mutation,
@@ -42,7 +48,17 @@ from ctf.api.serializers import (
     ForceDeleteEventResultSerializer,
 )
 from ctf.enums import EventCapability
+from ctf.exceptions import CTFError, CTFPermissionError, CTFStateError, CTFValidationError
+from ctf.models import CTFEvent
+from ctf.services import create_event_for_credential, delete_event
+from ctf.services.credential_scope import event_credential_scope
+from ctf.services.event._staff_policy import capability_action_pairs
+from shared.api.principals import active_actor_user, authenticated_credential
 from shared.api.strict_json import ConfigurationJSONParser
+from shared.audit import AuditAction
+from shared.authorization import AuthorizationRequest, TargetRef, configured_authorization_provider
+from shared.exceptions import CMSError
+from shared.identity_scope import ResourceScope
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
@@ -56,9 +72,6 @@ if TYPE_CHECKING:
     from typing import Any
     from uuid import UUID
 
-    from ctf.models import CTFEvent
-    from shared.authorization import AuthorizationRequest
-
 # Bound both policy discovery and serialized pages. Counts cover every readable
 # candidate, not merely the current page (ADR-052-R3, ADR-040).
 _EVENT_LIST_PAGE_SIZE = 200
@@ -69,9 +82,6 @@ def _authorized_event_page(
     events: QuerySet[CTFEvent], credential: CredentialContext, *, page: int | None, page_size: int | None
 ) -> tuple[list[CTFEvent], dict[str, int | None]]:
     """Filter a finite candidate set before paging; broad discovery must be refined."""
-    from ctf.exceptions import CTFPermissionError, CTFValidationError
-    from ctf.services.unified_authorization import require_event_action
-
     size = page_size or _EVENT_LIST_PAGE_SIZE
     number = page or 1
     start = (number - 1) * size
@@ -82,7 +92,7 @@ def _authorized_event_page(
         raise CTFValidationError("Refine event filters", code="CTF_EVENT_DISCOVERY_LIMIT")
     for event in candidates:
         try:
-            require_event_action(credential, event.pk, "event.read")
+            unified_authorization.require_event_action(credential, event.pk, "event.read")
         except CTFPermissionError:
             continue
         readable.append(event)
@@ -100,8 +110,6 @@ def _event_projection_context(
     request: Request, credential: CredentialContext, events: Sequence[CTFEvent]
 ) -> dict[str, Any]:
     """Build advisory capabilities from the same live decisions as mutations."""
-    from shared.authorization import configured_authorization_provider
-
     context: dict[str, Any] = {"request": request, "access_capabilities": {}}
     indexed, checks = _projection_checks(credential, events)
     if not checks:
@@ -141,10 +149,6 @@ class EventListView(APIView):
         Search/status/stable-owner/ordering are allowlisted data filters. Bounded
         pages include continuation and counts for the complete readable result.
         """
-        from ctf.exceptions import CTFError
-        from ctf.models import CTFEvent
-        from shared.api.principals import authenticated_credential
-
         credential = authenticated_credential(request)
         query = EventListQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
@@ -189,12 +193,6 @@ class EventListView(APIView):
         and service administrators use the same principal policy; creator
         attribution is separate from event ownership.
         """
-        from django.core.exceptions import ValidationError
-
-        from ctf.exceptions import CTFError, CTFPermissionError, CTFValidationError
-        from ctf.services import create_event_for_credential
-        from shared.api.principals import active_actor_user, authenticated_credential
-
         serializer = EventWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
@@ -244,12 +242,6 @@ class EventDetailView(APIView):
     @extend_schema(request=EventWriteSerializer, responses=EventMutationResultSerializer)
     def put(self, request: Request, event_id: UUID) -> Response:
         """Update mutable fields of an owned event."""
-        from django.core.exceptions import ValidationError
-        from django.db import transaction
-
-        from ctf.exceptions import CTFStateError, CTFValidationError
-        from ctf.services import update_event
-
         try:
             event = _resolve_owned_event(request, event_id, capability=EventCapability.CONFIG)
             source = _event_authority()
@@ -262,7 +254,9 @@ class EventDetailView(APIView):
                 # rolls the update back (ADR-052-R4). The service asserts the
                 # config capability again (defense in depth, #1922).
                 with transaction.atomic():
-                    updated = update_event(event_id, dict(serializer.validated_data), actor_id=_credential(request))
+                    updated = ctf_services.update_event(
+                        event_id, dict(serializer.validated_data), actor_id=_credential(request)
+                    )
                     _audit_admin_mutation(request, event, source, "event.update", changed_fields=changed)
             except (CTFValidationError, CTFStateError, ValidationError):
                 _raise_invalid_event()
@@ -273,16 +267,11 @@ class EventDetailView(APIView):
     @extend_schema(responses={204: None})
     def delete(self, request: Request, event_id: UUID) -> Response:
         """Soft-delete an owned event."""
-        from django.db import transaction
-
-        from ctf.services import delete_event
-
         try:
             event = _resolve_owned_event(request, event_id, capability=EventCapability.DELETE)
             source = _event_authority()
         except _CtfApiError as exc:
             return exc.to_response(request)
-        from shared.audit import AuditAction
 
         with transaction.atomic():
             delete_event(event_id, actor_id=_credential(request))
@@ -299,9 +288,6 @@ class ForceDeleteEventView(APIView):
     @extend_schema(request=ForceDeleteEventRequestSerializer, responses=ForceDeleteEventResultSerializer)
     def post(self, request: Request, event_id: UUID) -> Response:
         """Validate the confirmation name and force-delete the event."""
-        from ctf.exceptions import CTFStateError, CTFValidationError
-        from ctf.models import CTFEvent
-
         try:
             try:
                 event = CTFEvent.all_objects.get(pk=event_id)
@@ -312,8 +298,6 @@ class ForceDeleteEventView(APIView):
             confirmation_name = request.data.get("confirmation_name") if isinstance(request.data, dict) else None
             if not confirmation_name:
                 _raise_bad_request("confirmation_name is required.")
-            import ctf.services as ctf_services
-            from shared.audit import AuditAction
 
             # Non-rollbackable range teardown: the context manager records bounded
             # override intent before the first side effect and a correlated
@@ -345,14 +329,8 @@ class ScenarioListView(APIView):
     )
     def get(self, request: Request) -> Response:
         """Return scenario id/name pairs from the CMS registry."""
-        from rest_framework.exceptions import ValidationError
-
-        import ctf.bridges as ctf_bridges
-        from shared.exceptions import CMSError
-        from shared.identity_scope import ResourceScope
-
         if any(len(request.query_params.getlist(key)) != 1 for key in request.query_params):
-            raise ValidationError("Invalid request")
+            raise DRFValidationError("Invalid request")
         query = CtfScenarioListQuerySerializer(data=request.query_params.dict())
         query.is_valid(raise_exception=True)
         data = query.validated_data
@@ -377,10 +355,6 @@ def _projection_checks(
     events: Sequence[CTFEvent],
 ) -> tuple[list[tuple[UUID, str]], list[AuthorizationRequest]]:
     """Build only concrete event actions permitted by the current credential ceiling."""
-    from ctf.services.credential_scope import event_credential_scope
-    from ctf.services.event.staff import capability_action_pairs
-    from shared.authorization import AuthorizationRequest, TargetRef
-
     indexed: list[tuple[UUID, str]] = []
     checks: list[AuthorizationRequest] = []
     for event in events:

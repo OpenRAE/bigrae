@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING
 from django.db import transaction
 from django.db.models import Q
 
+import ctf.bridges as ctf_bridges
+import ctf.services.range.capacity as range_capacity
+from ctf.bridges import cms_find_range_instance_id
 from ctf.models import CTFEvent, CTFParticipant, CTFRangeLaunch, CTFRangeRecovery, CTFSpareRange
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.range.capacity import spare_draw_key
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -24,9 +29,6 @@ def cleanup_cancelled_launches(
     event_id: UUID, actor: CredentialContext, intents: Iterable[CTFRangeLaunch]
 ) -> tuple[int, int, set[int]]:
     """Return accepted CMS cleanup requests, failures and already-covered IDs."""
-    from ctf.bridges import cms_destroy_recovery_range, cms_find_range_instance_id
-    from ctf.services.authorization import admit_event_actions
-
     event = CTFEvent.objects.get(pk=event_id)
     admission = admit_event_actions(actor, event, "event.manage_ranges")
     dispatched = failed = 0
@@ -38,7 +40,7 @@ def cleanup_cancelled_launches(
                 covered.add(instance_id)
             absent = instance_id is None
             if not absent:
-                absent = cms_destroy_recovery_range(actor, event_id, None, request_id=intent.pk)
+                absent = ctf_bridges.cms_destroy_recovery_range(actor, event_id, None, request_id=intent.pk)
                 dispatched += 1
             if absent:
                 _release_absent_claim(admission, intent, instance_id)
@@ -60,10 +62,6 @@ def _release_absent_claim(
     action: str = "event.manage_ranges",
 ) -> None:
     """The cancelled journal prevents creation; release only its current claim."""
-    from ctf.services.authorization import assert_event_action
-    from ctf.services.range.capacity import release_range
-    from ctf.services.range.spares import _spare_draw_key
-
     with transaction.atomic():
         event = CTFEvent.all_objects.select_for_update().get(pk=intent.event_id)
         assert_event_action(admission, event, action)
@@ -85,7 +83,7 @@ def _release_absent_claim(
             if spare is not None:
                 spare.status = "failed"
                 spare.save(update_fields=["status", "updated_at"])
-                release_range(_spare_draw_key(spare.pk), strict=True)
+                range_capacity.release_range(spare_draw_key(spare.pk), strict=True)
                 participant_id = spare.consumed_by_id
         elif locked.subject_kind == "rebuild":
             recovery = (
@@ -116,16 +114,13 @@ def _release_absent_claim(
                 subject.range_instance_id = None
                 subject.range_status = ""
                 subject.save(update_fields=["range_request_id", "range_instance_id", "range_status", "updated_at"])
-                release_range(subject.pk, strict=True)
+                range_capacity.release_range(subject.pk, strict=True)
 
 
 def event_deletion_targets(
     event: CTFEvent, actor: object, cancelled_intents: Iterable[CTFRangeLaunch]
 ) -> list[tuple[int | None, UUID | None]]:
     """Settle fenced absent requests and retain every realized cleanup target."""
-    from ctf.bridges import cms_find_range_instance_id
-    from ctf.services.authorization import admit_event_actions
-
     admission = admit_event_actions(actor, event, "event.delete")
     ranges = set(
         CTFParticipant.all_objects.filter(event=event, range_instance_id__isnull=False).values_list(

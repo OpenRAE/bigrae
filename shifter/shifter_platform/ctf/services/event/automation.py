@@ -16,14 +16,23 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.db import transaction
+from django.utils import timezone
 
 from ctf.enums import EventStatus
 from ctf.exceptions import CTFStateError
+from ctf.models import CTFEvent
+from ctf.services.content_hydration import assert_event_content_hydration_ready
+from ctf.services.event._lifecycle import complete_event, finish_ended_event
+from ctf.services.notification._organizer import (
+    alert_if_ranges_not_ready,
+    declare_or_retain_lifecycle_alert,
+    redeclare_pending_alerts,
+)
 
 from ._lifecycle import _transition_event
 
 if TYPE_CHECKING:
-    from ctf.models import CTFEvent, CTFScheduledTask
+    from ctf.models import CTFScheduledTask
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +65,6 @@ def start_event_automatically(event_id: UUID, *, task_id: UUID | None = None) ->
     passed, the automatic start never activates the event. A refused alert
     declaration is retained on ``task_id`` for retry.
     """
-    from ctf.models import CTFEvent
-
     with transaction.atomic():
         event = CTFEvent.objects.select_for_update().filter(pk=event_id, deleted_at__isnull=True).first()
         outcome = _automatic_start_gate(event)
@@ -68,8 +75,6 @@ def start_event_automatically(event_id: UUID, *, task_id: UUID | None = None) ->
 
 def _automatic_start_gate(event: CTFEvent | None) -> str | None:
     """Return the outcome that stops an automatic start under the lock, or ``None`` to proceed."""
-    from django.utils import timezone
-
     now = timezone.now()
     if event is None or event.status != EventStatus.REGISTRATION.value:
         outcome: str | None = START_NOT_APPLICABLE
@@ -85,9 +90,6 @@ def _automatic_start_gate(event: CTFEvent | None) -> str | None:
 
 def _start_or_refuse(event: CTFEvent, task_id: UUID | None) -> str:
     """Activate the locked event with its alert, or record a hydration refusal and its alert."""
-    from ctf.services.content_hydration import assert_event_content_hydration_ready
-    from ctf.services.notification import declare_or_retain_lifecycle_alert
-
     try:
         assert_event_content_hydration_ready(event)
     except CTFStateError as exc:
@@ -102,8 +104,6 @@ def _start_or_refuse(event: CTFEvent, task_id: UUID | None) -> str:
 
 def _settle_alerts(task: CTFScheduledTask, *, ranges_alert: dict[str, str] | None = None) -> None:
     """Retry retained lifecycle alerts and raise while any alert is still undeclared."""
-    from ctf.services.notification import redeclare_pending_alerts
-
     remaining = redeclare_pending_alerts(task.pk)
     if remaining or (ranges_alert is not None and ranges_alert["outcome"] != "declared"):
         raise AlertDeclarationPending(f"Organizer alert pending for event {task.event_id}")
@@ -116,9 +116,6 @@ def run_automatic_start(task: CTFScheduledTask) -> dict[str, Any] | None:
     at the scheduled start even when the start is refused. A refusal raises so the
     executor retries with backoff; an early tick reschedules to the current start.
     """
-    from ctf.models import CTFEvent
-    from ctf.services.notification import alert_if_ranges_not_ready
-
     outcome = start_event_automatically(task.event_id, task_id=task.pk)
     if outcome == START_NOT_DUE:
         event_start = CTFEvent.objects.filter(pk=task.event_id).values_list("event_start", flat=True).first()
@@ -132,11 +129,6 @@ def run_automatic_start(task: CTFScheduledTask) -> dict[str, Any] | None:
 
 def run_automatic_end(task: CTFScheduledTask) -> None:
     """End the event at its scheduled end; the organizer alert commits with the end."""
-    from django.utils import timezone
-
-    from ctf.models import CTFEvent
-    from ctf.services import event as _e
-
     event = CTFEvent.objects.get(pk=task.event_id)
     now = timezone.now()
     if now < event.event_end:
@@ -150,10 +142,10 @@ def run_automatic_end(task: CTFScheduledTask) -> None:
         task.cancel_if_active()
         return
 
-    if not _e.complete_event(event, automatic=True, task_id=task.pk):
+    if not complete_event(event, automatic=True, task_id=task.pk):
         event.refresh_from_db()
         if event.status == EventStatus.ENDED.value:
             # A replay after a crash between the end commit and its effects:
             # the end effects are idempotent, so apply them again.
-            _e.finish_ended_event(event)
+            finish_ended_event(event)
     _settle_alerts(task)

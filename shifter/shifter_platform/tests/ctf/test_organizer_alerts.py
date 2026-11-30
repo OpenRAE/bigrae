@@ -84,7 +84,7 @@ def _override_policy(monkeypatch, check):
 
 
 def _declare(event, *, kind="event_started", action="event.read"):
-    from ctf.services.notification import OrganizerAlert, declare_organizer_alert
+    from ctf.services.notification._organizer import OrganizerAlert, declare_organizer_alert
 
     alert = OrganizerAlert(
         kind=kind,
@@ -220,7 +220,7 @@ def test_organizer_rows_never_reach_the_participant_inbox(staffed_event, organiz
 
 def test_public_authoring_cannot_select_organizers(ctf_event, organizer_user):
     from ctf.exceptions import CTFCommunicationError
-    from ctf.services.communication import CampaignDraft, create_campaign
+    from ctf.services.communication.campaigns import CampaignDraft, create_campaign
     from tests.ctf._account_scope import individual_account_uuid
 
     with pytest.raises(CTFCommunicationError):

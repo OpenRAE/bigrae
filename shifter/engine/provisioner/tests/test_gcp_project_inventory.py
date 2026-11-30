@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from shared.gcp_range_projects import MAX_BASELINE_BYTES, MAX_PROJECT_SECRETS, GcpProjectBaseline
 
-from gcp_project_inventory import MAX_INVENTORY_BYTES, GcpProjectInventory
+from gcp.project.inventory import MAX_INVENTORY_BYTES, GcpProjectInventory
 
 _PROJECT = "synthetic-project"
 _NUMBER = "123456789012"

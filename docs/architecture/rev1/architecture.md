@@ -59,7 +59,7 @@ ADR-032 should say so rather than asserting that none exists.
 
 **Severity: high**
 
-[`provisioner_db.py`](../../../shifter/engine/provisioner/provisioner_db.py)
+[`db/core.py`](../../../shifter/engine/provisioner/db/core.py)
 reads and writes Django-owned range, instance, subnet, and outbox tables through
 raw SQL. Django migrations grant the provisioner access to those tables and
 columns. ACES work extends this integration surface.

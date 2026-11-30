@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from django.core.management.base import BaseCommand
 
-from ctf.services.communication import purge_expired_communications
+from ctf.services.communication.retention import purge_expired_communications
 
 
 class Command(BaseCommand):

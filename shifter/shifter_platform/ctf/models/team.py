@@ -21,8 +21,11 @@ from ctf.enums import (
     ParticipantRole,
     ParticipantStatus,
 )
+from shared.principal_port import principal_for_user
 
 from ._base import CTFBaseModel
+from .participant_eligibility import eligible_participant_q
+from .submission import CTFAward, CTFSubmission
 
 logger = logging.getLogger(__name__)
 
@@ -239,9 +242,6 @@ class CTFTeam(CTFBaseModel):
             appear in the participant-visible team score (the official
             `get_team_scoreboard` already excludes them).
         """
-        from ctf.models import CTFAward, CTFSubmission
-        from ctf.services.participant import eligible_participant_q
-
         eligible_member_ids = self.members.filter(eligible_participant_q()).values_list("id", flat=True)
         submission_total = (
             CTFSubmission.objects.filter(participant_id__in=eligible_member_ids, is_correct=True).aggregate(
@@ -456,8 +456,6 @@ class CTFParticipant(CTFBaseModel):
 
     def save(self, *args, **kwargs) -> None:
         """Project a linked human once; never substitute a human for a service."""
-        from shared.principal_port import principal_for_user
-
         previous = type(self).all_objects.filter(pk=self.pk).values("principal_uuid", "user_id").first()
         mapped = self._validate_existing_identity(previous)
         if self.user_id and not mapped:

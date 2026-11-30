@@ -32,7 +32,10 @@ from ctf.s3 import (
     generate_download_url,
     upload_challenge_file,
 )
+from ctf.services.authorization import assert_event_capability
+from ctf.services.content_hydration_drift import mark_content_hydration_drift
 from shared.log_sanitize import safe_log_fingerprint
+from shared.uploads.inspection import InspectionError as _Inspect
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +53,6 @@ def _run_text_stream_validation(
     bytes in the tail of an otherwise-text-looking upload are rejected before
     S3.
     """
-    from shared.uploads.inspection import InspectionError as _Inspect
-
     stream_validator = new_text_stream_validator()
     try:
         file_obj.seek(0)
@@ -108,8 +109,6 @@ def add_challenge_file(
         CTFStateError: If event is not content-modifiable.
         CTFValidationError: If file fails validation.
     """
-    from ctf.services.authorization import assert_event_capability
-
     try:
         challenge = CTFChallenge.objects.select_related("event").get(pk=challenge_id)
     except CTFChallenge.DoesNotExist:
@@ -199,8 +198,6 @@ def add_challenge_file(
         )
         next_order = (max_order or 0) + 1
 
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge.event_id,
             actor_id=actor_id,
@@ -249,8 +246,6 @@ def remove_challenge_file(file_id: UUID, *, actor_id: object) -> None:
         CTFPermissionError: If actor does not own the file's event.
         CTFStateError: If event is not content-modifiable.
     """
-    from ctf.services.authorization import assert_event_capability
-
     try:
         challenge_file = CTFChallengeFile.objects.select_related("challenge__event").get(pk=file_id)
     except CTFChallengeFile.DoesNotExist:
@@ -268,8 +263,6 @@ def remove_challenge_file(file_id: UUID, *, actor_id: object) -> None:
         )
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge_file.challenge.event_id,
             actor_id=actor_id,

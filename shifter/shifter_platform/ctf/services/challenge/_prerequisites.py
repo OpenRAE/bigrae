@@ -17,8 +17,9 @@ from django.db.models import QuerySet
 
 from ctf.enums import EventCapability
 from ctf.exceptions import CTFNotFoundError, CTFStateError, CTFValidationError
-from ctf.models import CTFChallenge, CTFChallengePrerequisite, CTFEvent, CTFParticipant
+from ctf.models import CTFChallenge, CTFChallengePrerequisite, CTFEvent, CTFParticipant, CTFSubmission
 from ctf.services.authorization import assert_event_capability as _assert_event_capability
+from ctf.services.content_hydration_drift import mark_content_hydration_drift
 from shared.log_sanitize import safe_log_value
 
 logger = logging.getLogger(__name__)
@@ -136,8 +137,6 @@ def add_prerequisite(
                 },
             )
 
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             challenge.event_id,
             actor_id=actor_id,
@@ -220,8 +219,6 @@ def remove_prerequisite(prerequisite_id: UUID, *, actor_id: object) -> None:
         )
 
     with transaction.atomic():
-        from ctf.services.content_hydration import mark_content_hydration_drift
-
         mark_content_hydration_drift(
             prereq.challenge.event_id,
             actor_id=actor_id,
@@ -269,8 +266,6 @@ def check_prerequisites_met(challenge_id: UUID, participant_id: UUID) -> tuple[b
     Returns:
         Tuple of (all_met, list of unmet required challenges).
     """
-    from ctf.models import CTFSubmission
-
     prereqs = CTFChallengePrerequisite.objects.filter(
         challenge_id=challenge_id,
     ).select_related("required_challenge")

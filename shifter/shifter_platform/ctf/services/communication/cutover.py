@@ -24,8 +24,10 @@ from ctf.models import (
     CTFScheduledTask,
     LegacyCommunication,
 )
-from ctf.services.communication import AdmissionActor, CampaignDraft, create_campaign, schedule_declaration
-from ctf.services.communication.adapters import registered_channels
+from ctf.services.communication.adapters.registry import registered_channels
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.scheduling import schedule_declaration
 
 
 def _blocked() -> CTFCommunicationError:

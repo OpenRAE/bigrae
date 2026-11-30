@@ -1,0 +1,82 @@
+"""Typed option and runtime bindings for RAES-native GCE apply."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+from config import GCERangeCellConfig
+from gcp.range_cell import GCEClients
+from realization.gcp.secret_ops import RaesGceSecretOps
+from realization.gcp.substrate_observation import observe_gce_substrates
+from realization.guest import (
+    RaesAccountCredentialOps,
+    RaesDirectorySecretOps,
+    install_instance_account_credentials,
+    observe_operating_systems,
+    realize_raes_active_directory,
+    realize_raes_content_delivery,
+    verify_bootstrap_composition,
+    verify_preconfigured_hosts,
+)
+
+if TYPE_CHECKING:
+    from realization.gcp.vpn_plan import RaesGceVpnAccess
+
+
+class RaesGceOpenVpn(Protocol):
+    """A generation's prepared participant OpenVPN access (#2030, ``realization.gcp.openvpn``)."""
+
+    def plan_access(self) -> RaesGceVpnAccess:
+        """Return the pool firewall inputs for this range."""
+
+    def publish(self) -> dict[str, object]:
+        """Mint the generation's profile and return the owner-free realization."""
+
+
+@dataclass(frozen=True)
+class RaesGceApplyOptions:
+    """Optional infrastructure and credential bindings for an RAES apply."""
+
+    config: GCERangeCellConfig | None = None
+    clients: GCEClients | None = None
+    secret_ops: RaesGceSecretOps | None = None
+    egress_mode: str = "status-quo"
+    allocated_network_cidrs: Sequence[tuple[str, str]] | None = None
+    on_pre_mutation_failure: Callable[[], None] | None = None
+    account_secret_ops: RaesAccountCredentialOps | None = None
+    credential_installer: Callable[..., dict[str, str]] = install_instance_account_credentials
+    directory_secret_ops: RaesDirectorySecretOps | None = None
+    directory_realizer: Callable[..., None] = realize_raes_active_directory
+    content_delivery_realizer: Callable[..., None] = realize_raes_content_delivery
+    composition_verifier: Callable[..., frozenset[str]] = verify_bootstrap_composition
+    operating_system_observer: Callable[..., list[dict[str, str]]] = observe_operating_systems
+    substrate_observer: Callable[..., list[dict[str, str]]] = observe_gce_substrates
+    host_readiness_verifier: Callable[[list[dict[str, object]]], None] = verify_preconfigured_hosts
+
+    runtime_plugin: Callable[..., None] | None = None
+    openvpn: RaesGceOpenVpn | None = None
+    cloud_service_accounts: Mapping[str, str] | None = None
+    before_provider_mutation: Callable[[], None] | None = None
+
+
+@dataclass(frozen=True)
+class RaesGceApplyRuntime:
+    """Resolved non-optional bindings shared by RAES resource realization."""
+
+    config: GCERangeCellConfig
+    clients: GCEClients
+    secret_ops: RaesGceSecretOps
+    account_secret_ops: RaesAccountCredentialOps
+    credential_installer: Callable[..., dict[str, str]]
+    directory_secret_ops: RaesDirectorySecretOps
+    directory_realizer: Callable[..., None]
+    content_delivery_realizer: Callable[..., None]
+    composition_verifier: Callable[..., frozenset[str]]
+    operating_system_observer: Callable[..., list[dict[str, str]]]
+    substrate_observer: Callable[..., list[dict[str, str]]]
+    host_readiness_verifier: Callable[[list[dict[str, object]]], None]
+    allocated_network_cidrs: Sequence[tuple[str, str]] | None
+    runtime_plugin: Callable[..., None] | None
+    openvpn: RaesGceOpenVpn | None = None

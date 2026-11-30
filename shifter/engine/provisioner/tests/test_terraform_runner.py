@@ -1,4 +1,4 @@
-"""Tests for terraform_runner module.
+"""Tests for ngfw.terraform_runner module.
 
 Covers destroy_ngfw variable passing and _build_tf_variables helper.
 """
@@ -26,7 +26,7 @@ class TestDestroyNgfw:
     @patch("terraform_base.run_terraform")
     def test_destroy_with_variables_writes_tfvars(self, mock_run, tmp_path, monkeypatch):
         """When variables are provided, destroy should write tfvars and pass -var-file."""
-        from terraform_runner import destroy_ngfw
+        from ngfw.terraform_runner import destroy_ngfw
 
         source = tmp_path / "src" / "modules" / "ngfw"
         source.mkdir(parents=True)
@@ -46,7 +46,7 @@ class TestDestroyNgfw:
     @patch("terraform_base.run_terraform")
     def test_destroy_without_variables_no_var_file(self, mock_run, tmp_path, monkeypatch):
         """When no variables provided, destroy should not pass -var-file."""
-        from terraform_runner import destroy_ngfw
+        from ngfw.terraform_runner import destroy_ngfw
 
         source = tmp_path / "src" / "modules" / "ngfw"
         source.mkdir(parents=True)
@@ -65,7 +65,7 @@ class TestDestroyNgfw:
     @patch.dict(os.environ, {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"}, clear=True)
     def test_destroy_cleans_up_workspace_on_failure(self, tmp_path, monkeypatch):
         """Staged workspace must be removed even when terraform destroy fails."""
-        from terraform_runner import destroy_ngfw
+        from ngfw.terraform_runner import destroy_ngfw
 
         source = tmp_path / "src" / "modules" / "ngfw"
         source.mkdir(parents=True)
@@ -103,7 +103,7 @@ class TestBuildTfVariables:
     )
     def test_builds_variables_from_env_and_app_spec(self):
         """Should combine env vars and app_spec into tf_variables dict."""
-        from ngfw_terraform import _build_tf_variables
+        from ngfw.provisioning import _build_tf_variables
 
         app_spec = {
             "user_id": 42,
@@ -134,7 +134,7 @@ class TestBuildTfVariables:
     )
     def test_defaults_when_optional_env_vars_missing(self):
         """Should use defaults for optional env vars; mandatory KMS ARN is supplied."""
-        from ngfw_terraform import _build_tf_variables
+        from ngfw.provisioning import _build_tf_variables
 
         instance = "12345678-1234-1234-1234-123456789abc"
         result = _build_tf_variables("req-1", instance, {})
@@ -156,7 +156,7 @@ class TestBuildTfVariables:
         """
         import pytest
 
-        from ngfw_terraform import _build_tf_variables
+        from ngfw.provisioning import _build_tf_variables
 
         with pytest.raises(KeyError, match="SECRETS_KMS_KEY_ARN"):
             _build_tf_variables("req-1", "inst-1", {})
@@ -176,7 +176,7 @@ class TestCleanupNgfwBootstrapObjects:
     @patch("cloud.get_object_storage")
     def test_deletes_sensitive_bootstrap_objects(self, mock_get_object_storage):
         """Cleanup removes init-cfg.txt and authcodes from the instance bootstrap prefix."""
-        from ngfw_terraform import _cleanup_ngfw_bootstrap_objects
+        from ngfw.provisioning import _cleanup_ngfw_bootstrap_objects
 
         storage = mock_get_object_storage.return_value
 
@@ -191,7 +191,7 @@ class TestCleanupNgfwBootstrapObjects:
     @patch("cloud.get_object_storage")
     def test_skips_non_aws_provider(self, mock_get_object_storage):
         """Cleanup is S3-specific and should not run for GCP VM-Series provisioning."""
-        from ngfw_terraform import _cleanup_ngfw_bootstrap_objects
+        from ngfw.provisioning import _cleanup_ngfw_bootstrap_objects
 
         _cleanup_ngfw_bootstrap_objects("inst-555")
 
@@ -208,7 +208,7 @@ class TestCleanupNgfwBootstrapObjects:
     @patch("cloud.get_object_storage")
     def test_attempts_all_sensitive_bootstrap_objects_before_raising(self, mock_get_object_storage):
         """Cleanup should try every sensitive key even when one delete fails."""
-        from ngfw_terraform import _cleanup_ngfw_bootstrap_objects
+        from ngfw.provisioning import _cleanup_ngfw_bootstrap_objects
 
         storage = mock_get_object_storage.return_value
         storage.delete_object.side_effect = [RuntimeError("denied"), None]
@@ -224,7 +224,7 @@ class TestCleanupNgfwBootstrapObjects:
     @patch.dict("os.environ", {"CLOUD_PROVIDER": "aws"}, clear=True)
     def test_requires_bootstrap_bucket_for_aws_cleanup(self):
         """AWS cleanup should fail loudly rather than silently retaining bootstrap secrets."""
-        from ngfw_terraform import _cleanup_ngfw_bootstrap_objects
+        from ngfw.provisioning import _cleanup_ngfw_bootstrap_objects
 
         with pytest.raises(RuntimeError, match="NGFW_BOOTSTRAP_BUCKET"):
             _cleanup_ngfw_bootstrap_objects("inst-555")
@@ -233,10 +233,10 @@ class TestCleanupNgfwBootstrapObjects:
 class TestNgfwTerraformOrchestrationHelpers:
     """Test NGFW Terraform orchestration branches touched by the Sonar follow-up."""
 
-    @patch("ngfw_terraform._run_deprovision")
-    @patch("ngfw_terraform._run_gdc_deprovision")
-    @patch("ngfw_terraform._run_provision")
-    @patch("ngfw_terraform._run_gdc_provision")
+    @patch("ngfw.provisioning._run_deprovision")
+    @patch("ngfw.provisioning._run_gdc_deprovision")
+    @patch("ngfw.provisioning._run_provision")
+    @patch("ngfw.provisioning._run_gdc_provision")
     def test_provider_dispatch_routes_operations(
         self,
         mock_gdc_provision,
@@ -246,7 +246,7 @@ class TestNgfwTerraformOrchestrationHelpers:
         monkeypatch,
     ):
         """Provider dispatch should route up/destroy and inject the resolved strategy."""
-        from ngfw_terraform import _run_ngfw_operation_for_provider, _run_pan_os_post_provision
+        from ngfw.provisioning import _run_ngfw_operation_for_provider, _run_pan_os_post_provision
 
         # No DB_PASSWORD -> the seam resolves the live production post-provision strategy,
         # which dispatch must inject into the provider ``up`` path.
@@ -276,16 +276,16 @@ class TestNgfwTerraformOrchestrationHelpers:
         """A future third backend must fail closed rather than being routed through
         the AWS Terraform provision/deprovision path (the previous ``is_gcp`` boolean
         treated any non-gcp value as AWS)."""
-        import ngfw_terraform
         from cloud.exceptions import CloudProviderNotImplementedError
+        from ngfw import provisioning
 
-        monkeypatch.setattr(ngfw_terraform, "resolve_cloud_provider", lambda *a, **k: "azure")
-
-        with pytest.raises(CloudProviderNotImplementedError, match="azure"):
-            ngfw_terraform._run_ngfw_operation_for_provider("up", "req-1", "inst-1", {}, "americas")
+        monkeypatch.setattr(provisioning, "resolve_cloud_provider", lambda *a, **k: "azure")
 
         with pytest.raises(CloudProviderNotImplementedError, match="azure"):
-            ngfw_terraform._run_ngfw_operation_for_provider("destroy", "req-1", "inst-1", {}, "americas")
+            provisioning._run_ngfw_operation_for_provider("up", "req-1", "inst-1", {}, "americas")
+
+        with pytest.raises(CloudProviderNotImplementedError, match="azure"):
+            provisioning._run_ngfw_operation_for_provider("destroy", "req-1", "inst-1", {}, "americas")
 
     @patch.dict(
         "os.environ",
@@ -295,11 +295,11 @@ class TestNgfwTerraformOrchestrationHelpers:
         },
         clear=True,
     )
-    @patch("ngfw_terraform.terraform_runner.cleanup_ngfw_state")
-    @patch("ngfw_terraform.terraform_runner.destroy_ngfw")
+    @patch("ngfw.provisioning.terraform_runner.cleanup_ngfw_state")
+    @patch("ngfw.provisioning.terraform_runner.destroy_ngfw")
     def test_cleanup_failed_ngfw_provision_destroys_aws_terraform(self, mock_destroy_ngfw, mock_cleanup_state):
         """AWS provision cleanup should destroy Terraform with the same variable contract."""
-        from ngfw_terraform import _cleanup_failed_ngfw_provision
+        from ngfw.provisioning import _cleanup_failed_ngfw_provision
 
         _cleanup_failed_ngfw_provision("req-1", "inst-1", {"user_id": 7})
 
@@ -310,35 +310,38 @@ class TestNgfwTerraformOrchestrationHelpers:
     def test_cleanup_failed_ngfw_provision_raises_for_unsupported_provider(self, monkeypatch):
         """Cleanup must not silently fall through to the AWS Terraform destroy path
         for a future third backend."""
-        import ngfw_terraform
         from cloud.exceptions import CloudProviderNotImplementedError
+        from ngfw import provisioning
 
-        monkeypatch.setattr(ngfw_terraform, "resolve_cloud_provider", lambda *a, **k: "azure")
+        monkeypatch.setattr(provisioning, "resolve_cloud_provider", lambda *a, **k: "azure")
 
         with pytest.raises(CloudProviderNotImplementedError, match="azure"):
-            ngfw_terraform._cleanup_failed_ngfw_provision("req-1", "inst-1", {"user_id": 7})
+            provisioning._cleanup_failed_ngfw_provision("req-1", "inst-1", {"user_id": 7})
 
     @patch.dict("os.environ", {"CLOUD_PROVIDER": "gcp"}, clear=True)
     def test_cleanup_failed_ngfw_provision_destroys_gdc_state(self, monkeypatch):
         """GCP provision cleanup should call the GDC VM-Series destroy helper when state exists."""
-        from ngfw_terraform import _cleanup_failed_ngfw_provision
+        from ngfw.provisioning import _cleanup_failed_ngfw_provision
 
         fake_state = {"vm_name": "vmseries"}
         fake_gdc = SimpleNamespace(destroy_ngfw=MagicMock())
-        monkeypatch.setattr("ngfw_terraform.get_ngfw_data_by_request_id", MagicMock(return_value={"state": fake_state}))
-        monkeypatch.setitem(sys.modules, "gdc_vmseries_ngfw", fake_gdc)
+        monkeypatch.setattr(
+            "ngfw.provisioning.get_ngfw_data_by_request_id", MagicMock(return_value={"state": fake_state})
+        )
+        monkeypatch.setitem(sys.modules, "gdc.vmseries.lifecycle", fake_gdc)
+        monkeypatch.setattr("gdc.vmseries.lifecycle", fake_gdc, raising=False)
 
         _cleanup_failed_ngfw_provision("req-1", "inst-1", {})
 
         fake_gdc.destroy_ngfw.assert_called_once_with(fake_state)
 
-    @patch("ngfw_terraform._run_ngfw_operation_for_provider")
+    @patch("ngfw.provisioning._run_ngfw_operation_for_provider")
     def test_run_ngfw_terraform_dispatches_database_payload(self, mock_dispatch, monkeypatch):
         """run_ngfw_terraform should load DB data and pass the normalized app spec to dispatch."""
-        from ngfw_terraform import run_ngfw_terraform
+        from ngfw.provisioning import run_ngfw_terraform
 
         monkeypatch.setattr(
-            "ngfw_terraform.get_ngfw_data_by_request_id",
+            "ngfw.provisioning.get_ngfw_data_by_request_id",
             MagicMock(
                 return_value={
                     "instance_id": "inst-1",
@@ -359,8 +362,8 @@ class TestNgfwTerraformOrchestrationHelpers:
             operation_id=None,
         )
 
-    @patch("ngfw_terraform._cleanup_failed_ngfw_provision")
-    @patch("ngfw_terraform._run_ngfw_operation_for_provider", side_effect=RuntimeError("apply failed"))
+    @patch("ngfw.provisioning._cleanup_failed_ngfw_provision")
+    @patch("ngfw.provisioning._run_ngfw_operation_for_provider", side_effect=RuntimeError("apply failed"))
     def test_run_ngfw_terraform_marks_failed_and_cleans_up_provision(
         self,
         _mock_dispatch,
@@ -368,15 +371,15 @@ class TestNgfwTerraformOrchestrationHelpers:
         monkeypatch,
     ):
         """Provision failures should best-effort cleanup, mark failed, and republish failure."""
-        from ngfw_terraform import run_ngfw_terraform
+        from ngfw.provisioning import run_ngfw_terraform
 
         app_spec = {"sls_region": "americas", "user_id": 7}
         monkeypatch.setattr(
-            "ngfw_terraform.get_ngfw_data_by_request_id",
+            "ngfw.provisioning.get_ngfw_data_by_request_id",
             MagicMock(return_value={"instance_id": "inst-1", "app_id": "app-1", "app_spec": app_spec}),
         )
         mock_update_instance_state = MagicMock()
-        monkeypatch.setattr("ngfw_terraform.update_instance_state", mock_update_instance_state)
+        monkeypatch.setattr("ngfw.provisioning.update_instance_state", mock_update_instance_state)
 
         with pytest.raises(RuntimeError, match="apply failed"):
             run_ngfw_terraform("up", "req-1")
@@ -391,10 +394,10 @@ class TestNgfwTerraformOrchestrationHelpers:
 
     def test_short_circuit_local_dev_post_provision_marks_ready_then_paused(self, monkeypatch):
         """Local-dev post-provision should emit ready and paused states without PAN-OS calls."""
-        from ngfw_post_provision import _short_circuit_local_dev_post_provision
+        from ngfw.post_provision import _short_circuit_local_dev_post_provision
 
         update_instance_state = MagicMock()
-        monkeypatch.setattr("ngfw_post_provision.update_instance_state", update_instance_state)
+        monkeypatch.setattr("ngfw.post_provision.update_instance_state", update_instance_state)
         _short_circuit_local_dev_post_provision(
             request_id="req-1",
             instance_id="inst-1",
@@ -429,18 +432,18 @@ class TestNgfwTerraformOrchestrationHelpers:
             ]
         )
 
-    @patch("ngfw_terraform.terraform_runner.apply_ngfw")
+    @patch("ngfw.provisioning.terraform_runner.apply_ngfw")
     def test_run_provision_logs_only_redacted_output_summary(
         self,
         mock_apply_ngfw,
         monkeypatch,
     ):
         """AWS provision should not log full Terraform output dictionaries."""
-        from ngfw_terraform import _run_provision
+        from ngfw.provisioning import _run_provision
 
         mock_post_provision = MagicMock()
         mock_update_instance_state = MagicMock()
-        monkeypatch.setattr("ngfw_terraform.update_instance_state", mock_update_instance_state)
+        monkeypatch.setattr("ngfw.provisioning.update_instance_state", mock_update_instance_state)
         monkeypatch.setenv("SECRETS_KMS_KEY_ARN", "arn:aws:kms:us-east-2:123456789012:key/abcd-1234")
         mock_apply_ngfw.return_value = {
             "management_ip": "10.1.1.10",
@@ -469,7 +472,7 @@ class TestNgfwTerraformOrchestrationHelpers:
         monkeypatch,
     ):
         """GDC provision should persist VM Runtime output state before PAN-OS setup."""
-        from ngfw_terraform import _run_gdc_provision
+        from ngfw.provisioning import _run_gdc_provision
 
         output_data = {
             "cloud_provider": "gcp",
@@ -480,8 +483,9 @@ class TestNgfwTerraformOrchestrationHelpers:
         fake_gdc = SimpleNamespace(apply_ngfw=MagicMock(return_value=output_data))
         mock_post_provision = MagicMock()
         mock_update_instance_state = MagicMock()
-        monkeypatch.setattr("ngfw_terraform.update_instance_state", mock_update_instance_state)
-        monkeypatch.setitem(sys.modules, "gdc_vmseries_ngfw", fake_gdc)
+        monkeypatch.setattr("ngfw.provisioning.update_instance_state", mock_update_instance_state)
+        monkeypatch.setitem(sys.modules, "gdc.vmseries.lifecycle", fake_gdc)
+        monkeypatch.setattr("gdc.vmseries.lifecycle", fake_gdc, raising=False)
 
         _run_gdc_provision("req-1", "inst-1", {"user_id": 7}, "americas", post_provision=mock_post_provision)
 
@@ -500,8 +504,8 @@ class TestNgfwTerraformOrchestrationHelpers:
 
     def test_resolve_ngfw_post_provision_selects_local_dev_when_db_password_present(self):
         """DB_PASSWORD in the resolved environment selects the local-dev short-circuit adapter."""
-        from ngfw_post_provision import _short_circuit_local_dev_post_provision
-        from ngfw_terraform import _resolve_ngfw_post_provision
+        from ngfw.post_provision import _short_circuit_local_dev_post_provision
+        from ngfw.provisioning import _resolve_ngfw_post_provision
 
         resolved = _resolve_ngfw_post_provision(env={"DB_PASSWORD": "local-dev-secret"})
 
@@ -509,7 +513,7 @@ class TestNgfwTerraformOrchestrationHelpers:
 
     def test_resolve_ngfw_post_provision_selects_live_without_db_password(self):
         """Absent DB_PASSWORD, the resolver selects the live PAN-OS post-provision path."""
-        from ngfw_terraform import _resolve_ngfw_post_provision, _run_pan_os_post_provision
+        from ngfw.provisioning import _resolve_ngfw_post_provision, _run_pan_os_post_provision
 
         resolved = _resolve_ngfw_post_provision(env={})
 
@@ -519,7 +523,7 @@ class TestNgfwTerraformOrchestrationHelpers:
 class TestNgfwTerraformCleanupHelpers:
     """Test NGFW Terraform cleanup and deprovision helper paths."""
 
-    @patch("ngfw_terraform_cleanup.NGFWExecutor")
+    @patch("ngfw.deprovision.NGFWExecutor")
     @patch("cloud.get_secrets_store")
     def test_deactivate_vmseries_license_fetches_secret_and_runs_command(
         self,
@@ -527,7 +531,7 @@ class TestNgfwTerraformCleanupHelpers:
         mock_executor_class,
     ):
         """License deactivation should load the private key and run the PAN-OS request."""
-        from ngfw_terraform_cleanup import _deactivate_vmseries_license
+        from ngfw.deprovision import _deactivate_vmseries_license
 
         mock_get_secrets_store.return_value.get_secret.return_value = "private-key"
         mock_executor = mock_executor_class.return_value
@@ -548,15 +552,15 @@ class TestNgfwTerraformCleanupHelpers:
             timeout_seconds=120,
         )
 
-    @patch("ngfw_terraform_cleanup._deactivate_vmseries_license")
-    @patch("ngfw_terraform_cleanup.boto3.client")
+    @patch("ngfw.deprovision._deactivate_vmseries_license")
+    @patch("ngfw.deprovision.boto3.client")
     def test_deactivate_aws_vmseries_license_starts_stopped_instance(
         self,
         mock_boto_client,
         mock_deactivate_license,
     ):
         """Stopped AWS NGFW instances must be started before license deactivation."""
-        from ngfw_terraform_cleanup import _deactivate_aws_vmseries_license
+        from ngfw.deprovision import _deactivate_aws_vmseries_license
 
         ec2_client = mock_boto_client.return_value
         ec2_client.describe_instances.return_value = {"Reservations": [{"Instances": [{"State": {"Name": "stopped"}}]}]}
@@ -577,23 +581,23 @@ class TestNgfwTerraformCleanupHelpers:
             ssh_key_secret_arn="arn:aws:secretsmanager:us-east-2:123:secret:key",
         )
 
-    @patch("ngfw_terraform_cleanup.boto3.client")
+    @patch("ngfw.deprovision.boto3.client")
     def test_deactivate_aws_vmseries_license_skips_missing_state_fields(self, mock_boto_client):
         """Missing runtime state should skip deactivation without touching EC2."""
-        from ngfw_terraform_cleanup import _deactivate_aws_vmseries_license
+        from ngfw.deprovision import _deactivate_aws_vmseries_license
 
         _deactivate_aws_vmseries_license({"management_ip": "10.1.1.10"})
 
         mock_boto_client.assert_not_called()
 
-    @patch("ngfw_terraform_cleanup._deactivate_vmseries_license")
+    @patch("ngfw.deprovision._deactivate_vmseries_license")
     def test_run_gdc_deprovision_powers_on_deactivates_and_destroys(
         self,
         mock_deactivate_license,
         monkeypatch,
     ):
         """GDC deprovision should start the VM-Series appliance before license cleanup."""
-        from ngfw_terraform_cleanup import _run_gdc_deprovision
+        from ngfw.deprovision import _run_gdc_deprovision
 
         fake_state = {
             "management_ip": "10.200.1.10",
@@ -604,12 +608,13 @@ class TestNgfwTerraformCleanupHelpers:
             destroy_ngfw=MagicMock(),
         )
         monkeypatch.setattr(
-            "ngfw_terraform_cleanup.get_ngfw_data_by_request_id",
+            "ngfw.deprovision.get_ngfw_data_by_request_id",
             MagicMock(return_value={"state": fake_state}),
         )
         mock_update_instance_state = MagicMock()
-        monkeypatch.setattr("ngfw_terraform_cleanup.update_instance_state", mock_update_instance_state)
-        monkeypatch.setitem(sys.modules, "gdc_vmseries_ngfw", fake_gdc)
+        monkeypatch.setattr("ngfw.deprovision.update_instance_state", mock_update_instance_state)
+        monkeypatch.setitem(sys.modules, "gdc.vmseries.lifecycle", fake_gdc)
+        monkeypatch.setattr("gdc.vmseries.lifecycle", fake_gdc, raising=False)
 
         _run_gdc_deprovision("req-1")
 
@@ -643,9 +648,9 @@ class TestNgfwTerraformCleanupHelpers:
         {"SECRETS_KMS_KEY_ARN": "arn:aws:kms:us-east-2:123456789012:key/abcd-1234"},
         clear=True,
     )
-    @patch("ngfw_terraform_cleanup._deactivate_aws_vmseries_license")
-    @patch("ngfw_terraform_cleanup.terraform_runner.cleanup_ngfw_state")
-    @patch("ngfw_terraform_cleanup.terraform_runner.destroy_ngfw")
+    @patch("ngfw.deprovision._deactivate_aws_vmseries_license")
+    @patch("ngfw.deprovision.terraform_runner.cleanup_ngfw_state")
+    @patch("ngfw.deprovision.terraform_runner.destroy_ngfw")
     def test_run_deprovision_deactivates_license_then_destroys_terraform(
         self,
         mock_destroy_ngfw,
@@ -654,7 +659,7 @@ class TestNgfwTerraformCleanupHelpers:
         monkeypatch,
     ):
         """AWS deprovision should deactivate the license, destroy Terraform, and mark destroyed."""
-        from ngfw_terraform_cleanup import _run_deprovision
+        from ngfw.deprovision import _run_deprovision
 
         current_state = {
             "management_ip": "10.1.1.10",
@@ -662,11 +667,11 @@ class TestNgfwTerraformCleanupHelpers:
             "ec2_instance_id": "i-123",
         }
         monkeypatch.setattr(
-            "ngfw_terraform_cleanup.get_ngfw_data_by_request_id",
+            "ngfw.deprovision.get_ngfw_data_by_request_id",
             MagicMock(return_value={"state": current_state, "app_spec": {"user_id": 7, "authcode": "auth-1"}}),
         )
         mock_update_instance_state = MagicMock()
-        monkeypatch.setattr("ngfw_terraform_cleanup.update_instance_state", mock_update_instance_state)
+        monkeypatch.setattr("ngfw.deprovision.update_instance_state", mock_update_instance_state)
 
         _run_deprovision("req-1", "inst-1")
 
@@ -707,10 +712,10 @@ class TestRunPanOsPostProvision:
         },
         clear=False,
     )
-    @patch("ngfw_terraform._cleanup_ngfw_bootstrap_objects", side_effect=RuntimeError("cleanup failed"))
-    @patch("ngfw_terraform.time.sleep")
-    @patch("ngfw_terraform.SetupOrchestrator")
-    @patch("ngfw_terraform.NGFWExecutor")
+    @patch("ngfw.provisioning._cleanup_ngfw_bootstrap_objects", side_effect=RuntimeError("cleanup failed"))
+    @patch("ngfw.provisioning.time.sleep")
+    @patch("ngfw.provisioning.SetupOrchestrator")
+    @patch("ngfw.provisioning.NGFWExecutor")
     @patch("cloud.get_secrets_store")
     def test_cleanup_failure_does_not_skip_auto_stop(
         self,
@@ -725,14 +730,14 @@ class TestRunPanOsPostProvision:
         """Bootstrap cleanup failures should surface only after auto-stop is attempted."""
         import logging
 
-        from ngfw_terraform import _run_pan_os_post_provision
+        from ngfw.provisioning import _run_pan_os_post_provision
 
         mock_update_instance_state = MagicMock()
         mock_run_ngfw_operation = MagicMock()
-        monkeypatch.setattr("ngfw_terraform.poll_for_serial_number", MagicMock(return_value="serial-1"))
-        monkeypatch.setattr("ngfw_terraform.poll_for_serial_and_cert", MagicMock(return_value="serial-2"))
-        monkeypatch.setattr("ngfw_terraform.run_ngfw_operation", mock_run_ngfw_operation)
-        monkeypatch.setattr("ngfw_terraform.update_instance_state", mock_update_instance_state)
+        monkeypatch.setattr("ngfw.provisioning.poll_for_serial_number", MagicMock(return_value="serial-1"))
+        monkeypatch.setattr("ngfw.provisioning.poll_for_serial_and_cert", MagicMock(return_value="serial-2"))
+        monkeypatch.setattr("ngfw.provisioning.run_ngfw_operation", mock_run_ngfw_operation)
+        monkeypatch.setattr("ngfw.provisioning.update_instance_state", mock_update_instance_state)
         mock_get_secrets_store.return_value.get_secret.return_value = "private-key"
         mock_ngfw_executor = mock_ngfw_executor_class.return_value
         # PAN-OS license output lists each license's authcode.
@@ -742,7 +747,7 @@ class TestRunPanOsPostProvision:
         mock_setup_orchestrator_class.return_value.orchestrate.return_value = MagicMock(success=True)
 
         with (
-            caplog.at_level(logging.DEBUG, logger="ngfw_terraform"),
+            caplog.at_level(logging.DEBUG, logger="ngfw.provisioning"),
             pytest.raises(RuntimeError, match="bootstrap object cleanup failed"),
         ):
             _run_pan_os_post_provision(
@@ -771,7 +776,7 @@ class TestBuildProviderState:
     @patch.dict("os.environ", {"CLOUD_PROVIDER": "aws"}, clear=False)
     def test_builds_provider_neutral_state_for_aws_ngfw(self):
         """AWS NGFW outputs should expose attachment metadata for later range binding."""
-        from ngfw_terraform import _build_provider_state
+        from ngfw.provisioning import _build_provider_state
 
         state = _build_provider_state(
             {
@@ -791,7 +796,7 @@ class TestBuildProviderState:
     @patch.dict("os.environ", {"CLOUD_PROVIDER": "gcp"}, clear=False)
     def test_builds_provider_neutral_state_for_gdc_vmseries_ngfw(self):
         """GDC Palo Alto VM-Series outputs should expose the VM Runtime attachment contract."""
-        from ngfw_terraform import _build_provider_state
+        from ngfw.provisioning import _build_provider_state
 
         state = _build_provider_state(
             {
@@ -820,10 +825,10 @@ class TestBuildProviderState:
         """The AWS-shaped provider_state (management_ip/dataplane_ip/data_eni_id
         field names) must not be built for a future third backend just because
         it isn't gcp."""
-        import ngfw_terraform_state
         from cloud.exceptions import CloudProviderNotImplementedError
+        from ngfw import provider_state
 
-        monkeypatch.setattr(ngfw_terraform_state, "resolve_cloud_provider", lambda *a, **k: "azure")
+        monkeypatch.setattr(provider_state, "resolve_cloud_provider", lambda *a, **k: "azure")
 
         with pytest.raises(CloudProviderNotImplementedError, match="azure"):
-            ngfw_terraform_state._build_provider_state({"management_ip": "10.1.5.10"})
+            provider_state._build_provider_state({"management_ip": "10.1.5.10"})

@@ -40,8 +40,8 @@ repos:
       - id: detect-private-key
         # Exclude: tests (check key format strings) + key-handling modules that hold only PEM armor
         # labels, never key material: crypto.py (SSH key generation), ensure_vpn_pki.py (formats the
-        # generated OpenVPN tls-crypt key) and vpn_access.py (validates that key's armor) (#2480).
-        exclude: ^(shifter/engine/provisioner/tests/|shifter/shifter_platform/tests/engine/ssh/|scripts/bootstrap/tests/|shifter/engine/provisioner/utils/crypto\.py|scripts/gcp/ensure_vpn_pki\.py|shifter/engine/provisioner/vpn_access\.py)
+        # generated OpenVPN tls-crypt key) and vpn/profiles.py (validates that key's armor) (#2480).
+        exclude: ^(shifter/engine/provisioner/tests/|shifter/shifter_platform/tests/engine/ssh/|scripts/bootstrap/tests/|shifter/engine/provisioner/utils/crypto\.py|scripts/gcp/ensure_vpn_pki\.py|shifter/engine/provisioner/vpn/profiles\.py)
 
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12

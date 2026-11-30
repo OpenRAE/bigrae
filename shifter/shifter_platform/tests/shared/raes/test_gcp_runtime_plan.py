@@ -275,8 +275,8 @@ def test_cloud_only_node_keeps_native_identity_without_adding_a_vm(logical_cloud
     # The consumer projection is exercised through its native reader, with no provider.
     sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "engine/provisioner"))
     try:
-        from raes_plan import parse_plan
-        from raes_snapshot import snapshot_resources
+        from realization.plan.reader import parse_plan
+        from realization.plan.snapshot import snapshot_resources
 
         projected = parse_plan(serialized, cloud_admitted=True)
         assert [node.address for node in projected.nodes] == ["provision.node.web"]

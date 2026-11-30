@@ -13,7 +13,15 @@ from rest_framework.views import APIView
 
 from ctf.api._base import _canonical_error_response
 from ctf.api.serializers import PublicScoreboardQuerySerializer, PublicScoreboardResponseSerializer
-from ctf.enums import ScoreboardKind
+from ctf.enums import ScoreboardKind, ScoreboardVisibility
+from ctf.exceptions import CTFError, CTFNotFoundError, CTFPermissionError
+from ctf.services import get_event
+from ctf.services.event_projection import authorize_event_projection
+from ctf.services.scoring._progression import get_score_progression
+from ctf.services.scoring._read import get_scoreboard, get_team_scoreboard
+from ctf.views import _parsing
+from shared.api.errors import api_error_response
+from shared.api.principals import authenticated_credential
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -23,11 +31,6 @@ if TYPE_CHECKING:
 
 def _scoreboard_access_allowed(event: CTFEvent, request: Request) -> bool:
     """Public publication stays public; restricted reads require native admission."""
-    from ctf.enums import ScoreboardVisibility
-    from ctf.exceptions import CTFPermissionError
-    from ctf.services.event_projection import authorize_event_projection
-    from shared.api.principals import authenticated_credential
-
     if event.scoreboard_visibility != ScoreboardVisibility.PARTICIPANTS.value:
         return event.scoreboard_visibility == ScoreboardVisibility.PUBLIC.value
     try:
@@ -70,10 +73,6 @@ class PublicScoreboardView(APIView):
     @extend_schema(parameters=[PublicScoreboardQuerySerializer], responses=PublicScoreboardResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> JsonResponse | Response:
         """Return the public scoreboard payload for an event."""
-        from ctf.exceptions import CTFError, CTFNotFoundError
-        from ctf.services import get_event
-        from shared.api.errors import api_error_response
-
         try:
             event = get_event(event_id)
         except CTFNotFoundError:
@@ -96,9 +95,6 @@ class PublicScoreboardView(APIView):
 
 def _scoreboard_payload(event: CTFEvent, request: Request, allowed: bool, kind: ScoreboardKind) -> JsonResponse:
     """Project admitted rankings or the published empty scoreboard shape."""
-    from ctf.services.scoring import get_score_progression, get_scoreboard, get_team_scoreboard
-    from ctf.views import _parsing
-
     if not allowed:
         return JsonResponse(
             {

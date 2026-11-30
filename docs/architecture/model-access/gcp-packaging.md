@@ -195,8 +195,8 @@ that the entire umbrella requirement is operational.
 | --- | --- | --- |
 | Dedicated isolated broker and canonical configuration | `installation/gcp_model_broker.py`, `bundle_gcp.py`, Helm `model-broker.yaml`, `scripts/bootstrap/gcp_helm.py` | Installation projection and catalog tests; real Helm render tests; exact running-image inventory tests. |
 | Exact model identity authority and onboarding | Terraform `portal/iam/model_broker.tf`, `probe_model_broker.py` | Existing IAM guard with escalation mutations; onboarding readback failures and positive controls. |
-| Explicit broker egress with retained denies | `shared/model_access/network.py`, `gcp_range_cell_firewall.py` | Effective rules deny neighboring addresses/ports, reject strict none, unsafe clients and overlapping intra-range destinations. |
-| Source-preserving private transport and trusted binding | Helm internal Service, existing GKE Dataplane V2, `gcp_range_cell_resources.py`, `peer_matches_binding` | Rendered Service/source ranges, foreign/header-shaped source tests, operator LB/CNI probe procedure. Live qualification is the M10 release gate. |
+| Explicit broker egress with retained denies | `shared/model_access/network.py`, `gcp/range_cell/firewall.py` | Effective rules deny neighboring addresses/ports, reject strict none, unsafe clients and overlapping intra-range destinations. |
+| Source-preserving private transport and trusted binding | Helm internal Service, existing GKE Dataplane V2, `gcp/range_cell/resources.py`, `peer_matches_binding` | Rendered Service/source ranges, foreign/header-shaped source tests, operator LB/CNI probe procedure. Live qualification is the M10 release gate. |
 | Broker egress, private Engine TLS and rotation | Helm `model-broker-network.yaml`, `model-access-control.yaml`, versioned TLS references | Additive policy selection tests, Kubernetes schema/security checks, documented rotation and stream probes. |
 | Guard and quality integration | Existing IAM guard, GCP quality job, the chart-only deploy, ADR-059/061 | Escalation tests, full repository policy/completion gates, configured reviews and CI; existing provisioner admission retained. |
 

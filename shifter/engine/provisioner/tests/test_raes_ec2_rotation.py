@@ -14,15 +14,15 @@ from botocore.exceptions import ClientError
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from ec2_guest_secrets import Ec2GuestSecrets
-from ec2_range_cleanup import Ec2CleanupScope
 from plans.management_key import SetManagementKeysPlan
-from plans.raes_active_directory import RaesDomainAccountPlan, RaesDomainControllerVerificationPlan, RaesDomainDsrmPlan
+from plans.raes.active_directory import RaesDomainAccountPlan, RaesDomainControllerVerificationPlan, RaesDomainDsrmPlan
 from plans.set_authorized_key import SetAuthorizedKeyPlan
 from plans.set_local_password import SetLocalPasswordPlan
-from raes_ec2_image import Ec2ImageProfile
-from raes_ec2_rotation import Ec2RotationError, Ec2RotationOptions, rotate_ec2_range_credentials
-from raes_plan import RaesPlan, RaesPlanAccount, RaesPlanDomain, RaesPlanNetwork, RaesPlanNode
+from realization.ec2.cleanup import Ec2CleanupScope
+from realization.ec2.guest_secrets import Ec2GuestSecrets
+from realization.ec2.image import Ec2ImageProfile
+from realization.ec2.rotation import Ec2RotationError, Ec2RotationOptions, rotate_ec2_range_credentials
+from realization.plan import RaesPlan, RaesPlanAccount, RaesPlanDomain, RaesPlanNetwork, RaesPlanNode
 from utils.crypto import derive_ssh_public_key
 
 _KMS = "arn:aws:kms:us-east-2:123456789012:key/test"

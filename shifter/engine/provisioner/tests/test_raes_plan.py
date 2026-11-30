@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from raes_plan import (
+from realization.plan.reader import (
     RAES_PROVISIONING_PLAN_CONTRACT_VERSION,
     RAES_PROVISIONING_PLAN_KIND,
     SUPPORTED_RAES_VERSION,

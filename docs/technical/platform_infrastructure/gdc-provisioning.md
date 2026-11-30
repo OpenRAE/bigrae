@@ -23,9 +23,9 @@ The provisioner supports three GDC runtime primitives:
 
 | Type | Module | What It Creates | Use Case |
 |------|--------|----------------|----------|
-| **VM Runtime** | `gdc_vmruntime_assets.py` | `VirtualMachine` + `VirtualMachineDisk` CRDs | Full OS guests (Kali, Ubuntu, Windows, Domain Controller) |
-| **Scenario Pods** | `gdc_scenario_pods.py` | Kubernetes Pods with network attachments | Lower-fidelity container execution where full guest semantics are not required |
-| **VM-Series NGFW** | `gdc_vmseries_ngfw.py` | VM-Series firewall VMs on GDC VM Runtime | Palo Alto Networks NGFW integration |
+| **VM Runtime** | `gdc/vm_runtime/assets.py` | `VirtualMachine` + `VirtualMachineDisk` CRDs | Full OS guests (Kali, Ubuntu, Windows, Domain Controller) |
+| **Scenario Pods** | `gdc/scenario_pods/` | Kubernetes Pods with network attachments | Lower-fidelity container execution where full guest semantics are not required |
+| **VM-Series NGFW** | `gdc/vmseries/lifecycle.py` | VM-Series firewall VMs on GDC VM Runtime | Palo Alto Networks NGFW integration |
 
 Current direction:
 
@@ -38,7 +38,7 @@ Current direction:
 
 ## Network Provisioning
 
-Module: `gdc_range_networks.py`
+Module: `gdc/networks.py`
 
 Each range gets isolated L2 networking:
 
@@ -50,7 +50,7 @@ Guest isolation comes from per-range namespaces and dedicated L2 networks rather
 
 ## VM Runtime Lifecycle
 
-Module: `gdc_vmruntime_assets.py`
+Module: `gdc/vm_runtime/assets.py`
 
 1. Create `VirtualMachineDisk` from GCS-hosted OS image
 2. Wait for disk import to complete
@@ -62,13 +62,13 @@ Per-profile configuration (vCPU, memory, disk size, image URL) is defined in `GD
 
 ## Scenario Pods
 
-Module: `gdc_scenario_pods.py`
+Module: `gdc/scenario_pods/`
 
 Lighter-weight alternative to full VMs. Pods attach to range L2 networks via CNI network attachment annotations. Lower resource overhead, but they are not the parity baseline for features that require full guest semantics.
 
 ## VM-Series NGFW on GDC
 
-Module: `gdc_vmseries_ngfw.py`
+Module: `gdc/vmseries/lifecycle.py`
 
 Provisions Palo Alto Networks VM-Series as KubeVirt VMs with:
 - Management + data network interfaces
@@ -116,11 +116,12 @@ GDC access credentials are stored in Secret Manager and loaded via `GDC_ACCESS_S
 
 ```
 shifter/engine/provisioner/
-├── gdc_range_networks.py      # L2 network provisioning
-├── gdc_vmruntime_assets.py    # KubeVirt VM lifecycle
-├── gdc_scenario_pods.py       # Pod-based guests
-├── gdc_vmseries_ngfw.py       # VM-Series NGFW on GDC
-├── config.py                  # Configuration dataclasses
+├── gdc/
+│   ├── networks.py            # L2 network provisioning
+│   ├── vm_runtime/assets.py   # KubeVirt VM lifecycle
+│   ├── scenario_pods/         # Pod-based guests
+│   └── vmseries/lifecycle.py  # VM-Series NGFW on GDC
+├── config/                    # Configuration dataclasses
 └── templates/                 # Jinja2 templates for K8s manifests
 ```
 

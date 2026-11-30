@@ -30,7 +30,9 @@ from django.db.models import Count
 
 from ctf.enums_communication import DeliveryStatus
 from ctf.exceptions import CTFCommunicationError
+from ctf.models import DeliveryAttempt
 from ctf.services.communication import metrics
+from shared.rate_limit import consume_fixed_window
 
 logger = logging.getLogger(__name__)
 
@@ -89,8 +91,6 @@ def _deny(scope_class: str, code: str, message: str) -> None:
 
 def _consume(scope_class: str, key: str, limit: int, window: int, code: str, message: str) -> None:
     """Fail closed when a fixed-window scope exceeds its per-window limit."""
-    from shared.rate_limit import consume_fixed_window
-
     try:
         used = consume_fixed_window(cache, f"ctf:comm:admit:{key}", window)
     # cache client errors can carry the connection URL; log the class only
@@ -112,8 +112,6 @@ def _consume(scope_class: str, key: str, limit: int, window: int, code: str, mes
 
 def _outstanding(scope_filter: dict[str, object]) -> int:
     """Count non-terminal (pending + in-flight) delivery commands in the given scope."""
-    from ctf.models import DeliveryAttempt
-
     return (
         DeliveryAttempt.objects.filter(status__in=_NON_TERMINAL, **scope_filter).aggregate(n=Count("id")).get("n") or 0
     )

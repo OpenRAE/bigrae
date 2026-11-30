@@ -6,6 +6,7 @@ import re
 from typing import Any
 from urllib.parse import ParseResult
 
+from ._receipt_profiles import get_receipt_profile
 from ._ssrf import _safe_parse_url, is_blocked_url
 
 DEFAULT_HTTP_TIMEOUT = 10
@@ -142,7 +143,6 @@ def _normalize_receipt_config(value: dict[str, Any]) -> dict[str, Any]:
     objective_id = value.get("objective_id")
     if not isinstance(profile_id, str) or not isinstance(objective_id, str):
         raise HTTPValidatorConfigError("validator_config receipt profile and objective are required")
-    from ._receipt_profiles import get_receipt_profile
 
     profile = get_receipt_profile(profile_id)
     if profile is None or objective_id not in profile.permitted_objectives:

@@ -18,13 +18,17 @@ from uuid import UUID
 
 from django.db import transaction
 
+import ctf.services.range.capacity as range_capacity
 from ctf.exceptions import CTFNotFoundError, CTFRangeError
-from ctf.models import CTFEvent, CTFParticipant
+from ctf.models import CTFEvent, CTFParticipant, CTFRangeLaunch
+from ctf.services.actors import event_actor_credential
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.range.launch_intents import assert_launch_replay, execute_launch, launch_parameters, reserve_launch
+from management.services import resolve_principal_uuid
 from shared.log_sanitize import safe_log_value
 from shared.range_instantiation_policy import POLICY_DENIAL_CODE
 
 if TYPE_CHECKING:
-    from ctf.models import CTFRangeLaunch
     from ctf.services.actors import EventActionAdmission
     from shared.credentials import CredentialContext
     from shared.identity_scope import PrincipalRef
@@ -122,8 +126,6 @@ def provision_participant_range(participant_id: UUID, *, actor: object | None = 
 
     if actor is None:
         raise CTFRangeError("Range provisioning authority unavailable")
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.authorization import admit_event_actions
 
     # Resolve the exact initiating credential before claiming capacity or
     # changing participant state.  An authority-free request must be a pure
@@ -139,7 +141,6 @@ def provision_participant_range(participant_id: UUID, *, actor: object | None = 
     event_admission = admit_event_actions(credential, event, "event.manage_ranges")
     credential = event_actor_credential(event_admission)
     intent = _claim_for_provisioning(participant_id, event, credential, event_admission)
-    from ctf.services.range.launch_intents import execute_launch
 
     try:
         instance_id = execute_launch(intent)
@@ -162,11 +163,6 @@ def _claim_for_provisioning(
     participant_id: UUID, event: CTFEvent, credential: CredentialContext, event_admission: EventActionAdmission
 ) -> CTFRangeLaunch:
     """Commit capacity, subject claim and immutable request in one transaction."""
-    from ctf.services.authorization import assert_event_action
-    from ctf.services.range.capacity import admit_range
-    from ctf.services.range.launch_intents import launch_parameters, reserve_launch
-    from management.services import resolve_principal_uuid
-
     participant = CTFParticipant.objects.get(pk=participant_id)
     existing, principal_uuid = _participant_launch_snapshot(participant)
     owner = resolve_principal_uuid(principal_uuid)
@@ -183,7 +179,7 @@ def _claim_for_provisioning(
         # The next claim gets a fresh immutable intent, never reuses that UUID.
         if launch_parameters(locked_event, owner) != parameters:
             raise CTFRangeError("Event changed during range authorization")
-        admission = admit_range(event.pk, participant.pk)
+        admission = range_capacity.admit_range(event.pk, participant.pk)
         if admission is not None and admission["blocking"]:
             raise CTFRangeError(
                 "Range refused: event capacity budget exhausted",
@@ -261,8 +257,6 @@ def provision_participant_range_with_retry(
 
 def _participant_launch_snapshot(participant: CTFParticipant) -> tuple[CTFRangeLaunch | None, UUID]:
     """Require native registration and distinguish a resumable intent from an active generation."""
-    from ctf.models import CTFRangeLaunch
-
     if participant.user_id is None:
         raise CTFRangeError("Participant must be registered before provisioning a range")
     existing = (
@@ -283,8 +277,6 @@ def _participant_launch_parameters(
     existing: CTFRangeLaunch | None,
 ) -> dict[str, object]:
     """Retained undispatched intent keeps its exact plan; a new generation freezes current facts."""
-    from ctf.services.range.launch_intents import launch_parameters
-
     if existing is not None and existing.dispatched_at is None:
         return existing.parameters
     return launch_parameters(event, owner)
@@ -305,9 +297,6 @@ def _locked_participant_replay(
     parameters: dict[str, object],
 ) -> CTFRangeLaunch | None:
     """Resume only an exact locked intent before claiming another participant generation."""
-    from ctf.models import CTFRangeLaunch
-    from ctf.services.range.launch_intents import assert_launch_replay
-
     if participant.range_request_id:
         existing = CTFRangeLaunch.objects.select_for_update().filter(pk=participant.range_request_id).first()
     if existing is not None and existing.dispatched_at is None:

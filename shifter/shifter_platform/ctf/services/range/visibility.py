@@ -13,6 +13,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from ctf.services.participant.queries import get_viewing_participant_by_user
+from shared.auth import is_ctf_participant_only
+from shared.range_visibility import register_visibility_policy
+
 if TYPE_CHECKING:
     from django.contrib.auth.models import AbstractBaseUser, AnonymousUser
 
@@ -23,11 +27,8 @@ _LEGACY_DEFAULT = ["kali"]
 
 def _visible_os_types_for(user: AbstractBaseUser | AnonymousUser) -> list[str] | None:
     """Return the OS-type allowlist for `user`, or None for no filtering."""
-    from shared.auth import is_ctf_participant_only
-
     if not is_ctf_participant_only(user):
         return None
-    from ctf.services.participant import get_viewing_participant_by_user
 
     participant = get_viewing_participant_by_user(user)  # type: ignore[arg-type]
     if participant is None:
@@ -50,6 +51,4 @@ def ctf_instance_visibility_policy(user: AbstractBaseUser | AnonymousUser, insta
 
 def register_ctf_visibility_policy() -> None:
     """Register the policy with the shared seam (idempotent)."""
-    from shared.range_visibility import register_visibility_policy
-
     register_visibility_policy(ctf_instance_visibility_policy)

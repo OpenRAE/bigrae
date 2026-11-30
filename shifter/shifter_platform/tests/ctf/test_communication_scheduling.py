@@ -26,11 +26,10 @@ from ctf.models import (
     CTFScheduledTask,
     RecipientSnapshot,
 )
-from ctf.services.communication import (
-    AdmissionActor,
-    CampaignDraft,
-    create_campaign,
-    release_due_declaration,
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_due_declaration
+from ctf.services.communication.scheduling import (
     request_early_release,
     run_release_communication_task,
     schedule_declaration,

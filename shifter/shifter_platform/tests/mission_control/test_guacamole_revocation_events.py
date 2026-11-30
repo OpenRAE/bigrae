@@ -149,7 +149,7 @@ def test_delivered_guacamole_terminates_after_browser_access_revocation(browser_
 
 @pytest.mark.parametrize("change", ["ban", "end", "deadline", "deleted", "unassigned"])
 def test_delivered_participant_guacamole_terminates_after_losing_event_access(participant_remote, change):
-    from ctf.services.event import end_event
+    from ctf.services.event._lifecycle import end_event
     from ctf.services.participant.moderation import ban_participant
     from mission_control.guacamole_authority import renew_gateway_authority
 

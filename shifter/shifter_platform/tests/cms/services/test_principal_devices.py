@@ -266,7 +266,7 @@ def test_native_sql_reader_decodes_persisted_service_device_specs(provisioned_de
     }
     script = """
 import json, sys
-from provisioner_db_ngfw import get_ngfw_data_by_request_id
+from db.ngfw import get_ngfw_data_by_request_id
 record = get_ngfw_data_by_request_id(sys.argv[1])
 print(json.dumps({"spec": record["spec"], "app_spec": record["app_spec"]}))
 """

@@ -19,11 +19,11 @@ from django.utils import timezone
 from ctf.enums import ParticipantStatus
 from ctf.enums_communication import DeliveryStatus, IntentDeliveryState
 from ctf.models import CommunicationIntent, CTFParticipant, DeliveryAttempt, RecipientReceipt, RecipientSnapshot
-from ctf.services.communication import CampaignDraft, create_campaign, release_campaign
 from ctf.services.communication import delivery as delivery_svc
 from ctf.services.communication.adapters import contract as adapter_contract
-from ctf.services.communication.adapters import register_adapter
-from ctf.services.communication.adapters.contract import DeliveryOutcome, OutcomeClass
+from ctf.services.communication.adapters.contract import DeliveryOutcome, OutcomeClass, register_adapter
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.release import release_campaign
 from ctf.services.notification.realtime import publish_communication_wakeup
 from shared.models import WebSocketNotification
 from tests.ctf._account_scope import individual_account_uuid
@@ -488,7 +488,8 @@ def test_email_settlement_moves_the_occurrence_from_pending_to_failed(
 
 
 def test_cancelling_unclaimed_work_withdraws_the_occurrence(organizer_user, ctf_event):
-    from ctf.services.communication import AdmissionActor, cancel_campaign
+    from ctf.services.communication.admission import AdmissionActor
+    from ctf.services.communication.lifecycle import cancel_campaign
 
     _participant(ctf_event, "a@test.com")
     intent = _release(organizer_user, ctf_event, channels=["email"])

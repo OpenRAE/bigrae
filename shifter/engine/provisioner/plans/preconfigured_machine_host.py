@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import ClassVar
 
-from instance_contract import instance_field
+from guest import instance_field
 
 from .base import SetupStep
 

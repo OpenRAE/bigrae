@@ -12,11 +12,17 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 from django.utils import timezone
 
+import ctf.bridges as ctf_bridges
+from ctf.bridges import CTFRangeLaunchOptions, cms_dispatch_bound_event_range, cms_find_range_instance_id
 from ctf.exceptions import CTFRangeError
 from ctf.models import CTFEvent, CTFParticipant, CTFRangeLaunch, CTFRangeRecovery, CTFSpareRange
+from ctf.services.actors import event_actor_credential
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from management.services import resolve_principal_uuid
 from shared.credentials import resolve_current_credential, resolve_local_credential
 from shared.identity_scope import ResourceScope
 from shared.operation_authority import credential_reference_fields, credential_reference_from_record
+from workspaces.services import resource_scope_from_ids
 
 if TYPE_CHECKING:
     from ctf.services.actors import EventActionAdmission
@@ -28,8 +34,6 @@ _EVENT_MANAGE_RANGES = "event.manage_ranges"
 
 def launch_parameters(event: CTFEvent, owner: PrincipalRef) -> dict[str, object]:
     """Freeze only public contract fields; never retain bearer proof or pack bytes."""
-    from workspaces.services import resource_scope_from_ids
-
     scope = resource_scope_from_ids(
         kind=event.scope_kind,
         account_id=event.account_id,
@@ -53,9 +57,6 @@ def reserve_launch(
     event: CTFEvent, kind: str, subject_uuid: UUID, event_admission: EventActionAdmission, parameters: dict[str, object]
 ) -> CTFRangeLaunch:
     """Caller holds its subject lock; commit the request before leaving SQL."""
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.authorization import assert_event_action
-
     assert_event_action(event_admission, event, _EVENT_MANAGE_RANGES)
     credential = event_actor_credential(event_admission)
     if resolve_local_credential(credential) != credential:
@@ -98,20 +99,11 @@ def _locked_subject(intent: CTFRangeLaunch, event: CTFEvent) -> CTFParticipant |
 
 def execute_launch(intent: CTFRangeLaunch) -> int:
     """Retry one immutable CMS request, bind its subject, then queue native work."""
-    from ctf.bridges import (
-        CTFRangeLaunchOptions,
-        cms_create_range,
-        cms_dispatch_bound_event_range,
-        cms_find_range_instance_id,
-    )
-    from management.services import resolve_principal_uuid
-
     original = credential_reference_from_record(intent)
     credential = resolve_current_credential(original)
     if credential != original:
         raise CTFRangeError("Range launch credential changed")
     parameters = intent.parameters
-    from ctf.services.authorization import admit_event_actions, assert_event_action
 
     event = CTFEvent.objects.get(pk=intent.event_id)
     owner = resolve_principal_uuid(UUID(parameters["owner_uuid"]))
@@ -120,7 +112,7 @@ def execute_launch(intent: CTFRangeLaunch) -> int:
     if intent.dispatched_at is not None and intent.range_instance_id is not None:
         return intent.range_instance_id
     scope = _launch_scope(parameters["scope"])
-    result = cms_create_range(
+    result = ctf_bridges.cms_create_range(
         scenario=parameters["scenario"],
         agents_by_os={},
         ngfw_enabled=False,
@@ -156,8 +148,6 @@ def execute_launch(intent: CTFRangeLaunch) -> int:
 
 def fence_launch_intent(request_id: UUID, event_uuid: UUID) -> None:
     """Serialize CMS/native creation with cancellation using CTF-owned SQL."""
-    from management.services import resolve_principal_uuid
-
     event = CTFEvent.objects.select_for_update().get(pk=event_uuid)
     intent = CTFRangeLaunch.objects.select_for_update().get(pk=request_id, event=event)
     credential = credential_reference_from_record(intent)
@@ -188,8 +178,6 @@ def cancel_event_launches(
     spares_only: bool = False,
 ) -> list[CTFRangeLaunch]:
     """Persist cancellation before discovering CMS rows that a creator may commit."""
-    from ctf.services.authorization import admit_event_actions, assert_event_action
-
     event = CTFEvent.all_objects.get(pk=event_id)
     admission = admit_event_actions(actor, event, action)
     with transaction.atomic():

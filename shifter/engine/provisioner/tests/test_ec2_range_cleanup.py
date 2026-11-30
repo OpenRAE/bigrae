@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 
-from ec2_range_cleanup import Ec2CleanupError, Ec2CleanupScope, destroy_ec2_resources, inventory_ec2_resources
+from realization.ec2.cleanup import Ec2CleanupError, Ec2CleanupScope, destroy_ec2_resources, inventory_ec2_resources
 
 
 def fixture():
@@ -129,7 +129,7 @@ def test_inventory_errors_are_incomplete_and_never_empty_success(failure, caplog
     scope, ec2, _ = fixture()
     ec2.describe_subnets.side_effect = RuntimeError("provider unavailable") if failure == "provider_error" else None
     ec2.describe_subnets.return_value = {"Subnets": [], "NextToken": "more"}
-    with caplog.at_level(logging.WARNING, logger="ec2_range_cleanup"):
+    with caplog.at_level(logging.WARNING, logger="realization.ec2.cleanup"):
         assert inventory_ec2_resources(scope, ec2)["outcome"] == "INCOMPLETE"
     # The incomplete inventory is logged, value-free: class name only, no provider text.
     assert "EC2 cleanup inventory incomplete" in caplog.text

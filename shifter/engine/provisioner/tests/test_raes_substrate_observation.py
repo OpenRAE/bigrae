@@ -6,7 +6,7 @@ from unittest.mock import Mock, call
 import pytest
 
 from config import GCERangeImageProfile
-from raes_substrate_observation import observe_gce_substrates
+from realization.gcp.substrate_observation import observe_gce_substrates
 
 
 def _plan():
@@ -74,7 +74,7 @@ def test_prepared_image_identity_is_read_from_the_actual_boot_disk(source_id):
 
 @pytest.mark.parametrize("source_id", ["555", "999"])
 def test_prepared_source_is_checked_before_creating_a_guest(source_id):
-    from raes_substrate_observation import verify_prepared_source
+    from realization.gcp.substrate_observation import verify_prepared_source
 
     plan = _plan()
     profile = SimpleNamespace(source_image="projects/tenant/global/images/prepared", source_image_id="555")
