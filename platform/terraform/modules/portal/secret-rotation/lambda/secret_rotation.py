@@ -155,4 +155,4 @@ def handler(event: dict[str, str], context: object) -> None:  # noqa: ARG001 - L
         _finish(client, arn, token, versions)
     else:
         raise RotationError("Unknown rotation step")
-    logger.info("Rotation step %s completed with strategy %s", step, strategy)
+    logger.info("Rotation step %s completed", step)
