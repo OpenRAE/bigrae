@@ -56,22 +56,49 @@ resource "aws_kms_alias" "rds" {
   target_key_id = aws_kms_key.rds.key_id
 }
 
-# Custom parameter group enabling Postgres statement logging so RDS Query
-# Logging (CKV2_AWS_30) has a populated source. The values mirror CIS-style
-# defaults and pass-through everything else from the default group.
+# Custom parameter group: connection, duration, and lock-wait logging without
+# SQL text, plus force SSL. Statement text can hold submitted flags, search
+# terms, and credentials, so no setting logs it (as on GCP, #2084). See the
+# ADR-004-R11 exception for CKV2_AWS_30 (#537).
 resource "aws_db_parameter_group" "this" {
   name        = "${var.name_prefix}-postgres-pg"
   family      = "postgres${split(".", var.engine_version)[0]}"
-  description = "Custom parameter group for ${var.name_prefix} portal RDS (query logging + force SSL)"
+  description = "Custom parameter group for ${var.name_prefix} portal RDS (no-SQL-text logging + force SSL)"
 
   parameter {
     name  = "log_statement"
-    value = "all"
+    value = "none"
   }
 
   parameter {
     name  = "log_min_duration_statement"
-    value = "0"
+    value = "-1"
+  }
+
+  # Failed statements would otherwise log their SQL text at the default ERROR level.
+  parameter {
+    name  = "log_min_error_statement"
+    value = "panic"
+  }
+
+  parameter {
+    name  = "log_connections"
+    value = "1"
+  }
+
+  parameter {
+    name  = "log_disconnections"
+    value = "1"
+  }
+
+  parameter {
+    name  = "log_duration"
+    value = "1"
+  }
+
+  parameter {
+    name  = "log_lock_waits"
+    value = "1"
   }
 
   # Encryption in transit (CKV2_AWS_69) - require SSL/TLS for all client

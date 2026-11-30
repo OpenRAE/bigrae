@@ -64,6 +64,8 @@ export const ctfAdminEventMonitoringPath = (eventId: string): string =>
 export const ctfAdminEventRangesPath = (eventId: string): string => `${CTF_ADMIN_BASE}/events/${eventId}/ranges/`;
 export const ctfAdminEventNotificationsPath = (eventId: string): string =>
   `${CTF_ADMIN_BASE}/events/${eventId}/notifications/`;
+export const ctfAdminEventSubmissionsPath = (eventId: string): string =>
+  `${CTF_ADMIN_BASE}/events/${eventId}/submissions/`;
 export const ctfAdminEventBracketsPath = (eventId: string): string => `${CTF_ADMIN_BASE}/events/${eventId}/brackets/`;
 export const ctfAdminCommunicationsPath = (): string => `${CTF_ADMIN_BASE}/communications/`;
 export const ctfAdminCommunicationPath = (campaignId: string): string =>

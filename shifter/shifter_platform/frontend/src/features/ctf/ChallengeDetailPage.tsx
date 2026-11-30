@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { cn } from "@/lib/utils";
 
+import { ChallengeAttempts } from "./ChallengeAttempts";
 import { adjacentChallenges, readListView } from "./challenge-list";
 import { titleCase } from "./format";
 import { MarkdownContent } from "./MarkdownContent";
@@ -491,6 +492,7 @@ function ChallengeBody({ challenge }: Readonly<{ challenge: CtfChallengeDetail }
       <StatisticsCard challenge={challenge} />
       <HintsSection challenge={challenge} />
       <FlagSubmission challenge={challenge} />
+      <ChallengeAttempts challengeId={challenge.id} />
       <RatingCard challenge={challenge} />
 
       {challenge.show_solution && challenge.solution ? (

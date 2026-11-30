@@ -239,6 +239,16 @@ class TestPublishedContract:
         assert operation["security"] == [{"ApiTokenAuth": []}, {"cookieAuth": []}]
         assert "x-required-scopes" not in operation
 
+    def test_ctf_view_scopes_are_published(self, openapi_document: dict[str, Any]) -> None:
+        # The CTF scope permission reads view-declared scopes; the contract must show them.
+        paths = openapi_document["paths"]
+        assert paths["/api/v1/ctf/events/{event_id}/analytics/"]["get"]["x-required-scopes"] == ["ctf:event:read"]
+        assert paths["/api/v1/ctf/challenges/{challenge_id}/submit/"]["post"]["x-required-scopes"] == ["ctf:play:write"]
+        # A view that admits either of two scopes publishes them as alternatives, not as all required.
+        timeline = paths["/api/v1/ctf/participants/{participant_id}/score-timeline/"]["get"]
+        assert timeline["x-accepted-scopes"] == ["ctf:event:read", "ctf:play:read"]
+        assert "x-required-scopes" not in timeline
+
     def test_unscoped_operations_omit_scope_extension(self, openapi_document: dict[str, Any]) -> None:
         # Admin-only audit reads are not token-scoped; they must not advertise a scope.
         assert "x-required-scopes" not in openapi_document["paths"]["/api/v1/audit/"]["get"]
