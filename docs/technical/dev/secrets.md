@@ -5,10 +5,11 @@ Where secrets live and how to manage them.
 ## Principles
 
 1. **Never in code** - No secrets in source files or environment configs
-2. **GitHub Secrets for CI/CD** - OIDC role ARNs plus the per-environment deploy payloads (`TF_VARS_*` and `SHIFTER_CONFIG_*`) rendered at deploy time; see [deploy-secrets.md](../../dev/deploy-secrets.md). A GCP deployment that runs without GitHub keeps no deploy input in GitHub. Its deployment config bucket holds the inputs, and Secret Manager holds the secret values (ADR-070)
+2. **Deployment inputs outside GitHub** - An AWS or GCP deployment keeps its inputs in its deployment config bucket (ADR-070, ADR-073). The cloud secret manager holds the secret values. Only the retained GCP CI adapter and the image workflows read GitHub secrets; see [deploy-secrets.md](../../dev/deploy-secrets.md)
 3. **Cloud secret manager for runtime** - AWS Secrets Manager today, GCP Secret Manager for `gcp-dev`
 4. **Explicit, not default** - No silent fallbacks; fail if secret missing
-5. **Committed tfvars are non-sensitive baselines** - They contain `example.com` placeholders. Actual values use protected CI payloads or private local overlays, rendered before deployment (#1250).
+5. **No committed deployment values** - The AWS roots commit no tfvars. The deploy command writes them from the bundle (ADR-073).
+6. **Every product secret rotates** - See the [secrets rotation strategy](../../architecture/secrets-rotation-strategy.md).
 
 ## GitHub Secrets
 
@@ -16,8 +17,6 @@ These must be configured in repository Settings > Secrets and variables > Action
 
 | Secret | Purpose |
 |--------|---------|
-| `AWS_ROLE_ARN` | GitHub Actions IAM role for **prod** (OIDC) |
-| `AWS_ROLE_ARN_DEV` | GitHub Actions IAM role for **dev** (OIDC) |
 | `GCP_DEPLOY_SERVICE_ACCOUNT` | GitHub Actions deploy service account email in the deployment Environment of a CI-deployed GCP tenant (none exists after #2668) |
 | `GCP_PACKER_BUILD_SERVICE_ACCOUNT` | Image build service account in `gcp-image-build`; the foundation bootstrap writes it |
 | `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT` | Image validation service account in `gcp-image-validate`; the foundation bootstrap writes it |
@@ -27,51 +26,39 @@ These must be configured in repository Settings > Secrets and variables > Action
 | `GCP_BOOTSTRAP_ADMIN_PASSWORD` | Optional first GCP operator password for Identity Platform bootstrap |
 | `PLATFORM_BOOTSTRAP_STAFF_EMAILS` | Optional comma-separated runtime staff bootstrap emails for production auth providers |
 | `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS` | Optional comma-separated runtime superuser bootstrap emails for production auth providers |
-| `TF_INFRA_STATE_BUCKET[_DEV]` | Terraform state bucket the backend render reads (prod is unsuffixed) |
-| `TF_VARS_<ENV>_CORE` / `_RANGE` / `_PORTAL` | Per-environment Terraform `local.auto.tfvars` payloads, rendered to a gitignored `local.auto.tfvars` at deploy time (since #1250) |
-| `SHIFTER_CONFIG_<ENV>_RANGE` | Deployment `bigrae.yaml` payload that renders the range egress allowlist |
 | `SHIFTER_CONFIG_GCP_DEV` | Deployment `bigrae.yaml` of a CI-deployed GCP environment; the CI adapter renders it into the deployment input bundle |
 
-AWS uses IAM role ARNs for OIDC federation. A CI-deployed GCP environment uses
-Google workload identity federation. A GCP deployment that runs without GitHub
+AWS has no GitHub trust: only named operator principals assume the deploy role
+(ADR-073). A CI-deployed GCP environment uses Google workload identity
+federation. A GCP deployment that runs without GitHub
 uses service-account impersonation by named principals instead. No static
 access keys are required.
 
-**Deploy tfvars (since #1250)**: the committed `terraform.tfvars` are fail-loud
-`example.com` baselines. Each environment's real values live in the
-`TF_VARS_<ENV>_*` secrets and are rendered into a gitignored `local.auto.tfvars`
-at deploy time (`*.auto.tfvars` auto-loads over `terraform.tfvars`). Push the
-AWS overlays with `scripts/sync-deploy-secrets.sh`. GCP inputs are not synced
-there: publish them to the deployment config bucket with
-`scripts/bootstrap/deploy.py gcp-config publish`. The single authoritative
-per-environment checklist is
-[deploy-secrets.md](../../dev/deploy-secrets.md).
+**Deployment inputs**: publish AWS inputs with
+`scripts/bootstrap/deploy.py aws-config` and GCP inputs with
+`scripts/bootstrap/deploy.py gcp-config publish`.
 
 ## AWS Secrets Manager
 
 Runtime secrets accessed by the portal at startup.
 
-### Portal Secrets
+### Platform Secrets
 
-| Secret Name | Contains |
-|-------------|----------|
-| `shifter-{env}-portal-db-credentials` | RDS connection (host, port, user, password, dbname) |
-| `shifter-{env}-portal-app` | Django SECRET_KEY, other app secrets |
-| `shifter-{env}-portal-cognito` | OIDC client ID, client secret, domain |
-| `shifter-{env}-portal-dc-domain` | Domain-controller domain Administrator password (`DC_DOMAIN_PASSWORD`), used by the engine provisioner to promote prebaked DC AMIs and to domain-join victims |
+Each value has one canonical secret, and each secret rotates.
+
+| Secret Name | Contains | Rotation |
+|-------------|----------|----------|
+| RDS-managed master secret | RDS master user and password, used only by deploy Jobs | RDS |
+| `shifter/{env}/eks/django` | Django `SECRET_KEY`, its fallbacks, and the field encryption key | 30 days, staged signing key |
+| `shifter/{env}/eks/guacamole-db` | Guacamole PostgreSQL login | 30 days, alternating users |
+| `shifter/{env}/eks/guacamole-json-auth` | Guacamole JSON-auth signing key | 30 days |
+| `shifter-{env}-portal-cognito` | OIDC client ID, client secret, domain | 30 days, two client secrets |
+| `shifter-{env}-portal-redis-auth` | Redis AUTH token | 90 days, ElastiCache `ROTATE` |
+| `shifter-{env}-portal-dc-domain` | Domain-controller domain Administrator password (`DC_DOMAIN_PASSWORD`) | 30 days |
 
 The domain-controller password is a live credential. It must not appear in
-committed tfvars, workflow YAML, Terraform plan comments, or command logs,
-only in Secrets Manager and (like every other portal secret) in restricted
-Terraform state.
-
-#### Provisioning (Terraform-managed)
-
-The Portal Terraform root creates and seeds the DC domain password secret.
-Its `random_password.dc_domain_password` value is stored in Secrets Manager.
-The AWS EKS provisioner environment carries the secret reference through the existing hydration boundary.
-The secret is not stored in Helm values or committed configuration.
-A fresh environment uses the normal infrastructure apply; no manual secret creation is required.
+committed configuration, workflow YAML, Terraform plan comments, or command
+logs, only in Secrets Manager and in restricted Terraform state.
 
 ## GCP Secret Manager
 
@@ -113,7 +100,8 @@ These are configuration, not credentials:
 - Domain names
 - Feature flags
 
-They do not grant access or authenticate. Actual deployment values remain outside committed source (#1250). Protected `TF_VARS_*` payloads include domains, bucket names, and CIDRs. CI renders them into gitignored `local.auto.tfvars`; see [deploy secrets](../../dev/deploy-secrets.md).
+They do not grant access or authenticate. Deployment values stay outside
+committed source in the deployment input bundle (ADR-073).
 
 **Rule**: If it does not grant access or authenticate, it is config, not a secret.
 
@@ -143,34 +131,18 @@ aws secretsmanager create-secret \
   --profile $PANW_SHIFTER_DEV_PROFILE
 ```
 
-3. Grant access via IAM policy in Terraform
-4. Access in code via boto3 or environment variable injection
+3. Add an `aws_secretsmanager_secret_rotation` that references the secret
+   directly (ADR-073-R4). The shared `modules/portal/secret-rotation` module
+   supplies a rotation function for staged Django keys, hex keys, and passwords.
+4. Grant access via IAM policy in Terraform
+5. Access in code via boto3 or environment variable injection
 
 ## Rotating Secrets
 
-The bullets below are high-level operator notes, not a full production rotation
-strategy. The production rotation policy per credential class is
-`docs/architecture/secrets-rotation-strategy.md`; before changing production
-rotation behavior, apply the architecture guardrails in
-`docs/_deprecated/architecture/secrets-rotation-strategy-preflight-159.md`.
-
-### Database Password
-Current AWS runtime workloads use RDS IAM; GCP runtime workloads use native Cloud SQL authentication. Their runtime identities have no stored database password to rotate. Migration owners and Guacamole retain separate password duties.
-
-For those duties, the process reads `DB_PASSWORD` at startup. Keep the actual database password and secret JSON consistent. Refresh affected password-duty consumers through the authorized deployment and verify their connections.
-
-Updating only one side is not a completed rotation.
-
-### Django SECRET_KEY
-Updating `django_secret_key` in the app secret and restarting the portal
-invalidates existing sessions unless explicit `SECRET_KEY_FALLBACKS` support is
-added first. Do not rotate `field_encryption_key` as a side effect of rotating
-`django_secret_key`.
-
-### Cognito Client Secret
-Treat this as a coordinated Cognito app-client credential swap. Keep old and
-new client credentials available through portal deploy/drain; do not delete the
-old client while old portal processes can still use it.
+Every product secret rotates automatically. The policy for each class is in the
+[secrets rotation strategy](../../architecture/secrets-rotation-strategy.md),
+and the operator procedures are in the
+[secrets rotation runbook](../../dev/secrets-rotation-runbook.md).
 
 ### VM guest passwords (per-instance)
 
@@ -238,7 +210,9 @@ metadata, provisioner outputs, runtime snapshots, events, diagnostics, or logs.
 The existing strict-host-key-checked management SSH channel carries setup after
 boot, and `SetupOrchestrator` masks password context. Destroy reconstructs and
 deletes each per-account secret. There is intentionally no portal or API
-retrieval surface for these backend-owned credentials.
+retrieval surface for these backend-owned credentials. On native EC2 ranges, the
+`range-credentials rotate` operation rotates these credentials, the management
+keys, and the directory passwords (ADR-073).
 
 `auth_method` admits only the canonical `password` and `publickey` spellings at
 both the shared admission boundary and the separate provisioner parser. The

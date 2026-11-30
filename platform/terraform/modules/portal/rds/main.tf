@@ -64,40 +64,6 @@ resource "aws_security_group_rule" "ingress_postgres_sg" {
 # inbound connections do not need an egress rule.
 
 # ------------------------------------------------------------------------------
-# Secrets Manager - DB Credentials
-# ------------------------------------------------------------------------------
-
-resource "random_password" "db_password" {
-  length           = 32
-  special          = true
-  override_special = "!#$%&*()-_=+[]{}<>:?"
-}
-
-resource "aws_secretsmanager_secret" "db_credentials" {
-  name                    = "shifter-${var.name_prefix}-db-credentials"
-  description             = "RDS PostgreSQL credentials"
-  recovery_window_in_days = 0 # Immediate deletion, avoids naming conflicts on recreate
-  kms_key_id              = var.secrets_kms_key_arn
-
-  tags = merge(var.tags, {
-    Name   = "shifter-${var.name_prefix}-db-credentials"
-    Module = "rds"
-  })
-}
-
-resource "aws_secretsmanager_secret_version" "db_credentials" {
-  secret_id = aws_secretsmanager_secret.db_credentials.id
-  secret_string = jsonencode({
-    username = var.db_username
-    password = random_password.db_password.result
-    host     = aws_db_instance.this.address
-    port     = aws_db_instance.this.port
-    dbname   = var.db_name
-    engine   = "postgres"
-  })
-}
-
-# ------------------------------------------------------------------------------
 # RDS PostgreSQL Instance
 # ------------------------------------------------------------------------------
 
@@ -123,8 +89,13 @@ resource "aws_db_instance" "this" {
   # Database
   db_name  = var.db_name
   username = var.db_username
-  password = random_password.db_password.result
   port     = 5432
+
+  # RDS owns the master password in Secrets Manager and rotates it (#3032). The
+  # secret holds the username and the password; consumers take the host, port,
+  # and database name from configuration.
+  manage_master_user_password   = true
+  master_user_secret_kms_key_id = var.secrets_kms_key_arn
 
   # Network
   db_subnet_group_name   = aws_db_subnet_group.this.name

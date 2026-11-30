@@ -25,6 +25,7 @@ from shared.enums import ResourceStatus
 from shared.exceptions import ValidationError as OperationResultError
 from shared.operation_result_members import _parse_private_host_results, _parse_raes_members
 from shared.raes.status import RAES_OPERATION_STATES, RAES_STATE_SUCCEEDED
+from shared.range_credentials import parse_rotation_result
 from shared.worker_trial import parse_worker_trial_result
 
 __all__ = [
@@ -61,6 +62,7 @@ class Shape(StrEnum):
     RAES_READY = "raes_ready"
     VPN_PKI = "vpn_pki"
     WORKER_TRIAL = "worker_trial"
+    RANGE_CREDENTIALS = "range_credentials"
     GCP_PROJECT = "gcp_project"
 
 
@@ -484,6 +486,7 @@ PARSERS = {
     Shape.GCP_PROJECT: _parse_gcp_project,
     Shape.VPN_PKI: _parse_vpn_pki,
     Shape.WORKER_TRIAL: parse_worker_trial_result,
+    Shape.RANGE_CREDENTIALS: parse_rotation_result,
     Shape.INSTANCES: _parse_instances,
     Shape.NGFW: _parse_ngfw,
     Shape.RANGE_TERMINAL: _parse_range_terminal,

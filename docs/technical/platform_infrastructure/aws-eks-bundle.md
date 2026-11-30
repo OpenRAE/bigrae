@@ -9,19 +9,16 @@ Cognito remains the user identity provider. These are separate boundaries.
 The explicit entrypoint is:
 
 ```console
-./scripts/bootstrap/deploy.py eks-deploy \
-  --config bigrae.yaml \
-  --images .shifter/images.json \
-  --profile operator
+./scripts/bootstrap/deploy.py aws-deploy --store s3://<config-bucket> --profile <deploy-profile>
 ```
 
-`bigrae.yaml` must select `backend: aws`. The image file is a JSON mapping
-whose values are attested `repository@sha256:<digest>` identities. Tags are
-rejected.
+The deployment input bundle's `bigrae.yaml` must select `backend: aws`
+(ADR-073). The command copies each release image into ECR and passes the
+rollout a JSON mapping whose values are `repository@sha256:<digest>`
+identities. Tags are rejected.
 
-Protected input files must resolve beneath the repository, the system
-temporary directory, `RUNNER_TEMP`, or an operator-selected
-`SHIFTER_PROTECTED_INPUT_ROOT`; symbolic links are rejected. The lifecycle validates root configuration and runs shared preflight. It applies a saved plan from isolated `platform/terraform/environments/<profile>/eks`.
+The rollout validates the root configuration. It applies a saved plan from the
+isolated `platform/terraform/environments/aws/eks` root.
 
 It obtains cluster access through the Terraform-output deploy role and performs an atomic Helm upgrade.
 
@@ -35,8 +32,8 @@ VPC CNI, CoreDNS, kube-proxy, EBS CSI, EFS CSI, and the AWS Secrets Store CSI
 provider. Every value is a reviewed `vX.Y.Z-eksbuild.N` release compatible with
 the root's pinned Kubernetes version. The EKS module owns the Load Balancer
 Controller permission document; deployment inputs must not supply a controller
-policy ARN. Before enabling EKS, apply `platform/terraform/global/iam` so the
-GitHub deploy role has its environment-scoped EKS/OIDC policy.
+policy ARN. `deploy.py aws-foundation` applies `platform/terraform/global/iam` first, so
+the deploy role has its environment-scoped EKS/OIDC policy.
 The chart renderer gives the sole platform ingress the deterministic
 `<cluster>-platform` ALB name. The controller policy uses that exact ARN
 namespace for WAF association because WAFv2 does not honor ELB ownership-tag
@@ -126,19 +123,14 @@ live in `installation.settings_aws`, mirroring `installation.settings_gcp`.
 ## Teardown and evidence
 
 ```console
-./scripts/bootstrap/deploy.py eks-teardown \
-  --config bigrae.yaml \
-  --profile operator
+./scripts/bootstrap/deploy.py aws-destroy --store s3://<config-bucket> --confirm <environment> --profile <deploy-profile>
 ```
 
-Teardown removes the Helm release, destroys only the isolated EKS root, and
-fails if that Terraform state remains non-empty. Deployment requires all managed add-ons `ACTIVE` and completed controller/chart rollouts. Admission must deny a non-launcher provisioner Job.
+Teardown destroys the EKS, portal, range, and core roots in that order. It then
+fails if any resource tagged with the deployment remains. Deployment requires all managed add-ons `ACTIVE` and completed controller/chart rollouts. Admission must deny a non-launcher provisioner Job.
 
 Live Deployment and Job probes must confirm default-deny NetworkPolicy. Every workload/controller ServiceAccount must receive its expected caller role and be denied sibling roles. HTTPS `/health/` must succeed.
 
 Diagnostic objects are bounded and removed
 unconditionally; projected tokens remain inside pod files and are never logged
 or passed in process arguments.
-
-For transition guidance, follow
-[Migrate an AWS deployment from ECS to EKS](../../how-to/aws-ecs-to-eks-migration.md).

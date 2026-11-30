@@ -299,9 +299,9 @@ variable "openfga_rotation_package" {
 }
 
 variable "openfga_rotation_schedule" {
-  description = "Create the OpenFGA datastore rotation schedules. The deploy sets true only after the provisioning Job has created the logins (#2313)."
+  description = "Create the database login rotation schedules (OpenFGA and Guacamole). Rotation is the steady state; a first install passes false until the provisioning Jobs have created the logins (#2313, #3032)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "cognito_user_pool_arn" {

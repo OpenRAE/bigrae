@@ -143,6 +143,10 @@ def validate_provisioner_command(command: list[str]) -> dict[str, object]:
         from engine.services._worker.trials import validate_worker_trial_command
 
         payload = validate_worker_trial_command(base)
+    elif base[:1] == ["range-credentials"]:
+        from engine.services._range_credentials import validate_rotation_command
+
+        payload = validate_rotation_command(base)
     else:
         payload = _request_payload(base) or _legacy_range_payload(base)
     if payload is None:
@@ -164,6 +168,8 @@ def command_from_payload(payload: dict[str, object]) -> list[str]:
             command.extend(["--profile-id", str(payload["profile_id"])])
         elif resource == "worker-trial":
             command.extend(["--trial-id", str(payload["trial_id"])])
+        elif resource == "range-credentials":
+            command.extend(["--rotation-id", str(payload["rotation_id"])])
     else:
         command = [
             str(resource),
@@ -291,6 +297,11 @@ def assert_provisioner_input_matches(payload: dict[str, object], operation_id: U
 
         validate_worker_trial_operation(payload, operation_id)
         return
+    if payload.get("resource") == "range-credentials":
+        from engine.services._range_credentials import validate_rotation_operation
+
+        validate_rotation_operation(payload, operation_id)
+        return
     intent = ProvisionerLaunchIntent.objects.filter(operation_id=operation_id).first()
     if intent is not None and intent.authority_kind:
         _assert_stored_intent_matches(payload, operation_id)
@@ -311,6 +322,10 @@ def _validate_native_generation(payload: dict[str, object], expected_operation_i
         from engine.services._worker.trials import validate_worker_trial_operation
 
         validate_worker_trial_operation(payload, expected_operation_id)
+    elif resource == "range-credentials":
+        from engine.services._range_credentials import validate_rotation_operation
+
+        validate_rotation_operation(payload, expected_operation_id)
     else:
         return False
     return True

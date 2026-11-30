@@ -85,15 +85,17 @@ def registry_hosts(*identities: str) -> list[str]:
     return sorted({identity.split("/", 1)[0] for identity in identities})
 
 
-def docker_config(workdir: Path, hosts: list[str]) -> Path:
+def docker_config(workdir: Path, hosts: list[str], credential_helpers: Mapping[str, str] | None = None) -> Path:
     """Write an isolated Docker client config.
 
-    Only Artifact Registry hosts use the gcloud credential helper. Other registries, such
-    as the public release registry, get anonymous pulls and never a Google credential.
+    By default only Artifact Registry hosts use the gcloud credential helper. An AWS
+    deployment passes its ECR host with the ecr-login helper (#2573). Other registries,
+    such as the public release registry, get anonymous pulls and no cloud credential.
     """
     directory = private_workdir(workdir / "docker")
-    google_hosts = [host for host in hosts if is_artifact_registry_host(host)]
-    write_private_file(directory / "config.json", json.dumps({"credHelpers": dict.fromkeys(google_hosts, "gcloud")}))
+    if credential_helpers is None:
+        credential_helpers = dict.fromkeys((host for host in hosts if is_artifact_registry_host(host)), "gcloud")
+    write_private_file(directory / "config.json", json.dumps({"credHelpers": dict(credential_helpers)}))
     return directory
 
 
@@ -105,6 +107,11 @@ def release_tag(source_revision: str) -> str:
     return tag
 
 
+def _resolves(runner: ProcessRunner, oras: str, reference: str, env: Mapping[str, str | None]) -> bool:
+    """Return True when the registry already holds ``reference``."""
+    return runner.run([oras, "resolve", reference], env=env, check=False).returncode == 0
+
+
 def import_release_images(
     runner: ProcessRunner,
     env: Mapping[str, str | None],
@@ -114,14 +121,18 @@ def import_release_images(
     source_revision: str,
     workdir: Path,
     oras: str = "oras",
+    credential_helpers: Mapping[str, str] | None = None,
+    skip_present: bool = False,
 ) -> dict[str, str]:
     """Copy each release image and its referrers to the deployment root by digest.
 
     Returns the deployment identity of every image. An image whose repository already is
-    the deployment root (a CI build) keeps its identity unchanged.
+    the deployment root (a CI build) keeps its identity unchanged. ``skip_present`` keeps
+    an image that the root already holds at the release digest, because an immutable
+    ECR tag refuses a second push (#2573).
     """
     hosts = registry_hosts(*release_images.values(), *roots.values())
-    oras_env = {**env, "DOCKER_CONFIG": str(docker_config(workdir, hosts))}
+    oras_env = {**env, "DOCKER_CONFIG": str(docker_config(workdir, hosts, credential_helpers))}
     tag = release_tag(source_revision)
     identities: dict[str, str] = {}
     for name, identity in release_images.items():
@@ -131,6 +142,9 @@ def import_release_images(
         root = roots[name]
         if repository == root:
             identities[name] = identity
+            continue
+        if skip_present and _resolves(runner, oras, f"{root}@{digest}", oras_env):
+            identities[name] = f"{root}@{digest}"
             continue
         info(f"Importing release image {name} into the deployment registry")
         try:

@@ -35,6 +35,11 @@ def authorize_provisioner_payload(
 
         authorize_worker_trial_operation(payload, expected_operation_id)
         return
+    if payload.get("resource") == "range-credentials":
+        from engine.services._range_credentials import authorize_rotation_operation
+
+        authorize_rotation_operation(payload, expected_operation_id)
+        return
     if expected_operation_id is not None:
         row = _resolve_runtime(payload, target)
         _authorize_recorded_principal(row, payload, expected_operation_id)

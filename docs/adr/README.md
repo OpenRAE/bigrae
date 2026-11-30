@@ -6,7 +6,7 @@ The registry records each decision's status, rules, evidence, and supersession.
 An accepted decision defines policy; it does not prove implementation or live qualification.
 
 Current architecture is explained in the [handbook](../technical/architecture.md).
-[ADR-070](070-github-less-gcp-deployment.md) is an accepted deployment decision.
+[ADR-070](070-github-less-gcp-deployment.md) and [ADR-073](073-github-less-aws-deployment.md) are accepted deployment decisions.
 [ADR-067](067-model-access-enforcement-optional.md) is superseded by [ADR-068](068-model-access-broker-parked.md).
 A document's status and amendments determine its authority, including decisions first recorded in preflights.
 
@@ -276,19 +276,9 @@ Current mechanisms:
   `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`, `build`,
   `perf`, `revert`. Subject must start with a lowercase letter.
 
-- `.github/workflows/_shifter-engine.yml`: engine image validation and
-  deployment. The provisioner pytest gate runs on GitHub-hosted runners.
-  Docker-build validation runs on self-hosted runners, as do credentialed build and deploy jobs.
-  Validation rejects pull-request events and follows the test job. The credentialed jobs run only on
-  trusted push / manual-dispatch paths, bind a GitHub Environment, require
-  the provisioner test gate, and update ECS with `repo@sha256` image
-  identity.
-
 - `.github/workflows/deploy.yml`: deploy router. Pull-request events are
   hosted-only (`changes`, pre-commit, Quality, PR Gate) and never route
-  AWS/GCP reusable deploy jobs. Reusable deploy jobs receive a
-  `github_environment` input distinct from Terraform environment names so
-  prod applies can be protected by the `aws-prod` GitHub Environment.
+  GCP reusable deploy jobs. No workflow deploys AWS (ADR-073).
   GCP manual dispatches use the same allowlisted name for the Terraform root
   and protected GitHub Environment (`gcp-dev` or `nazgul`), preserving the
   environment-bound deploy identity. The router separately selects the
@@ -305,10 +295,8 @@ Current mechanisms:
   (ADR-003-R2, #760).
 
 - AWS ECR image identity: first-party AWS ECR repositories are immutable.
-  Portal and engine deploy paths push run-scoped tags only as upload
-  handles, then consume the resulting ECR digest through SSM/ECS
-  `repo@sha256` references. Static Guacamole images are pushed only when
-  the version tag is absent, and Terraform resolves that tag to a digest.
+  `deploy.py aws-deploy` copies each release image into ECR by digest, and
+  the chart consumes `repo@sha256` references (ADR-073).
 
 - `.github/dependabot.yml`: weekly dependency PRs across every uv (including
   the standalone `shifter_client` transport),
@@ -805,8 +793,8 @@ that common root. Kustomize runtime patches lived in one component until
 Unused connector templates and the drained standalone workshop root are
 removed with their dedicated CI responsibilities, structural tests and stale
 exception paths. Maintained Terraform, workflow, Kubernetes and secret checks
-remain in force. AWS production and optional portal CTFd retain their named
-owner and working callers. Retired AWS profile admission is removed from
+remain in force. Optional portal CTFd retains its named owner and working
+caller. Retired AWS profile admission is removed from
 bootstrap and the installation registry; its published artifact is regenerated.
 See the [design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/deployment-root-consolidation-2089.md) and
 [operator recovery procedure](../dev/deployment-configuration.md).
@@ -881,3 +869,25 @@ The guardrails change as follows:
   properties that `_gcp-dev.yml` held before #2571. These are the HIGH and
   CRITICAL release scan, the running-image evidence, the private input files,
   the Connect Gateway credentials, and the single range-zone input.
+
+## GitHub-less AWS deployment (ADR-073)
+
+[ADR-073](073-github-less-aws-deployment.md) records the GitHub-less AWS
+deployment model of #2573. The registry adds ADR-073. It retires ADR-004-R20,
+ADR-004-R22, ADR-004-R26, and ADR-011-R7, and it revises ADR-003-R2,
+ADR-003-R5, ADR-004-R15, ADR-004-R18, ADR-004-R23, and ADR-006-R1.
+
+The guardrails change as follows:
+
+- The `global-iam-drift-check` and `aws-platform-renders-deploy-tfvars` checks
+  and the `check_tf_runner_network` guard are removed with the workflows and the
+  runner that they protected.
+- `check_tf_iam_role_naming` reads `platform/terraform/global/iam/deploy-role.tf`.
+  It keeps the attachment cap and the `iam_scoped` policy checks. The image-role
+  checks are removed with the image role.
+- `platform/terraform/global/iam/tests/deploy-trust.tftest.hcl` proves that only
+  named operator principals can assume the deploy role.
+- The `CKV2_AWS_57` skip is removed from `platform/terraform/.checkov.yaml`.
+  Checkov links each rotation through a direct reference to its secret.
+- The provisioner job admission policy admits `range-credentials rotate` only in
+  its dispatched form with an operation identity.

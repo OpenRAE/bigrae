@@ -25,13 +25,26 @@ resource "random_id" "guacamole_json_auth" {
 resource "aws_secretsmanager_secret_version" "guacamole_db" {
   secret_id = aws_secretsmanager_secret.platform["guacamole-db"].id
   secret_string = jsonencode({
+    engine   = "postgres"
+    host     = data.aws_db_instance.portal.address
+    port     = data.aws_db_instance.portal.port
     username = "guacamole_admin"
     password = random_password.guacamole_db.result
     dbname   = "guacamole"
   })
+
+  lifecycle {
+    # The rotation function owns every later version (#3032).
+    ignore_changes = [secret_string]
+  }
 }
 
 resource "aws_secretsmanager_secret_version" "guacamole_json_auth" {
   secret_id     = aws_secretsmanager_secret.platform["guacamole-json-auth"].id
   secret_string = random_id.guacamole_json_auth.hex
+
+  lifecycle {
+    # The rotation function owns every later version (#3032).
+    ignore_changes = [secret_string]
+  }
 }

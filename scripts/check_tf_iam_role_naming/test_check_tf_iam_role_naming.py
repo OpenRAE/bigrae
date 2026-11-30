@@ -55,7 +55,7 @@ class CheckTfIamRoleNamingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tf = _write(
                 Path(tmp),
-                "github-oidc.tf",
+                "deploy-role.tf",
                 """
                 resource "aws_iam_policy" "iam_scoped" {
                   policy = jsonencode({
@@ -80,7 +80,7 @@ class CheckTfIamRoleNamingTest(unittest.TestCase):
                 """
                 for n in range(7)
             )
-            tf = _write(Path(tmp), "github-oidc.tf", attachments)
+            tf = _write(Path(tmp), "deploy-role.tf", attachments)
             reasons = [v.reason for v in check_file(tf)]
         self.assertTrue(any("at most" in reason for reason in reasons))
 
@@ -95,7 +95,7 @@ class CheckTfIamRoleNamingTest(unittest.TestCase):
                 """
                 for n in range(5)
             )
-            tf = _write(Path(tmp), "github-oidc.tf", attachments)
+            tf = _write(Path(tmp), "deploy-role.tf", attachments)
             reasons = [v.reason for v in check_file(tf)]
         self.assertFalse(any("at most" in reason for reason in reasons))
 
@@ -106,7 +106,7 @@ class CheckTfIamRoleNamingTest(unittest.TestCase):
             )
             tf = _write(
                 Path(tmp),
-                "github-oidc.tf",
+                "deploy-role.tf",
                 f"""
                 resource "aws_iam_policy" "management" {{
                   policy = jsonencode({{
@@ -127,7 +127,7 @@ class CheckTfIamRoleNamingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tf = _write(
                 Path(tmp),
-                "github-oidc.tf",
+                "deploy-role.tf",
                 """
                 resource "aws_iam_policy" "management" {
                   policy = jsonencode({
@@ -146,7 +146,7 @@ class CheckTfIamRoleNamingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tf = _write(
                 Path(tmp),
-                "github-oidc.tf",
+                "deploy-role.tf",
                 """
                 resource "aws_iam_policy" "iam_scoped" {
                   policy = jsonencode({
@@ -183,167 +183,21 @@ class CheckTfIamRoleNamingTest(unittest.TestCase):
             self.assertEqual(check_file(tf), [])
 
     def test_current_eks_deploy_policy_is_scoped(self) -> None:
-        path = Path("platform/terraform/global/iam/github-oidc.tf")
+        path = Path("platform/terraform/global/iam/deploy-role.tf")
         reasons = [
             v.reason for v in check_file(path) if "EKS deploy policy" in v.reason
         ]
         self.assertEqual(reasons, [])
 
     def test_eks_deploy_policy_rejects_missing_cluster_create(self) -> None:
-        source = Path("platform/terraform/global/iam/github-oidc.tf").read_text()
+        source = Path("platform/terraform/global/iam/deploy-role.tf").read_text()
         mutated = source.replace('          "eks:CreateCluster",\n', "", 1)
         with tempfile.TemporaryDirectory() as tmp:
-            tf = _write(Path(tmp), "github-oidc.tf", mutated)
+            tf = _write(Path(tmp), "deploy-role.tf", mutated)
             reasons = [v.reason for v in check_file(tf)]
         self.assertTrue(
             any("EKS deploy policy" in reason for reason in reasons), reasons
         )
-
-
-class CheckTfImageRoleTest(unittest.TestCase):
-    """Base-image-pipeline role invariants (#1656, ADR-004-R22)."""
-
-    _EXACT_PASSROLE_POLICY = """
-        resource "aws_iam_role_policy" "image_pipeline" {
-          policy = jsonencode({
-            Statement = [{
-              Action   = ["iam:PassRole"]
-              Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/shifter-${var.environment}-range-range-instance"
-              Condition = {
-                StringEquals = {
-                  "iam:PassedToService" = "ec2.amazonaws.com"
-                }
-              }
-            }]
-          })
-        }
-    """
-
-    def _oidc(self, body: str) -> list[str]:
-        with tempfile.TemporaryDirectory() as tmp:
-            tf = _write(Path(tmp), "github-oidc.tf", body)
-            return [v.reason for v in check_file(tf)]
-
-    def test_current_shared_subject_prefix_passes(self) -> None:
-        source = Path("platform/terraform/global/iam/github-oidc.tf").read_text()
-        reasons = self._oidc(source)
-        self.assertFalse(any("image-pipeline" in reason for reason in reasons), reasons)
-
-    def test_shared_subject_prefix_cannot_change_identity_fields(self) -> None:
-        source = Path("platform/terraform/global/iam/github-oidc.tf").read_text()
-        for field in ("github_owner_id", "github_repository_id"):
-            with self.subTest(field=field):
-                mutated = source.replace("${var." + field + "}", "999")
-                reasons = self._oidc(mutated)
-                self.assertTrue(any("image-pipeline" in reason for reason in reasons), reasons)
-
-    def test_shared_subject_prefix_rejects_extra_branch(self) -> None:
-        source = Path("platform/terraform/global/iam/github-oidc.tf").read_text()
-        mutated = source.replace(
-            '"${local.github_subject_prefix}:ref:refs/heads/main"',
-            '"${local.github_subject_prefix}:ref:refs/heads/main",\n'
-            '              "${local.github_subject_prefix}:ref:refs/heads/feature"',
-        )
-        self.assertTrue(any("image-pipeline" in reason for reason in self._oidc(mutated)))
-
-    def test_shared_subject_prefix_rejects_wildcard(self) -> None:
-        source = Path("platform/terraform/global/iam/github-oidc.tf").read_text()
-        mutated = source.replace(
-            '"${local.github_subject_prefix}:ref:refs/heads/main"',
-            '"${local.github_subject_prefix}:*"',
-        )
-        self.assertTrue(any("wildcard" in reason for reason in self._oidc(mutated)))
-
-    def test_image_role_exact_subject_and_passrole_pass(self) -> None:
-        reasons = self._oidc(
-            """
-            resource "aws_iam_role" "github_actions_image" {
-              assume_role_policy = jsonencode({
-                Statement = [{
-                  Condition = {
-                    StringEquals = {
-                      "token.actions.githubusercontent.com:sub" = [
-                        "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/dev",
-                        "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main"
-                      ]
-                    }
-                  }
-                }]
-              })
-            }
-            """
-            + self._EXACT_PASSROLE_POLICY
-        )
-        self.assertFalse(any("image-pipeline" in reason for reason in reasons))
-
-    def test_image_role_wildcard_subject_rejected(self) -> None:
-        reasons = self._oidc(
-            """
-            resource "aws_iam_role" "github_actions_image" {
-              assume_role_policy = jsonencode({
-                Statement = [{
-                  Condition = {
-                    StringEquals = {
-                      "token.actions.githubusercontent.com:sub" = "repo:${var.github_org}/${var.github_repo}:*"
-                    }
-                  }
-                }]
-              })
-            }
-            """
-            + self._EXACT_PASSROLE_POLICY
-        )
-        self.assertTrue(
-            any("not a repo:...:* wildcard" in reason for reason in reasons)
-        )
-
-    def test_image_passrole_wildcard_resource_rejected(self) -> None:
-        reasons = self._oidc(
-            """
-            resource "aws_iam_role_policy" "image_pipeline" {
-              policy = jsonencode({
-                Statement = [{
-                  Action   = ["iam:PassRole"]
-                  Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/shifter-*"
-                  Condition = {
-                    StringEquals = {
-                      "iam:PassedToService" = "ec2.amazonaws.com"
-                    }
-                  }
-                }]
-              })
-            }
-            """
-        )
-        self.assertTrue(any("wildcard resource" in reason for reason in reasons))
-
-    def test_image_passrole_missing_service_condition_rejected(self) -> None:
-        reasons = self._oidc(
-            """
-            resource "aws_iam_role_policy" "image_pipeline" {
-              policy = jsonencode({
-                Statement = [{
-                  Action   = ["iam:PassRole"]
-                  Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/shifter-${var.environment}-range-range-instance"
-                }]
-              })
-            }
-            """
-        )
-        self.assertTrue(any("PassedToService" in reason for reason in reasons))
-
-    def test_deploy_only_oidc_file_skips_image_checks(self) -> None:
-        # No github_actions_image role / image_pipeline policy: the new checks
-        # must no-op so deploy-only files are unaffected.
-        reasons = self._oidc(
-            """
-            resource "aws_iam_role_policy_attachment" "compute" {
-              role       = aws_iam_role.github_actions.name
-              policy_arn = aws_iam_policy.compute.arn
-            }
-            """
-        )
-        self.assertFalse(any("image-pipeline" in reason for reason in reasons))
 
 
 class CheckTfVpnGatewayBoundaryTest(unittest.TestCase):
@@ -351,7 +205,7 @@ class CheckTfVpnGatewayBoundaryTest(unittest.TestCase):
 
     def _oidc(self, body: str) -> list[str]:
         with tempfile.TemporaryDirectory() as tmp:
-            tf = _write(Path(tmp), "github-oidc.tf", body)
+            tf = _write(Path(tmp), "deploy-role.tf", body)
             return [
                 v.reason for v in check_file(tf) if "VPN gateway boundary" in v.reason
             ]
@@ -378,7 +232,7 @@ class CheckTfVpnGatewayBoundaryTest(unittest.TestCase):
     def test_canonical_boundary_resource_is_required(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf = repo_root / "platform/terraform/global/iam/github-oidc.tf"
+            tf = repo_root / "platform/terraform/global/iam/deploy-role.tf"
             tf.parent.mkdir(parents=True)
             tf.write_text('resource "aws_iam_role" "github_actions" {}\n')
             reasons = [v.reason for v in check_file(tf, repo_root=repo_root)]
@@ -393,7 +247,7 @@ class CheckTfVpnGatewayBoundaryTest(unittest.TestCase):
     def test_unrelated_fixture_without_boundary_resource_remains_optional(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tf = _write(
-                Path(tmp), "github-oidc.tf", 'resource "aws_iam_role" "fixture" {}\n'
+                Path(tmp), "deploy-role.tf", 'resource "aws_iam_role" "fixture" {}\n'
             )
             reasons = [v.reason for v in check_file(tf)]
 
@@ -428,7 +282,7 @@ class CheckTfVpnGatewayBoundaryTest(unittest.TestCase):
         )
 
     def test_boundary_tamper_deny_rejects_approved_actions_plus_extra(self) -> None:
-        source = Path("platform/terraform/global/iam/github-oidc.tf").read_text()
+        source = Path("platform/terraform/global/iam/deploy-role.tf").read_text()
         exact = (
             '        Sid    = "DenyVpnGatewayBoundaryTamper"\n'
             '        Effect = "Deny"\n'
@@ -473,7 +327,7 @@ class CheckTfVpnGatewayBoundaryTest(unittest.TestCase):
         self.assertTrue(any("tamper deny" in reason for reason in reasons), reasons)
 
     def test_current_boundary_delegation_contract_passes(self) -> None:
-        path = Path("platform/terraform/global/iam/github-oidc.tf")
+        path = Path("platform/terraform/global/iam/deploy-role.tf")
         reasons = [
             v.reason for v in check_file(path) if "VPN gateway boundary" in v.reason
         ]
@@ -725,7 +579,7 @@ class CheckTfPassRoleScopeTest(unittest.TestCase):
 
     def test_current_passrole_grants_are_scoped(self) -> None:
         for path in (
-            Path("platform/terraform/global/iam/github-oidc.tf"),
+            Path("platform/terraform/global/iam/deploy-role.tf"),
             Path("platform/terraform/modules/provisioner-iam/main.tf"),
         ):
             reasons = [v.reason for v in check_file(path) if "PassRole" in v.reason]

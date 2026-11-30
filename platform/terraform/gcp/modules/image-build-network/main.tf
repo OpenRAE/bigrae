@@ -118,6 +118,66 @@ resource "google_compute_firewall" "image_validate_iap" {
   }
 }
 
+# Egress (#2563). A low-precedence deny replaces the implied allow-all egress
+# rule. Builders and the image export worker run as the Packer build identity.
+# They reach OS package sources and Google APIs on TCP 80 and 443, and Windows
+# activation on kms.windows.googlecloud.com. Validation and SBOM scanner VMs
+# have no service account, so they get no egress allow. Traffic to the metadata
+# server bypasses VPC firewall rules. See ADR-004-R11 exception
+# gcp-image-build-internet-egress.
+#trivy:ignore:GCP-0035:exp:2027-05-29
+resource "google_compute_firewall" "image_build_egress_web" {
+  count                   = var.enable_image_build_network ? 1 : 0
+  project                 = var.project_id
+  name                    = "${var.name_prefix}-image-build-egress-web"
+  network                 = google_compute_network.image_build[0].id
+  direction               = "EGRESS"
+  priority                = 1000
+  destination_ranges      = ["0.0.0.0/0"]
+  target_service_accounts = [var.packer_build_service_account_email]
+  allow {
+    protocol = "tcp"
+    ports    = ["80", "443"]
+  }
+}
+
+resource "google_compute_firewall" "image_build_egress_windows_kms" {
+  count                   = var.enable_image_build_network ? 1 : 0
+  project                 = var.project_id
+  name                    = "${var.name_prefix}-image-build-egress-kms"
+  network                 = google_compute_network.image_build[0].id
+  direction               = "EGRESS"
+  priority                = 1000
+  destination_ranges      = ["35.190.247.13/32"] # kms.windows.googlecloud.com
+  target_service_accounts = [var.packer_build_service_account_email]
+  allow {
+    protocol = "tcp"
+    ports    = ["1688"]
+  }
+}
+
+resource "google_compute_firewall" "image_build_egress_deny_all" {
+  count              = var.enable_image_build_network ? 1 : 0
+  project            = var.project_id
+  name               = "${var.name_prefix}-image-build-egress-deny-all"
+  network            = google_compute_network.image_build[0].id
+  direction          = "EGRESS"
+  priority           = 65534
+  destination_ranges = ["0.0.0.0/0"]
+  deny {
+    protocol = "all"
+  }
+  log_config {
+    metadata = "INCLUDE_ALL_METADATA"
+  }
+  # Create the deny only after every allow exists, so a partial apply cannot
+  # block live build traffic.
+  depends_on = [
+    google_compute_firewall.image_build_egress_web,
+    google_compute_firewall.image_build_egress_windows_kms,
+  ]
+}
+
 output "image_build_network_name" {
   description = "GCP_PACKER_NETWORK and GCP_VALIDATE_NETWORK for first-project image jobs."
   value       = try(google_compute_network.image_build[0].name, "")

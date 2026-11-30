@@ -193,13 +193,13 @@ resource "aws_iam_role_policy" "workload_secrets" {
         ]
         Resource = [
           for secret_name in each.value.secret_names :
-          aws_secretsmanager_secret.platform[secret_name].arn
+          local.secret_arns[secret_name] if contains(keys(local.secret_arns), secret_name)
         ]
       },
       {
         Effect   = "Allow"
         Action   = ["kms:Decrypt"]
-        Resource = aws_kms_key.secrets.arn
+        Resource = local.secret_kms_key_arns
         Condition = {
           StringEquals = {
             "kms:ViaService" = "secretsmanager.${var.aws_region}.amazonaws.com"

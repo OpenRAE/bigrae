@@ -6,21 +6,21 @@ can never diverge on what a fresh standup requires:
 
 - the local operator CLI (``scripts/bootstrap/cli.py`` -- ``deploy.py preflight``
   and the gate that runs at the start of every deploy command), and
-- the CI reusable deploy workflows (``.github/workflows/_*.yml``), which run
-  ``python -m preflight`` before any Terraform apply.
+- the retained GCP CI deploy adapter, which runs ``python -m preflight`` before
+  any Terraform apply.
 
 The checks are declarative and the evaluators are pure and injectable
 (``env`` / ``repo_root`` / ``tool_exists``) so tests assert observable behavior
-without patching first-party seams (ADR-019). The operator-facing prerequisite
-list is documented in ``docs/dev/deploy-secrets.md`` (AWS) and
-``docs/dev/gcp-ci-adapter.md`` (the retained GCP CI adapter); the doc parity
-tests keep them in step.
+without patching first-party seams (ADR-019). The GCP CI prerequisite list
+is documented in ``docs/dev/gcp-ci-adapter.md``; the doc parity test keeps them
+in step. An AWS deployment reads its inputs from its deployment bundle.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import sys
 from collections.abc import Callable, Mapping
@@ -29,7 +29,6 @@ from enum import StrEnum
 from pathlib import Path
 
 from bootstrap_core import (
-    AWS_ENVIRONMENTS,
     confirm,
     error,
     get_repo_root,
@@ -47,8 +46,8 @@ SKIP_OPERATOR_ENV = "SHIFTER_SKIP_OPERATOR_BOOTSTRAP"
 # The deployer image embeds its source revision here (ADR-070).
 SOURCE_REVISION_ENV = "BIGRAE_SOURCE_REVISION"
 
-_AWS_ENVIRONMENTS = AWS_ENVIRONMENTS
-_AWS_ENV_SUFFIX = {"dev": "DEV", "prod": "PROD"}
+# An AWS deployment name (#2573): the parameterized roots use it as a prefix.
+_AWS_ENVIRONMENT_RE = re.compile(r"^[a-z][a-z0-9-]{1,18}[a-z0-9]$")
 _TRUTHY = {"1", "true", "yes", "on"}
 
 
@@ -149,81 +148,10 @@ class PreflightReport:
         return "\n".join(lines)
 
 
-# --- Secret name resolution (mirrors the reusable-workflow selection) ---------
-# Role and state-bucket secrets are unsuffixed for prod (AWS_ROLE_ARN,
-# TF_INFRA_STATE_BUCKET) and env-suffixed otherwise; the tfvars/config payload
-# secrets are env-suffixed for every environment including prod (TF_VARS_PROD_*).
-
-
-def _aws_role_secret(environment: str) -> str:
-    """Return the IAM-role secret name for an AWS environment."""
-    return "AWS_ROLE_ARN" if environment == "prod" else f"AWS_ROLE_ARN_{_AWS_ENV_SUFFIX[environment]}"
-
-
-def _aws_state_bucket_secret(environment: str) -> str:
-    """Return the Terraform state-bucket secret name for an AWS environment."""
-    if environment == "prod":
-        return "TF_INFRA_STATE_BUCKET"
-    return f"TF_INFRA_STATE_BUCKET_{_AWS_ENV_SUFFIX[environment]}"
-
-
-def _tf_vars_secret(environment: str, stack: str) -> str:
-    """Return the ``TF_VARS_<ENV>_<STACK>`` payload secret name."""
-    return f"TF_VARS_{_AWS_ENV_SUFFIX[environment]}_{stack.upper()}"
-
-
-def _shifter_config_secret(environment: str) -> str:
-    """Return the ``SHIFTER_CONFIG_<ENV>_RANGE`` payload secret name."""
-    return f"SHIFTER_CONFIG_{_AWS_ENV_SUFFIX[environment]}_RANGE"
-
-
 # --- Declarative check spec ---------------------------------------------------
 
-_AWS_COMPONENT_STACKS = {"core": "CORE", "range": "RANGE", "portal": "PORTAL", "eks": "EKS"}
-_AWS_DEFAULT_COMPONENTS = ("core", "range", "portal")
 _DOCS = "docs/dev/deploy-secrets.md"
 _GCP_CI_DOCS = "docs/dev/gcp-ci-adapter.md"
-
-
-def _aws_secret_checks(environment: str, component: str | None) -> list[SecretCheck]:
-    """Build the AWS secret checks for an environment and optional component."""
-    checks = [
-        SecretCheck(
-            _aws_role_secret(environment),
-            "AWS deploy role",
-            required=True,
-            remediation=f"Set the {_aws_role_secret(environment)} secret (see {_DOCS}).",
-        ),
-        SecretCheck(
-            _aws_state_bucket_secret(environment),
-            "Terraform state bucket",
-            required=True,
-            remediation=f"Set the {_aws_state_bucket_secret(environment)} secret (see {_DOCS}).",
-        ),
-    ]
-    components = [component] if component else list(_AWS_DEFAULT_COMPONENTS)
-    for name in components:
-        stack = _AWS_COMPONENT_STACKS.get(name)
-        if stack is None:
-            continue
-        checks.append(
-            SecretCheck(
-                _tf_vars_secret(environment, stack),
-                f"{name} tfvars payload",
-                required=True,
-                remediation=f"Set the {_tf_vars_secret(environment, stack)} secret (see {_DOCS}).",
-            )
-        )
-        if name in {"range", "eks"}:
-            checks.append(
-                SecretCheck(
-                    _shifter_config_secret(environment),
-                    f"{name} shifter.yaml payload",
-                    required=True,
-                    remediation=f"Set the {_shifter_config_secret(environment)} secret (see {_DOCS}).",
-                )
-            )
-    return checks
 
 
 def _gcp_secret_checks(component: str | None = None) -> list[SecretCheck]:
@@ -287,7 +215,9 @@ def secret_checks(cloud: Cloud, environment: str, component: str | None = None) 
     """Return the env-var/secret checks for a cloud, environment, and component."""
     if cloud is Cloud.GCP:
         return _gcp_secret_checks(component)
-    return _aws_secret_checks(environment, component)
+    # A GitHub-less AWS deployment reads its inputs from the deployment bundle,
+    # not from CI secrets (#2573).
+    return []
 
 
 def tool_checks(cloud: Cloud, env: Mapping[str, str] | None = None) -> list[ToolCheck]:
@@ -312,10 +242,15 @@ def tool_checks(cloud: Cloud, env: Mapping[str, str] | None = None) -> list[Tool
             ToolCheck("oras", "https://oras.land/docs/installation"),
             ToolCheck("trivy", "https://trivy.dev/latest/getting-started/installation/"),
         ]
+    # ``aws-deploy`` needs the same tools as its command dependency check.
     return [
         git,
         terraform,
         ToolCheck("aws", "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"),
+        ToolCheck("kubectl", "https://kubernetes.io/docs/tasks/tools/"),
+        ToolCheck("helm", "https://helm.sh/docs/intro/install/"),
+        ToolCheck("oras", "https://oras.land/docs/installation"),
+        ToolCheck("trivy", "https://trivy.dev/latest/getting-started/installation/"),
     ]
 
 
@@ -324,7 +259,7 @@ def tool_checks(cloud: Cloud, env: Mapping[str, str] | None = None) -> list[Tool
 MANUAL_PREREQS: dict[Cloud, list[str]] = {
     Cloud.AWS: [
         "AWS CLI is authenticated for the target account (SSO or IAM credentials).",
-        "You can add DNS records for ACM certificate validation and the ALB CNAME.",
+        "You can add DNS records for ACM certificate validation and the ingress target.",
     ],
     Cloud.GCP: [
         "gcloud is authenticated as a principal that may impersonate the deploy, release-scan, and destroy identities.",
@@ -396,54 +331,6 @@ def _gcp_bundle_checks(source: str) -> list[CheckResult]:
     ]
 
 
-def _aws_eks_local_input_checks(environment: str, base: Path) -> list[CheckResult]:
-    """Evaluate the checked-in inputs the isolated EKS root needs for a local deploy.
-
-    The EKS root does not use the ``local.auto.tfvars`` overlay the core/range/portal roots
-    do: it is applied from a protected JSON var-file with an explicit backend config (see
-    ``aws_eks.deploy_eks``). The var-file is passed explicitly at deploy time, so the
-    checked-in artifact preflight verifies by convention is the root's S3 backend config.
-    """
-    eks_root = base / "eks"
-    if not eks_root.is_dir():
-        return [CheckResult("eks root", Status.FAIL, f"missing EKS Terraform root {eks_root} (see {_DOCS}).")]
-    backend = eks_root / f"{environment}.s3.tfbackend"
-    if not backend.exists():
-        return [
-            CheckResult(
-                "eks backend config",
-                Status.FAIL,
-                f"missing {backend}; the EKS root cannot init its remote state (see {_DOCS}).",
-            )
-        ]
-    return [CheckResult("eks backend config", Status.OK, f"{backend.name} present")]
-
-
-def _aws_local_input_checks(environment: str, component: str | None, repo_root: Path) -> list[CheckResult]:
-    """Evaluate presence of the checked-in AWS Terraform inputs for the selected components."""
-    base = repo_root / "platform" / "terraform" / "environments" / environment
-    # The EKS root has its own input model (protected JSON var-file + backend config); it
-    # must not be validated against the core/range/portal local.auto.tfvars overlays (#1828).
-    if component == "eks":
-        return _aws_eks_local_input_checks(environment, base)
-    overlay_dirs = {"core": base, "range": base / "range", "portal": base / "portal"}
-    components = [component] if component in overlay_dirs else list(overlay_dirs)
-    results = []
-    for name in components:
-        overlay = overlay_dirs[name] / "local.auto.tfvars"
-        if overlay.exists():
-            results.append(CheckResult(f"{name} overlay", Status.OK, f"{overlay.name} present"))
-        else:
-            results.append(
-                CheckResult(
-                    f"{name} overlay",
-                    Status.FAIL,
-                    f"missing {overlay}; the committed baseline fails on apply (see {_DOCS}).",
-                )
-            )
-    return results
-
-
 def run_preflight(
     cloud: Cloud,
     mode: Mode,
@@ -459,15 +346,14 @@ def run_preflight(
     ``gcp_inputs`` names the GCP deployment input bundle (a config bucket prefix or
     a directory) that a local GCP preflight validates.
     """
-    if cloud is Cloud.AWS and environment not in _AWS_ENVIRONMENTS:
+    if cloud is Cloud.AWS and not _AWS_ENVIRONMENT_RE.fullmatch(environment):
         return PreflightReport(
             cloud.value,
             mode.value,
             environment,
-            [CheckResult("environment", Status.FAIL, "AWS environment must be dev or prod")],
+            [CheckResult("environment", Status.FAIL, "AWS environment must be a 3-20 character deployment name")],
         )
     env = os.environ if host.env is None else host.env
-    repo_root = get_repo_root() if host.repo_root is None else host.repo_root
     tool_exists = shutil.which if host.tool_exists is None else host.tool_exists
 
     results: list[CheckResult] = []
@@ -477,8 +363,6 @@ def run_preflight(
         results.extend(_eval_tool(check, tool_exists) for check in tool_checks(cloud, env))
         if cloud is Cloud.GCP:
             results.extend(_gcp_bundle_checks(gcp_inputs))
-        elif component is not None:
-            results.extend(_aws_local_input_checks(environment, component, repo_root))
     return PreflightReport(cloud=cloud.value, mode=mode.value, environment=environment, results=results)
 
 
@@ -582,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Derive --cloud and --env from a root shifter.yaml (mutually exclusive with --cloud/--env).",
     )
-    parser.add_argument("--component", choices=sorted((*_AWS_COMPONENT_STACKS, "deploy")), default=None)
+    parser.add_argument("--component", choices=["deploy"], default=None)
     parser.add_argument("--mode", choices=[m.value for m in Mode], default=Mode.CI.value)
     parser.add_argument("--headless", action="store_true", default=None)
     args = parser.parse_args(argv)

@@ -183,6 +183,8 @@ module "portal_vpc" {
   gke_access_pods_secondary_range_name      = var.gke_access_pods_secondary_range_name
   private_service_range_prefix_length       = var.private_service_range_prefix_length
   operator_admin_cidrs                      = var.operator_admin_cidrs
+  gke_master_ipv4_cidr                      = var.gke_master_ipv4_cidr
+  range_private_cidrs                       = [var.range_network_cidr, var.openvpn_pool_subnet_cidr]
 
   depends_on = [module.project_services]
 }
@@ -322,7 +324,7 @@ module "portal_identity_platform" {
   identity_allowed_emails           = var.identity_allowed_emails
   assets_bucket_name                = module.portal_gcs.assets_bucket_name
   enable_identity_blocking_function = var.enable_identity_blocking_function
-  project_number                    = module.project_services.project_number
+  deploy_service_account_email      = var.deploy_service_account_email
 
   depends_on = [module.project_services, module.portal_gcs]
 }

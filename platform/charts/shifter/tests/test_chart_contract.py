@@ -19,7 +19,7 @@ VALUES_FILES = {
 }
 
 # Placeholder AWS edge identity carried by the non-operational values-aws-dev.yaml
-# scaffold. Production values are projected by scripts/bootstrap/aws_eks.py from
+# scaffold. Production values are projected by scripts/bootstrap/aws_rollout.py from
 # Terraform outputs; these are the checked-in stand-ins (account 000000000000).
 AWS_DEV_CERTIFICATE_ARN = (
     "arn:aws:acm:us-east-2:000000000000:certificate/"

@@ -50,6 +50,13 @@ class Ec2SecretError(RuntimeError):
     """Value-free credential error safe to report through the lifecycle boundary."""
 
 
+def new_password(strength: str) -> str:
+    """Generate one password of the authored strength's length."""
+    if strength not in _LENGTHS:
+        raise Ec2SecretError("EC2 credential strength is invalid")
+    return generate_rdp_password(_LENGTHS[strength])
+
+
 def _until_visible[T](read: Callable[[], T]) -> T:
     """Read a just-created secret, tolerating Secrets Manager's read-after-write lag.
 
@@ -69,7 +76,7 @@ def _until_visible[T](read: Callable[[], T]) -> T:
 
 
 class Ec2GuestSecrets:
-    """Exact ownership checks, atomic first creation, no implicit rotation."""
+    """Exact ownership checks, atomic first creation, and explicit staged rotation."""
 
     def __init__(self, client: BaseClient, *, environment: str, kms_key: str) -> None:
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", environment):
@@ -169,6 +176,79 @@ class Ec2GuestSecrets:
             if collision.response.get("Error", {}).get("Code") != "ResourceExistsException":
                 raise
 
+    def existing(self, range_id: int, kind: str, subjects: tuple[str, ...]) -> str:
+        """Return the ARN of one proven range-owned credential; rotation never creates one."""
+        try:
+            return self._owned(self.name(range_id, kind, *subjects), range_id)
+        except ClientError as exc:
+            raise Ec2SecretError(
+                f"EC2 credential lookup failed ({exc.response.get('Error', {}).get('Code')})"
+            ) from None
+        except BotoCoreError as exc:
+            raise Ec2SecretError(f"EC2 credential lookup failed ({type(exc).__name__})") from None
+
+    def current(self, arn: str) -> str:
+        """Return the AWSCURRENT value of one owned secret."""
+        try:
+            value = self._current_value(arn)
+        except ClientError as exc:
+            raise Ec2SecretError(f"EC2 credential read failed ({exc.response.get('Error', {}).get('Code')})") from None
+        except BotoCoreError as exc:
+            raise Ec2SecretError(f"EC2 credential read failed ({type(exc).__name__})") from None
+        if not isinstance(value, str) or not 1 <= len(value.encode()) <= 65536:
+            raise Ec2SecretError("EC2 credential payload is unavailable")
+        return value
+
+    def stage(self, arn: str, token: str, factory: Callable[[], str]) -> str:
+        """Return the pending value of one rotation, creating it once per token.
+
+        A retry of the same rotation reads back the version that it staged, so
+        the guest and the secret converge on one value.
+        """
+        try:
+            versions = self.client.describe_secret(SecretId=arn).get("VersionIdsToStages", {})
+            if token not in versions:
+                value = factory()
+                if not isinstance(value, str) or not 1 <= len(value.encode()) <= 65536:
+                    raise Ec2SecretError("EC2 credential payload is invalid")
+                self.client.put_secret_value(
+                    SecretId=arn, ClientRequestToken=token, SecretString=value, VersionStages=["AWSPENDING"]
+                )
+            staged = _until_visible(
+                lambda: self.client.get_secret_value(SecretId=arn, VersionId=token).get("SecretString")
+            )
+        except ClientError as exc:
+            raise Ec2SecretError(
+                f"EC2 credential staging failed ({exc.response.get('Error', {}).get('Code')})"
+            ) from None
+        except BotoCoreError as exc:
+            raise Ec2SecretError(f"EC2 credential staging failed ({type(exc).__name__})") from None
+        if not isinstance(staged, str) or not 1 <= len(staged.encode()) <= 65536:
+            raise Ec2SecretError("EC2 credential payload is unavailable")
+        return staged
+
+    def promote(self, arn: str, token: str) -> None:
+        """Make the staged version current after the guest accepts it; idempotent."""
+        try:
+            versions = self.client.describe_secret(SecretId=arn).get("VersionIdsToStages", {})
+            if token not in versions:
+                raise Ec2SecretError("EC2 staged credential is unavailable")
+            current = next((version for version, stages in versions.items() if "AWSCURRENT" in stages), None)
+            if current != token:
+                self.client.update_secret_version_stage(
+                    SecretId=arn, VersionStage="AWSCURRENT", MoveToVersionId=token, RemoveFromVersionId=current
+                )
+            if "AWSPENDING" in versions[token]:
+                self.client.update_secret_version_stage(
+                    SecretId=arn, VersionStage="AWSPENDING", RemoveFromVersionId=token
+                )
+        except ClientError as exc:
+            raise Ec2SecretError(
+                f"EC2 credential promotion failed ({exc.response.get('Error', {}).get('Code')})"
+            ) from None
+        except BotoCoreError as exc:
+            raise Ec2SecretError(f"EC2 credential promotion failed ({type(exc).__name__})") from None
+
     def delete(self, range_id: int, kind: str, subjects: tuple[str, ...]) -> None:
         """Delete only a proven range-owned credential; absence is idempotent."""
         name = self.name(range_id, kind, *subjects)
@@ -201,7 +281,7 @@ class Ec2GuestSecrets:
     def _password(self, range_id: int, kind: str, subjects: tuple[str, ...], strength: str) -> tuple[str, str]:
         if strength not in _LENGTHS:
             raise Ec2SecretError("EC2 credential strength is invalid")
-        return self.ensure(range_id, kind, subjects, lambda: generate_rdp_password(_LENGTHS[strength]))
+        return self.ensure(range_id, kind, subjects, lambda: new_password(strength))
 
     def account_password(self, range_id: int, instance_key: str, username: str, strength: str) -> tuple[str, str]:
         return self._password(range_id, "account-password", (instance_key, username), strength)

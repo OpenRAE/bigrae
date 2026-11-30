@@ -119,6 +119,11 @@ if __name__ == "__main__":
     trial_parser.add_argument("--request-id", required=True)
     trial_parser.add_argument("--trial-id", required=True)
     trial_parser.add_argument("--operation-id", required=True)
+    rotation_parser = subparsers.add_parser("range-credentials", help="Rotate one range's access credentials")
+    rotation_parser.add_argument("operation", choices=["rotate"])
+    rotation_parser.add_argument("--request-id", required=True)
+    rotation_parser.add_argument("--rotation-id", required=True)
+    rotation_parser.add_argument("--operation-id", required=True)
     vpn_parser = subparsers.add_parser("vpn-profile", help="Individual OpenVPN certificate lifecycle")
     vpn_parser.add_argument("operation", choices=["issue", "revoke", "refresh-crl", "purge"])
     vpn_parser.add_argument("--request-id", required=True)
@@ -134,6 +139,10 @@ if __name__ == "__main__":
         from worker_trial_ops import run_worker_trial_operation
 
         run_worker_trial_operation(args.request_id, args.trial_id, args.operation, args.operation_id)
+    elif args.resource == "range-credentials":
+        from range_credentials_ops import run_range_credentials_operation
+
+        run_range_credentials_operation(args.request_id, args.rotation_id, args.operation, args.operation_id)
     elif args.resource == "vpn-profile":
         from vpn_profile_ops import run_vpn_profile_operation
 

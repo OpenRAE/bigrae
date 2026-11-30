@@ -772,6 +772,55 @@ def test_worker_trial_job_admits_exactly_the_launcher_command(inline_params):
 
 
 @pytest.mark.parametrize("inline_params", [True, False])
+def test_range_credentials_job_admits_exactly_the_launcher_command(inline_params):
+    """The ``range-credentials rotate`` operation is admitted only in its dispatched form."""
+    from engine.services._range_credentials import validate_rotation_command
+
+    parameters = _canonical_admission_parameters()
+    policy = _policy(_load_helm_documents(runtime_env=parameters, inline_params=inline_params))
+    canonical = _canonical_admission_job()
+    request, rotation, generation = (
+        "11111111-1111-1111-1111-111111111111",
+        "33333333-3333-3333-3333-333333333333",
+        "22222222-2222-2222-2222-222222222222",
+    )
+
+    def allows(args: list[str]) -> bool:
+        job = copy.deepcopy(canonical)
+        job["spec"]["template"]["spec"]["containers"][0]["args"] = args
+        return _semantic_policy_allows(policy, PROVISIONER_LAUNCHER_USERNAME, job, parameter_data=parameters)
+
+    command = ["range-credentials", "rotate", "--request-id", request, "--rotation-id", rotation]
+    validate_rotation_command(command)
+    assert allows([*command, "--operation-id", generation])
+    assert not allows(command)
+    for args in (
+        [
+            "range-credentials",
+            "destroy",
+            "--request-id",
+            request,
+            "--rotation-id",
+            rotation,
+            "--operation-id",
+            generation,
+        ],
+        ["range-credentials", "rotate", "--request-id", request, "--trial-id", rotation, "--operation-id", generation],
+        [
+            "range-credentials",
+            "rotate",
+            "--request-id",
+            request,
+            "--rotation-id",
+            "invalid",
+            "--operation-id",
+            generation,
+        ],
+    ):
+        assert not allows(args), args
+
+
+@pytest.mark.parametrize("inline_params", [True, False])
 def test_vpn_profile_job_admits_exactly_the_launcher_command(inline_params):
     parameters = _canonical_admission_parameters()
     policy = _policy(_load_helm_documents(runtime_env=parameters, inline_params=inline_params))

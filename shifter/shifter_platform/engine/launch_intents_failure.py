@@ -121,6 +121,10 @@ def fail_current_provisioner_operation(
         from engine.services._worker.trials import fail_worker_trial_dispatch
 
         return fail_worker_trial_dispatch(payload, expected_operation_id)
+    if payload.get("resource") == "range-credentials":
+        from engine.services._range_credentials import fail_rotation_dispatch
+
+        return fail_rotation_dispatch(payload, expected_operation_id)
     if isinstance(target, GcpRangeProject):
         failed = _fail_project_registration(payload, expected_operation_id, target)
     elif not isinstance(target, (Range, Instance)) or not _generation_still_authorizes_failure(

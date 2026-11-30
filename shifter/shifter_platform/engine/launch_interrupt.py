@@ -158,6 +158,10 @@ def _enqueue_destroy(claimed: ProvisionerLaunchIntent) -> bool:
         from engine.services._worker.trials import enqueue_interrupted_worker_trial
 
         return enqueue_interrupted_worker_trial(claimed)
+    if payload.get("resource") == "range-credentials":
+        from engine.services._range_credentials import enqueue_interrupted_rotation
+
+        return enqueue_interrupted_rotation(claimed)
     return _enqueue_provider_destroy(claimed, payload)
 
 
