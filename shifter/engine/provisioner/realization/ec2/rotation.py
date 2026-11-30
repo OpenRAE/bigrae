@@ -166,6 +166,7 @@ def _open(rotation: _Rotation, output: dict[str, Any], *, private_key: str | Non
     if private_key is not None:
 
         def read_explicit_key(_ref: object) -> str:
+            """Return the explicit management key for every secret reference."""
             return private_key
 
         kwargs["secret_reader"] = read_explicit_key
