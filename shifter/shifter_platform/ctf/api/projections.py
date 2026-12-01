@@ -58,6 +58,7 @@ def participant_current_event(participant: CTFParticipant) -> dict[str, Any]:
             "team_mode": event.team_mode,
             "scoring_mode": event.scoring_mode,
             "rating_visibility": event.rating_visibility,
+            "submission_history_visible": event.submission_history_visible,
             "attempt_limit_mode": event.attempt_limit_mode,
             "scoreboard_visible": event.scoreboard_visible,
             "scoreboard_visibility": event.scoreboard_visibility,
@@ -145,6 +146,40 @@ def participant_submissions(participant: CTFParticipant) -> list[dict[str, Any]]
         }
         for submission in get_participant_submissions(participant.id)
     ]
+
+
+CHALLENGE_ATTEMPT_PAGE_SIZE = 100
+
+
+def challenge_attempts(participant: CTFParticipant, challenge: CTFChallenge, page: int) -> dict[str, Any]:
+    """Return one page of the participant's own attempts on one challenge, newest first (ADR-028-R4).
+
+    Each row carries the stored submitted value, correct or not; a signed receipt
+    keeps its stored redaction marker. The caller MUST have admitted
+    ``participant`` for the challenge's event, applied the challenge read gate,
+    and checked that the event shows participant history.
+    """
+    attempts = get_participant_submissions(participant.id, challenge.id).order_by("-submitted_at", "-id")
+    start = (page - 1) * CHALLENGE_ATTEMPT_PAGE_SIZE
+    stop = start + CHALLENGE_ATTEMPT_PAGE_SIZE
+    total = attempts.count()
+    return {
+        "submissions": [
+            {
+                "id": str(submission.id),
+                "is_correct": submission.is_correct,
+                "points_awarded": submission.points_awarded,
+                "attempt_number": submission.attempt_number,
+                "submitted_at": submission.submitted_at,
+                "submitted_flag": submission.submitted_flag,
+            }
+            for submission in attempts[start:stop]
+        ],
+        "total": total,
+        "page": page,
+        "next_page": page + 1 if stop < total else None,
+        "history_visible": True,
+    }
 
 
 def _disclosed_flag(submission: CTFSubmission) -> str | None:

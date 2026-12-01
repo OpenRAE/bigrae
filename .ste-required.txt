@@ -16,6 +16,8 @@ docs/architecture/model-access/gateway-replacement-evaluation-2274.md
 docs/audit/README.md
 docs/ctf/README.md
 docs/design/README.md
+docs/design/ctf-submission-history-537.md
+docs/design/ctf-submission-history-preflight-539.md
 docs/design/design-system/README.md
 docs/dev/aws-ami-seeding-runbook.md
 docs/dev/aws-runner-provisioning-runbook.md

@@ -47,6 +47,7 @@ From **CTF Admin → Events → Create**, set the core parameters:
 | Submission cooldown / attempt limit | Anti-brute-force throttles |
 | Scoreboard visibility / freeze | Whether and when standings are shown |
 | Show challenge statistics to participants | Whether participants see per-challenge solve count, solve rate, attempts, and the first solver's name. Off by default. Organizers always see them |
+| Participants can see their own submission history | Whether participants see their own submitted values; on by default |
 | Live notifications | Which live notices participants get; see [Notifications](#6-notifications) |
 | Auto cleanup / cleanup delay | Whether ranges are torn down after the event |
 | Publish public registration page | Opt-in public event details and request form; off by default |
@@ -270,6 +271,12 @@ position notices stop while the scoreboard is hidden or frozen.
   participant graph stops at the freeze time. The Monitoring graph stays live.
 - **Analytics** summarizes solves, attempts, and challenge difficulty in practice.
   Select a participant to see a graph and a table of their score changes.
+- **Submissions** lists every submission with its result, submitted value, time,
+  participant, and challenge. Filter by result and time, or search by participant
+  name, challenge name, or value. Select a participant or challenge name to filter
+  by it. The event page links to the same log at
+  `/ctf/admin/events/<event_id>/submissions/`. Give that link to a judge,
+  who can open it without the organizer role.
 - After the event, scoring can be recomputed authoritatively if needed (see the
   technical docs for the leaderboard recompute command).
 

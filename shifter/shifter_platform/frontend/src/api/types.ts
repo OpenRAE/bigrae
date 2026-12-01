@@ -188,6 +188,7 @@ export type CtfSubmitFlagResult = components["schemas"]["SubmitFlagResult"];
 export type CtfUseHintResult = components["schemas"]["UseHintResult"];
 export type CtfRateChallengeResult = components["schemas"]["RateChallengeResult"];
 export type CtfSubmissionList = components["schemas"]["SubmissionListResponse"];
+export type CtfChallengeAttemptList = components["schemas"]["ChallengeAttemptListResponse"];
 export type CtfRangeStatus = components["schemas"]["RangeStatusResponse"];
 export type CtfRangeAccess = components["schemas"]["RangeAccessResponse"];
 export type CtfScoreboard = components["schemas"]["PublicScoreboardResponse"];
@@ -290,6 +291,9 @@ export type CtfRangeProvisionQueued = components["schemas"]["RangeProvisionQueue
 export type CtfParticipantRangeActionResult = components["schemas"]["ParticipantRangeActionResult"];
 export type CtfScoreTimelineResponse = components["schemas"]["ScoreTimelineResponse"];
 export type CtfOrganizerScoreboard = components["schemas"]["OrganizerScoreboardResponse"];
+export type CtfEventSubmissionSearch = components["schemas"]["EventSubmissionSearch"];
+export type CtfEventSubmissionPage = components["schemas"]["EventSubmissionPage"];
+export type CtfEventSubmissionRow = components["schemas"]["EventSubmissionRow"];
 
 /**
  * Runtime option lists for organizer forms/filters. Typed as plain strings (the

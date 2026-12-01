@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { Flag, Radar, Users } from "lucide-react";
+import { Flag, ListChecks, Radar, Users } from "lucide-react";
 
 import { useCtfEvent, useDeleteCtfEvent, useForceDeleteCtfEvent } from "@/api/ctfAdmin";
 import { describeMutationError } from "@/api/errors";
@@ -38,6 +38,7 @@ import {
   ctfAdminEventMonitoringPath,
   ctfAdminEventParticipantsPath,
   ctfAdminEventsPath,
+  ctfAdminEventSubmissionsPath,
 } from "../routes";
 
 function Detail({ label, value }: Readonly<{ label: string; value: React.ReactNode }>) {
@@ -54,9 +55,10 @@ function EventLinks({ eventId }: Readonly<{ eventId: string }>) {
     { to: ctfAdminEventChallengesPath(eventId), label: "Challenges", Icon: Flag },
     { to: ctfAdminEventParticipantsPath(eventId), label: "Participants", Icon: Users },
     { to: ctfAdminEventMonitoringPath(eventId), label: "Monitoring", Icon: Radar },
+    { to: ctfAdminEventSubmissionsPath(eventId), label: "Submissions", Icon: ListChecks },
   ];
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {links.map(({ to, label, Icon }) => (
         <Link
           key={to}

@@ -8455,7 +8455,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/challenges/{challenge_id}/": {
@@ -8515,7 +8518,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "put": {
         "operationId": "ctf_challenges_update",
@@ -8593,7 +8599,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       },
       "delete": {
         "operationId": "ctf_challenges_destroy",
@@ -8644,7 +8653,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/challenges/{challenge_id}/files/": {
@@ -8704,7 +8716,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_challenges_files_create",
@@ -8777,7 +8792,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/challenges/{challenge_id}/flags/add/": {
@@ -8856,7 +8874,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/challenges/{challenge_id}/hint/": {
@@ -8935,7 +8956,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/challenges/{challenge_id}/hints/": {
@@ -8995,7 +9019,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_challenges_hints_create",
@@ -9073,7 +9100,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/challenges/{challenge_id}/prerequisites/": {
@@ -9133,7 +9163,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_challenges_prerequisites_create",
@@ -9211,7 +9244,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/challenges/{challenge_id}/rate/": {
@@ -9291,7 +9327,112 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
+      }
+    },
+    "/api/v1/ctf/challenges/{challenge_id}/submissions/": {
+      "get": {
+        "operationId": "ctf_challenges_submissions_retrieve",
+        "description": "Return one page of own attempts, or 404/403/503 per challenge and admission policy.\n\n``history_visible`` carries the challenge event's setting; when it is off\nthe page has no rows and a zero total (CTF-1305).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
+        ],
+        "tags": [
+          "ctf"
+        ],
+        "security": [
+          {
+            "ApiTokenAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeAttemptListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication failed."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied."
+          }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/challenges/{challenge_id}/submit/": {
@@ -9370,7 +9511,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/communications/": {
@@ -10987,7 +11131,11 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-accepted-scopes": [
+          "ctf:event:read",
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/events/": {
@@ -11097,7 +11245,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_events_create",
@@ -11164,7 +11315,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/": {
@@ -11224,7 +11378,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "put": {
         "operationId": "ctf_events_update",
@@ -11302,7 +11459,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       },
       "delete": {
         "operationId": "ctf_events_destroy",
@@ -11353,7 +11513,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/analytics/": {
@@ -11414,7 +11577,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/challenges/": {
@@ -11474,7 +11640,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_events_challenges_create",
@@ -11552,7 +11721,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/challenges/export/": {
@@ -11613,7 +11785,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/challenges/import-pack/": {
@@ -11693,7 +11868,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/cleanup/": {
@@ -11773,7 +11951,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/content-images/": {
@@ -11833,7 +12014,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/content/refresh/": {
@@ -11913,7 +12097,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/force-delete/": {
@@ -11993,7 +12180,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/lifecycle/": {
@@ -12073,7 +12263,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/notifications/": {
@@ -12133,7 +12326,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/organizer-alerts/": {
@@ -12701,7 +12897,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/ownership/transfer/": {
@@ -12781,7 +12980,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/pages/": {
@@ -12841,7 +13043,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_events_pages_create",
@@ -12919,7 +13124,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/participants/": {
@@ -12979,7 +13187,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_events_participants_create",
@@ -13057,7 +13268,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/participants/import/": {
@@ -13136,7 +13350,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/principal-participants/": {
@@ -13266,7 +13483,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/ranges/provision/": {
@@ -13326,7 +13546,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/registration-requests/": {
@@ -13386,7 +13609,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/results/export/": {
@@ -13447,7 +13673,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/scoreboard/": {
@@ -13601,7 +13830,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/staff-members/": {
@@ -13661,7 +13893,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_events_staff_members_create",
@@ -13739,7 +13974,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/staff-members/{principal_uuid}/": {
@@ -13801,7 +14039,112 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{event_id}/submissions/search/": {
+      "post": {
+        "operationId": "ctf_events_submissions_search_create",
+        "description": "Authorize the event, validate the filters, and return one page of rows.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "ctf"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventSubmissionSearch"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiTokenAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventSubmissionPage"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication failed."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied."
+          }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/tasks/": {
@@ -13861,7 +14204,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/tasks/{task_id}/run/": {
@@ -13930,7 +14276,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/events/{event_id}/webhooks/": {
@@ -13990,7 +14339,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_events_webhooks_create",
@@ -14068,7 +14420,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/files/{file_id}/delete/": {
@@ -14128,7 +14483,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/files/{file_id}/download/": {
@@ -14188,7 +14546,11 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-accepted-scopes": [
+          "ctf:event:read",
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/flags/{flag_id}/remove/": {
@@ -14248,7 +14610,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/hints/{hint_id}/delete/": {
@@ -14301,7 +14666,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/me/announcements/": {
@@ -14350,7 +14718,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/me/briefing/": {
@@ -14402,7 +14773,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/me/challenges/": {
@@ -14454,7 +14828,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/me/challenges/{challenge_id}/": {
@@ -14524,7 +14901,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/me/content-images/": {
@@ -14573,7 +14953,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/me/event/": {
@@ -14622,7 +15005,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/me/events/{event_id}/communications/": {
@@ -15364,7 +15750,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/me/profile/": {
@@ -15413,7 +15802,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       },
       "patch": {
         "operationId": "ctf_me_profile_partial_update",
@@ -15479,7 +15871,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/me/team/": {
@@ -15528,7 +15923,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/me/team/create/": {
@@ -15597,7 +15995,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/me/team/disband/": {
@@ -15639,7 +16040,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/me/team/join/": {
@@ -15708,7 +16112,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/me/team/leave/": {
@@ -15750,7 +16157,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/me/team/regenerate-code/": {
@@ -15818,7 +16228,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/me/team/remove-member/": {
@@ -15887,7 +16300,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/me/team/rename/": {
@@ -15956,7 +16372,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/me/team/transfer-captaincy/": {
@@ -16025,7 +16444,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/me/username/": {
@@ -16094,7 +16516,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:write"
+        ]
       }
     },
     "/api/v1/ctf/pages/{page_id}/": {
@@ -16174,7 +16599,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       },
       "delete": {
         "operationId": "ctf_pages_destroy",
@@ -16225,7 +16653,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/": {
@@ -16285,7 +16716,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "delete": {
         "operationId": "ctf_participants_destroy",
@@ -16336,7 +16770,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/awards/": {
@@ -16396,7 +16833,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       },
       "post": {
         "operationId": "ctf_participants_awards_create",
@@ -16474,7 +16914,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/ban/": {
@@ -16553,7 +16996,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/bracket/": {
@@ -16632,7 +17078,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/disqualify/": {
@@ -16711,7 +17160,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/hidden/": {
@@ -16791,7 +17243,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/password/": {
@@ -16871,7 +17326,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/range/destroy/": {
@@ -16931,7 +17389,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/range/provision/": {
@@ -16991,7 +17452,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/range/recover/": {
@@ -17071,7 +17535,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/range/restart/": {
@@ -17131,7 +17598,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/range/start/": {
@@ -17191,7 +17661,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/range/stop/": {
@@ -17251,7 +17724,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/requalify/": {
@@ -17311,7 +17787,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/role/": {
@@ -17391,7 +17870,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/score-timeline/": {
@@ -17451,7 +17933,11 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-accepted-scopes": [
+          "ctf:event:read",
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/unban/": {
@@ -17511,7 +17997,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/participants/{participant_id}/username/": {
@@ -17591,7 +18080,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/prerequisites/{prerequisite_id}/delete/": {
@@ -17651,7 +18143,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/range/access/": {
@@ -17701,7 +18196,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/range/status/": {
@@ -17750,7 +18248,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/range/vpn-profile/": {
@@ -17860,7 +18361,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:vpn-profile:read"
+        ]
       }
     },
     "/api/v1/ctf/registration-requests/{request_id}/disposition/": {
@@ -17940,7 +18444,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/scenario-options/": {
@@ -18029,13 +18536,16 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:read"
+        ]
       }
     },
     "/api/v1/ctf/submissions/": {
       "get": {
         "operationId": "ctf_submissions_retrieve",
-        "description": "Return the admitted participant's own submissions, newest first.",
+        "description": "Return the admitted participant's own submissions, newest first.\n\nThe rows are empty when the event turns participant history off (CTF-1305).",
         "tags": [
           "ctf"
         ],
@@ -18088,7 +18598,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:play:read"
+        ]
       }
     },
     "/api/v1/ctf/teams/{team_id}/captain/": {
@@ -18168,7 +18681,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/ctf/webhooks/{webhook_id}/": {
@@ -18221,7 +18737,10 @@
             },
             "description": "Permission denied."
           }
-        }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
       }
     },
     "/api/v1/dashboard/summary/": {
@@ -24010,6 +24529,85 @@
           "staff_only"
         ]
       },
+      "ChallengeAttempt": {
+        "type": "object",
+        "description": "One of the requesting participant's own attempts on one challenge (CTF-1305).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "readOnly": true
+          },
+          "is_correct": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "points_awarded": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "attempt_number": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "submitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true
+          },
+          "submitted_flag": {
+            "type": "string",
+            "readOnly": true,
+            "description": "The participant's own stored submitted value"
+          }
+        },
+        "required": [
+          "attempt_number",
+          "id",
+          "is_correct",
+          "points_awarded",
+          "submitted_at",
+          "submitted_flag"
+        ]
+      },
+      "ChallengeAttemptListResponse": {
+        "type": "object",
+        "description": "One page of own attempts on one challenge, the total count, and the challenge event's setting.",
+        "properties": {
+          "submissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChallengeAttempt"
+            },
+            "readOnly": true
+          },
+          "total": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "page": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "next_page": {
+            "type": "integer",
+            "readOnly": true,
+            "nullable": true
+          },
+          "history_visible": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "Whether the challenge's event lets participants see their own history"
+          }
+        },
+        "required": [
+          "history_visible",
+          "next_page",
+          "page",
+          "submissions",
+          "total"
+        ]
+      },
       "ChallengeConnectionInfo": {
         "type": "object",
         "description": "Target-instance connection info, surfaced only when the range is ready.",
@@ -26994,6 +27592,10 @@
             "type": "boolean",
             "readOnly": true
           },
+          "submission_history_visible": {
+            "type": "boolean",
+            "description": "Whether participants can view their own submission history (CTF-1305)"
+          },
           "scoring_mode": {
             "type": "string",
             "readOnly": true
@@ -27388,6 +27990,143 @@
           "role"
         ]
       },
+      "EventSubmissionPage": {
+        "type": "object",
+        "description": "One page of the organizer log with the filtered total and the next page number.",
+        "properties": {
+          "submissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSubmissionRow"
+            },
+            "readOnly": true
+          },
+          "count": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "page": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "page_size": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "next_page": {
+            "type": "integer",
+            "readOnly": true,
+            "nullable": true
+          }
+        },
+        "required": [
+          "count",
+          "next_page",
+          "page",
+          "page_size",
+          "submissions"
+        ]
+      },
+      "EventSubmissionRow": {
+        "type": "object",
+        "description": "One submission in the organizer log.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "readOnly": true
+          },
+          "participant_id": {
+            "type": "string",
+            "readOnly": true
+          },
+          "participant_name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "challenge_id": {
+            "type": "string",
+            "readOnly": true
+          },
+          "challenge_name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "is_correct": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "submitted_flag": {
+            "type": "string",
+            "readOnly": true,
+            "description": "The stored submitted value; a signed receipt keeps its redaction marker"
+          },
+          "points_awarded": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "attempt_number": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "submitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "attempt_number",
+          "challenge_id",
+          "challenge_name",
+          "id",
+          "is_correct",
+          "participant_id",
+          "participant_name",
+          "points_awarded",
+          "submitted_at",
+          "submitted_flag"
+        ]
+      },
+      "EventSubmissionSearch": {
+        "type": "object",
+        "description": "Typed filters, literal search text, and the page for one event's submission log.",
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/ResultEnum"
+          },
+          "participant": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "challenge": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "submitted_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submitted_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "search": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "maximum": 200,
+            "minimum": 1,
+            "default": 50
+          }
+        }
+      },
       "EventSummary": {
         "type": "object",
         "description": "List projection of one event with owner and server-derived access context.",
@@ -27519,6 +28258,9 @@
             "type": "string"
           },
           "participant_challenge_stats_visible": {
+            "type": "boolean"
+          },
+          "submission_history_visible": {
             "type": "boolean"
           },
           "scoring_mode": {
@@ -30102,6 +30844,10 @@
           "rating_visibility": {
             "type": "string",
             "readOnly": true
+          },
+          "submission_history_visible": {
+            "type": "boolean",
+            "description": "Whether participants can view their own submission history (CTF-1305)"
           },
           "attempt_limit_mode": {
             "type": "string",
@@ -33107,6 +33853,14 @@
         ],
         "type": "string",
         "description": "* `pending` - pending\n* `provisioning` - provisioning\n* `ready` - ready\n* `pausing` - pausing\n* `paused` - paused\n* `resuming` - resuming\n* `destroying` - destroying\n* `destroyed` - destroyed\n* `failed` - failed"
+      },
+      "ResultEnum": {
+        "enum": [
+          "correct",
+          "incorrect"
+        ],
+        "type": "string",
+        "description": "* `correct` - correct\n* `incorrect` - incorrect"
       },
       "RoleAssignmentMutation": {
         "type": "object",

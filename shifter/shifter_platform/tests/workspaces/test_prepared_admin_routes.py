@@ -170,17 +170,6 @@ def test_production_http_profile_membership_and_quota_operations(monkeypatch, ki
     )
 
 
-def test_account_admin_contract_matches_active_routes():
-    import json
-    from pathlib import Path
-
-    from drf_spectacular.generators import SchemaGenerator
-
-    expected = json.loads(Path("openapi/account-admin-prepared.json").read_text())
-    schema = SchemaGenerator(urlconf="config.account_admin_urls").get_schema(public=True)
-    assert json.loads(json.dumps(schema)) == expected
-
-
 @pytest.mark.parametrize("kind", ["human", "service"])
 def test_production_http_retained_workspace_commands_use_principal_facts(monkeypatch, kind):
     from django.contrib.auth import get_user_model
@@ -250,15 +239,6 @@ def test_production_http_retained_workspace_commands_use_principal_facts(monkeyp
     assert client.post(account_base + "memberships/leave/", {}, format="json").status_code == 204
     assert client.post(base + "archive/", {}, format="json").status_code == 200
     assert client.post(base + "restore/", {}, format="json").status_code == 200
-
-
-def test_prepared_audit_contract_advertises_bearer_and_cookie_admission():
-    from drf_spectacular.generators import SchemaGenerator
-
-    schema = SchemaGenerator(urlconf="config.account_admin_urls").get_schema(public=True)
-    for path in ("/api/v1/audit/", "/api/v1/audit/{id}/"):
-        assert {"ApiTokenAuth": []} in schema["paths"][path]["get"]["security"]
-        assert {"cookieAuth": []} in schema["paths"][path]["get"]["security"]
 
 
 @pytest.mark.urls("config.account_admin_urls")

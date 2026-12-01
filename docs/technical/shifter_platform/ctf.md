@@ -69,7 +69,7 @@ The separate `ctf.api.urls` module mounts JSON operations under `/api/v1/ctf/`:
 |-------|--------|----------|
 | Public registration | `/ctf/public/events/<event-uuid>/` | Unauthenticated, explicitly published event projection and CSRF-protected request intake |
 | Participant | `/ctf/` | Competitors: dedicated login, password change, dashboard, challenges, range, scoreboard, team |
-| Organizer/Admin | `/ctf/admin/` | Organizers: events, challenges, participants, teams, brackets, ranges, notifications, analytics |
+| Organizer/Admin | `/ctf/admin/` | Organizers: events, challenges, participants, teams, brackets, ranges, notifications, analytics, submissions |
 | API | `/api/v1/ctf/` | Typed JSON endpoints for CTF operations |
 
 Participant access uses isolated temporary username/password accounts; organizer data and actions require current native event policy. The portal sidebar distinguishes participant-only users so the two
@@ -360,6 +360,40 @@ The page query fetches again when the tab gets focus.
 The page shows no values until that read completes, also when the browser is offline.
 See the
 [design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-correct-flags-3002.md).
+
+### Submission history
+
+`CTFEvent.submission_history_visible` controls participant history. It is `true` by default.
+When it is `false`, `GET /api/v1/ctf/submissions/` and the challenge attempts read return no rows and a zero total.
+The organizer log does not change.
+
+`GET /api/v1/ctf/challenges/<challenge_id>/submissions/` returns the participant's own attempts on one challenge.
+Each row carries the stored submitted value, correct or not.
+The `page` query parameter selects a page of 100 rows, newest first; `next_page` gives the next page.
+`history_visible` is the setting of the challenge's event, which can differ from the active event.
+The view admits the participant for the challenge event with `viewing_participant_for_credential`.
+It applies `assert_challenge_readable_for_participant` and sends no-cache headers.
+
+`POST /api/v1/ctf/events/<event_id>/submissions/search/` is the organizer submission log.
+It is a read-only POST, so search text stays out of URLs and access logs.
+The view requires `EventCapability.SUBMISSIONS`: the owner, a co-organizer, or a judge.
+The body filters by `result`, `participant`, `challenge`, `submitted_after`, and `submitted_before`.
+`search` matches the participant name, the challenge name, or the submitted value.
+
+`page_size` is 200 or less.
+`ctf.services.submission.filter_event_submissions` limits every row to the event before it filters.
+Rows carry the stored value but not the participant email, the source IP address, or an authored flag.
+
+The SPA Monitoring page has a **Submissions** tab.
+`/ctf/admin/events/<event_id>/submissions/` shows the same log to any signed-in user, and the API decides access.
+Thus a judge without the organizer role can use it.
+The challenge page has a **Your attempts** section.
+
+`CTFEvent.submission_history_visible` is optional in the v1 event responses; an omitted value means on.
+The CTF scope permission publishes each view's token scope in OpenAPI as `x-required-scopes`.
+A view that admits either of two scopes publishes them as `x-accepted-scopes`.
+See the
+[design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-submission-history-537.md).
 
 ### Scoreboard refresh
 

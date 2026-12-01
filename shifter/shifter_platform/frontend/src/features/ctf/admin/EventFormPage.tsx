@@ -314,6 +314,13 @@ export function EventFormPage({ mode }: Readonly<{ mode: "create" | "edit" }>) {
                 </Select>
                 <FieldError id="e-ratingvis-e" error={firstError("rating_visibility")} />
               </div>
+              <CheckboxField
+                id="e-history"
+                label="Participants can see their own submission history"
+                checked={state.submission_history_visible}
+                onChange={(c) => set("submission_history_visible", c)}
+              />
+              <FieldError id="e-history-e" error={firstError("submission_history_visible")} />
             </fieldset>
 
             <fieldset className="flex flex-col gap-3">

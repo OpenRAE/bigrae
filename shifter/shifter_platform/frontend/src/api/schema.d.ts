@@ -1750,6 +1750,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ctf/challenges/{challenge_id}/submissions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Return one page of own attempts, or 404/403/503 per challenge and admission policy.
+         *
+         *     ``history_visible`` carries the challenge event's setting; when it is off
+         *     the page has no rows and a zero total (CTF-1305).
+         */
+        get: operations["ctf_challenges_submissions_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ctf/challenges/{challenge_id}/submit/": {
         parameters: {
             query?: never;
@@ -2501,6 +2523,23 @@ export interface paths {
         post?: never;
         /** @description Remove the assignment; the user keeps their platform account. */
         delete: operations["ctf_events_staff_members_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ctf/events/{event_id}/submissions/search/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Authorize the event, validate the filters, and return one page of rows. */
+        post: operations["ctf_events_submissions_search_create"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3484,7 +3523,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Return the admitted participant's own submissions, newest first. */
+        /**
+         * @description Return the admitted participant's own submissions, newest first.
+         *
+         *     The rows are empty when the event turns participant history off (CTF-1305).
+         */
         get: operations["ctf_submissions_retrieve"];
         put?: never;
         post?: never;
@@ -4931,6 +4974,26 @@ export interface components {
             readonly launchable: boolean;
             readonly raes: components["schemas"]["RaesCatalogFields"] | null;
         };
+        /** @description One of the requesting participant's own attempts on one challenge (CTF-1305). */
+        ChallengeAttempt: {
+            readonly id: string;
+            readonly is_correct: boolean;
+            readonly points_awarded: number;
+            readonly attempt_number: number;
+            /** Format: date-time */
+            readonly submitted_at: string | null;
+            /** @description The participant's own stored submitted value */
+            readonly submitted_flag: string;
+        };
+        /** @description One page of own attempts on one challenge, the total count, and the challenge event's setting. */
+        ChallengeAttemptListResponse: {
+            readonly submissions: components["schemas"]["ChallengeAttempt"][];
+            readonly total: number;
+            readonly page: number;
+            readonly next_page: number | null;
+            /** @description Whether the challenge's event lets participants see their own history */
+            readonly history_visible: boolean;
+        };
         /** @description Target-instance connection info, surfaced only when the range is ready. */
         ChallengeConnectionInfo: {
             readonly host: string;
@@ -5866,6 +5929,8 @@ export interface components {
             readonly attempt_limit_cooldown_seconds: number;
             readonly rating_visibility: string;
             readonly participant_challenge_stats_visible: boolean;
+            /** @description Whether participants can view their own submission history (CTF-1305) */
+            submission_history_visible?: boolean;
             readonly scoring_mode: string;
             readonly scoreboard_visible: boolean;
             readonly scoreboard_visibility: string;
@@ -5962,6 +6027,46 @@ export interface components {
             /** Format: date-time */
             readonly created_at: string | null;
         };
+        /** @description One page of the organizer log with the filtered total and the next page number. */
+        EventSubmissionPage: {
+            readonly submissions: components["schemas"]["EventSubmissionRow"][];
+            readonly count: number;
+            readonly page: number;
+            readonly page_size: number;
+            readonly next_page: number | null;
+        };
+        /** @description One submission in the organizer log. */
+        EventSubmissionRow: {
+            readonly id: string;
+            readonly participant_id: string;
+            readonly participant_name: string;
+            readonly challenge_id: string;
+            readonly challenge_name: string;
+            readonly is_correct: boolean;
+            /** @description The stored submitted value; a signed receipt keeps its redaction marker */
+            readonly submitted_flag: string;
+            readonly points_awarded: number;
+            readonly attempt_number: number;
+            /** Format: date-time */
+            readonly submitted_at: string;
+        };
+        /** @description Typed filters, literal search text, and the page for one event's submission log. */
+        EventSubmissionSearch: {
+            result?: components["schemas"]["ResultEnum"];
+            /** Format: uuid */
+            participant?: string;
+            /** Format: uuid */
+            challenge?: string;
+            /** Format: date-time */
+            submitted_after?: string;
+            /** Format: date-time */
+            submitted_before?: string;
+            search?: string;
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            page_size: number;
+        };
         /** @description List projection of one event with owner and server-derived access context. */
         EventSummary: {
             readonly id: string;
@@ -6009,6 +6114,7 @@ export interface components {
             attempt_limit_cooldown_seconds?: number;
             rating_visibility?: string;
             participant_challenge_stats_visible?: boolean;
+            submission_history_visible?: boolean;
             scoring_mode?: string;
             scoreboard_visibility?: string;
             /** Format: date-time */
@@ -6944,6 +7050,8 @@ export interface components {
             readonly team_mode: boolean;
             readonly scoring_mode: string;
             readonly rating_visibility: string;
+            /** @description Whether participants can view their own submission history (CTF-1305) */
+            submission_history_visible?: boolean;
             readonly attempt_limit_mode: string;
             readonly scoreboard_visible: boolean;
             readonly scoreboard_visibility: string;
@@ -7913,6 +8021,12 @@ export interface components {
          * @enum {string}
          */
         ResourceStatusEnum: "pending" | "provisioning" | "ready" | "pausing" | "paused" | "resuming" | "destroying" | "destroyed" | "failed";
+        /**
+         * @description * `correct` - correct
+         *     * `incorrect` - incorrect
+         * @enum {string}
+         */
+        ResultEnum: "correct" | "incorrect";
         /** @description Closed policy assignment command for a principal or group. */
         RoleAssignmentMutation: {
             subject_kind: components["schemas"]["AuthorizationAssignmentSubjectKindEnum"];
@@ -14052,6 +14166,71 @@ export interface operations {
             };
         };
     };
+    ctf_challenges_submissions_retrieve: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeAttemptListResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     ctf_challenges_submit_create: {
         parameters: {
             query?: never;
@@ -16931,6 +17110,73 @@ export interface operations {
             };
             /** @description Permission denied. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_events_submissions_search_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EventSubmissionSearch"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubmissionPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

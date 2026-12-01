@@ -366,7 +366,7 @@ rows:
     category: Shifter backend responsibility
     aces_target: ACES evidence refs only where a later contract binds them
     shifter_owner: cms.assets, shared.s3
-    validation_evidence: shifter/shifter_platform/tests/cms/test_assets.py
+    validation_evidence: shifter/shifter_platform/tests/cms/services/test_principal_uploads.py
     next_issue_kind: design-only
     candidate_issue_title: Decide which Shifter uploaded artifacts become ACES evidence references
     notes: Shifter owns storage, inspection, permissions, and secret handling for uploaded artifacts.

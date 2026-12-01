@@ -34,6 +34,7 @@ import { EventAnalyticsCard } from "./EventAnalyticsCard";
 import { EventTasksCard } from "./EventTasksCard";
 import { OrganizerAlertsCard } from "./OrganizerAlertsCard";
 import { ResultsExportButton } from "./ResultsExportButton";
+import { SubmissionsTab } from "./SubmissionsTab";
 import { ctfAdminCommunicationsPath, ctfAdminEventPath, ctfAdminEventsPath } from "../routes";
 
 export type MonitoringTab = "scoreboard" | "ranges" | "alerts" | "notifications" | "analytics";
@@ -464,7 +465,7 @@ export function MonitoringPage({ defaultTab = "scoreboard" }: Readonly<{ default
         <span className="text-foreground">Monitoring</span>
       </nav>
 
-      <PageHeader title="Monitoring" description="Live scoreboard, ranges, alerts, notifications, and analytics" />
+      <PageHeader title="Monitoring" description="Live scoreboard, ranges, alerts, notifications, analytics, and submissions" />
 
       <Tabs defaultValue={defaultTab}>
         <TabsList>
@@ -473,6 +474,7 @@ export function MonitoringPage({ defaultTab = "scoreboard" }: Readonly<{ default
           <TabsTrigger value="alerts">Alerts</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>
           <TabsTrigger value="analytics">Analytics</TabsTrigger>
+          <TabsTrigger value="submissions">Submissions</TabsTrigger>
           <TabsTrigger value="tasks">Tasks</TabsTrigger>
         </TabsList>
         <TabsContent value="scoreboard" className="mt-4">
@@ -495,6 +497,9 @@ export function MonitoringPage({ defaultTab = "scoreboard" }: Readonly<{ default
             <EventAnalyticsCard eventId={eventId} />
           </div>
           <AnalyticsTab eventId={eventId} />
+        </TabsContent>
+        <TabsContent value="submissions" className="mt-4">
+          <SubmissionsTab eventId={eventId} />
         </TabsContent>
         <TabsContent value="tasks" className="mt-4">
           <EventTasksCard eventId={eventId} />

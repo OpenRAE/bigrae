@@ -186,6 +186,11 @@ urlpatterns = [
     ),
     path("submissions/", participant_views.SubmissionListView.as_view(), name="api_submissions"),
     path(
+        "challenges/<uuid:challenge_id>/submissions/",
+        participant_views.ChallengeSubmissionListView.as_view(),
+        name="api_challenge_submissions",
+    ),
+    path(
         "events/<uuid:event_id>/participants/",
         organizer.ParticipantListView.as_view(),
         name="api_participant_list",
@@ -284,6 +289,11 @@ urlpatterns = [
         "events/<uuid:event_id>/analytics/",
         organizer.EventAnalyticsView.as_view(),
         name="api_event_analytics",
+    ),
+    path(
+        "events/<uuid:event_id>/submissions/search/",
+        organizer.EventSubmissionSearchView.as_view(),
+        name="api_event_submission_search",
     ),
     path(
         "events/<uuid:event_id>/pages/",
