@@ -127,6 +127,7 @@ class PolicyReadOnlyAdmin(admin.ModelAdmin):
     def history_view(
         self, request: HttpRequest, object_id: str, extra_context: dict[str, Any] | None = None
     ) -> NoReturn:
+        """Deny the per-object history view; inspection reads only current state."""
         raise PermissionDenied
 
 
@@ -174,10 +175,13 @@ class PolicyAdminSite(admin.AdminSite):
         return installation_action_allowed(request, ADMIN_SITE_ACTION, boundary="site")
 
     def password_change(self, request: HttpRequest, extra_context: dict[str, Any] | None = None) -> NoReturn:
+        """Close the stock password-change view; the provider owns credentials."""
         raise PermissionDenied
 
     def password_change_done(self, request: HttpRequest, extra_context: dict[str, Any] | None = None) -> NoReturn:
+        """Close the stock password-change confirmation view."""
         raise PermissionDenied
 
     def get_urls(self) -> list[URLPattern | URLResolver]:
+        """Drop stock admin routes that bypass read-only inspection."""
         return [route for route in super().get_urls() if getattr(route, "name", None) not in _CLOSED_ROUTE_NAMES]
