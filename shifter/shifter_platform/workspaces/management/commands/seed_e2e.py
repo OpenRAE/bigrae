@@ -49,6 +49,8 @@ THREAT_EMAIL = "e2e-threat@example.com"
 STANDARD_EMAIL = "e2e-standard@example.com"
 ORGANIZER_EMAIL = "e2e-organizer@example.com"
 PARTICIPANT_EMAIL = "e2e-participant@example.com"
+#: Holds the predefined Installation Operator policy for the operator-only Django admin.
+OPERATOR_EMAIL = "e2e-operator@example.com"
 BUSINESS_ACCOUNT_NAME = "E2E Team"
 
 #: Non-production environments in which seeding is permitted.
@@ -78,6 +80,7 @@ class Command(BaseCommand):
         threat.groups.add(group)
         organizer = self._ensure_user(ORGANIZER_EMAIL)
         participant = self._ensure_user(PARTICIPANT_EMAIL)
+        operator = self._ensure_user(OPERATOR_EMAIL)
         provider = configured_authorization_provider()
         business = Account.objects.filter(kind="team", name=BUSINESS_ACCOUNT_NAME).first()
         if business is None:
@@ -100,7 +103,16 @@ class Command(BaseCommand):
                 PolicyEffect.GRANT,
             ),
         )
-        for user in (standard, threat, organizer, participant):
+        self._grant(
+            provider,
+            AdministrativeRoleChange(
+                RelationshipSubject("principal", principal_for_user(operator).uuid),
+                "installation_operator",
+                TargetRef("installation"),
+                PolicyEffect.GRANT,
+            ),
+        )
+        for user in (standard, threat, organizer, participant, operator):
             principal = principal_for_user(user)
             personal = Account.objects.filter(kind="individual", individual_principal_uuid=principal.uuid).first()
             if personal is None:
@@ -125,6 +137,7 @@ class Command(BaseCommand):
                 "Seeded E2E actors: "
                 f"{STAFF_EMAIL} (staff + native team administration), "
                 f"{THREAT_EMAIL} (threat-research), "
+                f"{OPERATOR_EMAIL} (installation operator), "
                 f"{STANDARD_EMAIL} (standard)."
             )
         )

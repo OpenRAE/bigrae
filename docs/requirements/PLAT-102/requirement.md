@@ -13,7 +13,9 @@ updated_at: 2026-06-23T06:18:35.043014Z
 
 ## Statement
 
-The platform shall support session-cookie authentication with CSRF, Knox-backed personal tokens, and renewable native GCP service credentials. Every credential shall resolve an explicit active principal and immutable action ceiling; scopes do not replace live application authorization. Personal-token issuance and use require a live grant, finite expiry and current authority for the requested actions. Session-authenticated owners can issue, rotate and revoke through the credential management API/UI, and can revoke their own tokens after losing issuance rights. Bearers cannot issue or rotate personal tokens. Service principals are independent of their human creator/contact; native application ID tokens and cloud access tokens remain distinct. Invalid bearer proof shall never fall through to a session. All non-public API endpoints shall require authentication.
+The platform shall support session-cookie authentication with CSRF, Knox-backed personal tokens, and renewable native GCP service credentials. Every credential shall resolve an explicit active principal and immutable action ceiling; scopes do not replace live application authorization. Personal-token issuance and use require a live grant, finite expiry and current authority for the requested actions. Session-authenticated owners can issue, rotate and revoke through the credential management API/UI, and can revoke their own tokens after losing issuance rights.
+
+Bearers cannot issue or rotate personal tokens. Service principals are independent of their human creator/contact; native application ID tokens and cloud access tokens remain distinct. Invalid bearer proof shall never fall through to a session. All non-public API endpoints shall require authentication.
 
 ## Rationale
 
@@ -44,7 +46,7 @@ Programmatic API access enables scripts, integrations, and automation workflows 
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/api_tokens/authentication.py`
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/api_tokens/scopes.py`
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/api_tokens/permissions.py`
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/api_tokens/admin.py`
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/config/policy_admin_site.py` (Read-only token metadata in the policy admin site)
 - IMPLEMENTS → CONFIG `shifter/shifter_platform/config/settings.py`
 - DOCUMENTS → DOCUMENTATION `docs/architecture/api-token-authentication-677.md` (Historical verifier decision superseded by #2316)
 - TESTS → TEST `shifter/shifter_platform/tests/shared/test_api_tokens_model.py`

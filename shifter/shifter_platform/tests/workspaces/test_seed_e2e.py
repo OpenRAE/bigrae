@@ -12,6 +12,7 @@ from django.test import override_settings
 from shared.authorization import AdministrativeRoleChange, PolicyEffect, RelationshipSubject, TargetRef
 from tests.workspaces.test_account_policy_admin import Provider
 from workspaces.management.commands.seed_e2e import (
+    OPERATOR_EMAIL,
     STAFF_EMAIL,
     STANDARD_EMAIL,
     THREAT_EMAIL,
@@ -58,6 +59,16 @@ def test_seed_creates_synthetic_actors_and_org_authority(seed_provider):
     assert standard.is_active is True
     assert standard.is_staff is False
 
+    operator = User.objects.get(username=OPERATOR_EMAIL)
+    operator_grant = AdministrativeRoleChange(
+        RelationshipSubject("principal", operator.identity_principal.uuid),
+        "installation_operator",
+        TargetRef("installation"),
+        PolicyEffect.GRANT,
+    )
+    assert operator_grant.grant_tuple in seed_provider.relationships
+    assert operator.is_staff is False
+
 
 def test_seed_is_idempotent():
     call_command("seed_e2e")
@@ -66,7 +77,7 @@ def test_seed_is_idempotent():
     assert User.objects.filter(username=STAFF_EMAIL).count() == 1
     staff = User.objects.get(username=STAFF_EMAIL)
     assert Account.objects.filter(kind="team", name="E2E Team").count() == 1
-    assert Account.objects.filter(kind="individual").count() == 4
+    assert Account.objects.filter(kind="individual").count() == 5
     assert not OrganizationMembership.objects.filter(user=staff).exists()
     assert Group.objects.filter(name="Threat Research").count() == 1
 

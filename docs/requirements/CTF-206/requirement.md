@@ -13,7 +13,7 @@ updated_at: 2026-10-28T00:00:00Z
 
 ## Statement
 
-The system shall calculate each participant's total score as the sum of: points earned from challenge solves (after any dynamic scoring adjustments), minus hint penalties consumed, plus any organizer-granted awards. Score calculation shall be deterministic, given the same inputs, it shall always produce the same result. The system shall recalculate scores when scoring-relevant events occur (solve, hint use, award grant, dynamic score adjustment).
+The system shall calculate each participant's total score as a sum. The sum is the points earned from challenge solves (after any dynamic scoring adjustments), minus hint penalties consumed, plus any organizer-granted awards. Score calculation shall be deterministic, given the same inputs, it shall always produce the same result. The system shall recalculate scores when scoring-relevant events occur (solve, hint use, award grant, dynamic score adjustment).
 
 ## Rationale
 
@@ -24,7 +24,7 @@ Accurate score calculation is the foundation of competitive integrity. Every sco
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/scoring/` (Scoring service - calculate_score(), get_scoreboard(), get_team_scoreboard())
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/submission.py` (Submission service - submit_flag() with hint penalty calculation)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/award.py` (Award service (grant, revoke, list))
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/admin/` (CTFAward admin and score annotation updates)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/api/organizer/awards.py` (Organizer award list, grant, and revoke API)
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_awards.py` (Award and score+award integration tests)
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#508` (CTF-206: Score Calculation)
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_services/test_submission.py` (TestSubmitFlagHintPenalty, calculate_score reflects hint-penalty-baked points_awarded (issue #519))

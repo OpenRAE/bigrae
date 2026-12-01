@@ -21,7 +21,7 @@ Submission history is essential for organizers to detect cheating, debug flag is
 
 ## Traceability
 
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/admin/` (CTFSubmissionAdmin - Organizer view/search/filter of all submissions)
+- DOCUMENTS → GITHUB_ISSUE `537` (Gap: no mounted organizer surface searches and filters all event submissions)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (CTFSubmission model - Records all submission attempts with correctness, flag, timestamp, participant)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/views/` (challenge_detail view - Participant views own submissions per challenge)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/views/` (api_submissions - Participant API to view own submission history)

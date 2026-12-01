@@ -1,12 +1,20 @@
-"""Read-only Django-admin boundary prepared for the coordinated policy cutover."""
+"""Read-only Django admin for installation operators (ADR-066, #3040).
+
+Only a human browser session that holds ``ADMIN_SITE_ACTION`` on the
+installation reaches the site. Each registered model then applies its own
+policy action. Native APIs and their owning services remain the only write path.
+"""
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, cast
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
+from django.db.models.constants import LOOKUP_SEP
 
 from shared.api.principals import authenticated_credential
 from shared.authorization import AuthorizationRequest, TargetRef, configured_authorization_provider
@@ -18,14 +26,58 @@ if TYPE_CHECKING:
     from django.db.models import Model, QuerySet
     from django.forms import ModelForm
     from django.http import HttpRequest
+    from django.urls import URLPattern, URLResolver
     from rest_framework.request import Request
 
 logger = logging.getLogger(__name__)
+
+# Only the installation administrator and operator relations hold this action;
+# no custom policy can grant it (``requires_administrator`` in the catalog).
+ADMIN_SITE_ACTION = "installation.inspect_operations"
+
+# One page render repeats the same checks; each request decides each action once,
+# so a revocation still takes effect on the next request.
+_DECISIONS_ATTRIBUTE = "_policy_admin_decisions"
 
 # Expected denials: no admitted session credential, an inactive principal, or a
 # non-session credential (and account-scope denials, which are ValueErrors). Any
 # other failure is unexpected, and the policy checks log it.
 EXPECTED_ADMIN_DENIALS = (PermissionDenied, PrincipalResolutionError, ValueError)
+
+# Stock routes that bypass read-only inspection; templates never reverse them here.
+_CLOSED_ROUTE_NAMES = frozenset({"autocomplete", "view_on_site"})
+
+
+def admin_session_credential(request: HttpRequest) -> CredentialContext:
+    """Return the request's live human browser session credential or deny."""
+    actor = authenticated_credential(cast("Request", request))
+    if actor.kind != "session" or resolve_principal(actor.principal) != actor.principal:
+        raise PermissionDenied
+    return actor
+
+
+def installation_action_allowed(request: HttpRequest, action: str, *, boundary: str) -> bool:
+    """Check one installation action for the session once per request; every failure denies."""
+    decisions: dict[str, bool] = request.__dict__.setdefault(_DECISIONS_ATTRIBUTE, {})
+    if action not in decisions:
+        decisions[action] = _check_installation_action(request, action, boundary)
+    return decisions[action]
+
+
+def _check_installation_action(request: HttpRequest, action: str, boundary: str) -> bool:
+    try:
+        actor = admin_session_credential(request)
+        decision = configured_authorization_provider().check(
+            AuthorizationRequest(
+                actor.principal, action, TargetRef("installation"), ResourceScope("installation"), actor.ceiling
+            )
+        )
+        return decision.allowed
+    except EXPECTED_ADMIN_DENIALS:
+        return False
+    except Exception:
+        logger.exception("policy admin %s check failed; access denied", boundary)
+        return False
 
 
 class PolicyReadOnlyAdmin(admin.ModelAdmin):
@@ -33,38 +85,13 @@ class PolicyReadOnlyAdmin(admin.ModelAdmin):
 
     policy_action = "installation.manage_principals"
     actions = None
+    view_on_site = False
 
     def _credential(self, request: HttpRequest) -> CredentialContext:
-        actor = authenticated_credential(cast("Request", request))
-        if actor.kind != "session":
-            raise PermissionDenied
-        resolve_principal(actor.principal)
-        return actor
-
-    def _allowed(self, request: HttpRequest, obj: Model | None = None) -> bool:
-        actor = self._credential(request)
-        return (
-            configured_authorization_provider()
-            .check(
-                AuthorizationRequest(
-                    actor.principal,
-                    self.policy_action,
-                    TargetRef("installation"),
-                    ResourceScope("installation"),
-                    actor.ceiling,
-                )
-            )
-            .allowed
-        )
+        return admin_session_credential(request)
 
     def has_view_permission(self, request: HttpRequest, obj: Model | None = None) -> bool:
-        try:
-            return self._allowed(request, obj)
-        except EXPECTED_ADMIN_DENIALS:
-            return False
-        except Exception:
-            logger.exception("policy admin view check failed; access denied")
-            return False
+        return installation_action_allowed(request, self.policy_action, boundary="view")
 
     def has_module_permission(self, request: HttpRequest) -> bool:
         return self.has_view_permission(request)
@@ -73,6 +100,11 @@ class PolicyReadOnlyAdmin(admin.ModelAdmin):
         if not self.has_view_permission(request):
             raise PermissionDenied
         return super().get_queryset(request)
+
+    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
+        """Filter only on declared list filters; a hidden field must not shape counts."""
+        filters = {item for item in self.list_filter if isinstance(item, str)}
+        return lookup.split(LOOKUP_SEP, 1)[0] in filters
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False
@@ -92,16 +124,60 @@ class PolicyReadOnlyAdmin(admin.ModelAdmin):
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Model]) -> None:
         raise PermissionDenied
 
+    def history_view(
+        self, request: HttpRequest, object_id: str, extra_context: dict[str, Any] | None = None
+    ) -> NoReturn:
+        raise PermissionDenied
+
+
+@dataclass(frozen=True, slots=True)
+class InspectionView:
+    """One installation-wide read-only view; ``fields`` is the complete allowlist."""
+
+    model: type[Model]
+    fields: tuple[str, ...]
+    list_filter: tuple[str, ...] = ()
+    search_fields: tuple[str, ...] = ()
+
+
+def inspection_registrations(
+    views: Sequence[InspectionView],
+) -> tuple[tuple[type[Model], type[PolicyReadOnlyAdmin]], ...]:
+    """Build site-action read-only admins that show only each view's allowlist."""
+    return tuple(
+        (
+            view.model,
+            type(
+                f"{view.model.__name__}InspectionAdmin",
+                (PolicyReadOnlyAdmin,),
+                {
+                    "__module__": __name__,
+                    "policy_action": ADMIN_SITE_ACTION,
+                    "fields": view.fields,
+                    "readonly_fields": view.fields,
+                    "list_display": view.fields[:6],
+                    "list_filter": view.list_filter,
+                    "search_fields": view.search_fields,
+                },
+            ),
+        )
+        for view in views
+    )
+
 
 class PolicyAdminSite(admin.AdminSite):
-    """Dormant site admission; registered policy admins authorize every read."""
+    """Read-only inspection site; each request needs ``ADMIN_SITE_ACTION``."""
+
+    index_template = "admin/policy_index.html"
 
     def has_permission(self, request: HttpRequest) -> bool:
-        try:
-            actor = authenticated_credential(cast("Request", request))
-            return actor.kind == "session" and resolve_principal(actor.principal) == actor.principal
-        except EXPECTED_ADMIN_DENIALS:
-            return False
-        except Exception:
-            logger.exception("policy admin site check failed; access denied")
-            return False
+        return installation_action_allowed(request, ADMIN_SITE_ACTION, boundary="site")
+
+    def password_change(self, request: HttpRequest, extra_context: dict[str, Any] | None = None) -> NoReturn:
+        raise PermissionDenied
+
+    def password_change_done(self, request: HttpRequest, extra_context: dict[str, Any] | None = None) -> NoReturn:
+        raise PermissionDenied
+
+    def get_urls(self) -> list[URLPattern | URLResolver]:
+        return [route for route in super().get_urls() if getattr(route, "name", None) not in _CLOSED_ROUTE_NAMES]

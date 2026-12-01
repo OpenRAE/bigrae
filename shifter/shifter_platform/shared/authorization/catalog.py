@@ -68,6 +68,14 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
         requires_administrator=True,
     ),
     _action("installation.read_audit", "installation"),
+    # Read-only Django admin inspection of installation-wide operational records
+    # (#3040). Only the installation administrator and operator relations hold it.
+    _action(
+        "installation.inspect_operations",
+        "installation",
+        delegable=False,
+        requires_administrator=True,
+    ),
     _action("installation.manage_adapters", "installation"),
     _action("installation.manage_cloud_authority", "installation"),
     _action("installation.manage_lease_policy", "installation"),

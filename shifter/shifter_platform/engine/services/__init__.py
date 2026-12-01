@@ -29,6 +29,7 @@ from . import _subnet_coordination as _api_subnet_coordination
 from . import _terminal as _api_terminal
 from . import _vpn as _api_vpn
 from . import _warm_pool as _api_warm_pool
+from ._admin import policy_admin_registrations as policy_admin_registrations
 from ._identity_cutover import (
     apply_identity_cutover_resources as apply_identity_cutover_resources,
 )

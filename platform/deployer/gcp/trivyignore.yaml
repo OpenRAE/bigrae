@@ -21,12 +21,6 @@
 # The deployer is a one-shot command-line image. It runs one operator command,
 # opens no network listener, and exits.
 
-vulnerabilities:
-  - id: CVE-2026-111943 # Go standard library
-    paths:
-      - opt/google-cloud-sdk/bin/gcloud-crc32c
-    statement: >-
-      The newest vendor build of gcloud-crc32c (gcloud 591.0.0) uses a Go standard
-      library before 1.26.10 / 1.27.3. No vendor build with the fixed Go release exists
-      yet. Bump gcloud when Google ships one. Tracking: #2571.
-    expired_at: 2026-11-30
+# The deployer Dockerfile removes gcloud-crc32c from the final image and asserts
+# its absence, so no vendor-binary finding currently needs suppression (#3040).
+vulnerabilities: []

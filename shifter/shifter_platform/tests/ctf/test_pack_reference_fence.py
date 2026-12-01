@@ -69,25 +69,3 @@ def test_scenario_change_applies_create_time_scenario_authorization(
     assert CTFEvent.objects.get(pk=ctf_event_draft.pk).scenario_id == "basic"
     # Unchanged scenarios are not re-authorized on unrelated edits.
     assert update_event(ctf_event_draft.pk, {"name": "Renamed"}, actor_id=organizer_user.pk).name == "Renamed"
-
-
-def test_admin_cannot_create_or_reactivate_pack_references(admin_user, ctf_event):
-    """Admin forms bypass the fenced services, so reference-writing fields stay read-only."""
-    from django.contrib.admin.sites import site
-    from django.test import RequestFactory
-
-    from ctf.admin._event import CTFEventAdmin
-    from ctf.admin._inlines import CTFScheduledTaskInline
-    from ctf.admin._misc import CTFScheduledTaskAdmin
-
-    request = RequestFactory().get("/admin/")
-    request.user = admin_user
-    event_admin = CTFEventAdmin(CTFEvent, site)
-    task_admin = CTFScheduledTaskAdmin(CTFScheduledTask, site)
-    inline = CTFScheduledTaskInline(CTFEvent, site)
-
-    assert {"scenario_id", "status"} <= set(event_admin.get_readonly_fields(request, ctf_event))
-    assert {"event", "task_type", "status"} <= set(task_admin.get_readonly_fields(request))
-    assert {"task_type", "status"} <= set(inline.get_readonly_fields(request, ctf_event))
-    assert not task_admin.has_add_permission(request)
-    assert not inline.has_add_permission(request, ctf_event)

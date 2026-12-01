@@ -6,6 +6,8 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
+from tests.workspaces.test_account_policy_admin import Provider
+
 pytestmark = pytest.mark.django_db
 
 ADMIN_LOGIN = "/admin/login/"
@@ -42,7 +44,19 @@ def test_admin_login_never_checks_a_local_password(staff_user):
     assert "_auth_user_id" not in client.session
 
 
-def test_signed_in_staff_still_reach_django_admin(staff_user):
+def test_signed_in_staff_without_the_site_action_get_no_admin_page(staff_user, monkeypatch):
+    monkeypatch.setattr("shared.authorization.port._provider_factory", lambda: Provider(allowed=False))
+    client = Client()
+    client.force_login(staff_user, backend="config.auth.PlatformModelBackend")
+
+    response = client.get("/admin/")
+
+    assert response.status_code == 302
+    assert response.url.startswith(ADMIN_LOGIN)
+
+
+def test_signed_in_operator_reaches_django_admin(staff_user, monkeypatch):
+    monkeypatch.setattr("shared.authorization.port._provider_factory", Provider)
     client = Client()
     client.force_login(staff_user, backend="config.auth.PlatformModelBackend")
 

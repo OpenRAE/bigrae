@@ -250,6 +250,9 @@ The first slice intentionally stays small:
   example `cms.services`); private split-package submodules such as
   `cms.services._range_pause` are not cross-layer seams. This covers `import cms.services._range_pause` and `from cms.services import _range_pause`. An AST pass detects the latter because the regex scan sees only the facade path. The rule exists in ADR guard, `scripts/check_layer_imports/check_layer_imports.py`, and `management check_model_fks`. Tests require their package lists to equal the canonical classification. `.importlinter` adds package-level enforcement. `shared` remains the freely importable
   contracts layer.
+  The `config` composition root may import `policy_admin_registrations` from `engine.services` (#3040).
+  That function returns Engine's read-only operator inspection registrations for `config.policy_admin_site`.
+  `config` still imports no domain model. The ADR guard and the standalone checker both pin this allowlist.
 
 - `installed-apps-classified`
   Fails closed when an installed first-party Django app lacks classification in `layer_imports.yaml`. It also rejects stale classifications without a local `AppConfig` and dynamic `INSTALLED_APPS` expressions that cannot be statically resolved. This enforces ADR-001-R3 (#1523).

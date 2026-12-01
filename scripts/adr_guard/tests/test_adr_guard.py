@@ -996,6 +996,7 @@ class SymbolFacadeAllowlistTests(unittest.TestCase):
                 "config": {
                     "engine.services": [
                         "worker_credential_scope",
+                        "policy_admin_registrations",
                         "apply_identity_cutover_resources",
                         "identity_cutover_contract_gaps",
                         "identity_cutover_resource_disposition",
