@@ -65,6 +65,7 @@ def installation_action_allowed(request: HttpRequest, action: str, *, boundary: 
 
 
 def _check_installation_action(request: HttpRequest, action: str, boundary: str) -> bool:
+    """Ask the authorization provider whether the session may do one installation action."""
     try:
         actor = admin_session_credential(request)
         decision = configured_authorization_provider().check(
@@ -91,6 +92,7 @@ class PolicyReadOnlyAdmin(admin.ModelAdmin):
         return admin_session_credential(request)
 
     def has_view_permission(self, request: HttpRequest, obj: Model | None = None) -> bool:
+        """Allow a view only when the session holds this model's policy action."""
         return installation_action_allowed(request, self.policy_action, boundary="view")
 
     def has_module_permission(self, request: HttpRequest) -> bool:
@@ -172,6 +174,7 @@ class PolicyAdminSite(admin.AdminSite):
     index_template = "admin/policy_index.html"
 
     def has_permission(self, request: HttpRequest) -> bool:
+        """Admit a request only when the session holds the admin-site action."""
         return installation_action_allowed(request, ADMIN_SITE_ACTION, boundary="site")
 
     def password_change(self, request: HttpRequest, extra_context: dict[str, Any] | None = None) -> NoReturn:
