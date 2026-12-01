@@ -2,8 +2,8 @@
   {
     "rule_id": "ADR-070-R1",
     "owner": "@Brad-Edwards",
-    "reason": "CVE-2026-56857 is a reviewed platform false positive only for opt/google-cloud-sdk/bin/gke-gcloud-auth-plugin in the Linux deployer image. The official Go advisory https://vuln.go.dev/ID/GO-2026-6604.json limits both affected imports to GOOS=windows. Google Cloud CLI 591.0.0 and the latest rapid component manifest name plugin 0.5.20 archive 20261016073856 with SHA-256 7ca2be31d6faa232b733cd3e91b98e182771516732d7230c19196b51cde7f823; the downloaded, checksum-verified binary reports go1.27.1, GOOS=linux, GOARCH=amd64. The exact CVE/path entry in the deployer-only Trivy file expires on the same date; no other artifact or vulnerability is exempted. Tracking: #2321.",
-    "expires_on": "2026-11-30",
+    "reason": "CVE-2026-111943 is a real HIGH finding in opt/google-cloud-sdk/bin/gcloud-crc32c in the Linux deployer image. The Go standard library fixes it in 1.26.10 and 1.27.3 (crypto/x509 intermediate-certificate man-in-the-middle; https://avd.aquasec.com/nvd/cve-2026-111943). No vendor gcloud build ships a fixed gcloud-crc32c yet. On 2026-12-01 the newest build 594.0.1-slim still built gcloud-crc32c with go1.27.2, and Trivy still reported the finding. The deployer pins gcloud 591.0.0, and its gcloud-crc32c has the same exposure. The deployer is a one-shot command-line image; it runs one operator command, opens no listener, and exits. This time-boxed deferral holds until Google ships a fixed gcloud-crc32c. Bump gcloud in platform/deployer/gcp/Dockerfile and remove this entry then. The exact CVE/path entry in the deployer-only Trivy file expires on the same date; no other artifact or vulnerability is exempted. Tracking: #2571.",
+    "expires_on": "2026-12-31",
     "paths": [
       "platform/deployer/gcp/trivyignore.yaml"
     ]
