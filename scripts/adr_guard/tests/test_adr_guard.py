@@ -1289,81 +1289,6 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             self.assertEqual(violations[0].rule_id, "ADR-003-R2")
             self.assertIn("queue", violations[0].message)
 
-    def test_flags_core_and_range_plan_without_lock_timeout(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(),
-                core=self._terraform_workflow_text("core", plan_args="-no-color -out=tfplan"),
-                range_workflow=self._terraform_workflow_text("range", plan_args="-no-color -out=tfplan"),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            flagged = {violation.path.split(":", 1)[0] for violation in violations}
-            self.assertIn(".github/workflows/_core.yml", flagged)
-            self.assertIn(".github/workflows/_range.yml", flagged)
-            self.assertTrue(all(violation.rule_id == "ADR-003-R2" for violation in violations))
-
-    def test_flags_core_apply_without_local_saved_plan(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(),
-                core=self._terraform_workflow_text(
-                    "core",
-                    apply_plan_command=None,
-                    apply_command="terraform apply -auto-approve",
-                ),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            core_violations = [
-                violation for violation in violations if violation.path.startswith(".github/workflows/_core.yml")
-            ]
-            self.assertGreaterEqual(len(core_violations), 1)
-            self.assertTrue(all(violation.rule_id == "ADR-003-R2" for violation in core_violations))
-            self.assertTrue(any("local saved Terraform plan" in violation.message for violation in core_violations))
-
-    def test_flags_apply_without_local_saved_plan(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(
-                    apply_plan_command=None,
-                    apply_command="terraform apply -auto-approve",
-                ),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            messages = "\n".join(violation.message for violation in violations)
-            self.assertIn("local saved Terraform plan", messages)
-            self.assertIn("saved Terraform plan", messages)
-
-    def test_flags_apply_job_that_removes_saved_plan_before_applying(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(
-                    before_apply_command="rm -f tfplan",
-                ),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("must not remove `tfplan`", violations[0].message)
-
     def test_flags_python_glob_in_platform_plan_scope(self) -> None:
         cases = ("shifter/**", "shifter/shifter_platform/**", "shifter/**/*.py")
         for app_glob in cases:
@@ -1380,21 +1305,6 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
                 self.assertEqual(len(violations), 1)
                 self.assertEqual(violations[0].rule_id, "ADR-003-R2")
                 self.assertIn(app_glob, violations[0].message)
-
-    def test_flags_platform_plan_without_lock_timeout(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text("-no-color -out=tfplan"),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-003-R2")
-            self.assertIn("-lock-timeout=5m", violations[0].message)
 
     def test_targeted_mode_runs_for_relevant_workflow_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1739,48 +1649,6 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("output", violations[0].message)
 
-    def test_flags_platform_job_without_portal_image_trigger(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(platform_job_condition="needs.changes.outputs.shifter_platform == 'true'"),
-                self._platform_text(),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("needs.changes.outputs.portal_image == 'true'", violations[0].message)
-
-    def test_flags_commented_portal_image_trigger(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(platform_job_condition="# needs.changes.outputs.portal_image == 'true'"),
-                self._platform_text(),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("needs.changes.outputs.portal_image == 'true'", violations[0].message)
-
-    def test_flags_platform_build_without_portal_image_gate(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text(build_condition="inputs.apply_changes"),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("inputs.portal_image_changes", violations[0].message)
-
     def test_flags_missing_required_workflow_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -1790,7 +1658,7 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
 
             flagged = {violation.path for violation in violations}
             self.assertIn(".github/workflows/deploy.yml", flagged)
-            self.assertIn(".github/workflows/_shifter-platform.yml", flagged)
+            self.assertNotIn(".github/workflows/_shifter-platform.yml", flagged)
 
     def test_ignores_commented_quality_relevant_output_and_condition(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1857,20 +1725,6 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("output", violations[0].message)
 
-    def test_ignores_commented_lock_timeout(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_workflows(
-                repo_root,
-                self._deploy_text(),
-                self._platform_text("-no-color -out=tfplan # -lock-timeout=5m"),
-            )
-
-            violations = ADR_GUARD.check_deploy_workflow_plan_scope(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertIn("-lock-timeout=5m", violations[0].message)
-
     def test_flags_commit_message_skip_tests_bypass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -1927,223 +1781,6 @@ class DeployWorkflowPlanScopeTests(unittest.TestCase):
     def test_clean_real_repo_passes(self) -> None:
         violations = ADR_GUARD.check_deploy_workflow_plan_scope(ADR_GUARD.REPO_ROOT, None)
         self.assertEqual(violations, [], msg=f"Unexpected deploy workflow violations: {violations}")
-
-
-class PlatformRendersDeployTfvarsTests(unittest.TestCase):
-    """Tests for the AWS platform deploy tfvars-render guardrail (ADR-011-R7)."""
-
-    _RENDER_STEP = (
-        "      - name: Render local.auto.tfvars from deployment secret\n"
-        "        run: printf '%s\\n' \"${TF_VARS_PORTAL}\" > local.auto.tfvars\n"
-    )
-    _FMT_STEP = "      - run: terraform fmt -check -recursive\n"
-    _INIT_STEP = "      - run: terraform init -backend-config=dev.s3.tfbackend\n"
-    # A step whose *name* mentions local.auto.tfvars but whose `run:` never
-    # writes the file — a label, not a render.
-    _NAME_ONLY_STEP = (
-        "      - name: Render local.auto.tfvars from deployment secret\n        run: echo 'no write here'\n"
-    )
-
-    def _write_platform(self, repo_root: Path, platform_text: str) -> None:
-        workflow_dir = repo_root / ".github" / "workflows"
-        workflow_dir.mkdir(parents=True, exist_ok=True)
-        (workflow_dir / "_shifter-platform.yml").write_text(platform_text, encoding="utf-8")
-
-    def _platform_text(self, *, plan_steps: str, apply_steps: str) -> str:
-        return (
-            "name: Platform\n"
-            "jobs:\n"
-            "  plan:\n"
-            "    runs-on: self-hosted\n"
-            "    steps:\n"
-            f"{plan_steps}"
-            "  apply:\n"
-            "    runs-on: self-hosted\n"
-            "    steps:\n"
-            f"{apply_steps}"
-            "  build:\n"
-            "    runs-on: self-hosted\n"
-        )
-
-    def test_passes_when_both_jobs_render_before_terraform(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._RENDER_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
-
-    def test_flags_job_missing_render(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-            self.assertIn("plan", violations[0].message)
-
-    def test_flags_render_after_terraform(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._RENDER_STEP + self._INIT_STEP,
-                    apply_steps=self._INIT_STEP + self._RENDER_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-            self.assertIn("apply", violations[0].message)
-
-    def test_apply_only_workflow_passes(self) -> None:
-        # The platform workflow folds plan+apply into a single apply job (no
-        # separate plan job); an absent plan candidate is skipped, and the apply
-        # job rendering before Terraform is clean.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                "name: Platform\n"
-                "jobs:\n"
-                "  apply:\n"
-                "    runs-on: self-hosted\n"
-                "    steps:\n"
-                f"{self._RENDER_STEP}{self._INIT_STEP}",
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
-
-    def test_flags_missing_workflow_file(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            (repo_root / ".github" / "workflows").mkdir(parents=True)
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(violations, [])
-
-    def test_flags_present_core_workflow_missing_render(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            workflow_dir = repo_root / ".github" / "workflows"
-            workflow_dir.mkdir(parents=True)
-            (workflow_dir / "_core.yml").write_text(
-                "name: Core\n"
-                "jobs:\n"
-                "  plan:\n"
-                "    runs-on: self-hosted\n"
-                "    steps:\n"
-                f"{self._INIT_STEP}"
-                "  apply:\n"
-                "    runs-on: self-hosted\n"
-                "    steps:\n"
-                f"{self._INIT_STEP}",
-                encoding="utf-8",
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 2)
-            self.assertTrue(all(v.rule_id == "ADR-011-R7" for v in violations))
-            self.assertTrue(all(v.path == ".github/workflows/_core.yml" for v in violations))
-
-    def test_ignores_commented_render_line(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            commented_render = "      # run: printf '%s' x > local.auto.tfvars\n"
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + commented_render + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-            self.assertIn("plan", violations[0].message)
-
-    def test_flags_step_name_without_render_command(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._NAME_ONLY_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, None)
-
-            self.assertEqual(len(violations), 1)
-            self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-            self.assertIn("plan", violations[0].message)
-
-    def test_targeted_mode_runs_for_relevant_files(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            for relevant in (
-                [".github/workflows/_shifter-platform.yml"],
-                ["scripts/adr_guard/adr_guard.py"],
-            ):
-                with self.subTest(files=relevant):
-                    violations = ADR_GUARD.check_platform_renders_deploy_tfvars(repo_root, relevant)
-                    self.assertEqual(len(violations), 1)
-                    self.assertEqual(violations[0].rule_id, "ADR-011-R7")
-                    self.assertIn("plan", violations[0].message)
-
-    def test_targeted_mode_skips_unrelated_files(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_platform(
-                repo_root,
-                self._platform_text(
-                    plan_steps=self._FMT_STEP + self._INIT_STEP,
-                    apply_steps=self._RENDER_STEP + self._INIT_STEP,
-                ),
-            )
-
-            violations = ADR_GUARD.check_platform_renders_deploy_tfvars(
-                repo_root, ["shifter/shifter_platform/config/settings.py"]
-            )
-
-            self.assertEqual(violations, [])
-
-    def test_clean_real_repo_passes(self) -> None:
-        violations = ADR_GUARD.check_platform_renders_deploy_tfvars(ADR_GUARD.REPO_ROOT, None)
-        self.assertEqual(violations, [], msg=f"Unexpected platform render violations: {violations}")
 
 
 class CloudFactorySeamTests(unittest.TestCase):
@@ -6340,7 +5977,7 @@ class TerraformOperationalPlaceholderTests(unittest.TestCase):
     def test_flags_your_email_placeholder_in_tf(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/environments/dev/main.tf"
+            tf_path = repo_root / "platform/terraform/environments/aws/core/main.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'subscriber_email_addresses = ["YOUR_EMAIL@example.com"]\n',
@@ -6349,7 +5986,7 @@ class TerraformOperationalPlaceholderTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_no_terraform_operational_placeholders(
                 repo_root,
-                ["platform/terraform/environments/dev/main.tf"],
+                ["platform/terraform/environments/aws/core/main.tf"],
             )
 
             self.assertEqual(len(violations), 1)
@@ -6358,7 +5995,7 @@ class TerraformOperationalPlaceholderTests(unittest.TestCase):
     def test_flags_example_com_subscriber_list_without_your_email_literal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/environments/dev/main.tf"
+            tf_path = repo_root / "platform/terraform/environments/aws/core/main.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'subscriber_email_addresses = ["oncall@example.com"]\n',
@@ -6367,7 +6004,7 @@ class TerraformOperationalPlaceholderTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_no_terraform_operational_placeholders(
                 repo_root,
-                ["platform/terraform/environments/dev/main.tf"],
+                ["platform/terraform/environments/aws/core/main.tf"],
             )
 
             self.assertEqual(len(violations), 1)
@@ -6385,7 +6022,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
     def test_flags_administrator_access_attachment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/global/iam/github-oidc.tf"
+            tf_path = repo_root / "platform/terraform/global/iam/deploy-role.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'resource "aws_iam_role_policy_attachment" "admin" {\n'
@@ -6396,7 +6033,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_github_oidc_no_admin_access(
                 repo_root,
-                ["platform/terraform/global/iam/github-oidc.tf"],
+                ["platform/terraform/global/iam/deploy-role.tf"],
             )
 
             self.assertEqual(len(violations), 1)
@@ -6405,7 +6042,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
     def test_clean_oidc_file_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/global/iam/github-oidc.tf"
+            tf_path = repo_root / "platform/terraform/global/iam/deploy-role.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'resource "aws_iam_role_policy_attachment" "core" {\n'
@@ -6416,7 +6053,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_github_oidc_no_admin_access(
                 repo_root,
-                ["platform/terraform/global/iam/github-oidc.tf"],
+                ["platform/terraform/global/iam/deploy-role.tf"],
             )
 
             self.assertEqual(violations, [])
@@ -6424,7 +6061,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
     def test_targeted_mode_skips_unrelated_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            tf_path = repo_root / "platform/terraform/global/iam/github-oidc.tf"
+            tf_path = repo_root / "platform/terraform/global/iam/deploy-role.tf"
             tf_path.parent.mkdir(parents=True, exist_ok=True)
             tf_path.write_text(
                 'policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"\n',
@@ -6433,7 +6070,7 @@ class GithubOidcNoAdminAccessTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_github_oidc_no_admin_access(
                 repo_root,
-                ["platform/terraform/environments/dev/main.tf"],
+                ["platform/terraform/environments/aws/core/main.tf"],
             )
 
             self.assertEqual(violations, [])

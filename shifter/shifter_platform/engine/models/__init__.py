@@ -56,6 +56,7 @@ from ._raes import (
 )
 from ._range import Range
 from ._range_authority_change import RangeAuthorityChange
+from ._range_credential_rotation import RangeCredentialRotation
 from ._receipt import ReceiptVerifierRegistration
 from ._request import App, Instance, Instantiation, Request
 from ._retry_binding import PublicOperationRetryBinding, RetryBindingStatus
@@ -107,6 +108,7 @@ __all__ = [
     "RangeAuthorityChange",
     "RangeCancellationAuthority",
     "RangeCleanupVerification",
+    "RangeCredentialRotation",
     "RangeEventOutbox",
     "ReceiptVerifierRegistration",
     "Request",

@@ -1,28 +1,17 @@
 # ------------------------------------------------------------------------------
-# Redis AUTH token automatic rotation (#159)
+# Redis AUTH token automatic rotation (#159, #3032)
 # ------------------------------------------------------------------------------
 # A custom Secrets Manager rotation Lambda rotates the ElastiCache AUTH token on
 # a schedule. ElastiCache is not a native Secrets Manager rotation target, so
 # the Lambda (lambda/redis_rotation.py) drives the ElastiCache `ROTATE` update
-# strategy: the previous token stays valid alongside the new one, the new token
-# is promoted to AWSCURRENT, and the portal ASG is refreshed so containers
-# rehydrate REDIS_PASSWORD. The previous token is superseded at the next
-# rotation.
-#
-# Gated on enable_auth_rotation (not just enable_replication): ElastiCache
-# ROTATE keeps only the two newest tokens, so a consumer that never rehydrates
-# loses auth at the next rotation. Automatic rotation is therefore enabled only
-# where a refreshable consumer target exists — the portal ASG — which the root
-# wires via enable_auth_rotation = enable_autoscaling and portal_asg_name. The
-# single-instance path leaves the AUTH token to the documented manual rotation.
+# strategy: the previous token stays valid alongside the new one, and the new
+# token is promoted to AWSCURRENT. The platform credential refresh restarts the
+# consumers more often than the token rotates, so each pod holds a valid token.
 locals {
-  rotation_enabled = var.enable_replication && var.enable_auth_rotation
-  iam_name_prefix  = coalesce(var.iam_name_prefix, var.name_prefix)
+  iam_name_prefix = coalesce(var.iam_name_prefix, var.name_prefix)
 }
 
 data "archive_file" "rotation" {
-  count = local.rotation_enabled ? 1 : 0
-
   type        = "zip"
   source_file = "${path.module}/lambda/redis_rotation.py"
   output_path = "${path.module}/lambda/redis_rotation.zip"
@@ -32,14 +21,12 @@ data "archive_file" "rotation" {
 # opens a TLS RESP AUTH check). Egress only; ingress to Redis is granted by the
 # rule below on the Redis SG.
 resource "aws_security_group" "rotation" {
-  count = local.rotation_enabled ? 1 : 0
-
   name        = "${var.name_prefix}-redis-rotation-sg"
   description = "Redis AUTH rotation Lambda"
   vpc_id      = var.vpc_id
 
   egress {
-    description     = "HTTPS to the Secrets Manager, ElastiCache, and Auto Scaling interface endpoints"
+    description     = "HTTPS to the Secrets Manager and ElastiCache interface endpoints"
     from_port       = 443
     to_port         = 443
     protocol        = "tcp"
@@ -61,20 +48,16 @@ resource "aws_security_group" "rotation" {
 }
 
 resource "aws_security_group_rule" "redis_from_rotation" {
-  count = local.rotation_enabled ? 1 : 0
-
   type                     = "ingress"
   from_port                = 6379
   to_port                  = 6379
   protocol                 = "tcp"
-  source_security_group_id = aws_security_group.rotation[0].id
+  source_security_group_id = aws_security_group.rotation.id
   security_group_id        = aws_security_group.this.id
   description              = "Redis AUTH rotation Lambda TLS auth check"
 }
 
 resource "aws_cloudwatch_log_group" "rotation" {
-  count = local.rotation_enabled ? 1 : 0
-
   name              = "/aws/lambda/${var.name_prefix}-redis-rotation"
   retention_in_days = 365
   # CloudWatch Logs cannot use the Secrets Manager CMK (its key policy is
@@ -91,43 +74,42 @@ resource "aws_cloudwatch_log_group" "rotation" {
 
 module "rotation_package" {
   source = "../../lambda-signed-package"
-  count  = local.rotation_enabled ? 1 : 0
 
   signing      = var.lambda_code_signing
   name         = "redis-rotation"
-  package_path = data.archive_file.rotation[0].output_path
+  package_path = data.archive_file.rotation.output_path
 }
 
 # Deploys only code that the portal root's Signer profile signed (#2313).
 resource "aws_lambda_function" "rotation" {
-  count = local.rotation_enabled ? 1 : 0
-
-  # checkov:skip=CKV_AWS_50:Scheduled rotation Lambda; CloudWatch logs are sufficient observability, no X-Ray.
   # checkov:skip=CKV_AWS_115:Reserved concurrency is unnecessary; Secrets Manager invokes the rotation function serially on a schedule.
   # checkov:skip=CKV_AWS_116:DLQ does not apply; Secrets Manager owns the rotation retry/alarm lifecycle.
-  # checkov:skip=CKV_AWS_173:Env vars are non-sensitive (replication-group id, Redis host/port, ASG name); the AUTH token is read from Secrets Manager, never an env var.
+  # checkov:skip=CKV_AWS_173:Env vars are non-sensitive (replication-group id, Redis host/port); the AUTH token is read from Secrets Manager, never an env var.
   function_name           = "${var.name_prefix}-redis-rotation"
-  s3_bucket               = module.rotation_package[0].s3_bucket
-  s3_key                  = module.rotation_package[0].s3_key
-  code_signing_config_arn = module.rotation_package[0].code_signing_config_arn
+  s3_bucket               = module.rotation_package.s3_bucket
+  s3_key                  = module.rotation_package.s3_key
+  code_signing_config_arn = module.rotation_package.code_signing_config_arn
   handler                 = "redis_rotation.handler"
   runtime                 = "python3.12"
   timeout                 = 900
   memory_size             = 128
 
-  role = aws_iam_role.rotation[0].arn
+  role = aws_iam_role.rotation.arn
+
+  tracing_config {
+    mode = "Active"
+  }
 
   vpc_config {
     subnet_ids         = var.subnet_ids
-    security_group_ids = [aws_security_group.rotation[0].id]
+    security_group_ids = [aws_security_group.rotation.id]
   }
 
   environment {
     variables = {
       REPLICATION_GROUP_ID = "${var.name_prefix}-redis"
-      REDIS_HOST           = aws_elasticache_replication_group.ha[0].primary_endpoint_address
+      REDIS_HOST           = aws_elasticache_replication_group.ha.primary_endpoint_address
       REDIS_PORT           = "6379"
-      ASG_NAME             = var.portal_asg_name
     }
   }
 
@@ -136,25 +118,21 @@ resource "aws_lambda_function" "rotation" {
     Module = "redis"
   })
 
-  depends_on = [aws_cloudwatch_log_group.rotation]
+  depends_on = [aws_cloudwatch_log_group.rotation, aws_iam_role_policy.rotation_xray]
 }
 
 resource "aws_lambda_permission" "rotation" {
-  count = local.rotation_enabled ? 1 : 0
-
   statement_id  = "AllowSecretsManagerInvoke"
   action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.rotation[0].function_name
+  function_name = aws_lambda_function.rotation.function_name
   principal     = "secretsmanager.amazonaws.com"
-  source_arn    = aws_secretsmanager_secret.redis_auth[0].arn
+  source_arn    = aws_secretsmanager_secret.redis_auth.arn
 }
 
 resource "aws_secretsmanager_secret_rotation" "redis_auth" {
-  count = local.rotation_enabled ? 1 : 0
-
   # checkov:skip=CKV_AWS_304:Rotation is configured here; redis_auth_rotation_days is bounded to <=90 by variable validation, so the cadence is always within the 90-day window. Checkov cannot resolve the variable default to confirm it.
-  secret_id           = aws_secretsmanager_secret.redis_auth[0].id
-  rotation_lambda_arn = aws_lambda_function.rotation[0].arn
+  secret_id           = aws_secretsmanager_secret.redis_auth.id
+  rotation_lambda_arn = aws_lambda_function.rotation.arn
 
   rotation_rules {
     automatically_after_days = var.redis_auth_rotation_days
@@ -168,8 +146,6 @@ resource "aws_secretsmanager_secret_rotation" "redis_auth" {
 # ------------------------------------------------------------------------------
 
 resource "aws_iam_role" "rotation" {
-  count = local.rotation_enabled ? 1 : 0
-
   name = "${local.iam_name_prefix}-redis-rotation-role"
 
   # The deploy role's iam:CreateRole is conditioned on this exact CI
@@ -191,10 +167,8 @@ resource "aws_iam_role" "rotation" {
 # VPC ENI management for a VPC-attached Lambda. CreateNetworkInterface etc. do
 # not support resource-level scoping, hence the "*" resource (AWS-documented).
 resource "aws_iam_role_policy" "rotation_vpc" {
-  count = local.rotation_enabled ? 1 : 0
-
   name = "vpc-eni"
-  role = aws_iam_role.rotation[0].id
+  role = aws_iam_role.rotation.id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -210,27 +184,38 @@ resource "aws_iam_role_policy" "rotation_vpc" {
   })
 }
 
-resource "aws_iam_role_policy" "rotation_logs" {
-  count = local.rotation_enabled ? 1 : 0
+resource "aws_iam_role_policy" "rotation_xray" {
+  name = "xray"
+  role = aws_iam_role.rotation.id
 
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      # X-Ray trace segments have no resource-level permissions.
+      Effect   = "Allow"
+      Action   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+      Resource = "*"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "rotation_logs" {
   name = "logs"
-  role = aws_iam_role.rotation[0].id
+  role = aws_iam_role.rotation.id
 
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
       Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-      Resource = "${aws_cloudwatch_log_group.rotation[0].arn}:*"
+      Resource = "${aws_cloudwatch_log_group.rotation.arn}:*"
     }]
   })
 }
 
 resource "aws_iam_role_policy" "rotation_secrets" {
-  count = local.rotation_enabled ? 1 : 0
-
   name = "secrets"
-  role = aws_iam_role.rotation[0].id
+  role = aws_iam_role.rotation.id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -243,7 +228,7 @@ resource "aws_iam_role_policy" "rotation_secrets" {
           "secretsmanager:UpdateSecretVersionStage",
           "secretsmanager:DescribeSecret",
         ]
-        Resource = aws_secretsmanager_secret.redis_auth[0].arn
+        Resource = aws_secretsmanager_secret.redis_auth.arn
       },
       {
         Effect   = "Allow"
@@ -255,10 +240,8 @@ resource "aws_iam_role_policy" "rotation_secrets" {
 }
 
 resource "aws_iam_role_policy" "rotation_elasticache" {
-  count = local.rotation_enabled ? 1 : 0
-
   name = "elasticache"
-  role = aws_iam_role.rotation[0].id
+  role = aws_iam_role.rotation.id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -269,25 +252,6 @@ resource "aws_iam_role_policy" "rotation_elasticache" {
         "elasticache:DescribeReplicationGroups",
       ]
       Resource = "arn:aws:elasticache:*:*:replicationgroup:${var.name_prefix}-redis"
-    }]
-  })
-}
-
-# ASG instance refresh so consumers rehydrate the new token after promotion.
-# rotation_enabled implies enable_auth_rotation, which the root sets only with a
-# refreshable ASG, so portal_asg_name is populated here. Scoped to that ASG.
-resource "aws_iam_role_policy" "rotation_asg_refresh" {
-  count = local.rotation_enabled ? 1 : 0
-
-  name = "asg-refresh"
-  role = aws_iam_role.rotation[0].id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = "autoscaling:StartInstanceRefresh"
-      Resource = "arn:aws:autoscaling:*:*:autoScalingGroup:*:autoScalingGroupName/${var.portal_asg_name}"
     }]
   })
 }

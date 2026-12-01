@@ -22,7 +22,7 @@ Manual scheduler startup is a deployment hazard, if someone deploys the applicat
 ## Traceability
 
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/apps.py` (CTF App Configuration)
-- IMPLEMENTS → CONFIG `.github/workflows/_shifter-platform.yml` (CI/CD Workflow - deploys ctf-scheduler alongside portal)
+- IMPLEMENTS → CONFIG `platform/charts/shifter/templates/ctf-scheduler-deployment.yaml` (Helm chart - deploys ctf-scheduler alongside the portal)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/management/commands/run_ctf_scheduler.py` (CTF Scheduled Task Executor Management Command)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (CTF Models (CTFScheduledTask))
 - IMPLEMENTS → CONFIG `shifter/shifter_platform/docker-compose.yml` (Docker Compose - ctf-scheduler service (restart: always))

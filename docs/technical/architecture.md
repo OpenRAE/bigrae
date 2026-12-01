@@ -180,8 +180,11 @@ The canonical control-plane package is the shared Helm chart, hosted on GKE for
 GCP or EKS for AWS. Provisioner Jobs use the selected cluster; CI runner placement
 is a separate concern. Older ECS files do not define the current AWS package.
 
-The AWS bundle owns the Terraform modules and environments under
-`platform/terraform`. Vendor connector templates are not part of the package.
+The AWS bundle owns the Terraform modules and the four parameterized roots under
+`platform/terraform/environments/aws`. Vendor connector templates are not part
+of the package. An AWS deployment runs from a published release through
+`deploy.py aws-deploy` (ADR-073). The command reads the deployment input bundle
+from the deployment config bucket or a local directory.
 
 GCP uses one Terraform execution root with separate environment values and state metadata.
 
@@ -273,8 +276,13 @@ On AWS, the EKS management helpers have no internet egress. The OpenFGA
 rotation function and the operator access node reach AWS APIs only through
 private-DNS VPC interface endpoints for Secrets Manager and Session Manager.
 The portal Redis rotation function uses the portal VPC endpoints in the same
-way. The self-hosted GitHub runner keeps internet egress, because it must
-reach GitHub.
+way. AWS has no self-hosted GitHub runner (#2573).
+
+On GCP, the platform, runner, and image-build networks deny egress by default.
+Explicit allow rules name each destination class. The platform allows its own
+GKE ranges, private services, and the peered range VPC. It also allows the
+control plane on TCP 443 and 8132, and public TCP 443. The runner allows public TCP 80 and 443.
+In the image-build network, only the Packer build identity gets public egress.
 
 ADR-056 defines provider-enforced guest containment. ADR-057 separates GKE
 Dataplane V2 NetworkPolicy reachability, Google Workload Identity, Job admission,
@@ -430,7 +438,7 @@ bounded batches (ADR-072, [live notifications design](https://github.com/OpenRAE
 | Object storage | Validated assets and immutable digest-bound packs/artifacts. Owning content services control admission and access; operators control storage retention |
 | Redis | Cache, channels and coordination; not durable range or permission truth |
 | Topics/subscriptions/queues | At-least-once event transport and delivery backlog; workers deduplicate and reconcile against durable state |
-| Cloud secret stores | Workload-scoped secret material and persisted references; application/runtime owners enforce audience and lifecycle, operators own rotation. Never use guest access as a management credential |
+| Cloud secret stores | Workload-scoped secret material and persisted references; application/runtime owners enforce audience and lifecycle. On AWS, each product secret rotates automatically, and the provisioner rotates the per-range credentials (ADR-073). Never use guest access as a management credential |
 | Terraform state | Infrastructure ownership and recovery inputs; privileged operator data, separate from application operation truth |
 
 Use request/operation/generation identifiers for correlation. The portal keeps a

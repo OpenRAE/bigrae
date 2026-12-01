@@ -48,7 +48,9 @@ ACCEPTED_CONTRACT_VERSIONS = frozenset({CONTRACT_VERSION, AUTHORITY_CONTRACT_VER
 # Closed discriminators. The specific operation legal for a resource is enforced
 # by the domain authorization (engine.launch_intents); the envelope only bounds
 # the vocabulary so an unknown discriminator fails closed at the wire.
-RESOURCES = frozenset({"range", "raes-range", "ngfw", "vpn-profile", "range-project", "worker-trial"})
+RESOURCES = frozenset(
+    {"range", "raes-range", "ngfw", "vpn-profile", "range-project", "worker-trial", "range-credentials"}
+)
 # ``activate`` (#28, ADR-039-R11) hands an atomically claimed warm generation to
 # its claimant with fresh, fully sanitized access. Like every other value here it
 # is only a wire discriminator; engine.launch_intents authorizes which resource
@@ -72,6 +74,8 @@ OPERATIONS = frozenset(
         # worker-trial (#2743): run a trial, or collect one without starting it.
         "run",
         "collect",
+        # range-credentials: rotate a ready range's per-range access credentials.
+        "rotate",
     }
 )
 
@@ -88,8 +92,11 @@ MAX_RAES_INPUT_BYTES = 16 * 1024 * 1024
 def envelope_byte_limit(value: dict[str, Any]) -> int:
     """Only native plan inputs need a larger bound; result budgets stay unchanged."""
     payload = value.get("payload", {})
+    if value.get("resource") == "range-credentials" and isinstance(payload, dict):
+        # A rotation carries the range's RAES projection under ``raes_input``.
+        payload = payload.get("raes_input", {})
     if (
-        value.get("resource") == "raes-range"
+        value.get("resource") in {"raes-range", "range-credentials"}
         and isinstance(payload, dict)
         and isinstance(payload.get("plan"), dict)
         and payload["plan"].get("kind") == "raes_provisioning_plan"

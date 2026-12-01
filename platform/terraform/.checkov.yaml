@@ -69,10 +69,6 @@ skip-check:
   # CKV2_AWS_41 — IAM role on EC2: demo workshop instances do not run AWS SDKs.
   - CKV2_AWS_41
 
-  # ── Secrets Manager rotation (no rotation Lambdas yet) ──────────────────────
-  # CKV2_AWS_57 — covered by manual rotation procedures in each owning module.
-  - CKV2_AWS_57
-
   # ── S3 replication and event notifications ──────────────────────────────────
   # CKV_AWS_144 / CKV2_AWS_62 — no cross-region replication or event consumer.
   # Access logging (CKV_AWS_18) and versioning (CKV_AWS_21) are on since #2566;

@@ -106,3 +106,49 @@ resource "google_compute_firewall" "runner_iap_ssh" {
     ports    = ["22"]
   }
 }
+
+# Egress (#2563). A low-precedence deny replaces the implied allow-all egress
+# rule. The runner reaches GitHub, Google APIs, and HTTPS registries on TCP 443
+# and the Ubuntu package mirrors on TCP 80. Apt verifies the package
+# signatures. Traffic to the metadata server, which includes DNS and NTP,
+# bypasses VPC firewall rules. See ADR-004-R11 exception
+# gcp-runner-internet-egress.
+#trivy:ignore:GCP-0035:exp:2027-05-29
+resource "google_compute_firewall" "runner_egress_web" {
+  name        = "${var.name_prefix}-runner-egress-web"
+  project     = var.project_id
+  network     = google_compute_network.runner.name
+  description = "ADR-008-R4: runner egress to public HTTP and HTTPS only."
+  direction   = "EGRESS"
+  priority    = 1000
+
+  destination_ranges = ["0.0.0.0/0"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["80", "443"]
+  }
+}
+
+resource "google_compute_firewall" "runner_egress_deny_all" {
+  name        = "${var.name_prefix}-runner-egress-deny-all"
+  project     = var.project_id
+  network     = google_compute_network.runner.name
+  description = "ADR-008-R4: deny runner egress that no higher-precedence rule allows."
+  direction   = "EGRESS"
+  priority    = 65534
+
+  destination_ranges = ["0.0.0.0/0"]
+
+  deny {
+    protocol = "all"
+  }
+
+  log_config {
+    metadata = "INCLUDE_ALL_METADATA"
+  }
+
+  # Create the deny only after the allow exists, so a partial apply cannot
+  # block live runner traffic.
+  depends_on = [google_compute_firewall.runner_egress_web]
+}

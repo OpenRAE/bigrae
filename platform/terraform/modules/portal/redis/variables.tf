@@ -48,19 +48,14 @@ variable "tags" {
   type        = map(string)
 }
 
-variable "enable_replication" {
-  description = "Enable the encrypted ElastiCache replication group (automatic failover, AUTH, in-transit and at-rest encryption). When false, the module provisions no cache cluster; the plaintext single-node path was removed (#3034)."
-  type        = bool
-}
-
 variable "secrets_kms_key_arn" {
-  description = "ARN of the portal Secrets Manager CMK used to encrypt the Redis AUTH token secret. Required when enable_replication is true (the AUTH/in-transit path stores the token in Secrets Manager); unused when enable_replication is false (no cache cluster). Default empty so non-replication callers need not pass it."
+  description = "ARN of the portal Secrets Manager CMK used to encrypt the Redis AUTH token secret. Required; a precondition on the replication group rejects an empty value."
   type        = string
   default     = ""
 }
 
 variable "redis_at_rest_kms_key_arn" {
-  description = "ARN of the dedicated Redis data-at-rest CMK used to encrypt the replication group's storage and its automated snapshots (#1059). Required when enable_replication is true (enforced by a precondition on the replication group); unused when enable_replication is false (no cache cluster). Kept distinct from secrets_kms_key_arn, which encrypts the AUTH token secret, not the cache storage. Default empty so non-replication callers need not pass it."
+  description = "ARN of the dedicated Redis data-at-rest CMK used to encrypt the replication group's storage and its automated snapshots (#1059). Required (enforced by a precondition on the replication group). Kept distinct from secrets_kms_key_arn, which encrypts the AUTH token secret, not the cache storage."
   type        = string
   default     = ""
 }
@@ -78,7 +73,7 @@ variable "permissions_boundary_arn" {
 }
 
 variable "redis_auth_rotation_days" {
-  description = "Automatic rotation interval (days) for the Redis AUTH token secret (#159). Bounded to at most 90 days to stay within the security rotation window (CKV_AWS_304); applies only on the rotation-enabled path."
+  description = "Automatic rotation interval (days) for the Redis AUTH token secret (#159, #3034). Bounded to at most 90 days to stay within the security rotation window (CKV_AWS_304)."
   type        = number
   default     = 90
 
@@ -86,24 +81,6 @@ variable "redis_auth_rotation_days" {
     condition     = var.redis_auth_rotation_days >= 1 && var.redis_auth_rotation_days <= 90
     error_message = "redis_auth_rotation_days must be between 1 and 90 (the security rotation window)."
   }
-}
-
-variable "enable_auth_rotation" {
-  description = "Enable automatic Redis AUTH token rotation (#159). Set by the root to enable_autoscaling: rotation is only scheduled where the portal runs on a refreshable ASG, because ElastiCache ROTATE keeps only the two newest tokens and a consumer that never rehydrates would lose auth at the next rotation. The single-instance path uses the documented manual rotation instead. Static (not a computed value) so it can gate resource count."
-  type        = bool
-  default     = false
-}
-
-variable "portal_asg_name" {
-  description = "Name of the portal ASG the Redis rotation Lambda refreshes (autoscaling:StartInstanceRefresh) so containers rehydrate the new AUTH token after promotion. Wired by the root to module.ec2.asg_name when enable_auth_rotation is true; used only in the Lambda environment and IAM scope, never in a resource count."
-  type        = string
-  default     = ""
-}
-
-variable "is_active_channel_backend" {
-  description = "True when this Redis is the active Django Channels backend for the environment (the env-root enable_redis posture). When true, the module requires the AUTH + in-transit encryption path (enable_replication = true); a non-replication Redis provisions no cache cluster and must not back a live channel layer."
-  type        = bool
-  default     = false
 }
 
 # ------------------------------------------------------------------------------

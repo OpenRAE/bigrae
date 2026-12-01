@@ -136,6 +136,122 @@ resource "google_compute_firewall" "platform_allow_operator_admin_ssh" {
   }
 }
 
+# Platform egress (#2563). A low-precedence deny replaces the implied allow-all
+# egress rule. The allows below name each destination class that GKE nodes and
+# pods use. Traffic to the metadata server, which includes DNS and NTP, bypasses
+# VPC firewall rules.
+
+# GKE nodes, pods, and services, and the peered range VPC. GKE needs all
+# protocols and ports among cluster nodes and pods. Range management ports
+# change per range; the range VPC ingress rules enforce them (ADR-008-R4). See
+# ADR-004-R11 exception gcp-platform-internal-egress.
+#trivy:ignore:GCP-0072:exp:2027-05-29
+resource "google_compute_firewall" "platform_egress_internal" {
+  name        = "${var.name_prefix}-platform-egress-internal"
+  project     = var.project_id
+  network     = google_compute_network.platform.name
+  description = "ADR-008-R4: platform egress to its own GKE ranges and the peered range VPC."
+  direction   = "EGRESS"
+  priority    = 1000
+
+  destination_ranges = concat(
+    [
+      var.gke_subnet_cidr,
+      var.gke_pods_cidr,
+      var.gke_services_cidr,
+      var.gke_provisioner_pods_cidr,
+      var.gke_access_pods_cidr,
+    ],
+    var.range_private_cidrs,
+  )
+
+  allow {
+    protocol = "all"
+  }
+}
+
+# Cloud SQL (PostgreSQL 5432, Cloud SQL connector 3307) and Memorystore (6379,
+# TLS 6378) in the private services range.
+resource "google_compute_firewall" "platform_egress_private_services" {
+  name        = "${var.name_prefix}-platform-egress-private-services"
+  project     = var.project_id
+  network     = google_compute_network.platform.name
+  description = "ADR-008-R4: platform egress to Cloud SQL and Memorystore on their service ports."
+  direction   = "EGRESS"
+  priority    = 1000
+
+  destination_ranges = ["${google_compute_global_address.services.address}/${google_compute_global_address.services.prefix_length}"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["3307", "5432", "6378", "6379"]
+  }
+}
+
+resource "google_compute_firewall" "platform_egress_control_plane" {
+  name        = "${var.name_prefix}-platform-egress-control-plane"
+  project     = var.project_id
+  network     = google_compute_network.platform.name
+  description = "ADR-008-R4: GKE nodes reach the private control plane on TCP 443 and Konnectivity on TCP 8132."
+  direction   = "EGRESS"
+  priority    = 1000
+
+  destination_ranges = [var.gke_master_ipv4_cidr]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["443", "8132"]
+  }
+}
+
+# Public HTTPS for image pulls, Google APIs, and the CTF content-egress proxy.
+# The platform NetworkPolicies limit public egress to the designated egress
+# proxies (ADR-006-R3). See ADR-004-R11 exception gcp-platform-https-egress.
+#trivy:ignore:GCP-0035:exp:2027-05-29
+resource "google_compute_firewall" "platform_egress_https" {
+  name        = "${var.name_prefix}-platform-egress-https"
+  project     = var.project_id
+  network     = google_compute_network.platform.name
+  description = "ADR-008-R4: platform egress to public HTTPS only."
+  direction   = "EGRESS"
+  priority    = 1000
+
+  destination_ranges = ["0.0.0.0/0"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["443"]
+  }
+}
+
+resource "google_compute_firewall" "platform_egress_deny_all" {
+  name        = "${var.name_prefix}-platform-egress-deny-all"
+  project     = var.project_id
+  network     = google_compute_network.platform.name
+  description = "ADR-008-R4: deny platform egress that no higher-precedence rule allows."
+  direction   = "EGRESS"
+  priority    = 65534
+
+  destination_ranges = ["0.0.0.0/0"]
+
+  deny {
+    protocol = "all"
+  }
+
+  log_config {
+    metadata = "INCLUDE_ALL_METADATA"
+  }
+
+  # Create the deny only after every allow exists, so a partial apply cannot
+  # block live platform traffic.
+  depends_on = [
+    google_compute_firewall.platform_egress_internal,
+    google_compute_firewall.platform_egress_private_services,
+    google_compute_firewall.platform_egress_control_plane,
+    google_compute_firewall.platform_egress_https,
+  ]
+}
+
 resource "google_compute_global_address" "services" {
   name          = "${var.name_prefix}-services"
   project       = var.project_id
