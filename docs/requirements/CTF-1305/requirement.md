@@ -21,7 +21,6 @@ Submission history is essential for organizers to detect cheating, debug flag is
 
 ## Traceability
 
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/admin/` (CTFSubmissionAdmin - Staff maintenance view of all submissions)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (CTFSubmission model - Records all submission attempts with correctness, flag, timestamp, participant)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/event.py` (CTFEvent.submission_history_visible - Event setting for participant self-history)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/migrations/0094_ctfevent_submission_history_visible.py` (Migration adding submission_history_visible)

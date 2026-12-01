@@ -3881,7 +3881,7 @@
   "non_http": [
     {
       "decision": "registered-action-readonly",
-      "disposition": "retained",
+      "disposition": "retired",
       "kind": "django-admin",
       "scope": "policy-admin-site",
       "surface": "ActivityLog",
@@ -3933,6 +3933,94 @@
       "kind": "django-admin",
       "scope": "explicit",
       "surface": "unregistered-model-writes",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "Range",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "SubnetAllocation",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CapacityDeclaration",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CapacityAssessment",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CapacityReservation",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CapacityDraw",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFEvent",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFChallenge",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFBracket",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFTeam",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFScheduledTask",
       "target": "model-resource"
     },
     {

@@ -140,6 +140,22 @@ describe("visibleNavGroups", () => {
     expect(djangoAdmin?.routePath).toBe("/admin/");
   });
 
+  it("shows Django Admin only to principals the admin site admits (#3040)", () => {
+    const surfaces = (canInspect: boolean) =>
+      visibleNavGroups(
+        "operator",
+        bootstrap({
+          permissions: { ...STAFF_BOOTSTRAP.permissions, can_read_audit: true, can_inspect_operations: canInspect },
+        }),
+      )
+        .find((g) => g.group === "Administer")
+        ?.entries.map((entry) => entry.surface) ?? [];
+
+    expect(surfaces(true)).toContain("Django Admin");
+    expect(surfaces(false)).not.toContain("Django Admin");
+    expect(surfaces(false)).toContain("Platform");
+  });
+
   it("keeps Platform Settings as a single policy-gated Administer surface", () => {
     const operate = NAV_GROUPS.find((group) => group.group === "Operate");
     const administer = NAV_GROUPS.find((group) => group.group === "Administer");

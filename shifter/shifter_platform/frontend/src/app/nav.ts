@@ -52,6 +52,7 @@ export type PermissionPolicy =
   | "account_admin"
   | "platform_admin"
   | "audit_admin"
+  | "operations_inspection"
   | "lease_admin";
 
 export type NavIconKey =
@@ -307,13 +308,15 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         iconKey: "boxes",
         external: false,
       },
-      // Policy-aware Django admin escape hatch, linked as a full-page legacy
-      // handoff and never wrapped or described as a SPA-native workflow.
+      // Read-only operator inspection in the policy-aware Django admin, linked
+      // as a full-page handoff. The site admits only installation.inspect_operations,
+      // the action behind can_inspect_operations, so the link shows to the same principals.
       {
         surface: "Django Admin",
         routeName: "admin:index",
-        purpose: "Full Django administration.",
+        purpose: "Read-only operator inspection of installation records.",
         routePath: "/admin/",
+        permissionPolicy: "operations_inspection",
         iconKey: "shield",
         external: true,
       },
@@ -342,6 +345,8 @@ export function permissionAllows(policy: PermissionPolicy, bootstrap: Bootstrap)
       return bootstrap.permissions.can_administer_platform;
     case "audit_admin":
       return bootstrap.permissions.can_read_audit;
+    case "operations_inspection":
+      return bootstrap.permissions.can_inspect_operations;
     case "lease_admin":
       return bootstrap.permissions.can_manage_lease_policy;
     case "adapter_admin":

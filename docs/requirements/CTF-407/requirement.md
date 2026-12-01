@@ -23,7 +23,6 @@ Challenge statistics help participants gauge difficulty (low solve rate = hard) 
 
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/scoring/` (get_challenge_statistics() - per-challenge stats (solves, solve rate, attempts, first blood))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (CTFChallenge.first_blood property and CTFChallenge.solve_count property)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/admin/` (CTFChallengeAdmin with solve_count_display annotation)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/scoring/_stats.py::get_challenge_statistics` (Challenge statistics service - solve count, solve percentage, attempts, first blood)
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_scoring_statistics.py` (Challenge statistics tests - solve percentage, attempt count, solve count, first blood, zero-roster behavior)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/event.py` (participant_challenge_stats_visible - per-event participant visibility setting, default off)

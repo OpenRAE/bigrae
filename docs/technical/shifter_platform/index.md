@@ -78,7 +78,7 @@ verification and inventory admission before ordinary range launch.
 ## Audit logging
 
 The shared platform layer owns the durable audit store and writer. Audit rows
-are visible through authorized Django admin and the native-policy `/api/v1/audit/` read API.
+are visible through the native-policy `/api/v1/audit/` read API.
 
 - [Audit system architecture](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/audit-system-architecture.md)
 - [Administrator audit and activity history](admin-audit-activity.md): the

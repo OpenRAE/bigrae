@@ -52,11 +52,13 @@ and quota reservation in one transaction. Destination capacity is admitted
 before releasing the source. Reopened historical reservations support moving
 back without bypassing quota. Strict audit failure rolls effects back.
 
-Prepared Django-admin classes disable add/change/delete and bulk mutation.
-`PolicyAdminSite` admits active human browser sessions without a staff-flag requirement;
-registered model admins authorize reads and filter before counting. Canonical
-DRF/browser commands replace direct lifecycle, invitation and quota writes.
-S8 installs the policy-aware site and the retained registrations.
+The Django admin at `/admin/` is read-only. `PolicyAdminSite` admits only a human
+browser session that holds `installation.inspect_operations` on the installation.
+Django staff and superuser flags give no access. Each registered model admin then
+checks its own action, and the workspace admins filter rows before counting.
+Canonical DRF and browser commands own lifecycle, invitation, and quota writes.
+The [operator admin design](../../design/operator-admin-preflight-3040.md) lists
+the registered models.
 
 Account administration operations are part of the published `openapi/v1.json`
 contract. Method docstrings appear in that contract. After changing them,
