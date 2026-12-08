@@ -1,4 +1,4 @@
-// Synthetic E2E actors. Staff / threat-research / standard are pre-seeded by the
+// Synthetic E2E actors. Staff / threat-research / standard / operator are pre-seeded by the
 // `seed_e2e` management command (dev_login cannot set is_staff or the Threat
 // Research group); the CTF organizer/participant sessions are established by
 // dev_login itself. `seed_e2e_ctf` adds the inbox actor's event and messages. Each actor's authenticated session is captured once by
@@ -20,6 +20,8 @@ export const ACTORS = {
   staff: { email: "e2e-staff@example.com", userType: "standard", state: `${AUTH_DIR}/staff.json` },
   threat: { email: "e2e-threat@example.com", userType: "standard", state: `${AUTH_DIR}/threat.json` },
   standard: { email: "e2e-standard@example.com", userType: "standard", state: `${AUTH_DIR}/standard.json` },
+  // Holds the predefined Installation Operator policy, the only authority that opens /admin/ (#3040).
+  operator: { email: "e2e-operator@example.com", userType: "standard", state: `${AUTH_DIR}/operator.json` },
   organizer: { email: "e2e-organizer@example.com", userType: "ctf_organizer", state: `${AUTH_DIR}/organizer.json` },
   participant: { email: "e2e-participant@example.com", userType: "ctf_participant", state: `${AUTH_DIR}/participant.json` },
   // Seeded into one event with inbox messages by `seed_e2e_ctf` (#2053).

@@ -6,7 +6,6 @@ from pathlib import Path
 from ctf.api.operation_policy import (
     API_OPERATION_POLICY,
     CTF_COMMAND_POLICY,
-    CTF_DJANGO_ADMIN_POLICY,
     CTF_SCHEDULED_EFFECT_POLICY,
     NON_API_ROUTE_POLICY,
 )
@@ -80,25 +79,3 @@ def test_scheduled_effects_are_classified_at_the_dispatch_boundary() -> None:
         "reauthorize_initiator",
         "retired",
     }
-
-
-def test_django_admin_models_and_inlines_have_event_effect_bindings() -> None:
-    from django.contrib import admin
-
-    from ctf.admin import CTFEventAdmin  # noqa: F401 - register admin classes
-
-    registered = {
-        model.__name__: model_admin
-        for model, model_admin in admin.site._registry.items()
-        if model._meta.app_label == "ctf"
-    }
-    assert set(CTF_DJANGO_ADMIN_POLICY) == set(registered)
-    for model_name, binding in CTF_DJANGO_ADMIN_POLICY.items():
-        assert binding.actions
-        assert binding.locator
-        for action in binding.actions:
-            assert action_definition(action).target_type == "event" or (
-                model_name == "CTFEvent" and action.endswith(".create_event")
-            )
-        for inline in registered[model_name].inlines:
-            assert inline.model.__name__ in CTF_DJANGO_ADMIN_POLICY

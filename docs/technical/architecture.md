@@ -126,6 +126,11 @@ acceptance.
 implemented slices. ADR-054's dedicated-customer model is superseded by ADR-066;
 it is not the current target for all installations.
 
+`/admin/` serves only the read-only `PolicyAdminSite`. It admits a human browser
+session that holds `installation.inspect_operations` on the installation. Engine and CTF
+supply their operator inspection registrations through their service facades.
+No module registers on Django's default admin site.
+
 Workspaces persists each new hierarchy parent edge before policy publication.
 Its bounded recovery command resumes the recorded intent without rebuilding
 objects.

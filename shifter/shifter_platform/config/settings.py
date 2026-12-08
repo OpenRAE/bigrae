@@ -128,7 +128,9 @@ SITE_URL = product_env("SITE_URL")
 # Application definition
 INSTALLED_APPS = [
     "daphne",
-    "django.contrib.admin",
+    # Explicit registration only: config.policy_admin_site is the sole admin
+    # site, so no app or library autodiscovers onto the unmounted default site.
+    "django.contrib.admin.apps.SimpleAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",

@@ -66,4 +66,7 @@ def test_legacy_admin_flags_do_not_bypass_read_policy(administrator, monkeypatch
     client = Client()
     client.force_login(administrator, backend="config.auth.PlatformModelBackend")
 
-    assert client.get(f"/admin/auth/user/{administrator.pk}/change/").status_code == 403
+    response = client.get(f"/admin/auth/user/{administrator.pk}/change/")
+
+    assert response.status_code == 302
+    assert response["Location"].startswith("/admin/login/")

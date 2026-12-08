@@ -298,35 +298,3 @@ CTF_EXTERNAL_EFFECT_POLICY: dict[str, str] = {
     "content_image_copy": "committed_content_reference_and_pinned_destination",
     "communication_delivery": "admitted_intent_and_claim_fence",
 }
-
-
-# Django admin is a separate, session-only maintenance surface. These are its
-# model and inline effect families; S8 must route each add/change/delete field
-# operation through the same CTF service decision or close that write path.
-CTF_DJANGO_ADMIN_POLICY: dict[str, OperationPolicy] = {
-    "CTFEvent": OperationPolicy(
-        (
-            "account.create_event",
-            "organization.create_event",
-            "workspace.create_event",
-            _MANAGE_CONFIG,
-            _MANAGE_LIFECYCLE,
-            "event.transfer_ownership",
-            _DELETE_EVENT,
-        ),
-        "event",
-        "event_or_parent",
-        selector="field_and_placement",
-    ),
-    "CTFChallenge": OperationPolicy((_MANAGE_CHALLENGES,), "event", "challenge"),
-    "CTFBracket": OperationPolicy((_MANAGE_PARTICIPANTS,), "event", "bracket"),
-    "CTFTeam": OperationPolicy(("event.manage_teams",), "event", "team"),
-    "CTFParticipant": OperationPolicy((_MANAGE_PARTICIPANTS,), "event", "participant"),
-    "CTFSubmission": OperationPolicy((_MANAGE_SUBMISSIONS,), "event", "submission"),
-    "CTFAward": OperationPolicy((_MANAGE_AWARDS,), "event", "award"),
-    "CTFPublicRegistrationRequest": OperationPolicy((_MANAGE_PARTICIPANTS,), "event", "request"),
-    "CTFNotification": OperationPolicy((_MANAGE_COMMUNICATIONS,), "event", "notification"),
-    "CTFScheduledTask": OperationPolicy((_MANAGE_LIFECYCLE,), "event", "task"),
-    "CTFChallengeFile": OperationPolicy((_MANAGE_CHALLENGES,), "event", "file"),
-    "CTFChallengePrerequisite": OperationPolicy((_MANAGE_CHALLENGES,), "event", "prerequisite"),
-}

@@ -39,5 +39,5 @@ Do not copy them into a public issue or screenshot without an approved redaction
 
 ## Related administration
 
-Use the policy-aware Django admin only when your current authority permits the required inspection.
+Application administrators and installation operators can open **Administer > Django Admin** for read-only inspection of operational records.
 See [account administration reference](../technical/shifter_platform/account-administration.md) for the API and policy boundary.

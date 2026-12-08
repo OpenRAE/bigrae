@@ -6,7 +6,7 @@ Capture-the-flag is a Django app (`ctf`) layered on the platform's range system.
 
 ## ADR-066 authorization
 
-`ctf.api.operation_policy` defines the registered action and SQL-owned scope locator for each `/api/v1/ctf/` operation. It also classifies browser routes, Django admin models/inlines, management commands, scheduled tasks, and external service effects. The operation catalog and generated schema supply the current inventory.
+`ctf.api.operation_policy` defines the registered action and SQL-owned scope locator for each `/api/v1/ctf/` operation. It also classifies browser routes, management commands, scheduled tasks, and external service effects. The operation catalog and generated schema supply the current inventory.
 Historical issue counts do not define supported coverage.
 
 The browser routes serve an SPA shell; privileged data and effects belong to
@@ -33,8 +33,9 @@ Provider failures deny with a bounded unavailable response.
 
 S8 binds those decisions to the production service and API paths. Legacy user
 flags, ownership and staff rows no longer substitute for policy decisions.
-The policy-aware Django admin disables direct domain writes. This describes
-source behavior, not a live deployment.
+The Django admin shows read-only event, challenge, bracket, team, and
+scheduled-task records to installation operators. It has no write path.
+This describes source behavior, not a live deployment.
 
 Staff assignment, removal and ownership transfer retain a versioned effect
 plan in `CTFEventAuthorityTransition`. The plan fixes the event, subjects,
