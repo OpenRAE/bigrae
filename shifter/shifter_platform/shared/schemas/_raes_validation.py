@@ -18,6 +18,7 @@ import json
 import math
 import re
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from shared.operation_envelope import canonical_payload_digest
@@ -69,7 +70,7 @@ class RaesRecordError(ValueError):
     """Raised when an RAES sidecar record violates a shared storage contract."""
 
 
-def canonical_raes_payload_digest(payload: object, *, error_cls: type[Exception] = RaesRecordError) -> str:
+def canonical_raes_payload_digest(payload: dict[str, Any], *, error_cls: type[Exception] = RaesRecordError) -> str:
     """Return the deterministic digest used for stored sidecar payloads."""
     try:
         return canonical_payload_digest(payload)
