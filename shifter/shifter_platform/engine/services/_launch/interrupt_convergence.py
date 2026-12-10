@@ -29,8 +29,7 @@ from engine.ecs import interrupt_provisioner_task
 from engine.launch_commands import command_from_payload
 from engine.models import InterruptState, ProvisionerLaunchIntent
 from engine.services._launch.intents import enqueue_provisioner_launch
-from engine.services._vpn.profile_operations import enqueue_interrupted_vpn_cleanup
-from engine.services._worker.trials import enqueue_interrupted_worker_trial
+from engine.services._launch.native_operations import INTERRUPT_CLEANUPS, native_hook
 from shared.cloud.exceptions import CloudTaskError
 from shared.cloud.types import TaskInterruptDisposition
 
@@ -162,10 +161,9 @@ def _mark_destroy_enqueued(claimed: ProvisionerLaunchIntent) -> None:
 def _enqueue_destroy(claimed: ProvisionerLaunchIntent) -> bool:
     """Enqueue the canonical RAES destroy for the cancelled range. Idempotent."""
     payload = claimed.payload or {}
-    if payload.get("resource") == "vpn-profile":
-        return enqueue_interrupted_vpn_cleanup(claimed)
-    if payload.get("resource") == "worker-trial":
-        return enqueue_interrupted_worker_trial(claimed)
+    cleanup = native_hook(INTERRUPT_CLEANUPS, payload)
+    if cleanup is not None:
+        return bool(cleanup(claimed))
     return _enqueue_provider_destroy(claimed, payload)
 
 

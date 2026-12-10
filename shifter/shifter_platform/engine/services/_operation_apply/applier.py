@@ -28,6 +28,7 @@ from engine.models import (
     OperationResultDisposition,
     OperationResultInbox,
     Range,
+    RangeCredentialRotation,
     VpnAccessProfile,
     WorkerTrial,
 )
@@ -40,9 +41,6 @@ from shared.operation_envelope import (
     validate_operation_envelope,
 )
 
-# engine.models is imported lazily inside functions below (app-registry load
-# order); this block is type-check-only.
-
 logger = logging.getLogger(__name__)
 
 _RANGE_RESOURCES = frozenset({"range", "raes-range"})
@@ -50,7 +48,7 @@ _RANGE_RESOURCES = frozenset({"range", "raes-range"})
 
 def _resolve_operation_target(
     resource: str, operation_id: UUID | str
-) -> Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial | None:
+) -> Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial | RangeCredentialRotation | None:
     """Return the domain row that currently owns this operation generation, or None.
 
     A row is returned only when its ``provisioner_operation_id`` still equals the
@@ -58,7 +56,7 @@ def _resolve_operation_target(
     absent) generation resolves to None, which the caller treats as stale.
     """
 
-    target: Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial | None
+    target: Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial | RangeCredentialRotation | None
     if resource in _RANGE_RESOURCES:
         target = Range.objects.filter(provisioner_operation_id=operation_id).select_related("request").first()
     elif resource == "ngfw":
@@ -77,19 +75,22 @@ def _resolve_operation_target(
         )
     elif resource == "worker-trial":
         target = WorkerTrial.objects.filter(provisioner_operation_id=operation_id).first()
+    elif resource == "range-credentials":
+        target = RangeCredentialRotation.objects.filter(provisioner_operation_id=operation_id).first()
     else:
         target = None
     return target
 
 
 def _request_matches(
-    target: Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial, expected_request_id: object
+    target: Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial | RangeCredentialRotation,
+    expected_request_id: object,
 ) -> bool:
     """Return True if the target row's request matches the result's request_id."""
 
     if isinstance(target, GcpRangeProject):
         return str(target.pk) == str(expected_request_id)
-    if isinstance(target, WorkerTrial):
+    if isinstance(target, (WorkerTrial, RangeCredentialRotation)):
         return str(target.generation) == str(expected_request_id)
     request = getattr(target, "request", None)
     actual_request_id = getattr(request, "request_id", None)

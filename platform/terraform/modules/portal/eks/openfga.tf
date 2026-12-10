@@ -22,6 +22,25 @@ locals {
     migrator = { login = "openfga_migrator", strategy = "single" }
   }
   openfga_strategies = toset([for duty in values(local.openfga_duties) : duty.strategy])
+  # Database logins that the rotation function rotates (#3032). The Guacamole
+  # login uses the alternating strategy, so the previous login stays valid until
+  # the credential refresh reaches guacamole-client.
+  rotated_database_logins = merge(
+    {
+      for key, duty in local.openfga_duties : key => {
+        arn      = aws_secretsmanager_secret.openfga_datastore[key].arn
+        login    = duty.login
+        strategy = duty.strategy
+      }
+    },
+    {
+      guacamole = {
+        arn      = aws_secretsmanager_secret.platform["guacamole-db"].arn
+        login    = "guacamole_admin"
+        strategy = "alternating"
+      }
+    },
+  )
   openfga_secret_arns = {
     for key, secret in aws_secretsmanager_secret.openfga_datastore : key => secret.arn
   }
@@ -61,7 +80,7 @@ resource "aws_secretsmanager_secret_version" "openfga_datastore" {
       username = each.value.login
       password = random_password.openfga[each.key].result
     },
-    each.value.strategy == "alternating" ? { masterarn = aws_secretsmanager_secret.platform["database"].arn } : {},
+    each.value.strategy == "alternating" ? { masterarn = local.secret_arns["database"] } : {},
   ))
 
   lifecycle {
@@ -170,13 +189,13 @@ resource "aws_iam_role_policy" "openfga_rotation" {
           "secretsmanager:PutSecretValue",
           "secretsmanager:UpdateSecretVersionStage",
         ]
-        Resource = values(local.openfga_secret_arns)
+        Resource = [for login in values(local.rotated_database_logins) : login.arn]
       },
       {
         Sid      = "ReadMasterCredentialForAlternatingUsers"
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue"]
-        Resource = aws_secretsmanager_secret.platform["database"].arn
+        Resource = local.secret_arns["database"]
       },
       {
         # GetRandomPassword has no resource; AWS requires "*".
@@ -189,7 +208,7 @@ resource "aws_iam_role_policy" "openfga_rotation" {
         Sid      = "UseSecretsKeyThroughSecretsManager"
         Effect   = "Allow"
         Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
-        Resource = aws_kms_key.secrets.arn
+        Resource = local.secret_kms_key_arns
         Condition = {
           StringEquals = { "kms:ViaService" = "secretsmanager.${var.aws_region}.amazonaws.com" }
         }
@@ -317,11 +336,11 @@ resource "aws_lambda_function" "openfga_rotation" {
       {
         ROTATION_STRATEGY = each.key
         ROTATION_LOGINS = jsonencode({
-          for key, duty in local.openfga_duties :
-          aws_secretsmanager_secret.openfga_datastore[key].arn => duty.login if duty.strategy == each.key
+          for login in values(local.rotated_database_logins) :
+          login.arn => login.login if login.strategy == each.key
         })
       },
-      each.key == "alternating" ? { MASTER_SECRET_ARN = aws_secretsmanager_secret.platform["database"].arn } : {},
+      each.key == "alternating" ? { MASTER_SECRET_ARN = local.secret_arns["database"] } : {},
     )
   }
 
@@ -332,22 +351,23 @@ resource "aws_lambda_function" "openfga_rotation" {
 }
 
 resource "aws_lambda_permission" "openfga_rotation" {
-  for_each = local.openfga_duties
+  for_each = local.rotated_database_logins
 
   statement_id  = "AllowSecretsManagerRotation-${each.key}"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.openfga_rotation[each.value.strategy].function_name
   principal     = "secretsmanager.amazonaws.com"
-  source_arn    = aws_secretsmanager_secret.openfga_datastore[each.key].arn
+  source_arn    = each.value.arn
 }
 
-resource "aws_secretsmanager_secret_rotation" "openfga_datastore" {
-  # Creating a schedule runs testSecret at once, so the deploy enables the
-  # schedules only after the provisioning Job has created the logins.
-  for_each = var.openfga_rotation_schedule ? local.openfga_duties : {}
+resource "aws_secretsmanager_secret_rotation" "openfga_runtime" {
+  # Creating a schedule runs testSecret at once, so a first install passes
+  # false until the provisioning Job has created the logins. Checkov links a
+  # rotation only through a direct reference, so each duty has one resource.
+  count = var.openfga_rotation_schedule ? 1 : 0
 
-  secret_id           = aws_secretsmanager_secret.openfga_datastore[each.key].id
-  rotation_lambda_arn = aws_lambda_function.openfga_rotation[each.value.strategy].arn
+  secret_id           = aws_secretsmanager_secret.openfga_datastore["runtime"].id
+  rotation_lambda_arn = aws_lambda_function.openfga_rotation[local.openfga_duties.runtime.strategy].arn
   # The first rotation waits for the schedule; the deploy already set the login.
   rotate_immediately = false
 
@@ -356,4 +376,47 @@ resource "aws_secretsmanager_secret_rotation" "openfga_datastore" {
   }
 
   depends_on = [aws_lambda_permission.openfga_rotation, aws_secretsmanager_secret_version.openfga_datastore]
+}
+
+resource "aws_secretsmanager_secret_rotation" "openfga_admin" {
+  count = var.openfga_rotation_schedule ? 1 : 0
+
+  secret_id           = aws_secretsmanager_secret.openfga_datastore["admin"].id
+  rotation_lambda_arn = aws_lambda_function.openfga_rotation[local.openfga_duties.admin.strategy].arn
+  rotate_immediately  = false
+
+  rotation_rules {
+    automatically_after_days = 30
+  }
+
+  depends_on = [aws_lambda_permission.openfga_rotation, aws_secretsmanager_secret_version.openfga_datastore]
+}
+
+resource "aws_secretsmanager_secret_rotation" "openfga_migrator" {
+  count = var.openfga_rotation_schedule ? 1 : 0
+
+  secret_id           = aws_secretsmanager_secret.openfga_datastore["migrator"].id
+  rotation_lambda_arn = aws_lambda_function.openfga_rotation[local.openfga_duties.migrator.strategy].arn
+  rotate_immediately  = false
+
+  rotation_rules {
+    automatically_after_days = 30
+  }
+
+  depends_on = [aws_lambda_permission.openfga_rotation, aws_secretsmanager_secret_version.openfga_datastore]
+}
+
+resource "aws_secretsmanager_secret_rotation" "guacamole_db" {
+  # The Guacamole provisioning Job creates the login on a first install (#3032).
+  count = var.openfga_rotation_schedule ? 1 : 0
+
+  secret_id           = aws_secretsmanager_secret.platform["guacamole-db"].id
+  rotation_lambda_arn = aws_lambda_function.openfga_rotation["alternating"].arn
+  rotate_immediately  = false
+
+  rotation_rules {
+    automatically_after_days = 30
+  }
+
+  depends_on = [aws_lambda_permission.openfga_rotation, aws_secretsmanager_secret_version.guacamole_db]
 }

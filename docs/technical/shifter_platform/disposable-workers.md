@@ -100,6 +100,7 @@ Unknown publication outcomes retain custody without launching a VM.
 An identical create request can retry publication and dispatch.
 
 The existing native launch outbox commits operation input, launch intent, and dispatch audit together.
+The launch worker calls the worker trial service to validate the operation's stored input and authority.
 A range lock fences retirement against this deferred dispatch.
 Deferred dispatch takes ancestry, the worker policy mutex, and then the range lock, matching admission order.
 

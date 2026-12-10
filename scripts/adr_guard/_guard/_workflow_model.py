@@ -38,11 +38,6 @@ from ._workflow_model_expr import (
     _DwShapeError,
 )
 
-_CORE_WORKFLOW_PATH = ".github/workflows/_core.yml"
-_RANGE_WORKFLOW_PATH = ".github/workflows/_range.yml"
-_PLATFORM_WORKFLOW_PATH = ".github/workflows/_shifter-platform.yml"
-
-
 # ===========================================================================
 # Deploy control-plane model + checks (ADR-003)
 #
@@ -55,15 +50,10 @@ _PLATFORM_WORKFLOW_PATH = ".github/workflows/_shifter-platform.yml"
 # matrix, and #913 change-filter invariants. No cloud calls, no Actions
 # execution - only literal event/branch strings ever reach the env script.
 # ===========================================================================
-_ENGINE_WORKFLOW_PATH = ".github/workflows/_shifter-engine.yml"
 _GCP_DEV_WORKFLOW_PATH = ".github/workflows/_gcp-dev.yml"
-_DW_REUSABLE_WORKFLOW_PATHS = (
-    _CORE_WORKFLOW_PATH,
-    _RANGE_WORKFLOW_PATH,
-    _ENGINE_WORKFLOW_PATH,
-    _PLATFORM_WORKFLOW_PATH,
-    _GCP_DEV_WORKFLOW_PATH,
-)
+# The GitHub AWS deploy workflows were removed with the GitHub-less AWS
+# deployment (#2573, ADR-073).
+_DW_REUSABLE_WORKFLOW_PATHS = (_GCP_DEV_WORKFLOW_PATH,)
 
 # The top-level deploy workflow, used as the error-message name for the jobs and
 # steps this model reads out of it.
@@ -232,34 +222,16 @@ def _dw_extract_set_environment_script(wf: dict[str, object], name: str = _DW_DE
 
 
 _DW_SET_ENVIRONMENT_PROGRAM = (
-    'AWS_ENV="dev"',
-    'AWS_IS_DEV="true"',
-    'AWS_GITHUB_ENV="aws-dev"',
     'GCP_ENV=""',
     'GCP_GITHUB_ENV=""',
     'GCP_RELEASE_SCAN_GITHUB_ENV=""',
-    'RUN_AWS="false"',
     'RUN_GCP="false"',
-    'APPLY_AWS="false"',
     'DEPLOY_GCP="false"',
-    'if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then',
-    'case "$ENVIRONMENT" in',
-    'aws-dev)',
-    'RUN_AWS="true"',
-    'APPLY_AWS="true"',
-    ';;',
-    'esac',
-    'fi',
     '{',
-    'echo "aws_environment=$AWS_ENV"',
-    'echo "aws_is_dev=$AWS_IS_DEV"',
-    'echo "aws_github_environment=$AWS_GITHUB_ENV"',
     'echo "gcp_environment=$GCP_ENV"',
     'echo "gcp_github_environment=$GCP_GITHUB_ENV"',
     'echo "gcp_release_scan_github_environment=$GCP_RELEASE_SCAN_GITHUB_ENV"',
-    'echo "run_aws=$RUN_AWS"',
     'echo "run_gcp=$RUN_GCP"',
-    'echo "apply_aws=$APPLY_AWS"',
     'echo "deploy_gcp=$DEPLOY_GCP"',
     '} >> "$GITHUB_OUTPUT"',
 )
@@ -272,7 +244,7 @@ def _dw_evaluate_env(
     base_ref: str = "",
     environment_input: str = "",
 ) -> dict[str, str]:
-    """Statically model the closed deploy-environment router.
+    """Statically model the deploy-environment router.
 
     The workflow body is untrusted repository input during pull-request CI, so
     the guard must never execute it.  Fail closed unless every non-comment line
@@ -290,41 +262,28 @@ def _dw_evaluate_env(
             "deploy.yml: unsupported Set environment program; update the static model before changing the router"
         )
 
-    outputs = {
-        "aws_environment": "dev",
-        "aws_is_dev": "true",
-        "aws_github_environment": "aws-dev",
+    # No GitHub-deployed tenant exists: AWS (#2573) and GCP (#2668) deploy from
+    # a release with deploy.py. Every event, including a dispatch, validates only.
+    del event_name, environment_input
+    return {
         "gcp_environment": "",
         "gcp_github_environment": "",
         "gcp_release_scan_github_environment": "",
-        "run_aws": "false",
         "run_gcp": "false",
-        "apply_aws": "false",
         "deploy_gcp": "false",
     }
-    if event_name != "workflow_dispatch":
-        return outputs
-    # No GitHub-deployed GCP tenant exists (#2668), so no input selects GCP.
-    if environment_input == "aws-dev":
-        outputs["run_aws"] = "true"
-        outputs["apply_aws"] = "true"
-    return outputs
 
 
 # Public surface of the workflow-as-data model, including the names re-exported
 # from ``_workflow_model_expr`` so importers see one module.
 __all__ = [
-    "_CORE_WORKFLOW_PATH",
     "_DW_CANONICAL_REPOSITORY",
     "_DW_DEPLOY_WORKFLOW_NAME",
     "_DW_EXPR_TOKEN",
     "_DW_EXPR_WRAPPER",
     "_DW_RESULT_REF",
     "_DW_REUSABLE_WORKFLOW_PATHS",
-    "_ENGINE_WORKFLOW_PATH",
     "_GCP_DEV_WORKFLOW_PATH",
-    "_PLATFORM_WORKFLOW_PATH",
-    "_RANGE_WORKFLOW_PATH",
     "_SELF_HOSTED_CLASS_LABELS",
     "_DwExprError",
     "_DwParser",

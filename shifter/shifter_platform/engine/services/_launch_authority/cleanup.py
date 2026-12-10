@@ -72,6 +72,13 @@ def prepare_cleanup_authority(payload: dict[str, object], origin_operation_uuid:
 
 def _cleanup_fields(origin: ProvisionerLaunchIntent | RangeAuthorityChange) -> dict[str, object]:
     """Copy only the retained operation's recorded proof into exact cleanup work."""
+    fields = recorded_origin_fields(origin)
+    fields.update({"authority_kind": "cleanup", "cleanup_origin_operation_uuid": origin.operation_id})
+    return fields
+
+
+def recorded_origin_fields(origin: ProvisionerLaunchIntent | RangeAuthorityChange) -> dict[str, object]:
+    """Copy one retained operation's recorded proof for server-owned follow-up work."""
     fields = credential_reference_fields(credential_reference_from_record(origin))
     for name in (
         "authority_action",
@@ -88,7 +95,6 @@ def _cleanup_fields(origin: ProvisionerLaunchIntent | RangeAuthorityChange) -> d
         "authority_binding_digest",
     ):
         fields[name] = getattr(origin, name)
-    fields.update({"authority_kind": "cleanup", "cleanup_origin_operation_uuid": origin.operation_id})
     return fields
 
 

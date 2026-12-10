@@ -61,6 +61,7 @@ from engine.models._raes import (
 )
 from engine.models._range import Range
 from engine.models._range_authority_change import RangeAuthorityChange
+from engine.models._range_credential_rotation import RangeCredentialRotation
 from engine.models._receipt import ReceiptVerifierRegistration
 from engine.models._request import App, Instance, Instantiation, Request
 from engine.models._retry_binding import PublicOperationRetryBinding, RetryBindingStatus
@@ -112,6 +113,7 @@ __all__ = [
     "RangeAuthorityChange",
     "RangeCancellationAuthority",
     "RangeCleanupVerification",
+    "RangeCredentialRotation",
     "RangeEventOutbox",
     "ReceiptVerifierRegistration",
     "Request",

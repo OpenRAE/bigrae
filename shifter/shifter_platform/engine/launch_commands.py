@@ -9,6 +9,9 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from shared.range_credentials import OPERATIONS as RANGE_CREDENTIALS_OPERATIONS
+from shared.range_credentials import RESOURCE as RANGE_CREDENTIALS_RESOURCE
+
 WORKER_TRIAL_RESOURCE = "worker-trial"
 WORKER_TRIAL_OPERATIONS = frozenset({"run", "collect"})
 WORKER_TRIAL_UNAVAILABLE = "Worker trial operation unavailable"
@@ -92,6 +95,8 @@ def validate_provisioner_command(command: list[str]) -> dict[str, object]:
         payload = validate_vpn_command(base)
     elif base[:1] == ["worker-trial"]:
         payload = validate_worker_trial_command(base)
+    elif base[:1] == [RANGE_CREDENTIALS_RESOURCE]:
+        payload = validate_rotation_command(base)
     else:
         payload = _request_payload(base) or _legacy_range_payload(base)
     if payload is None:
@@ -113,6 +118,8 @@ def command_from_payload(payload: dict[str, object]) -> list[str]:
             command.extend(["--profile-id", str(payload["profile_id"])])
         elif resource == "worker-trial":
             command.extend(["--trial-id", str(payload["trial_id"])])
+        elif resource == RANGE_CREDENTIALS_RESOURCE:
+            command.extend(["--rotation-id", str(payload["rotation_id"])])
     else:
         command = [
             str(resource),
@@ -164,4 +171,23 @@ def validate_worker_trial_command(command: list[str]) -> dict[str, Any]:
         "operation": command[1],
         "request_id": str(UUID(command[3])),
         "trial_id": str(UUID(command[5])),
+    }
+
+
+def validate_rotation_command(command: list[str]) -> dict[str, Any]:
+    """Parse only the canonical ``range-credentials rotate`` command."""
+    if (
+        len(command) != 6
+        or command[0] != RANGE_CREDENTIALS_RESOURCE
+        or command[1] not in RANGE_CREDENTIALS_OPERATIONS
+        or command[2] != "--request-id"
+        or command[4] != "--rotation-id"
+    ):
+        raise ValueError("Range credential rotation unavailable")
+    return {
+        "version": 1,
+        "resource": RANGE_CREDENTIALS_RESOURCE,
+        "operation": command[1],
+        "request_id": str(UUID(command[3])),
+        "rotation_id": str(UUID(command[5])),
     }

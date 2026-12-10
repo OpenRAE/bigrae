@@ -3,9 +3,7 @@
 # Creates:
 # - ElastiCache subnet group
 # - Security group for Redis
-# - ElastiCache replication group (AUTH + in-transit + at-rest encryption) when
-#   enable_replication is true. The plaintext single-node path was removed
-#   (#3034); a non-replication caller provisions no cache cluster.
+# - ElastiCache Redis cluster (single-node or replication group)
 
 # ------------------------------------------------------------------------------
 # Subnet Group
@@ -19,17 +17,6 @@ resource "aws_elasticache_subnet_group" "this" {
     Name   = "${var.name_prefix}-redis-subnet-group"
     Module = "redis"
   })
-
-  # The subnet group is always created, so it carries the module-level guard that
-  # a live Django Channels backend uses the encrypted replication-group path. The
-  # plaintext single-node path was removed (#3034); a non-replication Redis
-  # provisions no cache cluster and must not back a live channel layer.
-  lifecycle {
-    precondition {
-      condition     = var.enable_replication || !var.is_active_channel_backend
-      error_message = "portal/redis: is_active_channel_backend (enable_redis) requires enable_replication = true (the AUTH + in-transit encryption path). A non-replication Redis provisions no cache cluster and must not back a live Django Channels layer."
-    }
-  }
 }
 
 # ------------------------------------------------------------------------------
@@ -81,23 +68,17 @@ resource "aws_security_group_rule" "ingress_redis_sg" {
 # ElastiCache AUTH requires in-transit encryption and is only available on the
 # replication-group resource. The token is generated here and stored in Secrets
 # Manager under the portal CMK; entrypoint.sh hydrates it into REDIS_PASSWORD at
-# container start (same model as the DB credential secret). These resources are
-# gated on enable_replication: AUTH exists only on the encrypted replication-group
-# path, and a non-replication caller provisions no cache cluster (#3034).
+# container start (same model as the DB credential secret).
 #
 # special = false keeps the token within the ElastiCache AUTH-token charset
 # (printable ASCII excluding '/', '"', '@', and space); 64 alphanumeric chars is
 # well above the 16-char minimum.
 resource "random_password" "redis_auth" {
-  count = var.enable_replication ? 1 : 0
-
   length  = 64
   special = false
 }
 
 resource "aws_secretsmanager_secret" "redis_auth" {
-  count = var.enable_replication ? 1 : 0
-
   # CKV2_AWS_57 (rotation configured): satisfied by aws_secretsmanager_secret_rotation
   # in rotation.tf (#159) — a custom Lambda rotates the AUTH token via the
   # ElastiCache ROTATE strategy.
@@ -117,10 +98,8 @@ resource "aws_secretsmanager_secret" "redis_auth" {
 # ElastiCache presents a public Amazon CA, so the runtime uses REDIS_CA_MODE=system
 # (system trust store) instead of a bundled CA PEM.
 resource "aws_secretsmanager_secret_version" "redis_auth" {
-  count = var.enable_replication ? 1 : 0
-
-  secret_id     = aws_secretsmanager_secret.redis_auth[0].id
-  secret_string = jsonencode({ password = random_password.redis_auth[0].result })
+  secret_id     = aws_secretsmanager_secret.redis_auth.id
+  secret_string = jsonencode({ password = random_password.redis_auth.result })
 
   lifecycle {
     # Terraform writes only the initial token; the rotation Lambda (rotation.tf,
@@ -130,12 +109,12 @@ resource "aws_secretsmanager_secret_version" "redis_auth" {
 }
 
 # ------------------------------------------------------------------------------
-# ElastiCache Redis - Replication Group (prod)
+# ElastiCache Redis - Replication Group
 # ------------------------------------------------------------------------------
+# The module provisions only this encrypted path (#3034). A root that does not
+# use Redis does not instantiate the module.
 
 resource "aws_elasticache_replication_group" "ha" {
-  count = var.enable_replication ? 1 : 0
-
   replication_group_id = "${var.name_prefix}-redis"
   description          = "Redis replication group for ${var.name_prefix}"
   engine               = "redis"
@@ -163,7 +142,7 @@ resource "aws_elasticache_replication_group" "ha" {
   at_rest_encryption_enabled = true
   transit_encryption_enabled = true
   kms_key_id                 = var.redis_at_rest_kms_key_arn
-  auth_token                 = random_password.redis_auth[0].result
+  auth_token                 = random_password.redis_auth.result
 
   # Order the runtime contract: the AWSCURRENT secret version (the value the
   # portal hydrates into REDIS_PASSWORD) must exist before ElastiCache starts
@@ -191,11 +170,11 @@ resource "aws_elasticache_replication_group" "ha" {
     }
     precondition {
       condition     = var.secrets_kms_key_arn != ""
-      error_message = "portal/redis: enable_replication requires secrets_kms_key_arn so the Redis AUTH token secret is encrypted by the portal CMK."
+      error_message = "portal/redis: secrets_kms_key_arn is required so the Redis AUTH token secret is encrypted by the portal CMK."
     }
     precondition {
       condition     = var.redis_at_rest_kms_key_arn != ""
-      error_message = "portal/redis: enable_replication requires redis_at_rest_kms_key_arn so the replication group's data at rest is encrypted by a dedicated customer-managed CMK (#1059)."
+      error_message = "portal/redis: redis_at_rest_kms_key_arn is required so the replication group's data at rest is encrypted by a dedicated customer-managed CMK (#1059)."
     }
   }
 }
@@ -205,15 +184,12 @@ resource "aws_elasticache_replication_group" "ha" {
 # ------------------------------------------------------------------------------
 
 locals {
-  # Replication group ID for the alarm dimensions. Null when enable_replication
-  # is false, because that path provisions no cache cluster (#3034); the alarms
-  # below are gated on the same flag, so this local is never read while null.
-  cluster_id = var.enable_replication ? aws_elasticache_replication_group.ha[0].id : null
+  cluster_id = aws_elasticache_replication_group.ha.id
 }
 
 # CPU Utilization Alarm
 resource "aws_cloudwatch_metric_alarm" "cpu" {
-  count = var.enable_alarms && var.enable_replication ? 1 : 0
+  count = var.enable_alarms ? 1 : 0
 
   alarm_name          = "${var.name_prefix}-redis-cpu-utilization"
   alarm_description   = "Redis CPU utilization is above ${var.alarm_cpu_threshold}%"
@@ -240,7 +216,7 @@ resource "aws_cloudwatch_metric_alarm" "cpu" {
 
 # Memory Utilization Alarm (DatabaseMemoryUsagePercentage)
 resource "aws_cloudwatch_metric_alarm" "memory" {
-  count = var.enable_alarms && var.enable_replication ? 1 : 0
+  count = var.enable_alarms ? 1 : 0
 
   alarm_name          = "${var.name_prefix}-redis-memory-utilization"
   alarm_description   = "Redis memory utilization is above ${var.alarm_memory_threshold}%"
@@ -267,7 +243,7 @@ resource "aws_cloudwatch_metric_alarm" "memory" {
 
 # Current Connections Alarm
 resource "aws_cloudwatch_metric_alarm" "connections" {
-  count = var.enable_alarms && var.enable_replication ? 1 : 0
+  count = var.enable_alarms ? 1 : 0
 
   alarm_name          = "${var.name_prefix}-redis-connections"
   alarm_description   = "Redis connections exceed ${var.alarm_connections_threshold}"

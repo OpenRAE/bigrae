@@ -547,16 +547,7 @@
         "task-runner"
       ],
       "contract_version": 2,
-      "deploy": {
-        "argv": [
-          "python3",
-          "scripts/bootstrap/deploy.py",
-          "eks-deploy",
-          "--config",
-          "shifter.yaml"
-        ],
-        "description": "Deploy the AWS EKS bundle selected by the validated root config."
-      },
+      "deploy": null,
       "description": "Shifter on AWS: platform workloads run on EKS through the shared Helm chart, while ECS remains the private range task transport alongside RDS, SQS, S3, Secrets Manager, and Cognito/OIDC.",
       "docs": [
         "docs/architecture/root-configured-backend-bundles.md",
@@ -569,7 +560,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "ACCESS_NETWORK_CIDRS",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -583,7 +574,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "AGENT_S3_BUCKET",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -597,7 +588,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "AUDIT_DEPLOYMENT_SCOPE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -610,7 +601,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "AUTH_PROVIDER",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -623,7 +614,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "AWS_ACCOUNT_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -636,7 +627,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "AWS_REGION",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -650,7 +641,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "AWS_SERVICE_TOKEN_AUDIENCE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -663,7 +654,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "AWS_SERVICE_TOKEN_ISSUER",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -676,7 +667,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "CHANNEL_LAYER_BACKEND",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -689,7 +680,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "CLOUD_PROVIDER",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -703,7 +694,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DB_HOST",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -717,7 +708,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DB_NAME",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -731,7 +722,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DB_PORT",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -745,7 +736,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DB_SSLMODE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -759,7 +750,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DB_SSL_ROOT_CERT_PEM_B64",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -773,7 +764,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DB_USER",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -787,7 +778,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DC_AMI_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -801,7 +792,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DC_DOMAIN_NAME",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -815,7 +806,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DEPLOYMENT_ENVIRONMENT",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -829,7 +820,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DJANGO_ALLOWED_HOSTS",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -842,7 +833,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "DJANGO_CSRF_TRUSTED_ORIGINS",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -855,7 +846,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "EMAIL_BACKEND",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -868,7 +859,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "ENGINE_TASK_IMAGE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -881,7 +872,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "ENGINE_TASK_IMAGE_PULL_POLICY",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -894,7 +885,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "ENVIRONMENT",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -908,7 +899,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "FEATURE_ARTIFACT_JOB_IMAGE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -921,7 +912,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "FIREWALL_ENDPOINT_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -935,7 +926,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "GUACAMOLE_CONTROLLER_ROLE_ARN",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -948,7 +939,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "GUACAMOLE_CONTROL_AUDIENCE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -961,7 +952,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "GUACAMOLE_CONTROL_IDENTITY",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -974,7 +965,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "GUACAMOLE_CONTROL_URL",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -987,7 +978,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "GUACAMOLE_POSTGRESQL_DATABASE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1000,7 +991,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "GUACAMOLE_POSTGRESQL_HOSTNAME",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1013,7 +1004,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "GUACAMOLE_POSTGRESQL_PORT",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1026,7 +1017,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "GUACAMOLE_SECRET_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1039,7 +1030,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "KALI_AMI_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1053,7 +1044,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "KALI_INSTANCE_TYPE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1067,7 +1058,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "MISSION_CONTROL_LEASE_POLICY_JSON",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1080,7 +1071,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "NGFW_AMI_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1094,7 +1085,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "NGFW_BOOTSTRAP_BUCKET",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1108,7 +1099,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "NGFW_DATA_SECURITY_GROUP_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1122,7 +1113,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "NGFW_INSTANCE_PROFILE_NAME",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1136,7 +1127,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "NGFW_INSTANCE_TYPE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1150,7 +1141,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "NGFW_MGMT_SECURITY_GROUP_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1164,7 +1155,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "NGFW_SUBNET_CIDR",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1178,7 +1169,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "NGFW_SUBNET_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1192,7 +1183,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "NGFW_VPC_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1206,7 +1197,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "OIDC_AUTH_DOMAIN",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1219,7 +1210,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "OIDC_ISSUER_URL",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1232,7 +1223,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "OIDC_RP_CLIENT_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1245,7 +1236,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "OIDC_SECRET_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1258,7 +1249,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "PORTAL_NETWORK_CIDRS",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1272,7 +1263,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "PORTAL_VPC_CIDR",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1286,7 +1277,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "PORTAL_VPC_PEERING_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1300,7 +1291,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "PROVISIONER_DB_USER",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1313,7 +1304,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "QUEUE_CMS_CONSUMER_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1326,7 +1317,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "QUEUE_CMS_PUBLISHER_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1339,7 +1330,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "QUEUE_ENGINE_CONSUMER_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1352,7 +1343,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "QUEUE_ENGINE_PUBLISHER_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1365,7 +1356,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "QUEUE_MC_CONSUMER_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1378,7 +1369,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "QUEUE_MC_PUBLISHER_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1391,7 +1382,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_AVAILABILITY_ZONE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1405,7 +1396,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_EGRESS_MODE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1419,7 +1410,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_EVENTS_TOPIC_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1432,7 +1423,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_INSTANCE_PROFILE_NAME",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1446,7 +1437,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_INSTANCE_ROLE_ARN",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1460,7 +1451,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_ROUTE_TABLE_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1474,7 +1465,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_VPC_CIDR",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1488,7 +1479,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_VPC_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1502,7 +1493,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_VPN_EDGE_SUBNET_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1516,7 +1507,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_VPN_GATEWAY_PERMISSIONS_BOUNDARY_ARN",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1530,7 +1521,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "RANGE_VPN_PROVIDER_ENDPOINT_SECURITY_GROUP_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1544,7 +1535,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "REDIS_CA_MODE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1557,7 +1548,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "REDIS_HOST",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1570,7 +1561,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "REDIS_PORT",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1583,7 +1574,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "REDIS_SECRET_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1596,7 +1587,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "REDIS_TLS",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1609,7 +1600,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "S3_ENDPOINT_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1623,7 +1614,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "SECRETS_KMS_KEY_ARN",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1637,7 +1628,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "SITE_URL",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1650,7 +1641,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "SKIP_MIGRATIONS",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1663,7 +1654,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "SSM_ENDPOINTS_SUBNET_CIDR",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1677,7 +1668,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "STATE_BUCKET_URL",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1691,7 +1682,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "STORAGE_BUCKET_NAME",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1705,7 +1696,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "VICTIM_AMI_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1719,7 +1710,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "VICTIM_INSTANCE_TYPE",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1733,7 +1724,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "WEBSOCKET_NOTIFICATIONS_ENABLED",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1746,7 +1737,7 @@
           "destination": "runtime-env",
           "kind": "runtime-env",
           "name": "WINDOWS_AMI_ID",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker",
@@ -1760,7 +1751,7 @@
           "destination": "runtime-env",
           "kind": "compat-alias",
           "name": "APP_SECRET_ARN",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1773,7 +1764,7 @@
           "destination": "runtime-env",
           "kind": "compat-alias",
           "name": "DB_SECRET_ARN",
-          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)",
+          "owner": "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)",
           "process_roles": [
             "portal",
             "worker"
@@ -1834,7 +1825,7 @@
         {
           "min_version": null,
           "name": "python3",
-          "purpose": "run the explicit backend lifecycle entrypoint"
+          "purpose": "run deploy.py aws-deploy and aws-destroy"
         },
         {
           "min_version": null,
@@ -1849,12 +1840,7 @@
         {
           "min_version": null,
           "name": "aws",
-          "purpose": "AWS CLI: authentication, EKS access, Secrets Manager, and ECS tasks"
-        },
-        {
-          "min_version": null,
-          "name": "docker",
-          "purpose": "build the Shifter Platform container image"
+          "purpose": "AWS CLI: authentication, EKS access, Secrets Manager, and S3 bundle access"
         },
         {
           "min_version": null,
@@ -1865,6 +1851,16 @@
           "min_version": null,
           "name": "kubectl",
           "purpose": "validate bounded EKS access and inspect rollout health"
+        },
+        {
+          "min_version": null,
+          "name": "oras",
+          "purpose": "copy the release images into ECR by digest"
+        },
+        {
+          "min_version": null,
+          "name": "trivy",
+          "purpose": "scan each exact release image digest before rollout"
         }
       ],
       "settings_schema": {
@@ -1935,6 +1931,30 @@
             },
             "title": "AwsOpenFgaSettings",
             "type": "object"
+          },
+          "GcpReleaseTrustSettings": {
+            "additionalProperties": false,
+            "description": "Immutable repository identity that signs release provenance (ADR-069-R3, ADR-070).",
+            "properties": {
+              "github_owner_id": {
+                "description": "Numeric ID of that repository's owner.",
+                "pattern": "^[1-9][0-9]*$",
+                "title": "Github Owner Id",
+                "type": "string"
+              },
+              "github_repository_id": {
+                "description": "Numeric ID of the repository whose workflows sign releases.",
+                "pattern": "^[1-9][0-9]*$",
+                "title": "Github Repository Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "github_repository_id",
+              "github_owner_id"
+            ],
+            "title": "GcpReleaseTrustSettings",
+            "type": "object"
           }
         },
         "additionalProperties": false,
@@ -1947,6 +1967,18 @@
             "pattern": "^[a-z]{2}(?:-[a-z]+)+-\\d+$",
             "title": "Region",
             "type": "string"
+          },
+          "release_trust": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/GcpReleaseTrustSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Repository identity that signs release provenance. The aws-deploy command requires it (#2573)."
           }
         },
         "required": [
@@ -1959,16 +1991,7 @@
         "dev",
         "prod"
       ],
-      "teardown": {
-        "argv": [
-          "python3",
-          "scripts/bootstrap/deploy.py",
-          "eks-teardown",
-          "--config",
-          "shifter.yaml"
-        ],
-        "description": "Tear down only the AWS EKS bundle selected by the validated root config."
-      },
+      "teardown": null,
       "title": "Amazon Web Services",
       "validation_checks": [
         {

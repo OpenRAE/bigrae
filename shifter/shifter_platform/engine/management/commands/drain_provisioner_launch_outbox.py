@@ -21,6 +21,7 @@ from engine.services import (
 )
 from engine.services._launch.interrupt_convergence import drain_due_interrupts
 from engine.services._launch.outbox import claim_next_intent, launch_intent
+from engine.services._range_credential_queue import queue_due_range_credential_rotations
 from engine.services._range_lifecycle.failed_cleanup_retry import retry_due_failed_cleanup_tasks
 from engine.services._vpn.profiles import reconcile_vpn_profiles
 
@@ -53,6 +54,8 @@ class Command(BaseCommand):
                 reconcile_feature_artifact_acquisitions(limit=3)
 
                 reconcile_vpn_profiles(limit=100)
+
+                queue_due_range_credential_rotations(limit=3)
             self.stdout.write(f"Drained {drained} launch intents, {interrupted} interrupts")
             if not options["loop"]:
                 return

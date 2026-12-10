@@ -12,11 +12,9 @@ from django.db.models import Model, QuerySet
 
 from engine.launch_target import lock_provisioner_target
 from engine.models import Instance, OperationInput, ProvisionerLaunchIntent, Range, Request
-from engine.services._gcp_project.operations import validate_project_operation
+from engine.services._launch.native_operations import INPUT_FENCES, native_hook
 from engine.services._launch.operation_inputs import operation_input_payload
 from engine.services._launch_authority.authority import assert_input_authority_binding, assert_launch_authority_binding
-from engine.services._vpn.profile_operations import validate_vpn_operation
-from engine.services._worker.trials import validate_worker_trial_operation
 from engine.warm_activation_authz import authorize_warm_activation
 from shared.operation_envelope import canonical_payload_digest
 
@@ -116,14 +114,7 @@ def _authorize_request_ngfw(
 
 def assert_provisioner_input_matches(payload: dict[str, object], operation_id: UUID) -> None:
     """Fence immutable input at effect admission, independently of failure evidence."""
-    if payload.get("resource") == "range-project":
-        validate_project_operation(payload, operation_id)
-        return
-    if payload.get("resource") == "vpn-profile":
-        validate_vpn_operation(payload, operation_id)
-        return
-    if payload.get("resource") == "worker-trial":
-        validate_worker_trial_operation(payload, operation_id)
+    if _validate_native_generation(payload, operation_id):
         return
     intent = ProvisionerLaunchIntent.objects.filter(operation_id=operation_id).first()
     if intent is not None and intent.authority_kind:
@@ -131,16 +122,11 @@ def assert_provisioner_input_matches(payload: dict[str, object], operation_id: U
 
 
 def _validate_native_generation(payload: dict[str, object], expected_operation_id: UUID | str | None) -> bool:
-    """Fence a project, VPN profile or worker trial operation; return False for other resources."""
-    resource = payload.get("resource")
-    if resource == "range-project":
-        validate_project_operation(payload, expected_operation_id)
-    elif resource == "vpn-profile":
-        validate_vpn_operation(payload, expected_operation_id)
-    elif resource == "worker-trial":
-        validate_worker_trial_operation(payload, expected_operation_id)
-    else:
+    """Fence native resource input when the resource owns a separate generation."""
+    fence = native_hook(INPUT_FENCES, payload)
+    if fence is None:
         return False
+    fence(payload, expected_operation_id)
     return True
 
 

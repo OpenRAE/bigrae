@@ -4,7 +4,7 @@ AWS RDS exposes no native Terraform user/database resource and the deploy runner
 has no network path to the portal RDS, so on AWS EKS the ``guacamole_admin``
 password role and its dedicated database are created from inside the cluster by
 this command, run as a one-shot Job before the shifter chart is installed
-(``scripts/bootstrap/aws_eks.py``). It connects to RDS as the master user and,
+(``scripts/bootstrap/aws_rollout.py``). It connects to RDS as the master user and,
 idempotently:
 
   * creates (or re-syncs the password of) the ``guacamole_admin`` LOGIN role, and

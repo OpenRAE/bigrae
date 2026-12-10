@@ -9,21 +9,11 @@ Use [deployment configuration and recovery](../../dev/deployment-configuration.m
 ```
 platform/terraform/
 ├── environments/
-│   ├── dev/
-│   │   ├── main.tf           # ECR repositories
-│   │   ├── backend.tf        # S3 state config
-│   │   ├── variables.tf
-│   │   ├── terraform.tfvars  # Environment config (committed)
-│   │   ├── portal/           # Portal infrastructure
-│   │   │   ├── main.tf
-│   │   │   ├── backend.tf
-│   │   │   └── terraform.tfvars
-│   │   ├── eks/              # EKS control plane and workload identities
-│   │   └── range/            # Range VPC infrastructure
-│   │       ├── main.tf
-│   │       ├── backend.tf
-│   │       └── terraform.tfvars
-│   └── prod/                # Retained AWS roots
+│   └── aws/                  # Parameterized AWS roots (ADR-073)
+│       ├── core/             # ECR repositories and the cost budget
+│       ├── range/            # Range VPC infrastructure
+│       ├── portal/           # Portal data plane
+│       └── eks/              # EKS control plane and workload identities
 ├── modules/                  # Reusable modules
 │   ├── portal/
 │   │   ├── backup-alerts/    # Backup failure alerting
@@ -34,6 +24,7 @@ platform/terraform/
 │   │   ├── rds/              # PostgreSQL database
 │   │   ├── redis/            # ElastiCache Redis
 │   │   ├── s3/               # User storage bucket
+│   │   ├── secret-rotation/  # Shared Secrets Manager rotation function
 │   │   ├── ses/              # Transactional email identities
 │   │   ├── ssm/              # SSM parameters
 │   │   └── vpc/              # Portal VPC, subnets, inspection firewall
@@ -42,9 +33,8 @@ platform/terraform/
 │   ├── engine-state/         # Engine state bucket and DynamoDB runtime locks
 │   ├── log-aggregation/      # Centralized logging
 │   └── ecr/                  # Container registries
-└── global/                   # Cross-environment resources
-    ├── iam/                  # GitHub OIDC, roles
-    └── github-runner/        # Self-hosted runners (+ runner-health)
+└── global/
+    └── iam/                  # AWS foundation: the operator-only deploy role
 ```
 
 GCP work lives in a parallel tree so it cannot collide with the AWS deploy path:
@@ -77,22 +67,17 @@ Each component has its own state file:
 
 | Component | State Key |
 |-----------|-----------|
-| Core (ECR) | `shifter/{env}/terraform.tfstate` |
+| Core (ECR) | `{env}/core/terraform.tfstate` |
 | Range | `{env}/range/terraform.tfstate` |
 | Portal | `{env}/portal/terraform.tfstate` |
-| Global | `global/{component}/terraform.tfstate` |
+| EKS | `{env}/eks/terraform.tfstate` |
+| Foundation | `{env}/foundation/terraform.tfstate` |
 
-Only the Core key carries the `shifter/` prefix; the Range and Portal keys do
-not. The Portal stack reads the Core and Range state as remote-state data
-sources, so these keys must match exactly. For the full stack apply order,
-per-stack backend keys, and the "every value you must override before first
-apply" checklist, see
-[`docs/dev/aws-terraform-apply-order.md`](../../dev/aws-terraform-apply-order.md).
-
-AWS Terraform state is stored in S3 with S3 native locking
-(`use_lockfile = true`):
-- **Dev**: `shifter-dev-infra-*` bucket
-- **Prod**: `shifter-infra-*` bucket
+Each AWS root has a partial S3 backend. `deploy.py` writes the bucket, the key,
+and the region from the deployment input bundle. The Portal stack reads the Core
+and Range state as remote-state data sources through those keys. State uses S3
+native locking (`use_lockfile = true`) in the bucket that `aws-foundation`
+creates.
 
 The `engine-state` module creates a DynamoDB table for provisioner runtime
 locks. It is not the Terraform backend lock.
@@ -106,9 +91,19 @@ These contributor examples do not authorize production changes.
 
 ### Initialize
 
+An AWS root takes its backend and values from `deploy.py`. To plan an AWS
+deployment without changes, run:
+
 ```bash
-cd platform/terraform/environments/dev/portal
-AWS_PROFILE=$PANW_SHIFTER_DEV_PROFILE terraform init
+./scripts/bootstrap/deploy.py aws-deploy --store s3://<config-bucket> --dry-run
+```
+
+For credential-free local validation of an AWS root:
+
+```bash
+cd platform/terraform/environments/aws/portal
+terraform init -backend=false -lockfile=readonly
+terraform validate
 ```
 
 For the staged GCP tree, local validation still runs without a remote backend:
@@ -141,19 +136,10 @@ dns_record_ttl          = 300
 before Terraform apply unless `gke_master_authorized_cidrs` is empty or holds
 only connected RFC1918 networks. Applies of the GCP platform root run through `gcp-deploy`.
 
-### Plan
+### Plan and apply
 
-```bash
-AWS_PROFILE=$PANW_SHIFTER_DEV_PROFILE terraform plan
-```
-
-### Apply (Dev Only)
-
-```bash
-AWS_PROFILE=$PANW_SHIFTER_DEV_PROFILE terraform apply
-```
-
-**Never apply to prod locally** - use the CI/CD pipeline.
+`deploy.py aws-deploy` plans each AWS root to a saved plan and applies exactly
+that plan. Do not run a separate local apply against deployment state.
 
 ### RDS Change Application
 
@@ -167,48 +153,37 @@ surface or use a separate reviewed change flow.
 not by itself drive a reboot. When you change one of those fields, plan a
 follow-up reboot (or a maintenance-window-gated path) explicitly.
 
-Post-apply checks belong at the Terraform workflow boundary, after
-`terraform apply`, where the existing AWS credentials and environment context
-are already present. Reuse Terraform outputs or module outputs to identify
-the managed DB instances; do not hardcode names such as `dev-portal-db`
-inside a generic checker. For dev portal deploys, a successful apply that
-leaves non-empty `PendingModifiedValues` is treated as an incomplete deploy
-and fails the job loudly. Prod intentionally skips the check because prod
-relies on the maintenance-window path.
+Post-apply checks run in `deploy.py aws-deploy` after the portal apply, where
+the AWS credentials and the deployment context are already present. They read
+the Terraform outputs to identify the managed DB instances; no checker hardcodes
+an instance name. When the bundle sets `db_apply_immediately = true`, a
+successful apply that leaves non-empty `PendingModifiedValues` is an incomplete
+deploy and fails the run. Without it, RDS changes follow the maintenance window
+and the check does not run.
 
 ## Configuration vs Secrets
 
-### In terraform.tfvars (committed baseline)
+### In the deployment input bundle
 
-```hcl
-# Non-deployment-specific environment config - committed.
-aws_region         = "us-east-2"
-environment        = "dev"
-instance_type      = "t3.large"
-domain_name        = "dev.shifter.example.com"  # example.com baseline
-enable_autoscaling = false
+The AWS roots commit no tfvars. Each root gives product defaults. The bundle's
+`terraform.tfvars.json` holds the deployment values:
+
+```json
+{
+  "terraform_state_bucket": "<state-bucket>",
+  "domain_name": "portal.your-domain.example",
+  "ses_domain": "your-domain.example",
+  "alarm_email": "your-team@your-domain.example",
+  "allowed_email_domains": ["your-domain.example"],
+  "user_storage_bucket": "<globally-unique-bucket>"
+}
 ```
 
-### In local.auto.tfvars (gitignored, per-deployment override)
-
-```hcl
-# Deployment-specific identifiers - never committed.
-domain_name           = "dev.shifter.your-domain.example"
-ses_domain            = "your-domain.example"
-alarm_email           = "your-team@your-domain.example"
-allowed_email_domains = ["your-domain.example"]
-user_storage_bucket   = "shifter-dev-user-storage-<account-id>"
-```
-
-Terraform auto-loads `*.auto.tfvars` files alongside `terraform.tfvars`
-and the `.local`/`.auto.tfvars` values win. AWS portal CI deploy workflows
-render `local.auto.tfvars` from GitHub secrets; see
-[`docs/dev/deploy-secrets.md`](../../dev/deploy-secrets.md).
-
-Current AWS application workloads deploy through the isolated EKS lifecycle and shared Helm chart.
-The portal root supplies persistent services; it does not run the application containers.
-Retired `enable_autoscaling`, `ec2_instance_id`, and `asg_name` portal deployment recipes are historical.
-Use [EKS operations](../../ops/portal-eks-operations.md) for deployment and recovery.
+[Deploy BigRAE on AWS](../../dev/aws-deployment.md#3-write-the-deployment-input-bundle)
+lists every deployment value. Current AWS application workloads deploy through
+the shared Helm chart. The portal root supplies persistent services; it does
+not run the application containers. Use
+[EKS operations](../../ops/portal-eks-operations.md) for deployment and recovery.
 
 ### In Cloud Secret Managers (Runtime)
 
@@ -319,9 +294,10 @@ terraform fmt -recursive
 ## Adding New Infrastructure
 
 1. Create module in `platform/terraform/modules/` if reusable
-2. Add to environment in `platform/terraform/environments/{env}/`
-3. Update tfvars with required variables
-4. Test in dev before prod
+2. Add it to the root under `platform/terraform/environments/aws/`
+3. Give each new variable a product default, or add it to the bundle values in
+   [Deploy BigRAE on AWS](../../dev/aws-deployment.md)
+4. Test in a development deployment first
 
 For GCP work:
 
@@ -330,7 +306,7 @@ For GCP work:
 3. Provision provider-native shared services there first: Pub/Sub, GCS, Secret Manager, Cloud SQL, Memorystore, ingress IPs
 4. Stage the matching chart changes under `platform/charts/shifter/`; the chart is the only GCP Kubernetes renderer
 5. Keep the remote backend, deploy credentials, and rendered runtime config aligned with the Terraform outputs
-6. Do not weaken or replace the existing AWS environment trees while expanding GCP
+6. Do not weaken or replace the AWS roots while expanding GCP
 
 ## Debugging
 

@@ -59,9 +59,9 @@ So the layering must hold at package level, not only at module level.
 | --- | --- | --- |
 | records | `_admin`, `_capacity`, `_common`, `_device_authority`, `_identity_cutover`, `_inventory_scope`, `_launch_interrupt`, `_operation_admission`, `_public_api`, `_queries`, `_subnet_coordination`, `operation_policy` | Records, queries, and helpers with no other service dependency |
 | authority | `_authorization_inventory`, `_launch_authority`, `_range` | Range authority projections, binding digests, and launch authority |
-| operations | `_cleanup`, `_feature_artifacts`, `_gcp_project`, `_preparation`, `_principal`, `_raes`, `_runtime_plugin`, `_runtime_plugin_operations`, `_vpn`, `_worker` | Per-resource operation contracts that the launch kernel validates and authorizes |
+| operations | `_cleanup`, `_feature_artifacts`, `_gcp_project`, `_preparation`, `_principal`, `_raes`, `_range_credentials`, `_runtime_plugin`, `_runtime_plugin_operations`, `_vpn`, `_worker` | Per-resource operation contracts that the launch kernel validates and authorizes |
 | launch | `_launch` | Operation inputs, admission checks, dispatch failure, outbox, intents, starters, and interrupt convergence |
-| lifecycle | `_ngfw`, `_operation_apply`, `_principal_lifecycle`, `_raes_range`, `_range_lifecycle`, `_terminal`, `_warm_pool`, `_worker_lifecycle` | Orchestration that enqueues launches, and authoritative result application |
+| lifecycle | `_ngfw`, `_operation_apply`, `_principal_lifecycle`, `_raes_range`, `_range_credential_queue`, `_range_lifecycle`, `_terminal`, `_warm_pool`, `_worker_lifecycle` | Orchestration that enqueues launches, and authoritative result application |
 
 ```mermaid
 flowchart BT
@@ -84,7 +84,7 @@ Inside `_launch`, the modules have this order from bottom to top.
 
 | Order | Modules | Role |
 | --- | --- | --- |
-| 1 | `operation_inputs`, `generation`, `payload_authority`, `dispatch_failure` | Immutable inputs and the checks that a persisted intent is current and authorized |
+| 1 | `native_operations`, `operation_inputs`, `generation`, `payload_authority`, `dispatch_failure` | Native operation hooks, immutable inputs, and checks for current intent authority |
 | 2 | `outbox` | Claims, launches, and settles one intent |
 | 3 | `intents` | Persists a durable intent; local mode launches it through `outbox` |
 | 4 | `starts`, `interrupt_convergence` | Starters that enqueue launches and the interrupt worker |

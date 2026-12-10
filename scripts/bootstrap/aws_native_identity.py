@@ -1,6 +1,6 @@
 """AWS native identity deployment steps for the EKS lifecycle (#2313).
 
-These helpers keep the identity-specific parts of ``aws_eks`` in one place:
+These helpers keep the identity-specific parts of ``aws_rollout`` in one place:
 
 * project the service proof, gateway, SQL-login and policy values;
 * publish the operator policy bundles and the datastore login Secrets.

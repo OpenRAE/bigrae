@@ -88,6 +88,9 @@ class ResultStep(StrEnum):
     WORKER_TRIAL_OBSERVED = "worker_trial_observed"
     WORKER_TRIAL_FAILED = "worker_trial_failed"
 
+    RANGE_CREDENTIALS_ROTATED = "range_credentials_rotated"
+    RANGE_CREDENTIALS_FAILED = "range_credentials_failed"
+
     # range pause
     RANGE_INSTANCES_PAUSED = "range_instances_paused"
     RANGE_NGFW_CASCADE_PAUSING = "range_ngfw_cascade_pausing"
@@ -225,6 +228,11 @@ _WORKER_TRIAL_STEPS = {
     ResultStep.WORKER_TRIAL_FAILED: failure(10),
 }
 
+_RANGE_CREDENTIAL_STEPS = {
+    ResultStep.RANGE_CREDENTIALS_ROTATED: StepSpec(10, "TERMINAL_SUCCESS", Shape.RANGE_CREDENTIALS, None, True),
+    ResultStep.RANGE_CREDENTIALS_FAILED: failure(10),
+}
+
 _GCP_PROJECT_STEPS = {
     ResultStep.GCP_PROJECT_READY: StepSpec(10, "TERMINAL_SUCCESS", Shape.GCP_PROJECT, None, True),
     ResultStep.GCP_PROJECT_FAILED: failure(10),
@@ -239,6 +247,7 @@ _CONTRACT: dict[tuple[str, str], dict[ResultStep, StepSpec]] = {
     ("vpn-profile", "purge"): _VPN_PKI_STEPS,
     ("worker-trial", "run"): _WORKER_TRIAL_STEPS,
     ("worker-trial", "collect"): _WORKER_TRIAL_STEPS,
+    ("range-credentials", "rotate"): _RANGE_CREDENTIAL_STEPS,
     ("range", "pause"): _RANGE_PAUSE_STEPS,
     ("range", "resume"): _RANGE_RESUME_STEPS,
     ("raes-range", "pause"): _RANGE_PAUSE_STEPS,

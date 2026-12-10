@@ -20,16 +20,15 @@ AWS support is planned for an upcoming release. See the operations guides:
 
 | Surface | Source | Responsibility |
 | --- | --- | --- |
-| Account foundation | `platform/terraform/global/` | IAM, runners and developer workstations |
-| Core | `platform/terraform/environments/<env>/` | Registries, budgets and shared state services |
-| Range | `platform/terraform/environments/<env>/range/` | Range networking and exported provider settings |
-| Portal data plane | `platform/terraform/environments/<env>/portal/` | RDS, Redis, Cognito, object storage and secrets |
-| Control plane | `platform/terraform/environments/<env>/eks/` | EKS, workload identity and ingress prerequisites |
+| Account foundation | `platform/terraform/global/iam/` | Operator-only deploy role (`deploy.py aws-foundation`) |
+| Core | `platform/terraform/environments/aws/core/` | Registries, budgets and shared state services |
+| Range | `platform/terraform/environments/aws/range/` | Range networking and exported provider settings |
+| Portal data plane | `platform/terraform/environments/aws/portal/` | RDS, Redis, Cognito, object storage and secrets |
+| Control plane | `platform/terraform/environments/aws/eks/` | EKS, workload identity and ingress prerequisites |
 | Application workloads | `platform/charts/shifter/` | Web, workers, provisioner Jobs, Guacamole and guacd |
 
-The retained `prod` roots are owned by @Brad-Edwards.
-Their callers are the bootstrap `terraform`/`full` commands and EKS lifecycle.
-Only `aws-dev` is an AWS deployment workflow choice.
+The AWS roots are parameterized. `deploy.py aws-deploy` supplies their values
+from the deployment input bundle (ADR-073); no GitHub workflow deploys AWS.
 Current portal roots contain no CTFd module.
 Historical resources require their original source revision and private state for recovery.
 

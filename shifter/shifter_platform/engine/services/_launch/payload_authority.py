@@ -7,11 +7,9 @@ from uuid import UUID
 from django.db import transaction
 
 from engine.models import Instance, ProvisionerLaunchIntent, Range
-from engine.services._gcp_project.operations import authorize_project_operation
 from engine.services._launch.generation import assert_provisioner_input_matches, validate_provisioner_generation
+from engine.services._launch.native_operations import AUTHORIZERS, native_hook
 from engine.services._launch_authority.authority import authorize_launch_authority
-from engine.services._vpn.profile_operations import authorize_vpn_operation
-from engine.services._worker.trials import authorize_worker_trial_operation
 
 _OPERATION_AUTHORITY_UNAVAILABLE = "Operation authority unavailable"
 
@@ -24,14 +22,9 @@ def authorize_provisioner_payload(
 ) -> None:
     """Fail closed unless current domain state authorizes the queued operation."""
 
-    if payload.get("resource") == "range-project":
-        authorize_project_operation(payload, expected_operation_id)
-        return
-    if payload.get("resource") == "vpn-profile":
-        authorize_vpn_operation(payload, expected_operation_id)
-        return
-    if payload.get("resource") == "worker-trial":
-        authorize_worker_trial_operation(payload, expected_operation_id)
+    authorize = native_hook(AUTHORIZERS, payload)
+    if authorize is not None:
+        authorize(payload, expected_operation_id)
         return
     if expected_operation_id is not None:
         row = _resolve_runtime(payload, target)

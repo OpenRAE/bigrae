@@ -142,28 +142,17 @@ def test_every_validation_check_executable_is_a_declared_required_tool():
 
 
 def test_aws_bundle_selects_the_eks_helm_platform_package_explicitly():
-    # AWS keeps ECS as the range task transport, but its platform workload package is
-    # the same Helm chart as GCP and is selected through typed lifecycle commands.
+    # AWS keeps ECS as the range task transport, and its platform workload package is
+    # the same Helm chart as GCP. Like GCP, it deploys from a deployment input
+    # bundle through deploy.py aws-deploy (ADR-073), so it declares no static
+    # lifecycle argv.
     aws = BACKEND_BUNDLES["aws"]
     tool_names = {tool.name for tool in aws.required_tools}
-    assert {"terraform", "aws", "helm", "kubectl", "python3"} <= tool_names
+    assert {"terraform", "aws", "helm", "kubectl", "python3", "oras", "trivy"} <= tool_names
+    assert "docker" not in tool_names
     assert aws.owned_files.kubernetes == ("platform/charts/shifter",)
-    assert aws.deploy is not None
-    assert aws.teardown is not None
-    assert aws.deploy.argv == (
-        "python3",
-        "scripts/bootstrap/deploy.py",
-        "eks-deploy",
-        "--config",
-        "shifter.yaml",
-    )
-    assert aws.teardown.argv == (
-        "python3",
-        "scripts/bootstrap/deploy.py",
-        "eks-teardown",
-        "--config",
-        "shifter.yaml",
-    )
+    assert aws.deploy is None
+    assert aws.teardown is None
 
 
 def test_gcp_bundle_is_a_kubernetes_backend():

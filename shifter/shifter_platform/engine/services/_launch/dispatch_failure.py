@@ -11,9 +11,9 @@ from engine.launch_target import lock_provisioner_target
 from engine.models import App, GcpRangeProject, Instance, Range, RangeEventOutbox
 from engine.services._gcp_project.operations import validate_project_operation
 from engine.services._launch.generation import validate_provisioner_generation
+from engine.services._launch.native_operations import DISPATCH_FAILURES, native_hook
 from engine.services._principal.range_events import range_status_authority_fields
 from engine.services._range.receipt import _revoke_receipt_verifier_for_range
-from engine.services._worker.trials import fail_worker_trial_dispatch
 from shared.enums import ResourceStatus
 from shared.messages.events import EVENT_TYPE_STATUS_UPDATED
 
@@ -103,8 +103,9 @@ def fail_current_provisioner_operation(
     except (KeyError, TypeError, ValueError):
         return False
     target = lock_provisioner_target(payload)
-    if payload.get("resource") == "worker-trial":
-        return fail_worker_trial_dispatch(payload, expected_operation_id)
+    fail_native = native_hook(DISPATCH_FAILURES, payload)
+    if fail_native is not None:
+        return bool(fail_native(payload, expected_operation_id))
     if isinstance(target, GcpRangeProject):
         failed = _fail_project_registration(payload, expected_operation_id, target)
     elif not isinstance(target, (Range, Instance)) or not _generation_still_authorizes_failure(

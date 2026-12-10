@@ -254,11 +254,11 @@ class TestBackendBundle:
 
     def test_typed_lifecycle_entrypoints_are_optional_and_structured(self):
         deploy = CommandSpec(
-            argv=("python3", "scripts/bootstrap/deploy.py", "eks-deploy", "--config", "shifter.yaml"),
+            argv=("python3", "scripts/bootstrap/deploy.py", "example-deploy", "--config", "shifter.yaml"),
             description="Deploy the selected backend bundle.",
         )
         teardown = CommandSpec(
-            argv=("python3", "scripts/bootstrap/deploy.py", "eks-teardown", "--config", "shifter.yaml"),
+            argv=("python3", "scripts/bootstrap/deploy.py", "example-teardown", "--config", "shifter.yaml"),
             description="Tear down the selected backend bundle.",
         )
         bundle = _minimal_bundle(

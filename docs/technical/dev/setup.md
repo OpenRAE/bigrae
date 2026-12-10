@@ -1,14 +1,12 @@
 # Developer environment setup
 
-This page deploys a development environment from your own fork of the
-repository with GitHub Actions.
-The selectable deployment target is `aws-dev`.
-The GCP CI adapter is retained, but no GCP environment is selectable.
-Contributor deployment needs GitHub secrets, variables, and protected Environments.
+This page prepares a development environment and deploys it from a published
+release. Neither cloud needs GitHub access to deploy.
 
-To install BigRAE from a published release, use
-[Install on Google Cloud](../../getting-started/install-gcp.md). That install needs no
-GitHub access.
+- AWS: [Deploy BigRAE on AWS](../../dev/aws-deployment.md) (ADR-073).
+- GCP: [Install on Google Cloud](../../getting-started/install-gcp.md) (ADR-070).
+
+The GCP CI adapter is retained, but no GitHub workflow selects a deployment.
 
 ## Before You Start
 
@@ -22,7 +20,8 @@ standup fails partway if an item is missing, so confirm all of them first.
 - Terraform 1.7+
 - GitHub CLI (`gh`) authenticated
 - Docker
-- **AWS**: AWS CLI v2 configured with SSO or IAM credentials
+- **AWS**: AWS CLI v2 with credentials for a named operator principal, plus
+  `kubectl`, `helm`, `oras`, and `trivy`
 - **GCP**: `gcloud` CLI authenticated with appropriate project. A GCP deployment
   without GitHub runs the commands from the release's deployer image, which holds
   the other tools. Docker, `oras`, and `cosign` get and verify that image. See
@@ -32,30 +31,19 @@ standup fails partway if an item is missing, so confirm all of them first.
 
 - A cloud account (AWS or GCP) with billing enabled and permissions to create
   IAM, networking, compute, database, and storage resources.
-- Admin access to the GitHub repository to set Actions secrets and variables
-  (Settings, then Secrets and variables, then Actions). A GCP deployment without
-  GitHub does not need it.
 - A domain you control, plus access to its DNS provider. It is required for
   certificate validation (ACM on AWS, managed TLS on GCP) and to point the
   hostname at the load balancer.
 
-### Must already exist before the first Terraform apply (AWS)
+### Must already exist before deploy (AWS)
 
-These are hard preconditions; the Portal stack plan fails without them. See
-[`aws-terraform-apply-order.md`](../../dev/aws-terraform-apply-order.md)
-for the authoritative order.
+- **The foundation is applied** with `deploy.py aws-foundation`. It creates the
+  state and config buckets and the deploy role.
+- **The range AMIs are built** and their IDs are in the bundle's
+  `range-images.json`.
+- **The deployment input bundle is published** with `deploy.py aws-config`.
 
-- **Bootstrap has run** for the environment (`scripts/bootstrap/deploy.py
-  bootstrap`), creating the S3 state bucket, GitHub OIDC provider, and deploy
-  IAM role. This doc walks through it under [AWS Deployment](#aws-deployment).
-- **Self-hosted runners provisioned and registered**, if deploying through CI
-  (all AWS deploy jobs use `runs-on: self-hosted`). See
-  [`aws-runner-provisioning-runbook.md`](../../dev/aws-runner-provisioning-runbook.md).
-- **Range AMIs built and the `/shifter/ami/{kali,ubuntu,windows,dc}` SSM
-  parameters seeded.** The Portal stack reads these as data sources. See
-  [`aws-ami-seeding-runbook.md`](../../dev/aws-ami-seeding-runbook.md).
-- **Engine provisioner image built** (CI `_shifter-engine.yml`) so the Portal
-  stack can resolve its image digest.
+[Deploy BigRAE on AWS](../../dev/aws-deployment.md) gives each step.
 
 ### Must already exist before deploy (GCP)
 
@@ -66,10 +54,11 @@ The retained GCP CI adapter prerequisites are in
 
 ### Configuration values
 
-- The single authoritative checklist of every secret and repository variable a
-  fresh environment needs, and how each is populated, is in
-  [`deploy-secrets.md`](../../dev/deploy-secrets.md). The deploy
-  preflight enforces these.
+- An AWS deployment keeps its values in its deployment input bundle. The
+  [AWS guide](../../dev/aws-deployment.md#3-write-the-deployment-input-bundle)
+  lists them.
+- The retained GCP CI adapter's secrets and variables are in
+  [`deploy-secrets.md`](../../dev/deploy-secrets.md).
 
 ## Root Installation Config
 
@@ -115,15 +104,14 @@ place before any change is made. Local and CI entrypoints reuse the prerequisite
 Run it on demand before deploying:
 
 ```bash
-# Validate an AWS environment (add --component core|range|portal to scope overlays)
-./scripts/bootstrap/deploy.py preflight --cloud aws --env dev
+# Validate the AWS deploy tools and the deployment name
+./scripts/bootstrap/deploy.py preflight --cloud aws --env <environment>
 
 # Validate a GCP deployment input bundle (or pass --inputs <dir>)
 ./scripts/bootstrap/deploy.py preflight --cloud gcp --env <environment> --store gs://<deployment-config-bucket>
 ```
 
-The `bootstrap`, `terraform`, and `full` commands run the preflight automatically
-at the start. It is interactive by default: it prints the results and asks you to
+The preflight is interactive by default: it prints the results and asks you to
 confirm the manual prerequisites it cannot verify (cloud authentication, DNS
 access). Pass `--headless` (or run without a TTY, as CI does) to skip the prompts
 and fail on any missing required prerequisite instead.
@@ -139,20 +127,19 @@ deployment without GitHub declares the operator in
 
 GCP uses one execution root, `platform/terraform/gcp/environments/platform/`.
 Deployment input bundles supply GCP values; no tenant values directories remain in this tree.
-AWS retains separate `dev` and `prod` Core, Range, Portal and EKS roots.
-The AWS production roots are owned by @Brad-Edwards and remain available through
-the bootstrap `terraform` and `full` commands and the EKS lifecycle.
+AWS uses four parameterized roots under `platform/terraform/environments/aws/`.
+`deploy.py aws-deploy` supplies their values from the deployment input bundle.
 
 ### Terraform directories
 
 ```text
 platform/terraform/
-  environments/<env>/             AWS Core stack
-    range/                         AWS Range stack
-    portal/                        AWS services and data plane
-    eks/                           AWS Kubernetes control plane
+  environments/aws/core/          AWS Core stack (ECR, budget)
+  environments/aws/range/         AWS Range stack
+  environments/aws/portal/        AWS services and data plane
+  environments/aws/eks/           AWS Kubernetes control plane
   gcp/environments/platform/      Shared GCP execution root
-  global/                         AWS account-wide infrastructure
+  global/iam/                     AWS foundation (deploy role)
   modules/                        Reusable AWS modules
   gcp/global/                     Independent GCP foundation and runner roots
   gcp/modules/                    Reusable GCP modules
@@ -160,13 +147,9 @@ platform/terraform/
 
 ### Deployment selection
 
-Deployments use an explicit `workflow_dispatch` environment choice. Pushes and pull requests run validation only. The only choice is `aws-dev`.
-
-No GitHub-deployed GCP environment exists; GCP
-deployments install from a release. Issue #2672 decides whether the GitHub GCP
-deploy path stays. Branch names do not select an environment.
-
-AWS production remains a local operator path; it is not a deploy workflow choice. See [CI/CD](../platform_infrastructure/cicd.md) for the trigger matrix.
+No GitHub workflow deploys a deployment. Pushes and pull requests run
+validation only. Each deployment installs from a release with its own command.
+See [CI/CD](../platform_infrastructure/cicd.md) for the trigger matrix.
 
 ### Adding a GCP environment
 
@@ -179,67 +162,37 @@ A future GCP CI deployment needs reviewed repository changes. See
 
 ## AWS Deployment
 
-AWS platform workloads run on EKS through the shared Helm chart.
-Prepare Core, Range and Portal infrastructure using the
-[AWS apply order](../../dev/aws-terraform-apply-order.md).
-The Portal root owns persistent AWS services; it does not deploy the application containers.
-
-The maintained application entrypoint uses a validated installation config and attested image digests:
+AWS platform workloads run on EKS through the shared Helm chart. Terraform owns
+cloud infrastructure. Helm owns namespaced platform workloads. One command
+installs and updates a deployment:
 
 ```bash
-./scripts/bootstrap/deploy.py eks-deploy \
-  --config bigrae.yaml --images .shifter/images.json --profile <aws-profile>
+./scripts/bootstrap/deploy.py aws-deploy --store s3://<config-bucket> --profile <deploy-profile>
 ```
 
-Follow the [AWS EKS bundle](../platform_infrastructure/aws-eks-bundle.md)
-and [EKS operations](../../ops/portal-eks-operations.md) for prerequisites, protected inputs,
-workload identities, ingress, deployment checks and teardown.
-Terraform owns cloud infrastructure. Helm owns namespaced platform workloads.
-Legacy EC2 portal deployment scripts are not supported entrypoints.
-
-The retained infrastructure-only CLI remains available for `dev` and `prod`:
-
-```bash
-./scripts/bootstrap/deploy.py bootstrap --env dev --profile <aws-profile>
-./scripts/bootstrap/deploy.py terraform --env dev --profile <aws-profile>
-```
-
-Bootstrap renders private backend files in the operator instance directory.
-Pass those files to Terraform init; do not edit committed backend examples.
-Configure the exact deployment values described in [deploy secrets](../../dev/deploy-secrets.md).
+[Deploy BigRAE on AWS](../../dev/aws-deployment.md) covers the foundation, the
+bundle, the deploy, and the teardown. Follow the
+[AWS EKS bundle](../platform_infrastructure/aws-eks-bundle.md) and
+[EKS operations](../../ops/portal-eks-operations.md) for workload identities,
+ingress, and deployment checks.
 
 ### AWS environment operations
 
 | Doc | Read this when |
 |---|---|
-| [Deploy secrets and variables](../../dev/deploy-secrets.md) | You configure the GitHub secrets and repository variables of an AWS environment. |
-| [AWS Terraform apply order](../../dev/aws-terraform-apply-order.md) | You need the order of the AWS stacks and the preconditions of each one. |
-| [AWS AMI seeding](../../dev/aws-ami-seeding-runbook.md) | You seed the range guest AMIs that the portal stack reads. |
-| [AWS runner provisioning](../../dev/aws-runner-provisioning-runbook.md) | You provision and register the self-hosted CI runners. |
-| [GitHub runner health alerts](../../ops/github-runner-health-alerts.md) | A runner-health alert fired. |
+| [Deploy BigRAE on AWS](../../dev/aws-deployment.md) | You stand up, update, or tear down an AWS deployment. |
 | [Portal on EKS operations](../../ops/portal-eks-operations.md) | You monitor, scale, deploy, troubleshoot, or roll back the portal on EKS. |
 | [AWS native identity](../../ops/aws-native-identity.md) | You enable the AWS policy service, admit an AWS service principal, open operator access, or rotate the datastore. |
-| [Secrets rotation](../../dev/secrets-rotation-runbook.md) | You rotate deployment or runtime secrets. |
+| [Secrets rotation](../../dev/secrets-rotation-runbook.md) | You force, check, or recover a secret or range credential rotation. |
 | [Service Discovery ForceNew](../../dev/service-discovery-forcenew.md) | You hit a Service Discovery replacement. |
 | [Disaster recovery](../../ops/disaster-recovery.md) | You recover the AWS portal stack after a failure. |
 | [AWS environment teardown](../../dev/aws-teardown-runbook.md) | You tear down an AWS environment. |
 
 ## Existing Environment Setup
 
-If deploying to an account with existing infrastructure:
-
-### Initialize Terraform
-
-```bash
-cd platform/terraform/environments/prod/portal
-AWS_PROFILE=<your-profile> terraform init
-```
-
-### Verify State
-
-```bash
-AWS_PROFILE=<your-profile> terraform plan
-```
+To inspect an existing AWS deployment without changes, run
+`deploy.py aws-deploy --store s3://<config-bucket> --dry-run`. It plans each
+root against the deployment state and applies nothing.
 
 A no-change plan shows agreement within the provider reads and inputs that Terraform checked.
 It does not prove application readiness, range containment, or recovery.
@@ -272,8 +225,8 @@ terraform init
 If Terraform times out waiting for ACM:
 
 ```bash
-# 1. Get the validation records again
-terraform output -json acm_validation_records
+# 1. Get the validation records again (EKS root output)
+terraform output -json bundle_outputs
 
 # 2. Check if DNS is propagated (replace with your actual record name)
 dig CNAME _abc123.shifter.yourdomain.com
@@ -292,10 +245,10 @@ Common issues:
 Check ECR repo exists and has images:
 
 ```bash
-aws ecr describe-images --repository-name shifter-prod-portal
+aws ecr describe-images --repository-name shifter-<environment>-portal
 ```
 
-If empty, push a container first.
+If empty, run `aws-deploy` again; it copies the release images into ECR.
 
 ## GCP Deployment
 

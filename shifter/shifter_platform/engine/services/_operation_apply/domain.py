@@ -42,6 +42,7 @@ from engine.services._operation_apply.effects import (
 )
 from engine.services._operation_apply.raes import RaesRealizedAccessError, apply_raes_result
 from engine.services._range.receipt import _revoke_receipt_verifier_for_range
+from engine.services._range_credentials import apply_rotation_result
 from engine.services._vpn.pki_results import apply_vpn_pki_result
 from engine.services._worker.trials import apply_worker_trial_result
 from shared.audit import AuditEntityType
@@ -433,6 +434,8 @@ def apply_validated_result(row: OperationResultInbox) -> tuple[str, str]:
             disposition = apply_vpn_pki_result(row, payload)
         elif row.resource == "worker-trial":
             disposition = apply_worker_trial_result(row, payload)
+        elif row.resource == "range-credentials":
+            disposition = apply_rotation_result(row, payload)
         else:
             target = _lock_and_authorize(row, step)
             disposition = (
