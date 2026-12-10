@@ -43,6 +43,8 @@ def browser_range(principal_range, client, django_user_model, settings, monkeypa
     fixture.realized.provisioned_instances = [
         {
             "uuid": member,
+            "name": "synthetic-member",
+            "role": "raes-node",
             "os_type": "linux",
             "private_ip": "192.0.2.10",
             "ssh_username": "ubuntu",
@@ -71,6 +73,32 @@ def browser_range(principal_range, client, django_user_model, settings, monkeypa
     secrets = make_secrets_client(value="SYNTHETIC_BROWSER_KEY")
     with boto3_secrets(secrets):
         yield SimpleNamespace(fixture=fixture, user=user, member=member, client=client, secrets=secrets)
+
+
+@pytest.fixture
+def browser_device(browser_range):
+    """Create a device in the browser principal's account with live device policy."""
+    from cms.models import App, AppType, Instance, InstanceType, Request
+    from management.services import principal_for_user
+
+    instance_type, _ = InstanceType.objects.get_or_create(
+        slug="panw-ngfw", defaults={"name": "PAN-OS NGFW", "spec_slug": "instance.panw-ngfw"}
+    )
+    app_type, _ = AppType.objects.get_or_create(
+        slug="panw-ngfw", defaults={"name": "PANW NGFW", "spec_slug": "app.panw-ngfw"}
+    )
+    request = Request.objects.create(
+        request_id=uuid4(),
+        request_type="ngfw",
+        user=None,
+        owner_principal_uuid=principal_for_user(browser_range.user).uuid,
+        scope_kind="account",
+        account_id=browser_range.fixture.account.id,
+    )
+    instance = Instance.objects.create(request=request, name="Synthetic browser device", instance_type=instance_type)
+    return App.objects.create(
+        instance=instance, name=instance.name, app_type=app_type, data={"serial_number": "synthetic-browser-device"}
+    )
 
 
 def test_user_only_terminal_and_connection_info_reject_principal_ranges(browser_range):
@@ -217,5 +245,50 @@ async def test_browser_session_terminal_revalidates_transfer_and_denies_former_o
             await rejected.disconnect()
         finally:
             rejected.stop()
+    finally:
+        socket.stop()
+
+
+@pytest.mark.asyncio
+async def test_principal_credential_cannot_open_a_device_terminal(browser_range, browser_device):
+    """A device has no principal terminal branch, so device access does not open /ws/terminal/."""
+    from channels.auth import AuthMiddlewareStack
+    from channels.db import database_sync_to_async
+    from channels.routing import URLRouter
+    from channels.testing import WebsocketCommunicator
+    from django.urls import re_path
+
+    from cms.services._content_authority import require_content_scope
+    from cms.services._scoped_devices import _request_scope
+    from config.session_credentials import session_credential
+    from config.websocket_auth import CredentialSessionWebSocketBoundary
+    from mission_control.consumers import SSHConsumer
+
+    credential = await database_sync_to_async(session_credential)(browser_range.user, browser_range.client.session)
+    scope = await database_sync_to_async(_request_scope)(browser_device)
+    await database_sync_to_async(require_content_scope)(credential, scope, "access_devices")
+    opened = []
+    application = AuthMiddlewareStack(
+        CredentialSessionWebSocketBoundary(
+            URLRouter(
+                [
+                    re_path(
+                        r"^ws/terminal/(?P<instance_uuid>[^/]+)/$",
+                        SSHConsumer.as_asgi(connection_factory=lambda **kw: opened.append(kw)),
+                    )
+                ]
+            ),
+            recheck_seconds=0.05,
+        )
+    )
+    cookie = browser_range.client.cookies["sessionid"].value
+    socket = WebsocketCommunicator(
+        application,
+        f"/ws/terminal/{browser_device.instance_id}/",
+        headers=[(b"cookie", f"sessionid={cookie}".encode())],
+    )
+    try:
+        assert await socket.connect(timeout=5) == (False, 4001)
+        assert opened == []
     finally:
         socket.stop()

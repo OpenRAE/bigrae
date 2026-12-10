@@ -205,3 +205,49 @@ class TestSessionLifecycle:
 
         malformed = _post("vpn-control-heartbeat", {"server": "vpn-a", "sessions": "x"})
         assert (malformed.status_code, malformed.json()) == (400, {"error": "vpn.invalid_request"})
+
+
+_REFUSED_IDENTITIES = {
+    "missing": (None, {}),
+    "forged": ("forged", {}),
+    "other-email": (_SIGNED_ASSERTION, {"email": "other@example-project.iam.gserviceaccount.com"}),
+    "other-subject": (_SIGNED_ASSERTION, {"sub": "100000000000000000001"}),
+    "unverified": (_SIGNED_ASSERTION, {"email_verified": False}),
+}
+
+
+@pytest.mark.parametrize("identity", [*_REFUSED_IDENTITIES, "administrator"])
+def test_only_the_pool_identity_can_authorize_a_connection(google_claims, identity):
+    range_obj = _ready_range()
+    body = {"common_name": f"participant-{range_obj.request.request_id}", "server": "vpn-a", "client_id": 4}
+    if identity == "administrator":
+        client = APIClient()
+        client.force_login(get_user_model().objects.create_superuser(username="admin@example.com", password="x" * 16))
+        response = client.post(reverse("v1:cms:vpn-control-authorize"), body, format="json")
+    else:
+        credential, claim = _REFUSED_IDENTITIES[identity]
+        google_claims[0].update(claim)
+        response = _post("vpn-control-authorize", body, credential=credential)
+    assert response.status_code in (401, 403)
+    assert not VpnSession.objects.exists()
+
+
+@pytest.mark.parametrize("change", ["missing-identity", "forged-identity", "other-server", "unknown-session"])
+def test_only_the_reporting_server_can_end_its_session(google_claims, change):
+    range_obj = _ready_range()
+    granted = _post(
+        "vpn-control-authorize",
+        {"common_name": f"participant-{range_obj.request.request_id}", "server": "vpn-a", "client_id": 4},
+    )
+    assert granted.status_code == 201
+    session = granted.json()["session"]
+    credential = {"missing-identity": None, "forged-identity": "forged"}.get(change, _SIGNED_ASSERTION)
+    body = {
+        "server": "vpn-b" if change == "other-server" else "vpn-a",
+        "session": str(uuid4()) if change == "unknown-session" else session,
+    }
+
+    response = _post("vpn-control-end", body, credential=credential)
+
+    assert response.status_code in ((204,) if credential == _SIGNED_ASSERTION else (401, 403))
+    assert VpnSession.objects.get(pk=session).state == VpnSessionState.ACTIVE

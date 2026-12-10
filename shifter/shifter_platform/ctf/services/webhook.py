@@ -17,9 +17,10 @@ import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from ctf.exceptions import CTFNotFoundError, CTFValidationError
@@ -87,10 +88,11 @@ def _post_pinned(url: str, body: bytes, headers: dict[str, str]) -> int:
 
 
 def emit_webhook(event: CTFEvent, event_type: str, data: dict[str, Any]) -> int:
-    """Queue delivery of one milestone to every subscribed webhook.
+    """Queue delivery of one milestone to every subscribed webhook after commit.
 
-    Returns the number of deliveries queued. Never raises: webhook problems
-    must not affect the triggering action.
+    Delivery starts only when the surrounding transaction commits, so a rolled
+    back action sends nothing. Returns the number of deliveries scheduled.
+    Never raises: webhook problems must not affect the triggering action.
     """
     try:
         webhooks = [
@@ -110,7 +112,9 @@ def emit_webhook(event: CTFEvent, event_type: str, data: dict[str, Any]) -> int:
             default=str,
         ).encode()
         for hook in webhooks:
-            _executor.submit(_deliver_with_retries, hook.pk, hook.url, hook.secret, body, event_type)
+            transaction.on_commit(
+                partial(_executor.submit, _deliver_with_retries, hook.pk, hook.url, hook.secret, body, event_type)
+            )
         return len(webhooks)
     except Exception:
         logger.exception("Failed to queue %s webhooks for event %s", event_type, event.pk)

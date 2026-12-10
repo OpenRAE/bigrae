@@ -40,11 +40,25 @@ def authorize_socket_resource(scope: dict[str, object]) -> bool:
     terminal = TERMINAL_TARGET_PATH_RE.fullmatch(path)
     if terminal:
         allowed = _authorize_terminal_scope(scope, path, credential)
+    elif _is_resource_status_path(path):
+        actor = credential if credential is not None else browser
+        allowed = actor is not None and _authorize_status_scope(actor, path)
     elif credential is None:
         allowed = True
     else:
         allowed = _authorize_status_scope(credential, path)
     return allowed
+
+
+def binds_session_credential(path: str) -> bool:
+    """Return whether a browser socket on ``path`` carries its session credential for live rechecks."""
+    return bool(
+        TERMINAL_TARGET_PATH_RE.fullmatch(path) or path == "/ws/notifications/" or _is_resource_status_path(path)
+    )
+
+
+def _is_resource_status_path(path: str) -> bool:
+    return bool(_RANGE_STATUS.fullmatch(path) or _NGFW_STATUS.fullmatch(path))
 
 
 def _authorize_terminal_scope(scope: dict[str, object], path: str, credential: CredentialContext | None) -> bool:
@@ -63,12 +77,12 @@ def _authorize_terminal_scope(scope: dict[str, object], path: str, credential: C
     return True
 
 
-def _authorize_status_scope(credential: CredentialContext, path: str) -> bool:
+def _authorize_status_scope(credential: CredentialContext | User, path: str) -> bool:
     """Authorize exact status resources while refusing unregistered authenticated routes."""
     if path == "/ws/notifications/":
         # This admits transport only. The consumer rechecks the actual proof and
         # owning event policy on every subscription, replay and delivery.
-        return credential.principal.kind == "human"
+        return isinstance(credential, CredentialContext) and credential.principal.kind == "human"
     status = _RANGE_STATUS.fullmatch(path)
     if status:
         from cms.services import get_range_by_request_id

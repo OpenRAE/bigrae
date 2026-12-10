@@ -22,6 +22,9 @@ from django.core.management import call_command
 from django.utils import timezone
 
 from shared.cloud.kubernetes._runner import KubernetesTaskRunner
+from tests.cms.services.test_principal_range_authority import principal_range as principal_range
+from tests.cms.services.test_principal_range_lifecycle import cancellable_range as cancellable_range
+from tests.cms.services.test_principal_range_lifecycle import lifecycle_range as lifecycle_range
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -424,3 +427,70 @@ def test_drainer_rejects_stale_operation_generation_even_when_state_repeats(sett
     assert row.status == "PENDING"
     assert row.last_error == "ValueError"
     k8s_boundary.batch_api.create_namespaced_job.assert_not_called()
+
+
+def _deny_policy(monkeypatch) -> None:
+    """Make the fake policy provider deny every later decision."""
+    from shared.authorization import AuthorizationDecision, DecisionKind, port
+
+    denied = AuthorizationDecision(DecisionKind.DENIED, "policy_denied")
+    monkeypatch.setattr(port, "_provider_factory", lambda: SimpleNamespace(check=lambda _request: denied))
+
+
+def _omit_ceiling_action(_monkeypatch) -> None:
+    """Record an original ceiling that does not contain the intent's action."""
+    from engine.models import ProvisionerLaunchIntent
+
+    intent = ProvisionerLaunchIntent.objects.get()
+    narrowed = sorted(set(intent.credential_ceiling_actions.splitlines()) - {intent.authority_action})
+    ProvisionerLaunchIntent.objects.filter(pk=intent.pk).update(credential_ceiling_actions="\n".join(narrowed))
+
+
+@pytest.mark.parametrize("change", ["none", "policy-denied", "ceiling-omits-action"])
+def test_drained_principal_launch_requires_initiator_policy_and_original_ceiling(
+    cancellable_range, k8s_boundary, monkeypatch, change
+) -> None:
+    """The real drain rechecks the initiator's policy and recorded ceiling before any Job."""
+    from engine.models import ProvisionerLaunchIntent
+
+    k8s_boundary.batch_api.create_namespaced_job.return_value = _job("synthetic-principal-launch")
+    {"none": lambda _patch: None, "policy-denied": _deny_policy, "ceiling-omits-action": _omit_ceiling_action}[change](
+        monkeypatch
+    )
+
+    call_command("drain_provisioner_launch_outbox", stdout=StringIO())
+
+    row = ProvisionerLaunchIntent.objects.get()
+    if change == "none":
+        assert (row.status, row.last_error) == ("SUCCEEDED", "")
+        k8s_boundary.batch_api.create_namespaced_job.assert_called_once()
+        return
+    assert row.status == "PENDING"
+    assert row.last_error == "PermissionError"
+    assert row.launched_at is None
+    k8s_boundary.batch_api.create_namespaced_job.assert_not_called()
+
+
+def test_retry_after_failed_launch_rechecks_the_revoked_initiator(cancellable_range, k8s_boundary) -> None:
+    """A retry is a new effect, so it cannot reuse the first attempt's admission."""
+    from engine.models import ProvisionerLaunchIntent
+    from management.models import ServiceCredentialAdmission
+
+    k8s_boundary.batch_api.create_namespaced_job.side_effect = RuntimeError("synthetic provider outage")
+    call_command("drain_provisioner_launch_outbox", stdout=StringIO())
+    row = ProvisionerLaunchIntent.objects.get()
+    assert (row.status, row.attempts, row.last_error) == ("PENDING", 1, "CloudTaskError")
+    assert k8s_boundary.batch_api.create_namespaced_job.call_count == 1
+
+    ServiceCredentialAdmission.objects.filter(uuid=row.credential_uuid).update(is_active=False)
+    ProvisionerLaunchIntent.objects.filter(pk=row.pk).update(next_attempt_at=timezone.now())
+    k8s_boundary.batch_api.create_namespaced_job.side_effect = None
+    k8s_boundary.batch_api.create_namespaced_job.return_value = _job("synthetic-revoked-retry")
+    call_command("drain_provisioner_launch_outbox", stdout=StringIO())
+
+    row.refresh_from_db()
+    assert row.status != "SUCCEEDED"
+    assert row.attempts == 2
+    assert row.last_error == "PermissionError"
+    assert row.launched_at is None
+    assert k8s_boundary.batch_api.create_namespaced_job.call_count == 1

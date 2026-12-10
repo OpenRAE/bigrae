@@ -106,3 +106,23 @@ def test_late_destroy_does_not_unlink_a_repointed_participant(ctf_participant, d
     ctf_participant.refresh_from_db()
     assert ctf_participant.range_instance_id == 99999
     assert ctf_participant.range_status == "provisioning"
+
+
+def test_failed_status_does_not_change_a_consumed_spare(ctf_event, ctf_participant):
+    consumed_at = timezone.now()
+    spare = CTFSpareRange.objects.create(
+        event=ctf_event,
+        range_instance_id=12345,
+        status="consumed",
+        consumed_by=ctf_participant,
+        consumed_at=consumed_at,
+    )
+    RangeStatusDelivery.objects.create(range_instance_id=12345, new_status="failed", previous_status="ready")
+
+    assert drain_ctf_status_deliveries() == 1
+
+    spare.refresh_from_db()
+    assert spare.status == "consumed"
+    assert spare.consumed_by_id == ctf_participant.pk
+    assert spare.consumed_at == consumed_at
+    assert not RangeStatusDelivery.objects.exists()

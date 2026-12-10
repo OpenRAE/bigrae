@@ -16,7 +16,7 @@ An unmounted controller is not a supported endpoint.
 | Accounts, organizations, workspaces, policy, memberships, ownership, invitations, quota, and egress | `workspaces/api/account_admin_urls.py` and its controllers | [Account administration](../technical/shifter_platform/account-administration.md), [console](../technical/shifter_platform/org-workspace-admin-console.md) |
 | Users, personal credentials, service admissions, and audit | `management/api/account_admin_urls.py`, `credential_urls.py` | [Credentials](../technical/shifter_platform/access-credentials.md), [user lifecycle](../technical/shifter_platform/user-lifecycle-administration.md), [audit](../technical/shifter_platform/admin-audit-activity.md) |
 | Content, image inventory, adapters, preparation, and pack files | `cms/api/urls.py`, `cms/api/account_admin_urls.py` | [CMS](../technical/shifter_platform/cms.md), [content authority](../technical/shifter_platform/content-range-authority.md) |
-| CTF events, participants, challenges, scoring, communications, and receipts | `ctf/api/urls.py`, `ctf/api/operation_policy.py` | [CTF](../technical/shifter_platform/ctf.md), [communications](../technical/shifter_platform/ctf-communications.md) |
+| CTF events, participants, challenges, scoring, communications, and receipts | `ctf/api/urls.py` | [CTF](../technical/shifter_platform/ctf.md), [communications](../technical/shifter_platform/ctf-communications.md) |
 | Range launch, status, lifecycle, uploads, remote access, and VPN delivery | `mission_control/api/urls.py` | [API conventions](../technical/dev/api.md), [Mission Control](../technical/shifter_platform/mission_control.md) |
 | Bootstrap, dashboard, schema, and Swagger UI | `config/api_urls.py` | [API development](../technical/dev/api.md) |
 

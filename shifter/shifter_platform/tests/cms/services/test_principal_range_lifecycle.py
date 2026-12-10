@@ -346,6 +346,35 @@ def test_cancel_denied_caller_cannot_mark_the_provision_generation(cancellable_r
     assert not RangeCancellationAuthority.objects.exists()
 
 
+@pytest.mark.parametrize("generation", ["unchanged", "rotated"])
+def test_cancel_commits_only_the_admitted_resource_generation(cancellable_range, generation):
+    from uuid import uuid4
+
+    from engine.models import InterruptState, ProvisionerLaunchIntent, RangeCancellationAuthority
+    from engine.services import commit_prepared_range_lifecycle, prepare_range_lifecycle
+
+    fixture = cancellable_range
+    prepared = prepare_range_lifecycle(fixture.credential, fixture.request.request_id, "cancel")
+    assert prepared.operation == "cancel"
+    if generation == "rotated":
+        fixture.realized.resource_generation = uuid4()
+        fixture.realized.save(update_fields=["resource_generation"])
+        with pytest.raises(ValueError):
+            commit_prepared_range_lifecycle(prepared)
+    else:
+        assert commit_prepared_range_lifecycle(prepared)
+    fixture.realized.refresh_from_db()
+    intent = ProvisionerLaunchIntent.objects.get()
+    if generation == "unchanged":
+        assert fixture.realized.status == "destroying"
+        assert intent.interrupt_state == InterruptState.REQUESTED
+        assert RangeCancellationAuthority.objects.filter(provision_intent=intent).exists()
+        return
+    assert fixture.realized.status == "provisioning"
+    assert intent.interrupt_state == InterruptState.NONE
+    assert not RangeCancellationAuthority.objects.exists()
+
+
 def test_cancel_audit_failure_rolls_back_interrupt_and_cancellation_proof(cancellable_range, monkeypatch):
     from cms.services import cancel_range
     from engine.models import InterruptState, ProvisionerLaunchIntent, RangeCancellationAuthority

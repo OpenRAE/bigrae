@@ -153,3 +153,75 @@ def test_revoked_or_changed_webhook_cancels_queued_delivery(ctf_event, monkeypat
     webhook._deliver_with_retries(hook.pk, hook.url, hook.secret, b"{}", "flag_solve")
     hook.refresh_from_db()
     assert hook.last_status == "failed:revoked"
+
+
+class _RecordingExecutor:
+    """Record webhook deliveries handed to the delivery thread pool."""
+
+    def __init__(self) -> None:
+        self.submitted: list[tuple] = []
+
+    def submit(self, fn, *args):
+        self.submitted.append(args)
+
+
+class _OuterRollback(Exception):
+    """Abort the transaction that surrounds an organizer approval."""
+
+
+@pytest.fixture
+def registration_webhook(ctf_event, monkeypatch):
+    from ctf.models import CTFPublicRegistrationRequest, CTFWebhook
+    from ctf.services import webhook
+
+    hook = CTFWebhook.objects.create(
+        event=ctf_event,
+        url="https://hooks.example.test/registered",
+        secret="synthetic-key",
+        subscribed_events=["participant_registered"],
+    )
+    executor = _RecordingExecutor()
+    monkeypatch.setattr(webhook, "_executor", executor)
+    request_row = CTFPublicRegistrationRequest.objects.create(
+        event=ctf_event, name="ada-lovelace", email="ada@example.com"
+    )
+    return hook, executor, request_row
+
+
+@pytest.mark.django_db
+def test_rolled_back_registration_approval_queues_no_webhook_delivery(
+    registration_webhook, ctf_event, organizer_user, django_capture_on_commit_callbacks
+):
+    from django.db import transaction
+
+    from ctf.models import CTFParticipant
+    from ctf.services.public_registration import approve_public_registration_request
+
+    _hook, executor, request_row = registration_webhook
+
+    with (
+        django_capture_on_commit_callbacks(execute=True),
+        pytest.raises(_OuterRollback),
+        transaction.atomic(),
+    ):
+        approve_public_registration_request(request_row.pk, actor_id=organizer_user.pk)
+        raise _OuterRollback
+
+    assert not CTFParticipant.objects.filter(event=ctf_event, email="ada@example.com").exists()
+    assert executor.submitted == []
+
+
+@pytest.mark.django_db
+def test_committed_registration_approval_queues_webhook_delivery_after_commit(
+    registration_webhook, organizer_user, django_capture_on_commit_callbacks
+):
+    from ctf.services.public_registration import approve_public_registration_request
+
+    hook, executor, request_row = registration_webhook
+
+    with django_capture_on_commit_callbacks(execute=True):
+        approve_public_registration_request(request_row.pk, actor_id=organizer_user.pk)
+        assert executor.submitted == []
+
+    assert [args[:3] for args in executor.submitted] == [(hook.pk, hook.url, hook.secret)]
+    assert executor.submitted[0][4] == "participant_registered"
