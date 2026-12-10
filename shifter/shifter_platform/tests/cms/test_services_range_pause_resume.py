@@ -293,7 +293,7 @@ def test_retry_projects_engine_status_without_enqueuing(user, legacy_range, oper
     ("operation", "previous"),
     [("pause", ResourceStatus.READY.value), ("resume", ResourceStatus.PAUSED.value)],
 )
-def test_dispatch_exception_rolls_back_both_statuses_and_intent(user, legacy_range, operation, previous, monkeypatch):
+def test_enqueue_exception_preserves_cms_and_rolls_back_engine(user, legacy_range, operation, previous, monkeypatch):
     from engine import ecs
 
     instance = legacy_range(user, engine_status=previous)
@@ -314,3 +314,30 @@ def test_dispatch_exception_rolls_back_both_statuses_and_intent(user, legacy_ran
     assert instance.status == previous
     assert EngineRange.objects.get(request__request_id=instance.request.request_id).status == previous
     assert not ProvisionerLaunchIntent.objects.filter(payload__operation=operation).exists()
+
+
+def test_exception_after_cms_save_rolls_back_both_statuses_and_intent(user, legacy_range, monkeypatch):
+    from cms.services import _range_lifecycle
+
+    previous = ResourceStatus.READY.value
+    target = ResourceStatus.PAUSING.value
+    instance = legacy_range(user, engine_status=previous)
+    RangeInstance.objects.filter(pk=instance.pk).update(status=previous)
+    runtime = EngineRange.objects.get(request__request_id=instance.request.request_id)
+    intents = ProvisionerLaunchIntent.objects.filter(payload__operation="pause")
+
+    def fail_after_status_save(_event):
+        instance.refresh_from_db()
+        runtime.refresh_from_db()
+        assert instance.status == runtime.status == target
+        assert intents.count() == 1
+        raise RuntimeError("audit failed")
+
+    monkeypatch.setattr(_range_lifecycle, "audit_log", fail_after_status_save)
+    with override_settings(**ECS_SETTINGS), pytest.raises(RuntimeError, match="audit failed"):
+        services.pause_range(user, instance.pk)
+
+    instance.refresh_from_db()
+    runtime.refresh_from_db()
+    assert instance.status == runtime.status == previous
+    assert not intents.exists()
