@@ -224,6 +224,23 @@ def test_production_http_retained_workspace_commands_use_principal_facts(monkeyp
     assert "role" not in invitation.data
     invitation_uuid = invitation.data["invitation_uuid"]
     assert client.get(account_base + "invitations/").data["count"] == 1
+    assert (
+        client.post(account_base + "invitations/", {"email": "recipient@example.test"}, format="json").status_code
+        == 409
+    )
+    with monkeypatch.context() as delivery:
+        delivery.setattr("workspaces.services._invitations.credential_delivery_allowed", lambda *_args, **_kw: False)
+        throttled = client.post(account_base + f"invitations/{invitation_uuid}/resend/", {}, format="json")
+        assert throttled.status_code == 429
+        assert throttled["Retry-After"] == "3600"
+
+        def unavailable(*_args, **_kwargs):
+            raise RuntimeError("Synthetic limiter failure")
+
+        delivery.setattr("workspaces.services._invitations.credential_delivery_allowed", unavailable)
+        response = client.post(account_base + f"invitations/{invitation_uuid}/resend/", {}, format="json")
+        assert response.status_code == 503
+        assert "Retry-After" not in response
     for operation in ("resend", "revoke"):
         assert (
             client.post(account_base + f"invitations/{invitation_uuid}/{operation}/", {}, format="json").status_code

@@ -30,6 +30,7 @@ from ._memberships import MembershipAuditContext, WorkspaceMembershipError
 WORKSPACE_INVITATION_SIGNING_SALT = "shifter.workspaces.invitation.v1"
 WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS = 60 * 60 * 24 * 7
 WORKSPACE_INVITATION_TOKEN_MAX_LENGTH = 4096
+WORKSPACE_INVITATION_DELIVERY_WINDOW_SECONDS = 3600
 _TOKEN_VERSION = 1
 _INVALID_INVITATION_MESSAGE = "Invitation is invalid"
 
@@ -199,7 +200,7 @@ def _schedule_delivery(invitation: WorkspaceInvitation) -> None:
 def _consume_delivery_budget(actor_id: uuid.UUID) -> None:
     """Consume the shared credential-delivery rate-limit budget."""
     try:
-        allowed = credential_delivery_allowed(actor_id, limit=20, window=3600)
+        allowed = credential_delivery_allowed(actor_id, limit=20, window=WORKSPACE_INVITATION_DELIVERY_WINDOW_SECONDS)
     except Exception as exc:
         raise _error("invitation_delivery_unavailable", "Invitation delivery is unavailable") from exc
     if not allowed:

@@ -9,11 +9,13 @@ const invitationExchangeScript = readFileSync(
 const FAILURE_MESSAGE =
   "This invitation could not be accepted. Ask a workspace administrator for a new invitation.";
 
-function renderExchange(hash = "#token=invite-secret"): void {
+function renderExchange(hash = "#token=invite-secret", priorOutcome = false): void {
   window.history.replaceState(null, "", `/accept${hash}`);
   document.body.innerHTML = `
-    <p id="invitation-status">Preparing your invitation…</p>
-    <div id="invitation-exchange" data-stage-url="/invitations/stage/"></div>
+    <p id="invitation-status">${priorOutcome ? "Earlier invitation accepted." : "Preparing your invitation…"}</p>
+    ${priorOutcome ? '<p id="invitation-continue">Continue to dashboard</p>' : ""}
+    <div id="invitation-exchange" data-stage-url="/invitations/stage/"
+         data-preparing-text="Preparing your invitation…" data-has-outcome="${priorOutcome}"></div>
   `;
 }
 
@@ -82,6 +84,34 @@ describe("workspace invitation fragment exchange", () => {
     executeExchangeScript();
 
     expect(document.getElementById("invitation-status")).toHaveTextContent(FAILURE_MESSAGE);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("exchanges a new link even when the session carried an earlier outcome", async () => {
+    renderExchange("#token=new-invitation", true);
+    document.cookie = "csrftoken=csrf; Path=/";
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false });
+    vi.stubGlobal("fetch", fetchMock);
+
+    executeExchangeScript();
+
+    expect(document.getElementById("invitation-continue")).not.toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/invitations/stage/",
+      expect.objectContaining({ body: JSON.stringify({ token: "new-invitation" }) }),
+    );
+    await vi.waitFor(() => expect(document.getElementById("invitation-status")).toHaveTextContent(FAILURE_MESSAGE));
+  });
+
+  it("keeps the existing outcome when the URL has no token", () => {
+    renderExchange("", true);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    executeExchangeScript();
+
+    expect(document.getElementById("invitation-status")).toHaveTextContent("Earlier invitation accepted.");
+    expect(document.getElementById("invitation-continue")).toBeVisible();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

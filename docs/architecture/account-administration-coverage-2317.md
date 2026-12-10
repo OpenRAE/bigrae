@@ -153,7 +153,10 @@ value before parsing and dispatch. Record
 an existing membership.
 Map other failures to `invitation_invalid` and keep the allowed continuation.
 
-Use the existing logger and `get_request_id` from `shared/audit` for unexpected
+The landing page loads the fragment exchange script even when it renders
+an earlier outcome. A new token takes precedence and starts a fresh exchange.
+
+Use the existing logger and `request_audit` from `shared/audit` for unexpected
 failures in the login receiver. This covers provider construction and unexpected
 SQL or audit failures that reach the receiver. Log a fixed message and the
 request ID. Keep raw tokens, provider evidence, and exception text out of logs
@@ -182,8 +185,11 @@ workspace and SQL scope. Limit the policy request to this action and target.
 The stored inviter UUID is the durable reference. Use the existing
 `AuthorizationRequest` with an exact-action `CredentialCeiling`, which limits
 the policy check to the invitation's exact action and workspace target.
-Issue authorizes the caller with its live credential and ceiling. Acceptance
-checks the stored inviter's current principal permission for the stored effect.
+Issue authorizes the caller with its live credential and ceiling. Resend
+authorizes the caller and checks the stored inviter's current permission.
+Acceptance uses the same inviter check. If the original inviter is no longer
+active or authorized, an administrator must revoke the invitation and issue
+a new one.
 
 The invitation has no issuing credential reference. Revoking the original
 credential alone does not revoke the invitation while its inviter retains
@@ -193,7 +199,10 @@ Use the configured OpenFGA provider before taking SQL locks.
 If the provider returns `DecisionKind.EVALUATOR_ERROR`, log the fixed reason
 `evaluator_unavailable` in the policy service. Use
 `shared/audit/attribution.py::accepted_request_id` for the request ID.
-Return the same bounded invitation error as a regular denial. The directory
+On acceptance, return the same bounded error as a regular denial.
+On resend, report that authorization is unavailable.
+
+The directory
 port reports missing and unavailable identities with the same exception type.
 Preserve that bounded denial without logging the directory exception.
 Ordinary denials and malformed claims produce no invitation warning.
@@ -224,7 +233,8 @@ in `workspaces/services/_memberships.py` to record evidence after rollback.
 
 Check for a membership by principal UUID or by the exact logged-in user ID.
 The role-based acceptor could leave a user-keyed membership after S8. Treat
-either row as `membership_exists` and leave the invitation unconsumed.
+either row as `membership_exists`. Consume the eligible invitation and
+commit the strict invitation audit before returning this outcome.
 
 Policy membership commands exclude user-keyed rows. Seat quota still counts
 them. The `identity_cutover` command exits early after activation. Workspaces
@@ -244,7 +254,7 @@ The directory can still change after the last read.
 | Consumed, revoked, replaced, expired, wrong workspace or scope, or changed inviter or email | Reject as `invitation_invalid`. The current row and membership stay intact. |
 | Accept races with resend, revoke, replacement, or direct membership add | The first committed workspace-locked change determines the state the next writer checks. If acceptance commits first, resend or revoke cannot update that accepted row. An authorized new issue can create a new invitation. |
 | Two logins for the same current generation | One can consume it. The next sees a consumed invitation and gets `invitation_invalid`, even if the first created its membership. |
-| Valid invitation and existing membership | Return `membership_exists` after eligibility checks. Leave the invitation open and the membership intact. |
+| Valid invitation and existing membership | Consume the invitation and leave the membership intact. Return `membership_exists`. |
 | Hard seat limit, failed strict audit, or unexpected SQL error | Roll back membership and consumption. Record a hard quota rejection through the existing post-rollback audit path. Login returns `invitation_invalid`. |
 | SQL commits but session persistence or the response fails | The membership and consumption remain committed. Login outcome delivery is best effort. A later redemption of that generation fails. |
 
@@ -311,8 +321,8 @@ Check request correlation for evaluator errors and unexpected receiver failures.
 
 | Surface | Expected evidence |
 | --- | --- |
-| `config/test_workspace_invitation_auth.py` and `workspaces/test_invitation_public_flow.py` | Both provider adapters furnish fresh evidence after principal binding. The login receiver reaches the startup-bound policy service. Successful acceptance writes a principal membership. Malformed session UUID types, missing evidence, and ineligible recipients let login complete. The receiver clears the staged claim and records `invitation_invalid`. The browser flow retains CSRF, the two UUID session values, and the allowed continuation. |
-| `workspaces/test_policy_invitations.py` and `workspaces/test_invitations.py` | Wrong issuer or subject, ambiguous email, temporary accounts, inactive principals, wrong scope, denied policy, and unavailable policy fail closed. Verify that temporary email matches cannot hide an eligible conflicting account. Check the existing-member outcome for both principal-keyed and user-keyed rows. Verify the hard seat limit. Check principal attribution and rollback on strict audit failure. Verify fixed, request-correlated logs for evaluator errors. |
+| `config/test_workspace_invitation_auth.py` and `workspaces/test_invitation_public_flow.py` | Both provider adapters furnish fresh evidence after principal binding. The login receiver reaches the startup-bound policy service. Successful acceptance writes a principal membership and persists the audited recipient and HTTP metadata. Malformed session UUID types, missing evidence, and ineligible recipients let login complete. The receiver clears the staged claim and records `invitation_invalid`. The browser flow retains CSRF, the two UUID session values, and the allowed continuation. |
+| `workspaces/test_policy_invitations.py` | Wrong issuer or subject, ambiguous email, temporary accounts, inactive principals, wrong scope, denied policy, and unavailable policy fail closed. Verify that temporary email matches cannot hide an eligible conflicting account. Check the outcome and terminal invitation for both principal-keyed and user-keyed members. Verify the hard seat limit. Check principal attribution and rollback on strict audit failure. Verify fixed, request-correlated logs for evaluator errors. |
 | `workspaces/test_policy_invitations.py` | Staging and login reject legacy tokens and previously staged legacy claims. Replacement of a current or expired legacy row revokes its old generation. An unauthorized caller cannot retire it. A write or audit failure rolls back retirement and replacement. Accepted history and current policy rows retain their existing behavior. |
 | `workspaces/test_invitation_concurrency_postgres.py` | Two concurrent acceptances through the policy path produce one principal membership and one consumption. Replay and an earlier generation cannot add a membership. Concurrent replacement requests produce one current invitation. |
 

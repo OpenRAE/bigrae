@@ -14,7 +14,14 @@ from django.utils import timezone
 
 from shared.audit import AuditAction, RequestAudit, accepted_request_id
 from shared.auth import is_temporary_ctf_account
-from shared.authorization import AuthorizationProvider, AuthorizationRequest, CredentialCeiling, DecisionKind, TargetRef
+from shared.authorization import (
+    AuthorizationProvider,
+    AuthorizationProviderBindingError,
+    AuthorizationRequest,
+    CredentialCeiling,
+    DecisionKind,
+    TargetRef,
+)
 from shared.credentials import CredentialContext
 from shared.identity_scope import PrincipalRef, ResourceScope
 from shared.principal_port import (
@@ -84,6 +91,49 @@ def _attribution(principal_uuid: uuid.UUID, audit: RequestAudit | None) -> Membe
         user_agent=request.user_agent,
         request_id=request.request_id,
     )
+
+
+def _check_inviter(
+    provider: AuthorizationProvider,
+    issuer: PrincipalRef,
+    scope: ResourceScope,
+    workspace_uuid: uuid.UUID,
+    audit: RequestAudit | None,
+) -> DecisionKind:
+    target = TargetRef("workspace", workspace_uuid)
+    decision = provider.check(
+        AuthorizationRequest(issuer, _ACTION, target, scope, CredentialCeiling(frozenset({_ACTION}), target))
+    )
+    if decision.kind == DecisionKind.EVALUATOR_ERROR:
+        request_id = accepted_request_id(audit.request_id) if audit is not None else None
+        logger.warning("Workspace invitation evaluator_unavailable request_id=%s", request_id or "")
+    return decision.kind
+
+
+def _require_reissue() -> WorkspaceInvitationError:
+    return WorkspaceInvitationError("invitation_requires_reissue", "Revoke this invitation and issue a new one")
+
+
+def _resend_issuer(
+    invitation: WorkspaceInvitation,
+    provider: AuthorizationProvider,
+    scope: ResourceScope,
+    workspace_uuid: uuid.UUID,
+    audit: RequestAudit | None,
+) -> PrincipalRef:
+    issuer_uuid = invitation.created_by_principal_uuid
+    if issuer_uuid is None:
+        raise _unavailable()
+    try:
+        issuer = resolve_principal_uuid(issuer_uuid)
+    except PrincipalResolutionError as exc:
+        raise _require_reissue() from exc
+    decision = _check_inviter(provider, issuer, scope, workspace_uuid, audit)
+    if decision == DecisionKind.EVALUATOR_ERROR:
+        raise AuthorizationProviderBindingError("Authorization unavailable")
+    if decision != DecisionKind.ALLOWED:
+        raise _require_reissue()
+    return issuer
 
 
 def admin_list_workspace_invitations(
@@ -157,30 +207,36 @@ def _manage(
 ) -> WorkspaceInvitationProjection:
     """Use the same generation/status/signing invariants for resend and revoke."""
     scope, actor = _authorize(actor, provider, workspace_uuid)
+    pending = WorkspaceInvitation.objects.filter(
+        public_id=invitation_uuid,
+        role="",
+        created_by_principal_uuid__isnull=False,
+        accepted_at__isnull=True,
+        revoked_at__isnull=True,
+    )
+    issuer = None
     if not revoke:
+        hint = pending.filter(workspace__uuid=workspace_uuid).first()
+        if hint is None:
+            raise _unavailable()
+        issuer = _resend_issuer(hint, provider, scope, workspace_uuid, audit)
         _consume_delivery_budget(actor.principal.uuid)
     with transaction.atomic():
         workspace = _locked_scope("workspace", scope)
         _fence_actor(actor)
         _require_workspace_eligible(workspace)
-        invitation = (
-            WorkspaceInvitation.objects.select_for_update()
-            .filter(
-                workspace=workspace,
-                public_id=invitation_uuid,
-                role="",
-                created_by_principal_uuid__isnull=False,
-                accepted_at__isnull=True,
-                revoked_at__isnull=True,
-            )
-            .first()
-        )
+        invitation = pending.select_for_update().filter(workspace=workspace).first()
         if invitation is None:
             raise _unavailable()
         attribution = _attribution(actor.principal.uuid, audit)
-        if revoke:
+        if issuer is None:
             _cancel_locked_invitation(invitation, attribution)
         else:
+            try:
+                if invitation.created_by_principal_uuid != issuer.uuid or resolve_principal_uuid(issuer.uuid) != issuer:
+                    raise _require_reissue()
+            except PrincipalResolutionError as exc:
+                raise _require_reissue() from exc
             previous = _audit_state(invitation)
             invitation.generation = uuid.uuid4()
             invitation.expires_at = timezone.now() + timedelta(seconds=WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS)
@@ -255,14 +311,7 @@ def policy_accept_workspace_invitation(
         scope = hierarchy_target_scope("workspace", hint.workspace.uuid)
     except (PrincipalResolutionError, AccountScopeError) as exc:
         raise _unavailable() from exc
-    target = TargetRef("workspace", hint.workspace.uuid)
-    decision = provider.check(
-        AuthorizationRequest(issuer, _ACTION, target, scope, CredentialCeiling(frozenset({_ACTION}), target))
-    )
-    if decision.kind == DecisionKind.EVALUATOR_ERROR:
-        request_id = accepted_request_id(audit.request_id) if audit is not None else None
-        logger.warning("Workspace invitation evaluator_unavailable request_id=%s", request_id or "")
-    if not decision.allowed:
+    if _check_inviter(provider, issuer, scope, hint.workspace.uuid, audit) != DecisionKind.ALLOWED:
         raise _unavailable()
     attribution = _attribution(recipient.uuid, audit)
     try:
@@ -283,13 +332,13 @@ def policy_accept_workspace_invitation(
             accepted_at = timezone.now()
             if invitation.expires_at <= accepted_at:
                 raise _unavailable()
-            if (
+            membership_exists = (
                 WorkspaceMembership.objects.filter(workspace=workspace)
                 .filter(Q(principal_uuid=recipient.uuid) | Q(user_id=user.pk))
                 .exists()
-            ):
-                raise WorkspaceInvitationError("membership_exists", "Workspace membership already exists")
-            _add_scope_member_locked(workspace, recipient, recipient.uuid, audit)
+            )
+            if not membership_exists:
+                _add_scope_member_locked(workspace, recipient, recipient.uuid, audit)
             previous = _audit_state(invitation)
             invitation.accepted_at = accepted_at
             invitation.accepted_by_principal_uuid = recipient.uuid
@@ -301,8 +350,10 @@ def policy_accept_workspace_invitation(
                 previous_state=previous,
                 new_state=_audit_state(invitation),
             )
-            return workspace.uuid
     except (PrincipalResolutionError, AccountScopeError) as exc:
         raise _unavailable() from exc
     except WorkspaceQuotaRejected as rejected:
         raise_member_seats_exhausted(rejected, attribution)
+    if membership_exists:
+        raise WorkspaceInvitationError("membership_exists", "Workspace membership already exists")
+    return workspace.uuid

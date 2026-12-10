@@ -62,9 +62,10 @@ Archived workspaces and protected personal workspaces reject acceptance.
 
 Acceptance consumes the matching, unexpired generation and creates one
 principal membership fact in the same transaction. The membership has an empty
-role and grants no ownership or policy. An existing membership for the
-principal or its exact login user leaves the invitation unconsumed. A consumed
-or revoked invitation cannot add a membership.
+role and grants no ownership or policy. If the principal or its exact login
+user already holds membership, acceptance consumes the invitation and leaves
+that membership intact. A consumed or revoked invitation cannot add a
+membership.
 
 A user-keyed membership still counts toward the workspace seat limit. The policy
 membership list displays principal-keyed rows only. Acceptance leaves the
@@ -73,14 +74,14 @@ user-keyed row intact.
 | Session result | Meaning |
 | --- | --- |
 | `{"status": "accepted", "workspace_uuid": "<uuid>"}` | Acceptance completed and the membership and invitation consumption commit together. |
-| `{"status": "failed", "code": "membership_exists"}` | The invitation and recipient passed eligibility checks. The recipient already has the membership. |
+| `{"status": "failed", "code": "membership_exists"}` | The eligible recipient already has membership. The invitation is consumed. |
 | `{"status": "failed", "code": "invitation_invalid"}` | Includes invalid evidence, replay, policy denial or failure, quota rejection, and unexpected acceptance errors. |
 
 If the receiver finds no staged claim, it leaves ordinary login flow alone.
 With a staged claim, login can continue after an acceptance error. The
-dashboard router consumes only the invitation landing continuation. A failed
-acceptance leaves the invitation unconsumed unless another transaction consumed
-it. Session writes and the HTTP response are outside the acceptance transaction.
+dashboard router consumes only the invitation landing continuation.
+Ineligible attempts do not consume the invitation. Session writes and the HTTP
+response are outside the acceptance transaction.
 
 ## Administration boundary
 
@@ -103,7 +104,14 @@ Policy resend and revoke also exclude them.
 
 A current policy invitation occupies its workspace and email slot even after
 expiry. Use resend to rotate its generation, or revoke it before a new issue.
-Resend keeps the original inviter. Only issuance records a new inviter.
+Resend keeps the original inviter and checks that this principal is active and
+still authorized for the workspace. If either check fails, revoke the existing
+invitation and issue a new one.
+
+The API returns HTTP 409 for a duplicate issue or a resend that requires
+reissue. When the delivery limit is reached, it returns HTTP 429 with
+`Retry-After`. It returns HTTP 503 when authorization or delivery
+infrastructure is unavailable.
 
 ## Delivery status
 

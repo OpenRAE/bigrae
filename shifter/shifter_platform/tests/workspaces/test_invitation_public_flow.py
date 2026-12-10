@@ -19,6 +19,8 @@ from django.utils import timezone
 from config.logging import ECSFormatter
 from config.workspace_invitation_auth import attach_fresh_verified_identity
 from management import services as identities
+from shared.audit import AuditAction, AuditEntityType
+from shared.models import AuditLog
 from shared.verified_identity import VerifiedIdentity
 from shared.workspace_invitation_handoff import (
     INVITATION_OUTCOME_SESSION_KEY,
@@ -64,13 +66,20 @@ def _request_with_session():
     return request
 
 
-def test_landing_serves_external_exchange_script_with_private_headers():
-    response = Client().get(reverse("workspace_invitation_accept"))
+@pytest.mark.parametrize("prior_outcome", [False, True])
+def test_landing_serves_external_exchange_script_with_private_headers(prior_outcome):
+    client = Client()
+    if prior_outcome:
+        session = client.session
+        session[INVITATION_OUTCOME_SESSION_KEY] = {"status": "accepted"}
+        session.save()
+    response = client.get(reverse("workspace_invitation_accept"))
 
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     assert response.headers["Referrer-Policy"] == "no-referrer"
     assert b"workspace_invitation_accept.js" in response.content
+    assert (b'data-has-outcome="true"' in response.content) is prior_outcome
 
 
 def test_stage_requires_csrf_and_stores_no_raw_token(issued_invitation):
@@ -176,6 +185,9 @@ def test_login_signal_accepts_through_startup_binding(issued_invitation, monkeyp
     invitee, workspace, token = issued_invitation
     claim = services.stage_workspace_invitation_token(token)
     request = _request_with_session()
+    request.request_id = "invitation-login-audit"
+    request.META["REMOTE_ADDR"] = "203.0.113.8"
+    request.META["HTTP_USER_AGENT"] = "invitation-test-browser"
     request.user = invitee
     request.session[STAGED_INVITATION_SESSION_KEY] = {
         "invitation_uuid": str(claim.invitation_uuid),
@@ -212,6 +224,14 @@ def test_login_signal_accepts_through_startup_binding(issued_invitation, monkeyp
     invitation = WorkspaceInvitation.objects.get(public_id=claim.invitation_uuid)
     assert invitation.accepted_at is not None
     assert invitation.accepted_by_principal_uuid == principal.uuid
+    records = AuditLog.objects.filter(request_id="invitation-login-audit")
+    assert set(records.values_list("entity_type", "entity_id", "action")) == {
+        (AuditEntityType.WORKSPACE, workspace.pk, AuditAction.CREATE),
+        (AuditEntityType.WORKSPACE_INVITATION, invitation.pk, AuditAction.CLOSE),
+    }
+    assert set(records.values_list("actor_type", "actor_id", "actor_principal_uuid", "source_ip", "user_agent")) == {
+        ("principal", None, principal.uuid, "203.0.113.8", "invitation-test-browser"),
+    }
 
 
 @pytest.mark.parametrize(

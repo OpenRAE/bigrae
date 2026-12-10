@@ -57,6 +57,35 @@ def test_service_issues_rotates_and_revokes_invitation_without_human_creator(mon
     assert not WorkspaceMembership.objects.filter(workspace=workspace).exists()
 
 
+def test_resend_requires_current_inviter_authority(monkeypatch):
+    workspace = create_account_workspace()
+    actions = frozenset({"workspace.manage_invitations"})
+    issuer = policy_actor("service", actions=actions)
+    administrator = policy_actor("service", actions=actions)
+    deliveries = []
+    monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", deliveries.append)
+    projection = services.admin_issue_workspace_invitation(issuer, Provider(), workspace.uuid, "recipient@example.test")
+    row = WorkspaceInvitation.objects.get(public_id=projection.invitation_uuid)
+    generation = row.generation
+
+    class CurrentPolicy(Provider):
+        def check(self, request):
+            if request.principal.uuid == issuer.principal.uuid:
+                return AuthorizationDecision(DecisionKind.DENIED, "policy_denied")
+            return super().check(request)
+
+    with pytest.raises(services.WorkspaceInvitationError) as caught:
+        services.admin_resend_workspace_invitation(administrator, CurrentPolicy(), workspace.uuid, row.public_id)
+    assert caught.value.code == "invitation_requires_reissue"
+    row.refresh_from_db()
+    assert row.generation == generation
+    assert len(deliveries) == 1
+    assert (
+        services.admin_revoke_workspace_invitation(administrator, CurrentPolicy(), workspace.uuid, row.public_id).status
+        == "revoked"
+    )
+
+
 def _assert_unconsumed(row):
     row.refresh_from_db()
     assert row.accepted_at is None
@@ -180,7 +209,7 @@ def test_ambiguity_checks_all_active_non_temporary_accounts(monkeypatch):
 
 
 @pytest.mark.parametrize("principal_keyed", [False, True])
-def test_eligible_existing_membership_leaves_invitation_unconsumed(staged_invitation, principal_keyed):
+def test_eligible_existing_membership_consumes_invitation(staged_invitation, principal_keyed):
     row, user, principal, identity, claim = staged_invitation
     membership = WorkspaceMembership.objects.create(
         workspace=row.workspace,
@@ -194,8 +223,16 @@ def test_eligible_existing_membership_leaves_invitation_unconsumed(staged_invita
         services.policy_accept_workspace_invitation(user, identity, claim, Provider())
 
     assert caught.value.code == "membership_exists"
-    _assert_unconsumed(row)
+    row.refresh_from_db()
+    assert row.accepted_at is not None
+    assert row.accepted_by_principal_uuid == principal.uuid
     assert list(WorkspaceMembership.objects.filter(workspace=row.workspace)) == [membership]
+    assert AuditLog.objects.filter(
+        entity_type=AuditEntityType.WORKSPACE_INVITATION,
+        entity_id=row.pk,
+        action=AuditAction.CLOSE,
+        actor_principal_uuid=principal.uuid,
+    ).exists()
 
 
 def test_legacy_member_occupies_a_seat(staged_invitation):

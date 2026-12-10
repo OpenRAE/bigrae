@@ -12,7 +12,7 @@
       <h1>{% trans "Accept workspace invitation" %}</h1>
       {% if outcome.status == "accepted" %}
         <p id="invitation-status">{% trans "Invitation accepted. Your workspace is ready." %}</p>
-        <p><a href="{% url 'dashboard_router' %}">{% trans "Continue to BigRAE" %}</a></p>
+        <p id="invitation-continue"><a href="{% url 'dashboard_router' %}">{% trans "Continue to BigRAE" %}</a></p>
       {% elif outcome.status == "failed" %}
         {% if outcome.code == "membership_exists" %}
           <p id="invitation-status">{% trans "This account is already a member of the workspace." %}</p>
@@ -23,10 +23,11 @@
         {% endif %}
       {% else %}
         <p id="invitation-status">{% trans "Preparing your invitation…" %}</p>
-        <div id="invitation-exchange" data-stage-url="{% url 'workspace_invitation_stage' %}"></div>
         <noscript>{% trans "JavaScript is required to exchange this invitation securely." %}</noscript>
-        <script src="{% static 'js/workspace_invitation_accept.js' %}" defer></script>
       {% endif %}
+      <div id="invitation-exchange" data-stage-url="{% url 'workspace_invitation_stage' %}"
+           data-preparing-text="{% trans 'Preparing your invitation…' %}"{% if outcome %} data-has-outcome="true"{% endif %}></div>
+      <script src="{% static 'js/workspace_invitation_accept.js' %}" defer></script>
     </main>
   </body>
 </html>
