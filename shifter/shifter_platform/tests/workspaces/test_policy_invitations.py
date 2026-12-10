@@ -12,8 +12,11 @@ from config.logging import ECSFormatter
 from management import services as identities
 from management.models import Principal, UserProfile
 from shared.audit import AuditAction, AuditEntityType, RequestAudit
-from shared.authorization import AuthorizationDecision, DecisionKind
+from shared.authorization import AuthorizationDecision, CredentialCeiling, DecisionKind
+from shared.credentials import CredentialContext
+from shared.identity_platform_email import is_allowed_identity_email
 from shared.models import AuditLog
+from tests._credential_helpers import persisted_credential
 from tests.workspaces.policy_support import (
     Provider,
     create_account_workspace,
@@ -89,15 +92,22 @@ def test_resend_requires_current_inviter_authority(monkeypatch):
 
 @pytest.mark.parametrize(
     ("email", "eligible"),
-    [("recipient@organization.example", True), ("partner@other.example", True), ("outside@other.example", False)],
+    [
+        ("recipient@organization.example", True),
+        ("partner@other.example", True),
+        ("recipient@straße.example", True),
+        ("outside@other.example", False),
+    ],
 )
 def test_identity_platform_invitation_uses_login_email_policy(monkeypatch, settings, email, eligible):
     settings.AUTH_PROVIDER = "identity_platform"
     settings.IDENTITY_ALLOWED_EMAIL_DOMAIN = "organization.example"
-    settings.IDENTITY_ALLOWED_EMAILS = ["partner@other.example"]
+    settings.IDENTITY_ALLOWED_EMAILS = ["partner@other.example", "recipient@straße.example"]
+    assert is_allowed_identity_email(email) is eligible
+    assert is_allowed_identity_email(email.casefold()) is eligible
     workspace = create_account_workspace()
     if eligible:
-        assert create_policy_invitation(monkeypatch, workspace, email).email == email
+        assert create_policy_invitation(monkeypatch, workspace, email).email == email.casefold()
     else:
         with pytest.raises(services.WorkspaceInvitationError) as caught:
             create_policy_invitation(monkeypatch, workspace, email)
@@ -105,7 +115,8 @@ def test_identity_platform_invitation_uses_login_email_policy(monkeypatch, setti
         assert not WorkspaceInvitation.objects.filter(workspace=workspace).exists()
 
 
-def test_removing_member_revokes_matching_invitation_and_fences_prior_issues(monkeypatch, staged_invitation):
+@pytest.mark.parametrize("departure", ["remove", "leave"])
+def test_removing_member_revokes_matching_invitation_and_fences_prior_issues(monkeypatch, staged_invitation, departure):
     row, user, principal, identity, _claim = staged_invitation
     other = create_policy_invitation(monkeypatch, row.workspace, "unrelated@other.example")
     actions = frozenset({"workspace.manage_members", "workspace.manage_invitations"})
@@ -113,9 +124,19 @@ def test_removing_member_revokes_matching_invitation_and_fences_prior_issues(mon
     services.admin_add_scope_member(administrator, Provider(), "workspace", row.workspace.uuid, principal)
 
     audit = RequestAudit(request_id="remove-member-with-invitation")
-    services.admin_remove_scope_member(
-        administrator, Provider(), "workspace", row.workspace.uuid, principal.uuid, audit=audit
-    )
+    actor_uuid = administrator.principal.uuid
+    if departure == "leave":
+        departing_actor = persisted_credential(
+            CredentialContext(
+                principal, "session", uuid4(), CredentialCeiling(frozenset({"workspace.leave"})), frozenset()
+            )
+        )
+        services.policy_leave_workspace(departing_actor, Provider(), row.workspace.uuid, audit=audit)
+        actor_uuid = principal.uuid
+    else:
+        services.admin_remove_scope_member(
+            administrator, Provider(), "workspace", row.workspace.uuid, principal.uuid, audit=audit
+        )
 
     row.refresh_from_db()
     other.refresh_from_db()
@@ -132,7 +153,7 @@ def test_removing_member_revokes_matching_invitation_and_fences_prior_issues(mon
         entity_id=row.pk,
         action=AuditAction.CANCEL,
         request_id=audit.request_id,
-        actor_principal_uuid=administrator.principal.uuid,
+        actor_principal_uuid=actor_uuid,
     ).exists()
     user.email = other.email
     user.save(update_fields=["email"])

@@ -102,7 +102,9 @@ Every lifecycle mutation writes strict invitation audit records.
 These records omit recipient email and signed credentials.
 
 When Identity Platform is configured, issue and resend apply its sign-in
-email rules. They return HTTP 400 for ineligible addresses.
+email rules. Login and invitation delivery compare addresses, allowlist
+entries, and the configured domain with Unicode case folding.
+They return HTTP 400 for ineligible addresses.
 
 A role-based invitation requires a fresh issue through the policy API.
 Current policy tokens and staged claims keep their existing formats and

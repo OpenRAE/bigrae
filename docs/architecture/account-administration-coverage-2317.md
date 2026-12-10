@@ -247,6 +247,7 @@ for that principal even if the principal's email changes.
 
 The regression test changes the same principal's email to match an older,
 still-open invitation. It checks rejection and then accepts a fresh invitation.
+It covers administrator removal and self-leave.
 
 Policy membership commands exclude user-keyed rows. Seat quota still counts
 them. The `identity_cutover` command exits early after activation. Workspaces
