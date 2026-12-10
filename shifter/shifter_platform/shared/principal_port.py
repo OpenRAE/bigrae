@@ -52,14 +52,13 @@ def bind_principal_directory(
         (_resolver, resolver),
         (_uuid_resolver, uuid_resolver),
     )
-    if verified_resolver is not None:
-        bindings += ((_verified_resolver, verified_resolver),)
-    if identity_for_user is not None:
-        bindings += ((_identity_for_user, identity_for_user),)
-    if identity_for_uuid is not None:
-        bindings += ((_identity_for_uuid, identity_for_uuid),)
-    if human_email is not None:
-        bindings += ((_human_email, human_email),)
+    optional_bindings = (
+        (_verified_resolver, verified_resolver),
+        (_identity_for_user, identity_for_user),
+        (_identity_for_uuid, identity_for_uuid),
+        (_human_email, human_email),
+    )
+    bindings += tuple((current, incoming) for current, incoming in optional_bindings if incoming is not None)
     if any(current is not None and current is not incoming for current, incoming in bindings):
         raise PrincipalResolutionError("A different principal directory is already bound")
     _for_user = for_user

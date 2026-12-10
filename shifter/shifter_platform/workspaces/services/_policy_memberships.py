@@ -261,6 +261,7 @@ def admin_remove_scope_member(
 def _invalidate_membership_invitations(
     workspace: Workspace, principal_uuid: UUID, actor_uuid: UUID, audit: RequestAudit | None
 ) -> None:
+    """Invalidate a departing principal's earlier invitations with trusted request attribution."""
     request = audit or RequestAudit()
     _invalidate_removed_member_invitations(
         workspace,

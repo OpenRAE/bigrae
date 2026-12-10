@@ -111,6 +111,11 @@ The browser crosses the staging boundary with a signed, expiring credential.
 CSRF, origin, and rate-limit controls protect the exchange.
 The provider adapters bind the verified issuer and subject to the human principal.
 Only fresh request evidence reaches the login receiver.
+
+Directory binding validates all incoming callbacks before assigning any of them.
+Repeated registration of the same callbacks is safe. Omitting an optional
+callback preserves its earlier binding.
+
 The staged session claim selects the invitation and its generation. Reject
 malformed claims and missing provider evidence with the same bounded failure.
 

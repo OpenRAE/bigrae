@@ -121,6 +121,8 @@ class WorkspaceInvitationRemovalFence(models.Model):
     through_invitation_id = models.PositiveBigIntegerField()
 
     class Meta:
+        """Store one invitation cutoff per workspace and principal."""
+
         constraints = [
             models.UniqueConstraint(fields=["workspace", "principal_uuid"], name="uniq_invitation_removal_principal")
         ]

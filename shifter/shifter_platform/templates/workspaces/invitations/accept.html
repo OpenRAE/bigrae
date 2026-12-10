@@ -26,7 +26,8 @@
         <noscript>{% trans "JavaScript is required to exchange this invitation securely." %}</noscript>
       {% endif %}
       <div id="invitation-exchange" data-stage-url="{% url 'workspace_invitation_stage' %}"
-           data-preparing-text="{% trans 'Preparing your invitation…' %}"{% if outcome %} data-has-outcome="true"{% endif %}></div>
+           data-preparing-text="{% trans 'Preparing your invitation…' %}"
+           {% if outcome %}data-has-outcome="true"{% endif %}></div>
       <script src="{% static 'js/workspace_invitation_accept.js' %}" defer></script>
     </main>
   </body>

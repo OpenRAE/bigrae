@@ -106,6 +106,7 @@ def _check_inviter(
     workspace_uuid: uuid.UUID,
     audit: RequestAudit | None,
 ) -> DecisionKind:
+    """Check the stored inviter's exact authority and record bounded evaluator failures."""
     target = TargetRef("workspace", workspace_uuid)
     decision = provider.check(
         AuthorizationRequest(issuer, _ACTION, target, scope, CredentialCeiling(frozenset({_ACTION}), target))
@@ -117,10 +118,12 @@ def _check_inviter(
 
 
 def _require_reissue() -> WorkspaceInvitationError:
+    """Explain how an authorized administrator can replace an ineligible invitation."""
     return WorkspaceInvitationError("invitation_requires_reissue", "Revoke this invitation and issue a new one")
 
 
 def _require_delivery_eligible_email(email: str) -> None:
+    """Apply the configured sign-in address policy before invitation delivery."""
     if settings.AUTH_PROVIDER == "identity_platform" and not is_allowed_identity_email(email):
         raise WorkspaceInvitationError("invitation_email_invalid", "The email is not eligible for platform sign-in")
 
@@ -132,6 +135,7 @@ def _resend_issuer(
     workspace_uuid: uuid.UUID,
     audit: RequestAudit | None,
 ) -> PrincipalRef:
+    """Require the original inviter to remain active and authorized for resend."""
     issuer_uuid = invitation.created_by_principal_uuid
     if issuer_uuid is None:
         raise _unavailable()

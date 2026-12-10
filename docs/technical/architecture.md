@@ -79,6 +79,11 @@ and membership. CMS owns content and desired lifecycle; Engine owns realized
 resources and operation state. CTF adds event and participant authority through
 CMS services.
 
+The shared principal directory binds management-owned callbacks during startup.
+It validates all incoming callbacks before assignment and rejects conflicting
+registrations. Repeated registration of the same callbacks is safe. Omitting an
+optional callback preserves its earlier binding.
+
 Event membership, organization/workspace membership, range
 ownership, application administration and cloud administration remain distinct.
 
