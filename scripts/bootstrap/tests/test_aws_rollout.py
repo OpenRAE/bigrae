@@ -1308,8 +1308,7 @@ def test_applied_rotation_schedules_stay_on_in_one_plan(tmp_path, monkeypatch):
         backend_config=tmp_path / "dev.s3.tfbackend",
         terraform_inputs=tmp_path / "eks.tfvars.json",
         rotation_package=package,
-        aws_profile=None,
-        region="us-east-2",
+        target=aws_rollout.AwsTarget("", "us-east-2"),
         dry_run=False,
     )
     assert scheduled is True
@@ -1340,8 +1339,7 @@ def test_new_cluster_applies_and_reconciles_egress_before_the_full_plan(tmp_path
         backend_config=tmp_path / "state.s3.tfbackend",
         terraform_inputs=tmp_path / "aws.tfvars.json",
         rotation_package=tmp_path / "rotation.zip",
-        aws_profile=None,
-        region="us-east-2",
+        target=aws_rollout.AwsTarget("", "us-east-2"),
         dry_run=False,
     )
     assert [command[0] for command in commands] == [
@@ -1386,8 +1384,7 @@ def test_cluster_replacement_reconciles_new_egress_before_full_apply(tmp_path, m
         "backend_config": tmp_path / "state.s3.tfbackend",
         "terraform_inputs": tmp_path / "aws.tfvars.json",
         "rotation_package": tmp_path / "rotation.zip",
-        "aws_profile": None,
-        "region": "us-east-2",
+        "target": aws_rollout.AwsTarget("", "us-east-2"),
         "dry_run": False,
     }
     if converges:

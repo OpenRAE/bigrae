@@ -447,7 +447,7 @@ def test_builder_foundation_writes_the_image_environments_with_secrets_on_stdin(
     environment_calls = [i for i, call in enumerate(calls) if call[0] == "gh" and "/environments/" in " ".join(call)]
     assert environment_calls and min(environment_calls) > apply
     for environment in ("gcp-image-build", "gcp-image-validate"):
-        api = f"repos/example-org/example-repo/environments/{environment}"
+        api = f"repos/{{owner}}/{{repo}}/environments/{environment}"
         assert [
             "gh",
             "api",
@@ -477,8 +477,11 @@ def test_builder_foundation_writes_the_image_environments_with_secrets_on_stdin(
         == _BUILDER_OUTPUTS["packer_validate_service_account_email"]
     )
     assert secrets[("GCP_PROJECT_ID", "gcp-image-build")] == "example-builds"
+    gh_environments = [env for call, env in zip(calls, process.envs, strict=True) if call[0] == "gh"]
+    assert gh_environments and all(env["GH_REPO"] == "example-org/example-repo" for env in gh_environments)
     # No identity secret reaches the argv of a gh command.
     gh_tokens = [token for call in calls if call[0] == "gh" for token in call]
+    assert not any("example-org/example-repo" in token for token in gh_tokens)
     for name in (
         "workload_identity_provider",
         "packer_build_service_account_email",

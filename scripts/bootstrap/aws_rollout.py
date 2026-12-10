@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from account_recovery import AwsTarget
 from bootstrap_core import get_repo_root, run_cmd, run_cmd_secret_stdin
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -1299,8 +1300,7 @@ def _apply_eks_terraform(
     backend_config: Path,
     terraform_inputs: Path,
     rotation_package: Path,
-    aws_profile: str | None,
-    region: str,
+    target: AwsTarget,
     dry_run: bool,
     rotation_schedule: bool | None = None,
 ) -> bool:
@@ -1311,6 +1311,7 @@ def _apply_eks_terraform(
     applied state, because a new schedule tests the logins at once. Return the
     schedule setting that was applied.
     """
+    aws_profile, region = target.account_profile, target.region
     plan_name = "shifter-eks.tfplan"
     run_cmd(
         [
@@ -1649,6 +1650,7 @@ def _provision_guacamole_database(
 
 
 def _primary_egress_policy(outputs: Mapping[str, object]) -> tuple[str, set[str]]:
+    """Read the group and managed rule identities recorded in Terraform state."""
     policy = _as_mapping(_output(outputs, "primary_group_egress"))
     group_id = policy.get("group_id")
     rule_ids = policy.get("rule_ids")
@@ -1662,6 +1664,7 @@ def _primary_egress_policy(outputs: Mapping[str, object]) -> tuple[str, set[str]
 def _primary_group_rules(
     aws_json: Callable[[list[str]], Mapping[str, object]], group_id: str
 ) -> list[Mapping[str, object]]:
+    """Read only the rules that belong to the verified EKS security group."""
     result = aws_json(
         [
             "aws",
@@ -1680,6 +1683,7 @@ def _primary_group_rules(
 
 
 def _scoped_primary_rules_present(rules: list[Mapping[str, object]], group_id: str, rule_ids: set[str]) -> bool:
+    """Check that the managed rules and cluster self rule are active."""
     active_ids = {rule.get("SecurityGroupRuleId") for rule in rules if rule.get("IsEgress") is True}
     self_egress = any(
         rule.get("IsEgress") is True
@@ -1692,21 +1696,18 @@ def _scoped_primary_rules_present(rules: list[Mapping[str, object]], group_id: s
 
 
 def _is_world_egress(rule: Mapping[str, object]) -> bool:
+    """Identify egress to all addresses in either IP family."""
     return rule.get("IsEgress") is True and (rule.get("CidrIpv4") == "0.0.0.0/0" or rule.get("CidrIpv6") == "::/0")
 
 
-def _reconcile_primary_egress(outputs: Mapping[str, object], *, region: str, aws_profile: str | None) -> None:
-    """Remove only AWS's unrestricted defaults after the scoped rules exist."""
+def _verify_primary_group(
+    outputs: Mapping[str, object], group_id: str, aws_json: Callable[[list[str]], Mapping[str, object]]
+) -> None:
+    """Check that the live cluster still owns the group recorded in the state."""
     policy = _as_mapping(_output(outputs, "primary_group_egress"))
     cluster_name = policy.get("cluster_name") or _output(outputs, "cluster_name")
     if not isinstance(cluster_name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", cluster_name):
         raise ValueError("Invalid EKS cluster name.")
-    group_id, rule_ids = _primary_egress_policy(outputs)
-
-    def aws_json(command: list[str]) -> Mapping[str, object]:
-        result = run_cmd(command, capture=True, profile=aws_profile, aws_region=region)
-        return _as_mapping(json.loads(result.stdout))
-
     description = aws_json(["aws", "eks", "describe-cluster", "--name", cluster_name, "--output", "json"])
     cluster = _as_mapping(description.get("cluster"))
     network = _as_mapping(cluster.get("resourcesVpcConfig"))
@@ -1714,18 +1715,35 @@ def _reconcile_primary_egress(outputs: Mapping[str, object], *, region: str, aws
     if network.get("clusterSecurityGroupId") != group_id or network.get("vpcId") != vpc_id:
         raise ValueError("The live EKS primary group and VPC must match the Terraform state.")
 
+
+def _unrestricted_rule_ids(rules: list[Mapping[str, object]]) -> list[str]:
+    """Collect validated IDs for AWS's default unrestricted egress rules."""
+    ids = []
+    for rule in rules:
+        if _is_world_egress(rule) and rule.get("IpProtocol") == "-1":
+            rule_id = rule.get("SecurityGroupRuleId")
+            if not isinstance(rule_id, str) or not re.fullmatch(r"sgr-(?:[0-9a-f]{8}|[0-9a-f]{17})", rule_id):
+                raise ValueError("The unrestricted EKS egress rules have invalid identities.")
+            ids.append(rule_id)
+    return ids
+
+
+def _reconcile_primary_egress(outputs: Mapping[str, object], *, region: str, aws_profile: str | None) -> None:
+    """Remove only AWS's unrestricted defaults after the scoped rules exist."""
+
+    def aws_json(command: list[str]) -> Mapping[str, object]:
+        """Run an AWS read in the selected region and return its JSON object."""
+        result = run_cmd(command, capture=True, profile=aws_profile, aws_region=region)
+        return _as_mapping(json.loads(result.stdout))
+
+    group_id, rule_ids = _primary_egress_policy(outputs)
+    _verify_primary_group(outputs, group_id, aws_json)
+
     rules = _primary_group_rules(aws_json, group_id)
     if not _scoped_primary_rules_present(rules, group_id, rule_ids):
         raise _ScopedEgressUnavailable("EKS primary group is missing scoped or self-referenced egress rules.")
-    unrestricted = [
-        rule.get("SecurityGroupRuleId") for rule in rules if _is_world_egress(rule) and rule.get("IpProtocol") == "-1"
-    ]
+    unrestricted = _unrestricted_rule_ids(rules)
     if unrestricted:
-        if not all(
-            isinstance(rule_id, str) and re.fullmatch(r"sgr-(?:[0-9a-f]{8}|[0-9a-f]{17})", rule_id)
-            for rule_id in unrestricted
-        ):
-            raise ValueError("The unrestricted EKS egress rules have invalid identities.")
         result = run_cmd(
             [
                 "aws",
@@ -1925,8 +1943,7 @@ def deploy_eks(
         backend_config=backend_config,
         terraform_inputs=terraform_inputs,
         rotation_package=rotation_package,
-        aws_profile=aws_profile,
-        region=region,
+        target=AwsTarget(aws_profile or "", region),
         dry_run=dry_run,
     )
     rotation_scheduled = apply_terraform()

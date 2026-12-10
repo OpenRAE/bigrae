@@ -56,7 +56,6 @@ _SERVICE_ACCOUNT_SUFFIXES = {
     "deploy": "deploy",
     "destroy": "destroy",
 }
-_BRANCH_REF_RE = re.compile(r"refs/heads/([A-Za-z0-9][A-Za-z0-9_/-]*)", re.ASCII)
 # State addresses of the federation resources (modules/cicd-oidc-identity).
 _POOL_ADDRESS = "module.cicd_oidc_identity.google_iam_workload_identity_pool.github[0]"
 _PROVIDER_ADDRESS = "module.cicd_oidc_identity.google_iam_workload_identity_pool_provider.github[0]"
@@ -204,9 +203,20 @@ def _validate_github_less(inputs: dict[str, object]) -> None:
             raise ValueError(f"Foundation input {field} must be {expected!r}; the deploy commands use that bucket")
 
 
+def _github_repository(inputs: dict[str, object]) -> str:
+    """Validate the configured GitHub repository before passing it to the CLI."""
+    owner, name = inputs["github_org"], inputs["github_repo"]
+    if not isinstance(owner, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", owner):
+        raise ValueError("Invalid foundation GitHub owner.")
+    if not isinstance(name, str) or name in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+        raise ValueError("Invalid foundation GitHub repository name.")
+    return f"{owner}/{name}"
+
+
 def _verify_github_repository(inputs: dict[str, object]) -> None:
     """Bind the GitHub mode to the immutable repository IDs that GitHub reports."""
-    result = run_cmd(["gh", "api", f"repos/{inputs['github_org']}/{inputs['github_repo']}"], capture=True)
+    with scoped_environment({"GH_REPO": _github_repository(inputs), "GH_HOST": "github.com"}):
+        result = run_cmd(["gh", "api", "repos/{owner}/{repo}"], capture=True)
     repository = json.loads(result.stdout)
     if (str(repository["id"]), str(repository["owner"]["id"])) != (
         str(inputs["github_repository_id"]),
@@ -540,21 +550,21 @@ def image_environment_values(
     contexts: dict[str, list[dict[str, str]]] = inputs["purpose_contexts"]  # type: ignore[assignment]
     values: dict[str, tuple[dict[str, str], dict[str, str]]] = {}
     for purpose in IMAGE_PURPOSES:
-        for context in contexts.get(purpose, []):
-            values[context["environment"]] = by_purpose[purpose]
+        if contexts.get(purpose):
+            values[IMAGE_ENVIRONMENTS[purpose]] = by_purpose[purpose]
     return values
 
 
 def _environment_branches(inputs: dict[str, object], environment: str) -> list[str]:
     """Return the protected branches that the contexts of one Environment name."""
     contexts: dict[str, list[dict[str, str]]] = inputs["purpose_contexts"]  # type: ignore[assignment]
-    branches = {
-        _BRANCH_REF_RE.fullmatch(context["ref"]).group(1)  # type: ignore[union-attr]
+    refs = {
+        context["ref"]
         for purpose in IMAGE_PURPOSES
         for context in contexts.get(purpose, [])
         if context["environment"] == environment
     }
-    return sorted(branches)
+    return [ref.removeprefix("refs/heads/") for ref in IMAGE_PROTECTED_REFS if ref in refs]
 
 
 def _require_image_values(values: dict[str, tuple[dict[str, str], dict[str, str]]]) -> None:
@@ -574,8 +584,9 @@ def _require_image_values(values: dict[str, tuple[dict[str, str], dict[str, str]
         )
 
 
-def _write_environment(api: str, branches: list[str], *, dry_run: bool) -> None:
+def _write_environment(environment: str, branches: list[str], *, dry_run: bool) -> None:
     """Create or update one Environment that admits only ``branches``."""
+    api = f"repos/{{owner}}/{{repo}}/environments/{environment}"
     run_cmd(
         [
             "gh",
@@ -617,12 +628,12 @@ def _write_environment(api: str, branches: list[str], *, dry_run: bool) -> None:
 
 
 def _write_environment_values(
-    repository: str, environment: str, secrets: dict[str, str], variables: dict[str, str], *, dry_run: bool
+    environment: str, secrets: dict[str, str], variables: dict[str, str], *, dry_run: bool
 ) -> None:
     """Set the secrets on standard input and the variables of one Environment."""
     for name, value in secrets.items():
         status = run_cmd_secret_stdin(
-            ["gh", "secret", "set", name, "--env", environment, "--repo", repository],
+            ["gh", "secret", "set", name, "--env", environment],
             secret_stdin=value,
             dry_run=dry_run,
         )
@@ -630,7 +641,7 @@ def _write_environment_values(
             raise ValueError(f"Cannot set the {name} secret of the {environment} Environment")
     for name, value in variables.items():
         run_cmd(
-            ["gh", "variable", "set", name, "--env", environment, "--repo", repository, "--body", value],
+            ["gh", "variable", "set", name, "--env", environment, "--body", value],
             dry_run=dry_run,
             capture=True,
         )
@@ -642,7 +653,7 @@ def publish_image_environments(inputs: dict[str, object], outputs: dict[str, obj
     Each Environment admits only the protected branches of its contexts. Secret
     values travel to ``gh secret set`` on standard input, never in argv.
     """
-    repository = f"{inputs['github_org']}/{inputs['github_repo']}"
+    repository = _github_repository(inputs)
     values = image_environment_values(inputs, outputs)
     if not dry_run:
         _require_image_values(values)
@@ -650,6 +661,7 @@ def publish_image_environments(inputs: dict[str, object], outputs: dict[str, obj
             _, placement = next(iter(values.values()))
 
             def read_cloud(argv: list[str]) -> str:
+                """Return the readback from the cloud CLI."""
                 return run_cmd(argv, capture=True).stdout
 
             binding = ImagePlacement(
@@ -676,7 +688,9 @@ def publish_image_environments(inputs: dict[str, object], outputs: dict[str, obj
                     variables["GCP_PACKER_EXPORT_QUALIFICATION"] = export_qualification_fingerprint(
                         binding, service_account, bucket, policy
                     )
-    for environment, (secrets, variables) in values.items():
-        api = f"repos/{repository}/environments/{environment}"
-        _write_environment(api, _environment_branches(inputs, environment), dry_run=dry_run)
-        _write_environment_values(repository, environment, secrets, variables, dry_run=dry_run)
+    with scoped_environment({"GH_REPO": repository, "GH_HOST": "github.com"}):
+        for environment in IMAGE_ENVIRONMENTS.values():
+            if environment in values:
+                secrets, variables = values[environment]
+                _write_environment(environment, _environment_branches(inputs, environment), dry_run=dry_run)
+                _write_environment_values(environment, secrets, variables, dry_run=dry_run)
