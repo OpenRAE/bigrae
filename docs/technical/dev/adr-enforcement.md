@@ -75,10 +75,16 @@ There is also agent-specific wiring:
 
 Review controls:
 
+The Ground Control schema rejects `workflow.review_disposition`.
+The former setting disabled review disposition and allowed zero automatic overrides.
+The installed workflow continues to require review and finding resolution without that setting.
+
 The #2555 quality repair uses the existing path contract and workflow model.
 Ruff enables security rules for the guard, ownership tooling and smoke helpers.
 The integration branch's Bandit jobs also cover these tools and the three
 inspection scripts. ShellCheck covers smoke and container scripts.
+
+The commit hook includes the stack smoke helper as an input when it checks changed scripts.
 MCP lint jobs reject security warnings, and the shared package has a test-matrix
 entry. The existing kube-linter job supplies blocking Kubernetes security policy.
 
@@ -351,6 +357,7 @@ The first slice intentionally stays small:
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
   The `acyclic_runtime_imports` contract fails on a runtime import cycle that includes a CTF or CMS module (ADR-001-R6).
+  It rejects direct imports of a module from itself.
   It counts the ancestor package initializers that Python runs before a submodule and excludes `TYPE_CHECKING` imports.
   CMS forbidden contracts also reject imports from within the `cms`, `cms.services`, `cms.models`, and `cms.handlers` packages to their own initializers.
   The [CMS import design (#2867)](../../architecture/cms-import-design-2867.md) describes the layers.

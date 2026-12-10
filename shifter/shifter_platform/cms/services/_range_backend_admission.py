@@ -1,4 +1,4 @@
-"""GCP range-backend admission gate for the RAES launch path.
+"""Range backend admission for the RAES launch path.
 
 Issue #1354 generalized the gate from "always live-fire" to a trusted
 instantiation purpose. The generic product facade still defaults to live-fire; a
@@ -22,10 +22,6 @@ from shared.range_instantiation_policy import (
     evaluate_gcp_backend_admission,
     evaluate_range_backend_admission,
 )
-
-if TYPE_CHECKING:
-    from shared.range_instantiation_policy import BackendAdmission
-from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from shared.range_instantiation_policy import BackendAdmission
@@ -71,7 +67,7 @@ def assert_backend_admitted(
     Used by every product path (Mission Control, CTF participant/batch/spare/
     recovery, management commands, and direct service callers) that funnels
     through the RAES launch facade. It runs before DB reservation, dispatch, subnet
-    allocation, or any cloud mutation, and is a no-op for non-GCP providers.
+    allocation, or any cloud mutation.
 
     ``purpose`` is trusted workflow authority supplied by the calling server path,
     defaulting to live-fire. It is never derived from ``RangeSource``, scenario
@@ -80,9 +76,10 @@ def assert_backend_admitted(
     policy and its default-deny backend registry live in
     ``shared.range_instantiation_policy``.
 
-    Returns the admitted :class:`BackendAdmission` on GCP so the caller can carry
-    the trusted (backend, purpose) to Engine persistence beside the spec (#1666);
-    returns ``None`` for non-GCP providers. Raises ``CMSError`` on a denial.
+    Returns the EC2 policy result for AWS or the admitted GCP backend.
+    The caller can carry the trusted backend and purpose to Engine persistence
+    beside the spec (#1666). Other providers return ``None``.
+    Untrusted purposes and GCP policy denials raise ``CMSError``.
     """
 
     trusted_purpose = _assert_trusted_purpose(purpose, range_source)
@@ -113,20 +110,14 @@ def assert_backend_admitted(
     return admission
 
 
-# The only range backend realization.range.ops can realize today (#1354).
-_RAES_REALIZED_BACKEND = "gce"
-
-
 def _assert_raes_adapter_supports(backend_admission: BackendAdmission | None) -> None:
     """Refuse an RAES launch on an admitted backend that has no RAES adapter (#1354).
 
-    Policy admission and adapter availability are independent gates (ADR-030
-    preflight). ``realization.range.ops`` realizes GCE range cells only, so a non-user
-    purpose the policy permits on the retained GDC substrate must still fail
-    closed here -- before reservation and dispatch -- rather than binding ``gdc``
-    and then running the hard-coded GCE adapter.
+    Policy admission and adapter availability are independent gates (ADR-030).
+    RAES can realize GCE and EC2 range cells.
+    A launch on any other admitted backend fails here before reservation and dispatch.
     """
-    if backend_admission is None or backend_admission.backend in {_RAES_REALIZED_BACKEND, "ec2"}:
+    if backend_admission is None or backend_admission.backend in {"gce", "ec2"}:
         return
     raise CMSError(
         f"RAES-native provisioning has no realization adapter for range backend "

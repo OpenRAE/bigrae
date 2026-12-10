@@ -167,8 +167,7 @@ smoke_run() { docker run --label "$RUN_LABEL" "$@"; }
 
 # This helper uses the same pinned released server and database duties as the
 # native OpenFGA integration harness. No test provider or activated-row seed.
-# The staged-file hook supplies only this script when the helper has no changes.
-# shellcheck source=scripts/stack-smoke/openfga_fixture.sh disable=SC1091
+# shellcheck source=scripts/stack-smoke/openfga_fixture.sh
 source "$SCRIPT_DIR/openfga_fixture.sh"
 
 wait_for() {
