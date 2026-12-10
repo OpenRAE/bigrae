@@ -53,6 +53,19 @@ def test_explicit_module_cycle_breaks_the_contract(tmp_path, monkeypatch):
     assert check.metadata["cycles"] == [["app.a", "app.b"]]
 
 
+def test_module_importing_itself_breaks_the_contract(tmp_path, monkeypatch):
+    check = _check(
+        tmp_path,
+        monkeypatch,
+        {
+            "app/__init__.py": "",
+            "app/a.py": "from app.a import A\nA = 1\n",
+        },
+    )
+    assert not check.kept
+    assert check.metadata["cycles"] == [["app.a"]]
+
+
 def test_parent_package_facade_cycle_breaks_the_contract(tmp_path, monkeypatch):
     # app.low imports app.pkg.leaf; Python first runs app/pkg/__init__.py, which
     # imports app.pkg.high, which imports app.low again.
