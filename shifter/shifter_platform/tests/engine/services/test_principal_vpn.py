@@ -391,7 +391,7 @@ def test_native_result_inbox_applies_certificate_receipt_and_signed_crl(vpn_rang
 def test_first_source_download_queues_preparation_without_delivering_shared_key(vpn_range, monkeypatch):
     from engine.models import VpnAccessProfile
     from engine.services import get_openvpn_profile
-    from engine.services._vpn.profile_access import VpnProfilePending
+    from engine.services._vpn.errors import VpnProfilePending
 
     reads = []
     monkeypatch.setattr(

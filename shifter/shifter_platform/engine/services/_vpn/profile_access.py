@@ -7,10 +7,7 @@ from uuid import UUID
 
 from engine.models import Instance, Range
 from engine.secrets import SecretsError, get_openvpn_profile_secret
-from engine.services._vpn.errors import VpnProfileConflict as VpnProfileConflict
-from engine.services._vpn.errors import VpnProfileNotFound as VpnProfileNotFound
-from engine.services._vpn.errors import VpnProfilePending as VpnProfilePending
-from engine.services._vpn.errors import VpnProfileUnavailable as VpnProfileUnavailable
+from engine.services._vpn.errors import VpnProfileConflict, VpnProfileNotFound, VpnProfileUnavailable
 from engine.services._vpn.profile_authority import admit_vpn_profile_authority
 from engine.services._vpn.profile_delivery import get_individual_vpn_profile
 from shared.credentials import CredentialContext

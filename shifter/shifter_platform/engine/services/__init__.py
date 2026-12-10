@@ -84,6 +84,7 @@ from engine.services._runtime_plugin.participant_validation import (
     validate_participant_configurations as validate_participant_configurations,
 )
 from engine.services._runtime_plugin_operations import operations as _api_runtime_plugin_operations
+from engine.services._vpn import errors as _api_vpn_errors
 from engine.services._vpn import profile_access as _api_vpn
 from engine.services._vpn import sessions as _api_vpn_sessions
 from engine.services._vpn.profiles import get_vpn_crl as get_vpn_crl
@@ -360,10 +361,10 @@ get_owned_instance_request_ref = _api_terminal.get_owned_instance_request_ref
 get_rdp_connection_info = _api_terminal.get_rdp_connection_info
 get_ssh_connection_info = _api_terminal.get_ssh_connection_info
 
-VpnProfileConflict = _api_vpn.VpnProfileConflict
-VpnProfileNotFound = _api_vpn.VpnProfileNotFound
-VpnProfilePending = _api_vpn.VpnProfilePending
-VpnProfileUnavailable = _api_vpn.VpnProfileUnavailable
+VpnProfileConflict = _api_vpn_errors.VpnProfileConflict
+VpnProfileNotFound = _api_vpn_errors.VpnProfileNotFound
+VpnProfilePending = _api_vpn_errors.VpnProfilePending
+VpnProfileUnavailable = _api_vpn_errors.VpnProfileUnavailable
 get_openvpn_profile = _api_vpn.get_openvpn_profile
 has_openvpn_profile = _api_vpn.has_openvpn_profile
 

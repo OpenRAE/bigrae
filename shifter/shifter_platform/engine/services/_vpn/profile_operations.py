@@ -14,7 +14,6 @@ from django.utils import timezone
 
 from engine.ecs._workload import provisioner_workload
 from engine.launch_commands import command_from_payload
-from engine.launch_commands import validate_vpn_command as validate_vpn_command
 from engine.models import (
     InterruptState,
     OperationInput,

@@ -21,7 +21,6 @@ from engine.launch_commands import WORKER_TRIAL_OPERATIONS as _OPERATIONS
 from engine.launch_commands import WORKER_TRIAL_RESOURCE as _RESOURCE
 from engine.launch_commands import WORKER_TRIAL_UNAVAILABLE as _UNAVAILABLE
 from engine.launch_commands import command_from_payload
-from engine.launch_commands import validate_worker_trial_command as validate_worker_trial_command
 from engine.models import (
     OperationInput,
     OperationResultDisposition,

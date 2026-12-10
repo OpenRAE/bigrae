@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from shifter_adapter_sdk.runtime import canonical_digest
 
 from shared.operation_envelope import validate_operation_envelope
 from shared.runtime_plugin_binding import parse_runtime_pin
 from shared.runtime_plugin_preparation import RuntimePreparation
-
-if TYPE_CHECKING:
-    pass
 
 _UNAVAILABLE = "Runtime preparation cleanup is unavailable"
 

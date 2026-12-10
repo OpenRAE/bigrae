@@ -15,6 +15,8 @@ from pathlib import Path
 
 import yaml
 
+_INITIALIZER = "__init__.py"
+
 
 def load_internal_layers(config_path: Path) -> dict[str, list[dict[str, object]]]:
     """Return ``container -> [{"name": str, "members": [str]}]``, bottom layer first."""
@@ -38,9 +40,9 @@ def container_children(container_dir: Path) -> set[str]:
     """Return the direct child modules and packages of a container directory."""
     children: set[str] = set()
     for path in container_dir.iterdir():
-        if path.is_dir() and (path / "__init__.py").exists():
+        if path.is_dir() and (path / _INITIALIZER).exists():
             children.add(path.name)
-        elif path.suffix == ".py" and path.name != "__init__.py":
+        elif path.suffix == ".py" and path.name != _INITIALIZER:
             children.add(path.stem)
     return children
 
@@ -75,7 +77,7 @@ def import_edges(path: Path, platform_root: Path) -> list[tuple[str, tuple[str, 
         if isinstance(node, ast.Import):
             edges.extend((alias.name, ()) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            base = _resolve(node, module, path.name == "__init__.py")
+            base = _resolve(node, module, path.name == _INITIALIZER)
             edges.append((base, tuple(alias.name for alias in node.names)))
     return edges
 

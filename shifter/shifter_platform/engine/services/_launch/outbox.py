@@ -111,6 +111,7 @@ def _lease_matches(current: ProvisionerLaunchIntent, claimed: ProvisionerLaunchI
 
 
 def _record_failure(row: ProvisionerLaunchIntent, exc: Exception) -> None:
+    """Record a failed dispatch: retry with backoff, or move the intent to the DLQ."""
     with transaction.atomic():
         lock_provisioner_target(row.payload)
         current = ProvisionerLaunchIntent.objects.select_for_update().get(pk=row.pk)
@@ -144,6 +145,7 @@ def _record_failure(row: ProvisionerLaunchIntent, exc: Exception) -> None:
 
 
 def _record_success(row: ProvisionerLaunchIntent, task_ref: str) -> None:
+    """Record a dispatched intent and its provider task reference under the lease fence."""
     with transaction.atomic():
         current = ProvisionerLaunchIntent.objects.select_for_update().get(pk=row.pk)
         if not _lease_matches(current, row):
