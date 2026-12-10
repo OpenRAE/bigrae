@@ -23,7 +23,7 @@ Role separation ensures participants cannot accidentally or intentionally modify
 
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/auth.py` (CTF role group constants and helper functions (organizer, participant))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/bridges.py` (UserRole dataclass and get_user_role() role detection)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/participant/lifecycle.py` (Per-event participant role assignment (_set/_clear_ctf_participant_profile))
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/participant/moderation.py` (`set_participant_role` updates the role on an event participation.)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (CTFParticipant model with per-event FK (event-scoped participation))
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_auth.py` (Dual-role and per-event role assignment tests)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/enums.py` (UserType enum (ctf_organizer, ctf_participant -- no observer))

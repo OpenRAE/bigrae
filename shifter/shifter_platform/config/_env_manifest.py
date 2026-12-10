@@ -205,12 +205,3 @@ def write_manifest(path: Path | None = None) -> Path:
     bindings = collect_env_bindings()
     target.write_text(render_manifest_json(bindings))
     return target
-
-
-def manifest_is_current(path: Path | None = None) -> bool:
-    """Return True when the committed manifest matches the current extractor output."""
-    target = path or MANIFEST_PATH
-    if not target.exists():
-        return False
-    expected = render_manifest_json(collect_env_bindings())
-    return target.read_text() == expected

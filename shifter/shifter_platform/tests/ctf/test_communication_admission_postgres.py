@@ -147,7 +147,7 @@ def test_release_and_participant_removal_leave_no_unfenced_delivery(organizer_us
     def remover() -> None:
         barrier.wait(timeout=10)
         try:
-            delete_participant(participant.pk)
+            delete_participant(participant.pk, actor=organizer_user.pk)
         finally:
             connection.close()
 

@@ -71,18 +71,6 @@ class FileFormat:
     os_slug: str | None = None
 
     @property
-    def magic_bytes(self) -> bytes:
-        """Convenience: the offset-zero signature's pattern, or empty bytes.
-
-        Provided so single-prefix formats can still be referenced inline
-        (e.g. in tests that build a happy-path header from the format).
-        """
-        for sig in self.signatures:
-            if sig.offset == 0:
-                return sig.pattern
-        return b""
-
-    @property
     def min_header_bytes(self) -> int:
         """Minimum bytes required to evaluate every signature on this format."""
         if not self.signatures:

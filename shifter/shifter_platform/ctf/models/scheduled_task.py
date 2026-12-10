@@ -110,11 +110,6 @@ class CTFScheduledTask(RecordedAuthorityFields, CTFBaseModel):
         """Return task description."""
         return f"[{self.task_type}] {self.event.name} @ {self.scheduled_for}"
 
-    @property
-    def is_due(self) -> bool:
-        """Return True if task is ready to execute."""
-        return self.status == ScheduledTaskStatus.PENDING.value and timezone.now() >= self.scheduled_for
-
     def mark_running(self, claim_token: UUID | None = None) -> None:
         """Mark task as running and record the claiming worker's fence token (#2099).
 
@@ -241,13 +236,6 @@ class CTFScheduledTask(RecordedAuthorityFields, CTFBaseModel):
             requeued = locked.retry_or_fail(error)
             return "requeued" if requeued else "failed"
 
-    def mark_completed(self) -> None:
-        """Mark task as completed."""
-        self.status = ScheduledTaskStatus.COMPLETED.value
-        self.executed_at = timezone.now()
-        self.save(update_fields=["status", "executed_at", "updated_at"])
-        logger.info("Task %s completed: %s", self.task_type, self.pk)
-
     def mark_failed(self, error: str) -> None:
         """Mark task as failed.
 
@@ -294,16 +282,3 @@ class CTFScheduledTask(RecordedAuthorityFields, CTFBaseModel):
             error,
         )
         return True
-
-    def requeue_for_resume(self) -> None:
-        """Return an interrupted task to PENDING so the scheduler resumes it.
-
-        Used when a long-running handler is cut short by shutdown: the work is
-        recoverable (idempotent on the remaining items), so the task is made due
-        again rather than recorded as completed.
-        """
-        self.status = ScheduledTaskStatus.PENDING.value
-        self.scheduled_for = timezone.now()
-        self.claim_token = None
-        self.save(update_fields=["status", "scheduled_for", "claim_token", "updated_at"])
-        logger.info("Task %s requeued for resume: %s", self.task_type, self.pk)

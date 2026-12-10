@@ -28,7 +28,6 @@ class TestFileFormat:
         assert fmt.signatures[0].pattern == b"\x50\x4b\x03\x04"
         assert fmt.description == "ZIP"
         assert fmt.os_slug is None
-        assert fmt.magic_bytes == b"\x50\x4b\x03\x04"
         assert fmt.min_header_bytes == 4
 
     def test_os_slug_optional(self):
@@ -50,15 +49,6 @@ class TestFileFormat:
             description="WAV",
         )
         assert fmt.min_header_bytes == 12
-
-    def test_magic_bytes_property_skips_non_zero_offset(self):
-        fmt = FileFormat(
-            extensions=[".tar"],
-            signatures=(MagicSignature(257, b"ustar"),),
-            description="POSIX tar",
-        )
-        # No offset-0 signature → empty magic_bytes convenience accessor.
-        assert fmt.magic_bytes == b""
 
 
 class TestMagicSignatureMatches:

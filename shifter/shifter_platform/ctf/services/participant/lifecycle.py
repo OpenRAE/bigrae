@@ -1,30 +1,25 @@
-"""Participant lifecycle operations (add, resend login info, delete)."""
+"""Organizer operations that add or remove a participant."""
 
 from __future__ import annotations
 
 import logging
 from contextlib import suppress
-from typing import TYPE_CHECKING
 from uuid import UUID
 
-from django.contrib.auth.models import Group
 from django.db import transaction
 
 from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationError
-from ctf.models import CTFEvent, CTFParticipant, CTFTeam
-from ctf.models.participant_eligibility import eligible_participant_q
+from ctf.models import CTFParticipant, CTFTeam
 from ctf.services.communication.lifecycle import on_participant_removed
-from ctf.services.participant.accounts import anonymize_participant_account, provision_participant_seat
-from ctf.services.participant.credentials import reset_participant_credentials
+from ctf.services.participant.accounts import (
+    anonymize_participant_account,
+    lock_event_for_participant_management,
+    provision_participant_seat,
+)
 from ctf.services.participant.moderation import refresh_participant_standing
 from ctf.services.range.tasks import request_event_provisioning
 from ctf.services.webhook import emit_webhook
-from management.services import get_user_profile, set_active_ctf_event
-from shared.auth import CTF_PARTICIPANT_GROUP
 from shared.log_sanitize import safe_log_value
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
 
 logger = logging.getLogger(__name__)
 
@@ -48,48 +43,34 @@ def add_participant(
         email: Optional delivery email for non-secret login information.
         name: Participant's display name.
         team_id: Optional team UUID to assign.
+        actor: Current actor for the participant management action.
 
     Returns:
         The created CTFParticipant instance.
 
     Raises:
         CTFNotFoundError: If event or team doesn't exist.
+        CTFPermissionError: If the actor lacks participant management authority.
         CTFValidationError: If participant already exists or data is invalid.
     """
     logger.info("Creating participant account for event %s", safe_log_value(event_id))
-
-    try:
-        event = CTFEvent.objects.get(pk=event_id)
-    except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError(
-            f"Event {event_id} not found",
-            details={"event_id": str(event_id)},
-        ) from None
 
     # CTF-705: the registration deadline closes SELF-registration; organizer
     # manual additions (this path and bulk import) intentionally bypass it so
     # stragglers can be added to a live event. Capacity still applies below.
 
-    # Capacity is enforced under the event row lock inside the transaction
-    # below (#1145), so concurrent invites cannot race past max_participants.
-
-    team = None
-    if team_id:
-        try:
-            team = CTFTeam.objects.get(pk=team_id, event=event)
-        except CTFTeam.DoesNotExist:
-            raise CTFNotFoundError(
-                f"Team {team_id} not found in event {event_id}",
-                details={"team_id": str(team_id), "event_id": str(event_id)},
-            ) from None
-
     with transaction.atomic():
-        with suppress(CTFPermissionError):
-            request_event_provisioning(event.pk, source="participant_accounts", actor_id=actor, defer_if_busy=True)
-            # A participant manager is not implicitly a range manager.
-        # Lock the event so the capacity check and the insert cannot race past
-        # max_participants under concurrent invites (#1145).
-        CTFEvent.objects.select_for_update().get(pk=event.pk)
+        event = lock_event_for_participant_management(event_id, actor)
+        team = None
+        if team_id is not None:
+            try:
+                team = CTFTeam.objects.select_for_update().get(pk=team_id, event=event)
+            except CTFTeam.DoesNotExist:
+                raise CTFNotFoundError(
+                    f"Team {team_id} not found in event {event_id}",
+                    details={"team_id": str(team_id), "event_id": str(event_id)},
+                ) from None
+
         if event.max_participants and event.participants.count() >= event.max_participants:
             raise CTFValidationError(
                 f"Event has reached maximum participants ({event.max_participants})",
@@ -108,17 +89,16 @@ def add_participant(
                 details={"event_id": str(event_id), "email": normalized_email},
             )
 
-        if team is not None:
-            # CTF-505 (#648): organizer team assignment honors the same
-            # capacity cap as participant joins; lock the team row so
-            # concurrent assignments cannot race past the limit.
-            locked_team = CTFTeam.objects.select_for_update().get(pk=team.pk)
-            if locked_team.is_full:
-                raise CTFValidationError(
-                    "Team is at its size limit",
-                    code="CTF_TEAM_FULL",
-                    details={"team_id": str(locked_team.pk)},
-                )
+        if team is not None and team.is_full:
+            raise CTFValidationError(
+                "Team is at its size limit",
+                code="CTF_TEAM_FULL",
+                details={"team_id": str(team.pk)},
+            )
+
+        # A participant manager may create a seat without managing ranges.
+        with suppress(CTFPermissionError):
+            request_event_provisioning(event.pk, source="participant_accounts", actor_id=actor, defer_if_busy=True)
 
         # Organizer add is immediate seat provisioning: the participation is
         # registered with a fresh isolated account in one step (no transient
@@ -132,41 +112,48 @@ def add_participant(
             participant.id,
         )
 
-    # CTF-1203: new-registration webhook, post-commit and best-effort.
-    emit_webhook(
-        event,
-        "participant_registered",
-        {"participant_id": str(participant.pk), "name": participant.name},
+    # CTF-1203: wait for the caller's outer transaction, when there is one.
+    transaction.on_commit(
+        lambda: emit_webhook(
+            event,
+            "participant_registered",
+            {"participant_id": str(participant.pk), "name": participant.name},
+        )
     )
 
     return participant
 
 
-def delete_participant(participant_id: UUID) -> bool:
+def delete_participant(participant_id: UUID, *, actor: object) -> bool:
     """Soft delete a participant.
 
     Args:
         participant_id: UUID of the participant.
+        actor: Current actor for the participant management action.
 
     Returns:
         True if deleted successfully.
 
     Raises:
         CTFNotFoundError: If participant doesn't exist.
+        CTFPermissionError: If the actor lacks participant management authority.
     """
     logger.info("Deleting participant %s", safe_log_value(participant_id))
 
-    try:
-        participant = CTFParticipant.objects.get(pk=participant_id)
-    except CTFParticipant.DoesNotExist:
-        raise CTFNotFoundError(
-            f"Participant {participant_id} not found",
-            details={"participant_id": str(participant_id)},
-        ) from None
-
     with transaction.atomic():
+        # Release and removal both lock the event before changing participant data.
+        try:
+            candidate = CTFParticipant.objects.only("event_id").get(pk=participant_id)
+            event = lock_event_for_participant_management(candidate.event_id, actor)
+            participant = CTFParticipant.objects.select_for_update().get(pk=participant_id, event=event)
+        except CTFParticipant.DoesNotExist:
+            raise CTFNotFoundError(
+                f"Participant {participant_id} not found",
+                details={"participant_id": str(participant_id)},
+            ) from None
+
         # Clear CTF participant profile if user was linked
-        if participant.user is not None:
+        if participant.user_id is not None:
             anonymize_participant_account(participant.pk)
 
         participant.delete(soft=True)
@@ -182,71 +169,3 @@ def delete_participant(participant_id: UUID) -> bool:
     logger.info("Deleted participant %s", safe_log_value(participant_id))
 
     return True
-
-
-def resend_login_info(participant_id: UUID) -> CTFParticipant:
-    """Compatibility facade for resending non-secret login information."""
-    return reset_participant_credentials(participant_id)
-
-
-def _set_ctf_participant_profile(user: User, event: CTFEvent) -> None:
-    """Set CTF Participant group and active_ctf_event for a user.
-
-    Adds the user to the CTF Participant group (additive — never removes
-    other groups) and sets active_ctf_event on the profile. ``set_active_ctf_event``
-    already ensures the profile row exists, so nothing is returned (the single
-    caller ignores the value, and ctf must not surface a ``management`` model type
-    across the layer boundary — ADR-001).
-    """
-    participant_group, _ = Group.objects.get_or_create(name=CTF_PARTICIPANT_GROUP)
-    user.groups.add(participant_group)
-
-    set_active_ctf_event(user, event.pk)
-    logger.info(
-        "Set CTF participant profile for user_id=%s (event %s)",
-        user.pk,
-        event.pk,
-    )
-
-
-def _clear_ctf_participant_profile(user: User, event: CTFEvent) -> None:
-    """Re-point or clear the user's CTF profile when removed from ``event``.
-
-    Only acts when the profile's ``active_ctf_event`` is the given event. The
-    CTF Participant group is platform-wide, so it must only be removed when the
-    user has no other eligible participation left; otherwise removing it (and
-    nulling ``active_ctf_event``) would lock the user out of unrelated events
-    they still belong to (#1142). When another eligible participation exists,
-    re-point ``active_ctf_event`` to it and keep the group.
-    """
-    profile = get_user_profile(user)
-    if profile.active_ctf_event_id != event.pk:
-        return
-
-    other = (
-        CTFParticipant.objects.filter(eligible_participant_q(), user=user)
-        .exclude(event=event)
-        .order_by("-event__event_start")
-        .first()
-    )
-    if other is not None:
-        # Still an eligible participant elsewhere: keep CTF access, just move the
-        # active event so role-scoped views resolve the remaining participation.
-        set_active_ctf_event(user, other.event_id)
-        logger.info(
-            "Re-pointed CTF active event for user_id=%s from %s to %s",
-            user.pk,
-            event.pk,
-            other.event_id,
-        )
-        return
-
-    participant_group = Group.objects.filter(name=CTF_PARTICIPANT_GROUP).first()
-    if participant_group:
-        user.groups.remove(participant_group)
-    set_active_ctf_event(user, None)
-    logger.info(
-        "Cleared CTF participant profile for user_id=%s (event %s)",
-        user.pk,
-        event.pk,
-    )
