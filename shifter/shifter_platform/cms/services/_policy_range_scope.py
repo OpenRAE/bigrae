@@ -11,6 +11,7 @@ from cms.models import RangeInstance, Request
 from engine.services import (
     RangeProjectionIntegrityError,
     RangeWorkspaceRebindOutcome,
+    legacy_range_scope_move_candidates,
     rebind_range_workspace_by_request,
 )
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log
@@ -29,6 +30,7 @@ from workspaces.services import (
     authorize_policy_range_scope_listing,
     lock_policy_range_rebind,
     move_workspace_concurrent_range_reservation,
+    open_workspace_range_reservations,
     record_workspace_quota_rejection,
     resolve_resource_scope,
 )
@@ -83,6 +85,30 @@ def policy_list_range_scope_bindings(
     return (
         RangeInstance.objects.filter(workspace_id=workspace_id).select_related("request").order_by("-created_at", "-id")
     )
+
+
+def legacy_range_scope_move_ids(rows: list[RangeInstance]) -> set[int]:
+    """Return list rows whose legacy runtime, source ancestry and quota agree."""
+    scoped = [
+        (row, intent, workspace_id)
+        for row in rows
+        if (intent := row.request) is not None
+        and (workspace_id := row.workspace_id) is not None
+        and row.owner_principal_uuid is None
+    ]
+    request_ids = [intent.request_id for _, intent, _ in scoped]
+    runtimes = legacy_range_scope_move_candidates(request_ids)
+    reservations = open_workspace_range_reservations({workspace_id for _, _, workspace_id in scoped}, request_ids)
+    eligible = set()
+    for row, intent, workspace_id in scoped:
+        scope = (row.scope_kind, row.account_id, row.organization_id, workspace_id)
+        if (
+            scope == (intent.scope_kind, intent.account_id, intent.organization_id, intent.workspace_id)
+            and (intent.request_id, *scope) in runtimes
+            and (workspace_id, str(intent.request_id)) in reservations
+        ):
+            eligible.add(row.pk)
+    return eligible
 
 
 def policy_rebind_range_workspace(

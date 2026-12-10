@@ -457,13 +457,14 @@ def test_released_model_accepts_event_only_range_ancestry_and_denies_conflicting
     assert not provider.batch_check((request,))[0].allowed
 
 
-@pytest.mark.parametrize("lost_ack", [False, True])
+@pytest.mark.parametrize("delivery", ["command", "retry_archived", "lost_ack"])
 def test_native_scope_move_recovers_with_the_released_openfga_server(
-    provider, transferable_range, monkeypatch, lost_ack
+    provider, transferable_range, monkeypatch, delivery
 ) -> None:
     from cms.exceptions import CMSError, RangeScopeAdminError
     from cms.services import policy_rebind_range_workspace, require_range_action
     from engine.models import RangeParentPublication
+    from workspaces.models import Workspace
 
     fixture = transferable_range
     destination = fixture.destination
@@ -510,7 +511,7 @@ def test_native_scope_move_recovers_with_the_released_openfga_server(
 
     def fail_write(move):
         assert not connection.in_atomic_block
-        if lost_ack:
+        if delivery == "lost_ack":
             write(move)
         raise AuthorizationProviderError("synthetic delivery error")
 
@@ -524,7 +525,7 @@ def test_native_scope_move_recovers_with_the_released_openfga_server(
 
     with monkeypatch.context() as patch:
         patch.setattr(provider, "write_range_parent_move", fail_write)
-        if lost_ack:
+        if delivery == "lost_ack":
             assert transfer().changed
         else:
             with pytest.raises(RangeScopeAdminError) as pending:
@@ -536,6 +537,12 @@ def test_native_scope_move_recovers_with_the_released_openfga_server(
                 require_range_action(fixture.credential, range_uuid, "range.read")
     fixture.instance.refresh_from_db()
     assert fixture.instance.workspace_id == destination.workspace.id
+    if delivery == "retry_archived":
+        workspace = Workspace.objects.filter(pk=destination.workspace.id)
+        workspace.update(archived_at=timezone.now())
+        assert not transfer().changed
+        assert RangeParentPublication.objects.get().confirmed_at is not None
+        workspace.update(archived_at=None)
     output = StringIO()
     call_command("reconcile_range_authorization", request_id=fixture.request.request_id, stdout=output)
     assert "confirmed" in output.getvalue()

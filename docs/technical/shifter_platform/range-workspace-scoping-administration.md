@@ -73,6 +73,7 @@ Retry the same move to confirm the recorded parent.
 Operators can also run `python manage.py reconcile_range_authorization --request-id <uuid>`.
 The range fails authorization while its SQL and OpenFGA ancestry differ.
 Further moves wait until OpenFGA confirms the recorded parent.
+The upgrade stages old scope moves with retained source ancestry for the same reconciliation command.
 
 ## Engine compare-and-set
 

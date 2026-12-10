@@ -10,7 +10,12 @@ from django.db import transaction
 
 from cms.exceptions import RangeScopeAdminError
 from cms.models import RangeInstance, Request
-from engine.services import commit_range_scope_move, prepare_range_scope_move, publish_range_relationships
+from engine.services import (
+    commit_range_scope_move,
+    has_range_parent_publication,
+    prepare_range_scope_move,
+    publish_range_relationships,
+)
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log, principal_actor_fields
 from shared.authorization import AuthorizationProvider
 from shared.credentials import CredentialContext
@@ -72,6 +77,10 @@ def _publish_committed_scope(request_id: UUID, provider: AuthorizationProvider) 
         ) from None
 
 
+def _is_scope_retry(request_id: UUID, target: UUID | str, source: ResourceScope) -> bool:
+    return str(source.workspace_uuid) == str(target) and has_range_parent_publication(request_id)
+
+
 def _lock_current_source(
     instance: RangeInstance, request_id: UUID, source: ResourceScope
 ) -> tuple[RangeInstance, Request]:
@@ -83,6 +92,14 @@ def _lock_current_source(
     if range_in_domain_aggregate(request_id, row.pk):
         raise ValueError("Range aggregate changed")
     return row, request
+
+
+def _move_scope_reservation(
+    row: RangeInstance, request_id: UUID, workspace_id: int | None, quota_audit: WorkspaceQuotaAuditContext
+) -> None:
+    """Move the existing reservation for a range that can still consume quota."""
+    if row.status != "failed":
+        move_workspace_range_reservation(row.workspace_id, workspace_id, request_id, quota_audit)
 
 
 def rebind_scoped_range_workspace(
@@ -100,6 +117,9 @@ def rebind_scoped_range_workspace(
     from ._policy_range_scope import RangeRebindResult
 
     instance, source = _admit_source_range(credential, provider, request_id)
+    if _is_scope_retry(request_id, target_workspace_uuid, source):
+        transaction.on_commit(partial(_publish_committed_scope, request_id, provider))
+        return RangeRebindResult(False)
     try:
         if range_in_domain_aggregate(request_id, instance.pk):
             raise ValueError("Range belongs to an immutable aggregate")
@@ -124,10 +144,7 @@ def rebind_scoped_range_workspace(
             destination = resolve_resource_scope(target)
             if source != target:
                 _assert_locked_destination_membership(target, _resolve_range_owner(row))
-                if row.status != "failed":
-                    move_workspace_range_reservation(
-                        instance.workspace_id, destination.workspace_id, request_id, quota_audit
-                    )
+                _move_scope_reservation(row, request_id, destination.workspace_id, quota_audit)
             changed = commit_range_scope_move(prepared)
             transaction.on_commit(partial(_publish_committed_scope, request_id, provider))
             if not changed:

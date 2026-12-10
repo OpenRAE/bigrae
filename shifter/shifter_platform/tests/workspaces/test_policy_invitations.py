@@ -153,12 +153,14 @@ def test_reissue_supersedes_a_role_bearing_invitation_from_before_cutover(monkey
     )
 
     assert services.admin_list_workspace_invitations(actor, Provider(), workspace.uuid)[0] == 0
+    generation = row.generation
     with pytest.raises(services.WorkspaceInvitationError):
         services.admin_resend_workspace_invitation(actor, Provider(), workspace.uuid, row.public_id)
     reissued = services.admin_issue_workspace_invitation(actor, Provider(), workspace.uuid, "Earlier@Example.test")
 
     row.refresh_from_db()
     assert row.revoked_at is not None
+    assert row.generation != generation
     assert reissued.invitation_uuid != row.public_id
     assert AuditLog.objects.filter(
         entity_type=AuditEntityType.WORKSPACE_INVITATION,

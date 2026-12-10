@@ -93,7 +93,7 @@ def test_service_administrator_moves_all_projections_after_both_parent_decisions
     fixture.instance.refresh_from_db()
     fixture.request.refresh_from_db()
     fixture.realized.refresh_from_db()
-    for row in (fixture.instance, fixture.request, fixture.realized):
+    for row in (fixture.instance, fixture.request, fixture.realized, fixture.realized.request):
         assert row.account_id == fixture.destination.account.id
         assert row.organization_id == fixture.destination.organization.id
         assert row.workspace_id == fixture.destination.workspace.id
@@ -108,6 +108,63 @@ def test_service_administrator_moves_all_projections_after_both_parent_decisions
             fixture.credential, configured_authorization_provider(), workspace_uuid=fixture.destination.workspace.uuid
         )
     ) == [fixture.instance]
+
+
+def test_native_scope_move_rejects_mismatched_engine_request_scope(transferable_range):
+    from cms.services import policy_rebind_range_workspace
+    from shared.authorization import configured_authorization_provider
+
+    fixture = transferable_range
+    fixture.realized.request.account_id = fixture.destination.account.id
+    fixture.realized.request.save(update_fields=["account_id"])
+    with pytest.raises(RangeScopeAdminError) as caught:
+        policy_rebind_range_workspace(
+            fixture.credential,
+            configured_authorization_provider(),
+            request_id=fixture.request.request_id,
+            target_workspace_uuid=fixture.destination.workspace.uuid,
+        )
+    assert caught.value.kind is RangeScopeAdminError.Kind.CONFLICT
+    fixture.realized.refresh_from_db()
+    assert fixture.realized.account_id == fixture.account.id
+
+
+def test_historical_scope_receipt_backfills_publication_and_engine_request(transferable_range):
+    from django.apps import apps
+    from django.db import connection
+
+    from cms.services import policy_rebind_range_workspace
+    from engine.models import RangeParentPublication
+    from shared.authorization import configured_authorization_provider
+
+    fixture = transferable_range
+    destination = fixture.destination
+    result = policy_rebind_range_workspace(
+        fixture.credential,
+        configured_authorization_provider(),
+        request_id=fixture.request.request_id,
+        target_workspace_uuid=destination.workspace.uuid,
+    )
+    assert result.changed
+    RangeParentPublication.objects.all().delete()
+    request = fixture.realized.request
+    request.account_id, request.organization_id, request.workspace_id = fixture.account.id, None, None
+    request.save(update_fields=["account_id", "organization_id", "workspace_id"])
+    migration = import_module("engine.migrations.0129_range_parent_publication")
+    migration.backfill_range_parent_moves(apps, SimpleNamespace(connection=connection))
+    migration.backfill_range_parent_moves(apps, SimpleNamespace(connection=connection))
+
+    publication = RangeParentPublication.objects.get()
+    assert publication.previous_parent_type == "account"
+    assert publication.previous_parent_uuid == fixture.account.uuid
+    assert publication.receipt.authority_parent_uuid == destination.workspace.uuid
+    assert publication.confirmed_at is None
+    request.refresh_from_db()
+    assert (request.account_id, request.organization_id, request.workspace_id) == (
+        destination.account.id,
+        destination.organization.id,
+        destination.workspace.id,
+    )
 
 
 def test_listing_uses_custody_and_nullable_owner_for_native_ranges(transferable_range):

@@ -212,6 +212,14 @@ def test_login_handoff_refuses_a_role_bearing_invitation_from_before_cutover(dja
     assert request.session[INVITATION_OUTCOME_SESSION_KEY] == {"status": "failed", "code": "invitation_invalid"}
 
 
+def test_public_staging_rejects_an_archived_workspace(django_user_model, settings):
+    _, workspace, token = _setup(django_user_model, settings)
+    workspace.archived_at = timezone.now()
+    workspace.save(update_fields=["archived_at"])
+    with pytest.raises(services.WorkspaceInvitationError, match="Invitation is invalid"):
+        services.stage_workspace_invitation_token(token)
+
+
 def test_login_handoff_without_fresh_provider_evidence_fails_closed(django_user_model, settings):
     invitee, workspace, token = _setup(django_user_model, settings)
     request = _staged_request(invitee, token)

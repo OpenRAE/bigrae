@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from engine.models import Range
+    from engine.models import Range, Request
 
 from dataclasses import dataclass
 from uuid import UUID
@@ -20,6 +20,12 @@ from shared.range_access_authority import range_action_request
 from .._common import EngineError
 
 _RANGE_UNAVAILABLE = "Range unavailable"
+RANGE_SCOPE_FIELDS = ("scope_kind", "account_id", "organization_id", "workspace_id")
+
+
+def range_scope_ids(row: Range | Request) -> tuple[str, int | None, int | None, int | None]:
+    """Return the customer ancestry common to both Engine projections."""
+    return row.scope_kind, row.account_id, row.organization_id, row.workspace_id
 
 
 @dataclass(frozen=True, slots=True)

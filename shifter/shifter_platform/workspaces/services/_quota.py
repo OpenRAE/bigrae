@@ -316,6 +316,18 @@ def release_workspace_concurrent_range(workspace_id: int, correlation_key: str |
     return released > 0
 
 
+def open_workspace_range_reservations(workspace_ids: set[int], request_ids: list[UUID]) -> set[tuple[int, str]]:
+    """Return the page's open concurrent-range reservations as exact workspace and request pairs."""
+    return set(
+        WorkspaceQuotaReservation.objects.filter(
+            workspace_id__in=workspace_ids,
+            resource=QUOTA_RESOURCE_CONCURRENT_RANGES,
+            correlation_key__in=[str(request_id) for request_id in request_ids],
+            released_at__isnull=True,
+        ).values_list("workspace_id", "correlation_key")
+    )
+
+
 def move_workspace_concurrent_range_reservation(
     source_id: int, destination_id: int, correlation_key: str | UUID, audit: WorkspaceQuotaAuditContext
 ) -> None:

@@ -89,7 +89,7 @@ class RangeScopeBindingSerializer(serializers.Serializer):
         if obj.owner_principal_uuid is not None:
             eligible: set[UUID] = self.context["principal_move_candidates"]
             return obj.pk not in bound and obj.request.request_id in eligible
-        return obj.pk not in bound
+        return obj.pk not in bound and obj.pk in self.context["legacy_move_ids"]
 
 
 class RangeWorkspaceRebindResultSerializer(serializers.Serializer):
@@ -136,7 +136,7 @@ class PolicyWorkspaceRangeScopeListView(ListAPIView):
         """
         queryset = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(queryset)
-        rows = page if page is not None else list(queryset)
+        rows = list(page if page is not None else queryset)
         bound = range_instance_ids_in_domain_aggregates(
             [(row.request.request_id, row.pk) for row in rows if row.request is not None]
         )
@@ -150,6 +150,7 @@ class PolicyWorkspaceRangeScopeListView(ListAPIView):
                 **self.get_serializer_context(),
                 "aggregate_bound_ids": bound,
                 "principal_move_candidates": candidates,
+                "legacy_move_ids": services.legacy_range_scope_move_ids(rows),
             },
         )
         if page is not None:

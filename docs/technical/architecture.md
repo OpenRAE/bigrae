@@ -137,6 +137,8 @@ objects.
 Range workspace administration checks access to the source before it evaluates
 the destination. A source that the caller cannot access returns the same
 response as a missing source.
+Principal range moves record the new SQL ancestry and the OpenFGA publication
+in one transaction. A retry confirms the OpenFGA parent after SQL commits.
 
 Integration discovery uses exact organization or installation actions
 and credential ceilings, independently of parent account-read permission.

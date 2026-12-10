@@ -145,7 +145,8 @@ def _supersede_role_invitations(current: QuerySet[WorkspaceInvitation], attribut
     for invitation in current.exclude(role="", created_by_principal_uuid__isnull=False):
         previous = _audit_state(invitation)
         invitation.revoked_at = timezone.now()
-        invitation.save(update_fields=["revoked_at", "updated_at"])
+        invitation.generation = uuid.uuid4()
+        invitation.save(update_fields=["revoked_at", "generation", "updated_at"])
         _write_audit(
             invitation, AuditAction.CANCEL, attribution, previous_state=previous, new_state=_audit_state(invitation)
         )

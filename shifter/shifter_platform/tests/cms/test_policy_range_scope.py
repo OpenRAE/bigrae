@@ -98,11 +98,15 @@ def test_policy_range_list_and_prepared_http_rebind(owned_resources, monkeypatch
     audit = workspaces.WorkspaceQuotaAuditContext(
         actor_type="principal", actor_id=None, actor_principal_uuid=actor.principal.uuid
     )
+    list_url = f"/api/v1/cms/workspaces/{workspace.uuid}/range-scoping/"
+    with override_settings(ROOT_URLCONF="config.account_admin_urls"):
+        assert client.get(list_url).data["results"][0]["is_reassignable"] is False
     with transaction.atomic():
         workspaces.reserve_workspace_concurrent_range(workspace.pk, request.request_id, audit)
     with override_settings(ROOT_URLCONF="config.account_admin_urls"):
-        response = client.get(f"/api/v1/cms/workspaces/{workspace.uuid}/range-scoping/")
+        response = client.get(list_url)
         assert response.status_code == 200 and response.data["count"] == 1
+        assert response.data["results"][0]["is_reassignable"] is True
         response = client.post(
             f"/api/v1/cms/ranges/{request.request_id}/scope/",
             {"target_workspace_uuid": str(workspace.uuid)},

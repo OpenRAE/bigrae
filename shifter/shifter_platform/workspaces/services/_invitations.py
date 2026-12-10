@@ -259,6 +259,7 @@ def stage_workspace_invitation_token(raw_token: object) -> WorkspaceInvitationCl
         generation=claim.generation,
         role="",
         created_by_principal_uuid__isnull=False,
+        workspace__archived_at__isnull=True,
         accepted_at__isnull=True,
         revoked_at__isnull=True,
         expires_at__gt=timezone.now(),

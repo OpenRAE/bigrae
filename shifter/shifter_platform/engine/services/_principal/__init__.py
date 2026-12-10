@@ -19,6 +19,7 @@ from .range_owner import commit_range_owner_move as commit_range_owner_move
 from .range_owner import prepare_event_range_owner_move as prepare_event_range_owner_move
 from .range_owner import prepare_range_owner_move as prepare_range_owner_move
 from .range_scope import commit_range_scope_move as commit_range_scope_move
+from .range_scope import legacy_range_scope_move_candidates as legacy_range_scope_move_candidates
 from .range_scope import prepare_range_scope_move as prepare_range_scope_move
 from .range_scope import principal_range_scope_move_candidates as principal_range_scope_move_candidates
 from .warm_claim import PreparedWarmRangeClaim as PreparedWarmRangeClaim
@@ -34,6 +35,7 @@ __all__ = [
     "commit_range_owner_move",
     "commit_range_scope_move",
     "commit_warm_range_claim",
+    "legacy_range_scope_move_candidates",
     "prepare_event_range_owner_move",
     "prepare_ngfw_lifecycle",
     "prepare_raes_range_creation",

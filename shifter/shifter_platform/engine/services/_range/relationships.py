@@ -12,7 +12,7 @@ from django.utils import timezone
 from shared.authorization import AuthorizationProvider, HierarchyRelationshipChange, RangeParentMove
 from shared.authorization.port import configured_authorization_provider
 
-from .authority import RangeAuthorityProjection, project_range_authority
+from .authority import RangeAuthorityProjection, project_range_authority, range_scope_ids
 
 if TYPE_CHECKING:
     from engine.models import Range, RangeParentPublication
@@ -26,6 +26,18 @@ def assert_no_pending_range_parent(range_id: int) -> None:
 
     if RangeParentPublication.objects.filter(receipt__range_id=range_id, confirmed_at__isnull=True).exists():
         raise ValueError(_UNAVAILABLE)
+
+
+def has_range_parent_publication(request_id: UUID) -> bool:
+    """Identify a recorded native move that can be retried without another move."""
+    from django.db.models import F
+
+    from engine.models import RangeParentPublication
+
+    return RangeParentPublication.objects.filter(
+        receipt__request_uuid=request_id,
+        receipt__resource_generation=F("receipt__range__resource_generation"),
+    ).exists()
 
 
 def _publish_move(
@@ -86,6 +98,8 @@ def publish_range_relationships(
             .first()
         )
         if publication is not None:
+            if runtime.request is None or range_scope_ids(runtime.request) != range_scope_ids(runtime):
+                raise ValueError(_UNAVAILABLE)
             _publish_move(
                 publication,
                 project_range_authority(request_id, allow_archived=True),

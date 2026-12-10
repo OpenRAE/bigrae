@@ -105,7 +105,12 @@ from ._policy_offboarding import (
     policy_reassign_range_owner,
     policy_transfer_user_ownership,
 )
-from ._policy_range_scope import RangeRebindResult, policy_list_range_scope_bindings, policy_rebind_range_workspace
+from ._policy_range_scope import (
+    RangeRebindResult,
+    legacy_range_scope_move_ids,
+    policy_list_range_scope_bindings,
+    policy_rebind_range_workspace,
+)
 from ._principal_scopes import AccountScopeError as AccountScopeError
 from ._principal_scopes import mission_control_launch_workspaces as mission_control_launch_workspaces
 from ._principal_scopes import mission_control_range_scope as mission_control_range_scope
@@ -362,6 +367,7 @@ __all__ = (
     "initiate_upload",
     "intake_trial_archive",
     "is_event_range_cleanup_verified_absent",
+    "legacy_range_scope_move_ids",
     "list_agents",
     "list_credentials",
     "list_experiment_entries",
