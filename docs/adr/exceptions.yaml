@@ -2,7 +2,7 @@
   {
     "rule_id": "ADR-001-R5",
     "owner": "@Brad-Edwards",
-    "reason": "Ruff PLC0415 does not apply to engine/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). EngineConfig.ready() binds the authorization range inventory, whose module imports engine models, so that one import must stay inside ready(). The pyproject.toml per-file ignore names only this file; every other engine module stays enforced. Decision: issue #2865.",
+    "reason": "Ruff PLC0415 does not apply to engine/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). EngineConfig.ready() binds the authorization range inventory, whose module imports engine models, so that one import must stay inside ready(). The pyproject.toml per-file ignore and the isolated CI check exempt this file. The CI check covers every other engine module, including migrations. Decision: issue #2865.",
     "expires_on": "2027-11-24",
     "paths": [
       "shifter/shifter_platform/engine/apps.py"

@@ -160,6 +160,7 @@ The existing launch and outbox designs remain the data flow references.
 | File | Change |
 | --- | --- |
 | `pyproject.toml` | Select `PLC0415`; ignore it outside `engine/**` and in `engine/apps.py` |
+| Repository-root `.github/workflows/_quality.yml` | Run an isolated `PLC0415` check over `engine`, including migrations, with the `engine/apps.py` exception |
 | Repository-root `scripts/check_layer_imports/layer_imports.yaml` | Add `internal_layers` for `engine` and `engine.services` |
 | Repository-root `scripts/check_layer_imports/_internal_layers.py` | Enforce the internal layers through `check_layer_imports.py` |
 | Repository-root `.importlinter` | Add an `acyclic_siblings` contract for `engine` and `forbidden` contracts for the `models`, `ecs`, and `handlers` facades |
@@ -167,8 +168,8 @@ The existing launch and outbox designs remain the data flow references.
 | Repository-root `docs/adr/exceptions.yaml` | Record the `engine/apps.py` exception |
 | Repository-root `docs/technical/dev/adr-enforcement.md` | Describe the new checks |
 
-The migration directory stays outside Ruff scope by the existing global exclude.
-The one migration import moves to module level without a new check.
+The isolated CI check includes migrations and ignores `noqa` comments.
+The general Ruff checks keep their existing migration exclusion.
 
 ## References
 

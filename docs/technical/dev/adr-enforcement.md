@@ -365,6 +365,7 @@ The first slice intentionally stays small:
 - Ruff `PLC0415`
   Enforces ADR-001-R5: every import in `shifter_platform/engine` is at module level.
   The platform `pyproject.toml` selects the rule and ignores it outside `engine/**`.
+  The platform lint job also runs an isolated `PLC0415` check that includes engine migrations and ignores `noqa` comments.
   `engine/apps.py` is the only engine exception, recorded in `docs/adr/exceptions.yaml`.
 
 - `ctf-import-placement`
