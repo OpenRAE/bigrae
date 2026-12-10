@@ -88,13 +88,11 @@ def is_temporary_ctf_account(user: AbstractBaseUser | AnonymousUser) -> bool:
 
 
 def can_edit_cms_authoring(user: User) -> bool:
-    """Return True if the user may use the CMS authoring surfaces.
+    """Return the CMS authoring hint for the bootstrap response.
 
-    Canonical policy for the experiment and scenario editor: an active user
-    who is either staff or a member of the ``Threat Research`` group. This
-    predicate is the single source of truth for view decorators, service-layer
-    gates, and template context — service-layer authorization MUST consume
-    this rather than re-implementing the group check locally.
+    The hint is true for active staff and active members of Threat Research.
+    CMS API permissions resolve the current credential. CMS services authorize
+    operations against the requested content scope.
     """
     if not user.is_active:
         return False
