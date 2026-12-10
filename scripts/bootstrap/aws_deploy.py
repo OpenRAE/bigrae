@@ -369,7 +369,8 @@ def run_aws_destroy(options: AwsDestroyOptions, *, runner: ProcessRunner | None 
             os.environ["AWS_PROFILE"] = options.profile
         teardown(
             TeardownContext(
-                env=inputs.environment,
+                # Bind teardown commands to the operator-confirmed name checked above.
+                env=options.confirm,
                 region=inputs.region,
                 repo_root=get_repo_root(),
                 backend_dir=inputs.workdir / "terraform",

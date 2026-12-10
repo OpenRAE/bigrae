@@ -152,6 +152,21 @@ def test_destroy_requires_the_deployment_name(tmp_path):
         aws_deploy.run_aws_destroy(options, runner=RecordingRunner())
 
 
+def test_destroy_scopes_teardown_to_the_confirmed_deployment(tmp_path, monkeypatch):
+    import aws_destroy
+
+    contexts = []
+    monkeypatch.setattr(aws_destroy, "teardown", contexts.append)
+    runner = RecordingRunner(responses={"get-caller-identity": ProcessResult(0, "123456789012\n", "")})
+    options = aws_deploy.AwsDestroyOptions(source=str(_bundle(tmp_path)), confirm="example")
+
+    assert aws_deploy.run_aws_destroy(options, runner=runner) == 0
+    (context,) = contexts
+    assert context.env == "example"
+    assert context.region == "us-east-2"
+    assert context.state_bucket == "example-state"
+
+
 def test_scan_finding_stops_the_run_before_any_change(tmp_path):
     inputs = _inputs(tmp_path)
     runner = RecordingRunner(responses={"trivy": ProcessResult(1, "", "")})

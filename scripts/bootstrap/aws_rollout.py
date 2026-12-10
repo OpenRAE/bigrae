@@ -55,6 +55,7 @@ _MIGRATION_JOB = "platform-migrate"
 _BATCH_V1_API_VERSION = "batch/v1"
 _KUBECTL_WAIT_FOR_COMPLETE = "--for=condition=complete"
 _LOAD_BALANCER_CONTROLLER_CHART_VERSION = "3.2.2"
+_IRSA_ROLE_ANNOTATION = "eks.amazonaws.com/role-arn"
 # Pinned cluster-autoscaler chart (#1826). The image tag must track the cluster's
 # Kubernetes minor; the chart's autoDiscovery + the node-group ASG discovery tags
 # (k8s.io/cluster-autoscaler/<cluster>) let it manage only this cluster's ASG.
@@ -480,7 +481,7 @@ def _install_load_balancer_controller(cluster_name: str, role_arn: str, vpc_id: 
             "serviceAccount": {
                 "create": True,
                 "name": "aws-load-balancer-controller",
-                "annotations": {"eks.amazonaws.com/role-arn": role_arn},
+                "annotations": {_IRSA_ROLE_ANNOTATION: role_arn},
             },
         },
     )
@@ -545,7 +546,7 @@ def _install_cluster_autoscaler(cluster_name: str, region: str, role_arn: str) -
                 "serviceAccount": {
                     "create": True,
                     "name": "cluster-autoscaler",
-                    "annotations": {"eks.amazonaws.com/role-arn": role_arn},
+                    "annotations": {_IRSA_ROLE_ANNOTATION: role_arn},
                 },
             },
             # Allow scale-down even with evictable system pods on the node.
@@ -1465,7 +1466,7 @@ def _guacamole_provision_manifests(
             "name": _GUACAMOLE_PROVISION_SERVICE_ACCOUNT,
             "namespace": _GUACAMOLE_NAMESPACE,
             "labels": labels,
-            "annotations": {"eks.amazonaws.com/role-arn": role_arn},
+            "annotations": {_IRSA_ROLE_ANNOTATION: role_arn},
         },
     }
     job = {
@@ -1998,7 +1999,7 @@ def _migration_prerequisites(
                     "name": _MIGRATOR_SERVICE_ACCOUNT,
                     "namespace": _PLATFORM_NAMESPACE,
                     "labels": {**helm_labels, "app.kubernetes.io/component": "migrator"},
-                    "annotations": {**helm_annotations, "eks.amazonaws.com/role-arn": migrator_role_arn},
+                    "annotations": {**helm_annotations, _IRSA_ROLE_ANNOTATION: migrator_role_arn},
                 },
             },
             {
