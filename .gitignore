@@ -398,9 +398,6 @@ teardown-protection-override.auto.tfvars
 victim_allowed_cidrs*.auto.tfvars
 range_egress*.auto.tfvars
 
-# GitHub Runner Lambda zips (downloaded by terraform module)
-platform/terraform/global/github-runner/*.zip
-
 # QRadar files
 files/*
 *.iso
@@ -446,9 +443,6 @@ scratch/
 
 # UAT test files
 uat/large.py
-
-# GitHub Runner
-platform/terraform/global/github-runner/*.zip
 
 # Central test coverage directory
 coverage/

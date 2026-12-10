@@ -5,7 +5,7 @@ and conformance gate."
 
 This note is a historical record from before the RAES cutover (ADR-024).
 Its ACES module and test paths no longer exist.
-[ADR-073](../adr/073-retire-raes-participant-runtime-records.md) (#3044)
+[ADR-074](../adr/074-retire-raes-participant-runtime-records.md) (#3044)
 retired the participant-runtime record store and
 `SHIFTER_SUPPORTED_PARTICIPANT_RUNTIME_PROFILES`. A future manifest claim
 does not need that store.

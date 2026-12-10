@@ -26,21 +26,40 @@ resource "google_storage_bucket_object" "identity_platform_before_create" {
   source = data.archive_file.identity_platform_before_create[0].output_path
 }
 
-# The gen1 Identity Platform `beforeCreate` function is built by Cloud Build
-# running as the project's default compute service account. New projects no
-# longer auto-grant Editor to default service accounts
-# (iam.automaticIamGrantsForDefaultServiceAccounts is off by default), so the
-# build fails reading its `gcf-sources-*` bucket unless the build-worker role is
-# granted explicitly. `roles/cloudbuild.builds.builder` bundles the source-read,
-# logging, and Artifact Registry permissions a build needs. Only required when
-# the blocking function is deployed.
-resource "google_project_iam_member" "default_compute_cloud_build" {
-  # checkov:skip=CKV_GCP_46:The gen1 Identity Platform beforeCreate function is built by Cloud Build, which runs as the project default compute SA on GCP; granting that SA the build-worker role is the minimal way to let the build read its gcf-sources bucket. Gated on enable_identity_blocking_function (off in projects that forbid it). See ADR-004-R11 exception (#615).
-  # checkov:skip=CKV_GCP_49:roles/cloudbuild.builds.builder is the predefined build-worker role Cloud Build itself requires; the binding does not let the SA manage or impersonate other SAs beyond the Cloud Build agent it already runs as. Single project, gated grant. See ADR-004-R11 exception (#615).
-  count   = local.enable_blocking_function ? 1 : 0
-  project = var.project_id
-  role    = "roles/cloudbuild.builds.builder"
-  member  = "serviceAccount:${var.project_number}-compute@developer.gserviceaccount.com"
+# Cloud Build builds the gen1 `beforeCreate` function as a dedicated build
+# service account (#3033). The project default compute service account gets no
+# grant. The roles are the documented minimum for a custom build service account:
+# build logs, build images in Artifact Registry, and function source in the
+# `gcf-sources-*` bucket.
+locals {
+  identity_function_build_roles = local.enable_blocking_function ? toset([
+    "roles/artifactregistry.writer",
+    "roles/logging.logWriter",
+    "roles/storage.objectViewer",
+  ]) : toset([])
+}
+
+resource "google_service_account" "identity_function_build" {
+  count        = local.enable_blocking_function ? 1 : 0
+  project      = var.project_id
+  account_id   = "${replace(var.name_prefix, "-", "")}-idp-build"
+  display_name = "Identity Platform beforeCreate function build"
+}
+
+resource "google_project_iam_member" "identity_function_build" {
+  for_each = local.identity_function_build_roles
+  project  = var.project_id
+  role     = each.value
+  member   = "serviceAccount:${google_service_account.identity_function_build[0].email}"
+}
+
+# The deploy service account names this build service account on the function,
+# so it needs actAs on this one account only (CKV_GCP_41).
+resource "google_service_account_iam_member" "deploy_act_as_identity_function_build" {
+  count              = local.enable_blocking_function && var.deploy_service_account_email != "" ? 1 : 0
+  service_account_id = google_service_account.identity_function_build[0].name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${var.deploy_service_account_email}"
 }
 
 resource "google_cloudfunctions_function" "identity_platform_before_create" {
@@ -57,13 +76,17 @@ resource "google_cloudfunctions_function" "identity_platform_before_create" {
   source_archive_object = google_storage_bucket_object.identity_platform_before_create[0].name
   trigger_http          = true
   entry_point           = "beforeCreate"
+  build_service_account = google_service_account.identity_function_build[0].id
 
   environment_variables = {
     ALLOWED_EMAIL_DOMAIN = var.identity_allowed_email_domain
     ALLOWED_EMAILS       = join(",", var.identity_allowed_emails)
   }
 
-  depends_on = [google_project_iam_member.default_compute_cloud_build]
+  depends_on = [
+    google_project_iam_member.identity_function_build,
+    google_service_account_iam_member.deploy_act_as_identity_function_build,
+  ]
 }
 
 resource "google_cloudfunctions_function_iam_member" "identity_platform_before_create_invoker" {

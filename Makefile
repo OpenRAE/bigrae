@@ -34,8 +34,8 @@ PLATFORM_ENV := TESTING=1 DJANGO_DEBUG=true TEST_DB_BACKEND=sqlite DJANGO_SECRET
 # clone can have an upstream remote. Then an unpinned `gh pr create` selects the
 # fork parent as the base repository and opens the PR against the upstream
 # project. The default is the clone's gh default repository. Make expands it only
-# when `devmain` runs, and `devmain` stops when it is empty. `scripts/ami.sh`
-# uses the same resolution. Set DEVMAIN_REPO=<owner>/<repo> to override it. Base,
+# when `devmain` runs, and `devmain` stops when it is empty. Set
+# DEVMAIN_REPO=<owner>/<repo> to override it. Base,
 # head, title, and body are fixed because fixing them is the point of the target.
 DEVMAIN_REPO ?= $(shell gh repo set-default --view)
 DEVMAIN_TITLE := chore(main): promote dev

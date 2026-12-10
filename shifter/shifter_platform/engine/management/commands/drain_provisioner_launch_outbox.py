@@ -71,6 +71,9 @@ class Command(BaseCommand):
                 from engine.services._vpn.profiles import reconcile_vpn_profiles
 
                 reconcile_vpn_profiles(limit=100)
+                from engine.services._range_credentials import queue_due_range_credential_rotations
+
+                queue_due_range_credential_rotations(limit=3)
             self.stdout.write(f"Drained {drained} launch intents, {interrupted} interrupts")
             if not options["loop"]:
                 return

@@ -1,4 +1,4 @@
-"""Retire the unwritten RAES participant-runtime record store (ADR-073, #3044)."""
+"""Retire the unwritten RAES participant-runtime record store (ADR-074, #3044)."""
 
 from django.db import migrations
 

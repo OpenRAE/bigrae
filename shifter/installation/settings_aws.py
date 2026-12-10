@@ -28,6 +28,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from installation.settings_gcp_deploy import GcpReleaseTrustSettings
+
 # A plausible AWS region token: two letters, one or more lowercase words, then a trailing
 # number — ``us-east-2``, ``us-gov-east-1``, ``ap-southeast-4``. Deliberately permissive:
 # the exact region set is an AWS concern validated at deploy time, so this only catches
@@ -112,3 +114,7 @@ class AwsSettings(BaseModel):
 
     region: str = Field(pattern=AWS_REGION_PATTERN)
     openfga: AwsOpenFgaSettings = Field(default_factory=AwsOpenFgaSettings)
+    release_trust: GcpReleaseTrustSettings | None = Field(
+        default=None,
+        description="Repository identity that signs release provenance. The aws-deploy command requires it (#2573).",
+    )

@@ -25,7 +25,7 @@ An image tag or successful pull does not establish release trust.
 | GCP release installation | `gcp-install` from the verified deployer image | Requires a release containing that image; no repository clone or GitHub account for the operator |
 | GCP update or removal | `gcp-deploy` or `gcp-destroy` from the matching release | Deployment bundle, exact image verification, purpose identities, and deployment lock remain required |
 | GCP contributor CI adapter | `_gcp-dev.yml` calls the same lifecycle | No GCP target is currently selectable in `deploy.yml` |
-| AWS contributor deployment | `aws-dev`, EKS lifecycle, and shared Helm chart | Published AWS installation support is planned; retained source does not establish release qualification |
+| AWS deployment | `aws-deploy` and `aws-destroy` from a published release and a deployment input bundle (ADR-073) | No live AWS install qualifies this path yet |
 | GCE range cells | Default GCP range backend | Live-fire admission still requires policy, configuration, and containment verification |
 | GDC VM Runtime | Explicit non-user validation purposes | No live-fire containment approval; RAES realization capability is a separate check |
 

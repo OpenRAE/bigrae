@@ -233,12 +233,6 @@ def prevent_real_subprocess_calls():
 
 
 @pytest.fixture
-def bootstrap_config(github_identity):
-    """Return a valid BootstrapConfig for testing."""
-    return deploy.BootstrapConfig(env="dev", **github_identity)
-
-
-@pytest.fixture
 def mock_repo_root(tmp_path):
     """Mock repository structure for testing."""
     repo = tmp_path / "repo"

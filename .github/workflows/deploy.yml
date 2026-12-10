@@ -12,16 +12,11 @@ on:
     # Validation only. Env deploys are now manual (workflow_dispatch below);
     # pushing dev/main runs quality/pre-commit but never a provider deploy.
     branches: [main, dev]
+  # A dispatch runs the full validation. No GitHub-deployed tenant exists: AWS
+  # (#2573) and GCP (#2668) deployments run from a release with deploy.py.
+  # Issue #2672 decides whether the GitHub GCP deploy path below stays.
   workflow_dispatch:
     inputs:
-      environment:
-        description: Which environment to deploy (the branch you run this from is the code that deploys).
-        type: choice
-        # No GitHub-deployed GCP tenant exists (#2668); GCP tenants deploy from a
-        # release with deploy.py gcp-deploy. Issue #2672 decides whether the GitHub
-        # GCP deploy path below stays.
-        options:
-          - aws-dev
       gcp_require_active_certificate:
         description: >-
           Fail the GCP deploy if the GKE ManagedCertificate is not Active for the
@@ -36,20 +31,11 @@ on:
           through a saved, action-allowlisted Terraform plan.
         type: boolean
         default: false
-      aws_first_deploy:
-        description: >-
-          Allow the AWS engine deploy to skip the ECS task-family existence
-          check. Set true only for the first-ever deploy to a fresh AWS
-          environment, before the platform Terraform apply has created the
-          provisioner task definition. Automatic (push) deploys always require
-          the family to exist, so a typo'd family name fails the run.
-        type: boolean
-        default: false
 
 concurrency:
   # Dispatch deploys queue per environment so two deploys to the same env cannot
   # race on Terraform state or the backend lock; PR/push validation keys on the ref.
-  group: deploy-${{ github.event.inputs.environment || github.ref }}
+  group: deploy-${{ github.ref }}
   # PR runs may be superseded safely, but a dispatch deploy can be mid-apply.
   # Queue manual deploy runs so Terraform is not killed after mutating remote
   # state or while holding the backend lock.
@@ -71,8 +57,6 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      core: ${{ steps.filter.outputs.core }}
-      range: ${{ steps.filter.outputs.range }}
       shifter_engine: ${{ steps.filter.outputs.shifter_engine }}
       shifter_platform: ${{ steps.filter.outputs.shifter_platform }}
       quality_relevant: ${{ steps.quality_non_docs.outputs.non_docs == 'true' || steps.quality_guardrails.outputs.guardrail_docs == 'true' || steps.filter.outputs.any_changed != 'true' }}
@@ -81,15 +65,10 @@ jobs:
       mcp: ${{ steps.filter.outputs.mcp }}
       quality_only: ${{ steps.filter.outputs.quality_only }}
       gcp: ${{ steps.filter.outputs.gcp }}
-      aws_environment: ${{ steps.env.outputs.aws_environment }}
-      aws_is_dev: ${{ steps.env.outputs.aws_is_dev }}
-      aws_github_environment: ${{ steps.env.outputs.aws_github_environment }}
       gcp_environment: ${{ steps.env.outputs.gcp_environment }}
       gcp_github_environment: ${{ steps.env.outputs.gcp_github_environment }}
       gcp_release_scan_github_environment: ${{ steps.env.outputs.gcp_release_scan_github_environment }}
-      run_aws: ${{ steps.env.outputs.run_aws }}
       run_gcp: ${{ steps.env.outputs.run_gcp }}
-      apply_aws: ${{ steps.env.outputs.apply_aws }}
       deploy_gcp: ${{ steps.env.outputs.deploy_gcp }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -114,28 +93,17 @@ jobs:
             # unclassifiable diff runs Quality instead of silently bypassing it.
             any_changed:
               - '**'
-            core:
-              - 'platform/terraform/modules/ecr/**'
-              - 'platform/terraform/environments/*/*.tf'
-              - '.github/workflows/_core.yml'
-              - '.github/workflows/deploy.yml'
-            range:
-              - 'platform/terraform/modules/range/**'
-              - 'platform/terraform/modules/pulumi-state/**'
-              - 'platform/terraform/environments/*/range/**'
-              - '.github/workflows/_range.yml'
             shifter_engine:
               - 'shifter/engine/provisioner/**'
               # Retired in #1311; its removal changes the engine image context.
               - 'shifter/cyberscript/**'
               - 'platform/terraform/modules/ecr/**'
-              - 'platform/terraform/environments/*/*.tf'
-              - '.github/workflows/_shifter-engine.yml'
+              - 'platform/terraform/environments/aws/core/**'
               - '.github/workflows/deploy.yml'
             shifter_platform:
               - 'platform/terraform/modules/portal/**'
-              - 'platform/terraform/environments/*/portal/**'
-              - '.github/workflows/_shifter-platform.yml'
+              - 'platform/terraform/environments/aws/portal/**'
+              - 'platform/terraform/environments/aws/eks/**'
             # Portal image build/deploy trigger (#913). Mirrors the
             # portal image's build inputs: the Docker context controls
             # plus every tree the Dockerfile COPYs
@@ -272,43 +240,18 @@ jobs:
 
       - name: Set environment
         id: env
-        env:
-          # Which environment to deploy, from the workflow_dispatch input (a
-          # closed choice enum). Empty on push / pull_request, which never deploy.
-          ENVIRONMENT: ${{ github.event.inputs.environment }}
+        # No dispatch target exists; every event runs validation only.
         run: |
-          AWS_ENV="dev"
-          AWS_IS_DEV="true"
-          AWS_GITHUB_ENV="aws-dev"
           GCP_ENV=""
           GCP_GITHUB_ENV=""
           GCP_RELEASE_SCAN_GITHUB_ENV=""
-          RUN_AWS="false"
           RUN_GCP="false"
-          APPLY_AWS="false"
           DEPLOY_GCP="false"
-
-          # Deployment is manual only: a workflow_dispatch that names the target
-          # environment. The branch names no longer select the target, and push /
-          # pull_request run validation only (all deploy flags stay false).
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            case "$ENVIRONMENT" in
-              aws-dev)
-                RUN_AWS="true"
-                APPLY_AWS="true"
-                ;;
-            esac
-          fi
           {
-            echo "aws_environment=$AWS_ENV"
-            echo "aws_is_dev=$AWS_IS_DEV"
-            echo "aws_github_environment=$AWS_GITHUB_ENV"
             echo "gcp_environment=$GCP_ENV"
             echo "gcp_github_environment=$GCP_GITHUB_ENV"
             echo "gcp_release_scan_github_environment=$GCP_RELEASE_SCAN_GITHUB_ENV"
-            echo "run_aws=$RUN_AWS"
             echo "run_gcp=$RUN_GCP"
-            echo "apply_aws=$APPLY_AWS"
             echo "deploy_gcp=$DEPLOY_GCP"
           } >> "$GITHUB_OUTPUT"
 
@@ -562,156 +505,4 @@ jobs:
       GCP_BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.GCP_BOOTSTRAP_ADMIN_PASSWORD }}
       PLATFORM_BOOTSTRAP_STAFF_EMAILS: ${{ secrets.PLATFORM_BOOTSTRAP_STAFF_EMAILS }}
       PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS: ${{ secrets.PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS }}
-      SMOKE_TEST_USER_EMAIL: ${{ secrets.SMOKE_TEST_USER_EMAIL }}
-
-  core:
-    name: Core
-    needs: [changes, quality]
-    # `_core.yml::plan` + `apply` request `id-token: write` (AWS OIDC
-    # via configure-aws-credentials) and `pull-requests: write` (plan
-    # comments). Caller must grant the union.
-    permissions:
-      contents: read
-      id-token: write
-      pull-requests: write
-    if: |
-      always() &&
-      github.event_name != 'pull_request' &&
-      needs.changes.outputs.run_aws == 'true' &&
-      (needs.changes.outputs.core == 'true' || github.event_name == 'workflow_dispatch') &&
-      (needs.quality.result == 'success' || needs.quality.result == 'skipped')
-    uses: ./.github/workflows/_core.yml
-    with:
-      environment: ${{ needs.changes.outputs.aws_environment }}
-      github_environment: ${{ needs.changes.outputs.aws_github_environment }}
-      is_dev: ${{ needs.changes.outputs.aws_is_dev == 'true' }}
-      apply_changes: ${{ needs.changes.outputs.apply_aws == 'true' }}
-    secrets:
-      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
-      AWS_ROLE_ARN_DEV: ${{ secrets.AWS_ROLE_ARN_DEV }}
-      TF_INFRA_STATE_BUCKET: ${{ secrets.TF_INFRA_STATE_BUCKET }}
-      TF_INFRA_STATE_BUCKET_DEV: ${{ secrets.TF_INFRA_STATE_BUCKET_DEV }}
-      TF_VARS_DEV_CORE: ${{ secrets.TF_VARS_DEV_CORE }}
-      TF_VARS_PROD_CORE: ${{ secrets.TF_VARS_PROD_CORE }}
-
-  range:
-    name: Range
-    needs: [changes, quality, core]
-    # Same OIDC + PR-comment scopes as `core` — `_range.yml::plan` and
-    # `apply` mirror the core workflow's permission requests.
-    permissions:
-      contents: read
-      id-token: write
-      pull-requests: write
-    if: |
-      always() &&
-      github.event_name != 'pull_request' &&
-      needs.changes.outputs.run_aws == 'true' &&
-      (needs.changes.outputs.range == 'true' || github.event_name == 'workflow_dispatch') &&
-      (needs.core.result == 'success' || needs.core.result == 'skipped') &&
-      (needs.quality.result == 'success' || needs.quality.result == 'skipped')
-    uses: ./.github/workflows/_range.yml
-    with:
-      environment: ${{ needs.changes.outputs.aws_environment }}
-      github_environment: ${{ needs.changes.outputs.aws_github_environment }}
-      is_dev: ${{ needs.changes.outputs.aws_is_dev == 'true' }}
-      apply_changes: ${{ needs.changes.outputs.apply_aws == 'true' }}
-    secrets:
-      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
-      AWS_ROLE_ARN_DEV: ${{ secrets.AWS_ROLE_ARN_DEV }}
-      TF_VARS_DEV_RANGE: ${{ secrets.TF_VARS_DEV_RANGE }}
-      TF_VARS_PROD_RANGE: ${{ secrets.TF_VARS_PROD_RANGE }}
-      SHIFTER_CONFIG_DEV_RANGE: ${{ secrets.SHIFTER_CONFIG_DEV_RANGE }}
-      SHIFTER_CONFIG_PROD_RANGE: ${{ secrets.SHIFTER_CONFIG_PROD_RANGE }}
-      TF_INFRA_STATE_BUCKET: ${{ secrets.TF_INFRA_STATE_BUCKET }}
-      TF_INFRA_STATE_BUCKET_DEV: ${{ secrets.TF_INFRA_STATE_BUCKET_DEV }}
-
-  shifter-engine:
-    name: Shifter Engine
-    needs: [changes, quality, core]
-    # `_shifter-engine.yml::build` + `verify-provisioner-image` request
-    # `id-token: write` (AWS OIDC for ECR push) and `attestations: write`
-    # (SBOM + provenance attestation, ADR-037-R5/R6).
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    if: |
-      always() &&
-      github.event_name != 'pull_request' &&
-      needs.changes.outputs.run_aws == 'true' &&
-      (needs.changes.outputs.shifter_engine == 'true' || github.event_name == 'workflow_dispatch') &&
-      (needs.core.result == 'success' || needs.core.result == 'skipped') &&
-      (needs.quality.result == 'success' || needs.quality.result == 'skipped')
-    uses: ./.github/workflows/_shifter-engine.yml
-    with:
-      environment: ${{ needs.changes.outputs.aws_environment }}
-      github_environment: ${{ needs.changes.outputs.aws_github_environment }}
-      is_dev: ${{ needs.changes.outputs.aws_is_dev == 'true' }}
-      deploy_changes: ${{ needs.changes.outputs.apply_aws == 'true' }}
-      # Only a manual workflow_dispatch may opt into the first-deploy bootstrap
-      # bypass; automatic (push) deploys always require the task family to exist.
-      first_deploy: ${{ github.event_name == 'workflow_dispatch' && inputs.aws_first_deploy }}
-    secrets:
-      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
-      AWS_ROLE_ARN_DEV: ${{ secrets.AWS_ROLE_ARN_DEV }}
-
-  shifter_platform:
-    name: Shifter Platform
-    needs: [changes, quality, core, range, shifter-engine]
-    # `_shifter-platform.yml` jobs (plan, push-guacamole-images, apply,
-    # build, deploy, post-deploy-smoke) request `id-token: write` (AWS OIDC),
-    # `pull-requests: write` (plan comments), `issues: write` (smoke
-    # failure issues), and `attestations: write` (SBOM + provenance
-    # attestation, ADR-037-R5/R6). Caller grants the union.
-    permissions:
-      contents: read
-      id-token: write
-      pull-requests: write
-      issues: write
-      attestations: write
-    if: |
-      always() &&
-      github.event_name != 'pull_request' &&
-      needs.changes.outputs.run_aws == 'true' &&
-      (needs.changes.outputs.shifter_platform == 'true' ||
-       needs.changes.outputs.portal_image == 'true' ||
-       github.event_name == 'workflow_dispatch') &&
-      (needs.core.result == 'success' || needs.core.result == 'skipped') &&
-      (needs.range.result == 'success' || needs.range.result == 'skipped') &&
-      (needs.shifter-engine.result == 'success' || needs.shifter-engine.result == 'skipped') &&
-      (needs.quality.result == 'success' || needs.quality.result == 'skipped')
-    uses: ./.github/workflows/_shifter-platform.yml
-    with:
-      environment: ${{ needs.changes.outputs.aws_environment }}
-      github_environment: ${{ needs.changes.outputs.aws_github_environment }}
-      is_dev: ${{ needs.changes.outputs.aws_is_dev == 'true' }}
-      apply_changes: ${{ needs.changes.outputs.apply_aws == 'true' }}
-      engine_image_digest: ${{ needs.shifter-engine.outputs.image_digest }}
-      # Split per concern (#913): Terraform plan/apply stays scoped to
-      # Terraform-relevant changes, while app-only changes drive just
-      # the portal image build/deploy. workflow_dispatch remains the
-      # deliberate full-deploy path for both concerns.
-      platform_changes: ${{ needs.changes.outputs.shifter_platform == 'true' || github.event_name == 'workflow_dispatch' }}
-      portal_image_changes: ${{ needs.changes.outputs.portal_image == 'true' || github.event_name == 'workflow_dispatch' }}
-      # Existing ECS tenants must opt into EKS only after the serialized
-      # migration prerequisites are ready. An unset variable is fail-safe false.
-      eks_enabled: >-
-        ${{
-          (needs.changes.outputs.aws_environment == 'dev' && vars.AWS_EKS_DEV_ENABLED == 'true') ||
-          (needs.changes.outputs.aws_environment == 'prod' && vars.AWS_EKS_PROD_ENABLED == 'true')
-        }}
-    secrets:
-      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
-      AWS_ROLE_ARN_DEV: ${{ secrets.AWS_ROLE_ARN_DEV }}
-      PLATFORM_BOOTSTRAP_STAFF_EMAILS: ${{ secrets.PLATFORM_BOOTSTRAP_STAFF_EMAILS }}
-      PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS: ${{ secrets.PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS }}
-      TF_VARS_DEV_PORTAL: ${{ secrets.TF_VARS_DEV_PORTAL }}
-      TF_VARS_PROD_PORTAL: ${{ secrets.TF_VARS_PROD_PORTAL }}
-      TF_INFRA_STATE_BUCKET: ${{ secrets.TF_INFRA_STATE_BUCKET }}
-      TF_INFRA_STATE_BUCKET_DEV: ${{ secrets.TF_INFRA_STATE_BUCKET_DEV }}
-      TF_VARS_DEV_EKS: ${{ secrets.TF_VARS_DEV_EKS }}
-      TF_VARS_PROD_EKS: ${{ secrets.TF_VARS_PROD_EKS }}
-      SHIFTER_CONFIG_DEV_RANGE: ${{ secrets.SHIFTER_CONFIG_DEV_RANGE }}
-      SHIFTER_CONFIG_PROD_RANGE: ${{ secrets.SHIFTER_CONFIG_PROD_RANGE }}
       SMOKE_TEST_USER_EMAIL: ${{ secrets.SMOKE_TEST_USER_EMAIL }}

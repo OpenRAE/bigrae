@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 # SonarCloud S1192: extracted duplicated string literals.
@@ -303,8 +303,10 @@ def run_cmd(
     check: bool = True,
     capture: bool = False,
     profile: str | None = None,
+    *,
+    aws_region: str | None = None,
 ) -> subprocess.CompletedProcess | None:
-    """Run a command, optionally in dry-run mode."""
+    """Run a command, with the AWS region supplied through the child environment."""
     # Insert --profile flag for AWS CLI commands
     if profile and cmd[0] == "aws":
         cmd = cmd[:1] + ["--profile", profile] + cmd[1:]
@@ -315,14 +317,16 @@ def run_cmd(
         _emit_line(f"{Colors.BLUE}[DRY-RUN] Would run: {cmd_str}{Colors.END}")
         return None
 
+    env = _subprocess_env()
+    if aws_region is not None:
+        # CLI v2 prefers AWS_REGION. CLI v1 reads AWS_DEFAULT_REGION.
+        env.update(AWS_REGION=aws_region, AWS_DEFAULT_REGION=aws_region)
     info(f"Running: {cmd_str}")
     try:
         if capture:
-            result = subprocess.run(  # nosec B603 B607
-                cmd, check=check, capture_output=True, text=True, env=_subprocess_env()
-            )
+            result = subprocess.run(cmd, check=check, capture_output=True, text=True, env=env)  # nosec B603 B607
         else:
-            result = subprocess.run(cmd, check=check, text=True, env=_subprocess_env())  # nosec B603 B607
+            result = subprocess.run(cmd, check=check, text=True, env=env)  # nosec B603 B607
         return result
     except subprocess.CalledProcessError as e:
         _report_command_failure(e, cmd_str)
@@ -510,7 +514,7 @@ def _github_identity_fields(target: str, command_runner: Callable[..., object]) 
 def resolve_github_repository(command_runner: Callable[..., object] = run_cmd) -> dict[str, str]:
     """Resolve the target repository from the clone's gh default and the GitHub API (ADR-069).
 
-    Returns the BootstrapConfig identity fields. The owner and name come from the
+    Returns the repository identity fields. The owner and name come from the
     API, so a renamed repository resolves to its current owner and name. The
     identity is shown so that the operator can confirm it before a write.
     """
@@ -561,81 +565,6 @@ GDC_SERVICE_ACCOUNT_ROLES = [
 ]
 
 GCP_IAP_TCP_SOURCE_RANGE = "35.235.240.0/20"
-
-
-AWS_ENVIRONMENTS = ("dev", "prod")
-
-
-@dataclass
-class BootstrapConfig:
-    """AWS bootstrap defaults and derived resource names."""
-
-    # Default AWS bootstrap region. Multi-region support is outside issue #687.
-    env: str
-    region: str = "us-east-2"
-    # ADR-069: the GitHub target has no default. Callers give the values from
-    # resolve_github_repository() or explicit operator values.
-    _: KW_ONLY
-    github_org: str
-    github_repo: str
-    github_repository_id: str
-    github_owner_id: str
-    github_subject_format: str = "immutable"
-
-    def __post_init__(self) -> None:
-        if self.env not in AWS_ENVIRONMENTS:
-            raise ValueError("AWS environment must be dev or prod")
-
-    @property
-    def github_subject_prefix(self) -> str:
-        """Select the exact repository subject format without accepting both."""
-        if self.github_subject_format == "default":
-            return f"repo:{self.github_org}/{self.github_repo}"
-        if self.github_subject_format != "immutable":
-            raise ValueError("github_subject_format must be default or immutable")
-        for key in ("github_owner_id", "github_repository_id"):
-            if not re.fullmatch(r"[1-9]\d*", getattr(self, key), flags=re.ASCII):
-                raise ValueError(f"{key} must be a positive numeric GitHub ID")
-        return f"repo:{self.github_org}@{self.github_owner_id}/{self.github_repo}@{self.github_repository_id}"
-
-    @property
-    def bucket_prefix(self) -> str:
-        return "shifter-infra" if self.env == "prod" else f"shifter-{self.env}-infra"
-
-    @property
-    def table_prefix(self) -> str:
-        return "shifter-terraform" if self.env == "prod" else f"shifter-{self.env}-terraform"
-
-    @property
-    def bootstrap_role_name(self) -> str:
-        """Temporary bootstrap role - deleted after terraform creates the real one."""
-        return f"github-actions-shifter-{self.env}-bootstrap"
-
-    @property
-    def role_name(self) -> str:
-        """Production role managed by Terraform - never touched by this script."""
-        return f"github-actions-shifter-{self.env}"
-
-    @property
-    def secret_name(self) -> str:
-        if self.env == "prod":
-            return "AWS_ROLE_ARN"
-        return f"AWS_ROLE_ARN_{self.env.upper().replace('-', '_')}"
-
-    @property
-    def state_bucket_secret_name(self) -> str:
-        """GitHub secret name for the Terraform state bucket.
-
-        Mirrors ``secret_name``: prod uses the unsuffixed ``TF_INFRA_STATE_BUCKET``
-        while every other environment uses an env-suffixed name. The deploy
-        workflows (``_core.yml``, ``_range.yml``, ``_shifter-platform.yml``) read
-        ``TF_INFRA_STATE_BUCKET_DEV`` for dev and the
-        unsuffixed name only for prod, so a fresh non-prod bootstrap must set the
-        suffixed secret the workflow actually reads.
-        """
-        if self.env == "prod":
-            return "TF_INFRA_STATE_BUCKET"
-        return f"TF_INFRA_STATE_BUCKET_{self.env.upper().replace('-', '_')}"
 
 
 @dataclass(frozen=True)

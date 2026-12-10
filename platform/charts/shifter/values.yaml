@@ -177,6 +177,41 @@ imagePullPolicy: IfNotPresent
 identity:
   serviceAccountRoleArns: {}
 
+# AWS platform credential refresh (#3032). Platform pods read rotated secrets
+# once at startup. This daily Job copies the current Guacamole values into
+# guacamole-runtime and restarts the consumers listed below. The AWS renderer
+# enables it and supplies the two secret ARNs.
+platformCredentialRefresh:
+  enabled: false
+  schedule: "41 3 * * *"
+  guacamoleDbSecretArn: ""
+  guacamoleJsonAuthSecretArn: ""
+  deployments:
+    - portal-web
+    - ctf-scheduler
+    - ctf-communication-worker
+    - guacamole-client
+    - guacamole-bootstrap-prune
+    - raes-operation-record-prune
+    - worker-cms
+    - worker-engine
+    - worker-mc
+    - worker-operation-result-applier
+    - worker-outbox-drainer
+    - worker-pack-removal-reconciler
+    - worker-provisioner-launcher
+    - worker-reconciler
+    - worker-warm-pool-reconciler
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+      ephemeral-storage: 16Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+      ephemeral-storage: 64Mi
+
 # Provisioner Kubernetes-Job dispatch contract. taskRunner is the
 # ``shifter.dev/task-runner`` label value the fail-closed provisioner admission
 # policy binds against, and it selects the per-cloud environment allowlist the

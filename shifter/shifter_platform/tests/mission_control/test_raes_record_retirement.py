@@ -1,4 +1,4 @@
-"""Regression checks for the record retirement (ADR-073, #3044)."""
+"""Regression checks for the record retirement (ADR-074, #3044)."""
 
 from uuid import uuid4
 

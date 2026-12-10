@@ -3,7 +3,7 @@
 Split out of ``runtime_inventory`` for GCP symmetry (its GCP counterpart lives in
 ``runtime_inventory_gcp``) and so that module stays within the file-size budget
 (SonarCloud S104). These frozensets are re-exported by ``runtime_inventory`` for
-its existing public import surface (``scripts/bootstrap/aws_eks.py`` and
+its existing public import surface (``scripts/bootstrap/aws_rollout.py`` and
 ``engine.ecs`` import the required/forwarded sets from there); the registry and
 the AWS bundle parity test import the full AWS set directly from this module.
 
@@ -49,7 +49,7 @@ AWS_EKS_REQUIRED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
         # ENGINE_TASK_* ECS coordinates are retired (#1826). The AWS provisioner
         # dispatches as a Kubernetes Job: ENGINE_TASK_NAMESPACE and
         # ENGINE_TASK_SERVICE_ACCOUNT_NAME are set by the chart, ENGINE_TASK_IMAGE
-        # is renderer-generated (aws_eks.render_aws_values), and the range/portal
+        # is renderer-generated (aws_rollout.render_aws_values), and the range/portal
         # provisioner env is assembled by the eks-provisioner-env Terraform module
         # (AWS_PROVISIONER_FORWARDED_RUNTIME_ENV_KEYS), not required as a deploy
         # tooling input here.
@@ -68,10 +68,10 @@ AWS_EKS_REQUIRED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
     }
 )
 
-# Runtime-env keys the AWS renderer sets itself (aws_eks._runtime_env). The
+# Runtime-env keys the AWS renderer sets itself (aws_rollout._runtime_env). The
 # renderer forbids the Terraform ``runtime_env`` output from supplying these, so
 # they are guaranteed present in the rendered runtime env. This is the single
-# source of truth for the renderer-owned set: ``aws_eks.py`` imports it, and the
+# source of truth for the renderer-owned set: ``aws_rollout.py`` imports it, and the
 # backend bundle's generated-output projection is built from it, so the renderer
 # and the published contract cannot drift.
 AWS_RENDERER_OWNED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
@@ -122,7 +122,7 @@ AWS_RENDERER_OWNED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
         # sets SKIP_MIGRATIONS=1 so deployed pods skip per-pod startup migrations
         # (which crash-looped the launcher under DB load). See #1826.
         "SKIP_MIGRATIONS",
-        # Guacamole data-plane wiring (aws_eks.render_aws_values): the PostgreSQL
+        # Guacamole data-plane wiring (aws_rollout.render_aws_values): the PostgreSQL
         # host/port come from the shared portal RDS bundle output, the database
         # name is the dedicated guacamole database, and GUACAMOLE_SECRET_ID points
         # at the eks-owned guacamole-json-auth container the portal entrypoint

@@ -1,13 +1,10 @@
 # ------------------------------------------------------------------------------
-# Cognito client-secret rotation (#159)
+# Cognito client-secret rotation (#159, #3032)
 # ------------------------------------------------------------------------------
-# Cognito has no in-place client-secret rotation API, so rotation is an
-# operator-triggered blue/green client replacement: cognito_rotation.handler
-# (invoked on demand via `aws lambda invoke`) creates a new app client copying
-# the current one's config, writes it into the OIDC secret bundle, and refreshes
-# the portal ASG. It is NOT scheduled; the EventBridge schedule below only
-# emails the admin a reminder when rotation is due. The previous client is left
-# for the operator to retire after drain (see docs/dev/secrets-rotation-runbook.md).
+# Secrets Manager rotates the OIDC bundle every rotation_days. The function
+# adds a second client secret with AddUserPoolClientSecret and stages it. The
+# previous secret stays valid until the next rotation, so pods that started
+# before the rotation keep signing in. The client ID does not change.
 
 data "archive_file" "rotation" {
   type        = "zip"
@@ -33,10 +30,9 @@ module "rotation_package" {
 
 # Deploys only code that the portal root's Signer profile signed (#2313).
 resource "aws_lambda_function" "rotation" {
-  # checkov:skip=CKV_AWS_115:Reserved concurrency unnecessary; invoked on demand by an operator.
-  # checkov:skip=CKV_AWS_116:DLQ does not apply to a synchronous operator-invoked function.
-  # checkov:skip=CKV_AWS_117:Calls only public AWS APIs (Cognito, Secrets Manager, Auto Scaling); a VPC config needs interface endpoints for no security gain.
-  # checkov:skip=CKV_AWS_173:Env vars are non-sensitive (secret ARN reference, ASG name); the client secret is read from Secrets Manager, never an env var.
+  # checkov:skip=CKV_AWS_115:Secrets Manager invokes the rotation function serially on a schedule; reserved concurrency is unnecessary.
+  # checkov:skip=CKV_AWS_116:Secrets Manager owns the rotation retry and failure state; a dead-letter queue does not apply.
+  # checkov:skip=CKV_AWS_117:Calls only the public Cognito and Secrets Manager APIs; a VPC config needs interface endpoints for no security gain.
   function_name           = "${var.name_prefix}-cognito-rotation"
   s3_bucket               = module.rotation_package.s3_bucket
   s3_key                  = module.rotation_package.s3_key
@@ -51,13 +47,6 @@ resource "aws_lambda_function" "rotation" {
   # Send trace data to X-Ray (CKV_AWS_50, AWS-0066).
   tracing_config {
     mode = "Active"
-  }
-
-  environment {
-    variables = {
-      COGNITO_SECRET_ID = aws_secretsmanager_secret.cognito_client.arn
-      ASG_NAME          = var.portal_asg_name
-    }
   }
 
   tags = merge(var.tags, { Name = "${var.name_prefix}-cognito-rotation" })
@@ -124,7 +113,7 @@ resource "aws_iam_role_policy" "rotation_secrets" {
     Statement = [
       {
         Effect   = "Allow"
-        Action   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue", "secretsmanager:DescribeSecret"]
+        Action   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue", "secretsmanager:DescribeSecret", "secretsmanager:UpdateSecretVersionStage"]
         Resource = aws_secretsmanager_secret.cognito_client.arn
       },
       {
@@ -145,100 +134,37 @@ resource "aws_iam_role_policy" "rotation_cognito" {
     Statement = [{
       Effect = "Allow"
       Action = [
-        "cognito-idp:DescribeUserPoolClient",
-        "cognito-idp:CreateUserPoolClient",
+        "cognito-idp:AddUserPoolClientSecret",
+        "cognito-idp:DeleteUserPoolClientSecret",
+        "cognito-idp:ListUserPoolClientSecrets",
       ]
       Resource = aws_cognito_user_pool.main.arn
     }]
   })
 }
 
-# ASG instance refresh so consumers rehydrate the new client. Created only on
-# the autoscaling path (static gate); scoped to the portal ASG.
-resource "aws_iam_role_policy" "rotation_asg_refresh" {
-  count = var.enable_autoscaling ? 1 : 0
-
-  name = "asg-refresh"
-  role = aws_iam_role.rotation.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = "autoscaling:StartInstanceRefresh"
-      Resource = "arn:aws:autoscaling:*:*:autoScalingGroup:*:autoScalingGroupName/${var.portal_asg_name}"
-    }]
-  })
+resource "aws_lambda_permission" "rotation" {
+  statement_id  = "AllowSecretsManagerInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.rotation.function_name
+  principal     = "secretsmanager.amazonaws.com"
+  source_arn    = aws_secretsmanager_secret.cognito_client.arn
 }
 
-# ------------------------------------------------------------------------------
-# Scheduled rotation reminder (EventBridge Scheduler -> SNS email)
-# ------------------------------------------------------------------------------
-# Emails the admin on a cadence that Cognito client-secret rotation is due. It
-# does NOT rotate anything; an operator runs the Lambda above per the runbook.
+resource "aws_secretsmanager_secret_rotation" "cognito_client" {
+  secret_id           = aws_secretsmanager_secret.cognito_client.id
+  rotation_lambda_arn = aws_lambda_function.rotation.arn
+  # The first rotation waits for the schedule; Terraform wrote the first secret.
+  rotate_immediately = false
 
-resource "aws_scheduler_schedule" "rotation_reminder" {
-  count = var.enable_rotation_reminder ? 1 : 0
-
-  # checkov:skip=CKV_AWS_297:The schedule input is a non-sensitive reminder message (no secret data); a CMK adds no protection and the portal Secrets CMK is kms:ViaService-scoped to Secrets Manager.
-  name = "${var.name_prefix}-cognito-rotation-reminder"
-
-  flexible_time_window {
-    mode = "OFF"
+  rotation_rules {
+    automatically_after_days = 30
   }
 
-  schedule_expression          = "rate(${var.cognito_rotation_reminder_days} days)"
-  schedule_expression_timezone = "UTC"
-
-  target {
-    arn      = var.alerts_topic_arn
-    role_arn = aws_iam_role.reminder[0].arn
-
-    input = jsonencode({
-      default = "Reminder: the Cognito portal client secret is due for rotation. Run the operator rotation procedure in docs/dev/secrets-rotation-runbook.md (Cognito client secret)."
-    })
-  }
-}
-
-resource "aws_iam_role" "reminder" {
-  count = var.enable_rotation_reminder ? 1 : 0
-
-  name                 = "${local.iam_name_prefix}-cognito-reminder-role"
-  permissions_boundary = var.permissions_boundary_arn
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = "scheduler.amazonaws.com" }
-      Action    = "sts:AssumeRole"
-    }]
-  })
-
-  tags = var.tags
-}
-
-resource "aws_iam_role_policy" "reminder_publish" {
-  count = var.enable_rotation_reminder ? 1 : 0
-
-  name = "sns-publish"
-  role = aws_iam_role.reminder[0].id
-
-  # Publishing to a topic encrypted with a customer managed key needs
-  # kms:GenerateDataKey and kms:Decrypt on that key.
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = concat(
-      [{
-        Effect   = "Allow"
-        Action   = "sns:Publish"
-        Resource = var.alerts_topic_arn
-      }],
-      var.alerts_topic_kms_key_arn == "" ? [] : [{
-        Effect   = "Allow"
-        Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
-        Resource = var.alerts_topic_kms_key_arn
-      }],
-    )
-  })
+  depends_on = [
+    aws_lambda_permission.rotation,
+    aws_iam_role_policy.rotation_secrets,
+    aws_iam_role_policy.rotation_cognito,
+    aws_secretsmanager_secret_version.cognito_client,
+  ]
 }

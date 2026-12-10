@@ -316,7 +316,7 @@
       ]
     },
     {
-      "adr": "ADR-073",
+      "adr": "ADR-074",
       "issue": 3044,
       "paths": [
         "/api/v1/mission-control/range/{request_id}/raes/participant-implementations/",

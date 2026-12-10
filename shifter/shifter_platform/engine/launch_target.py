@@ -2,12 +2,12 @@
 
 from uuid import UUID
 
-from engine.models import GcpRangeProject, Instance, Range, VpnAccessProfile, WorkerTrial
+from engine.models import GcpRangeProject, Instance, Range, RangeCredentialRotation, VpnAccessProfile, WorkerTrial
 
 
 def lock_provisioner_target(
     payload: dict[str, object],
-) -> Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial | None:
+) -> Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial | RangeCredentialRotation | None:
     """Lock the named target before its intent, inside the caller's transaction.
 
     A missing or malformed target cannot authorize an effect. Returning None
@@ -15,7 +15,7 @@ def lock_provisioner_target(
     Generation, custody and input checks remain with the owning validators.
     """
     resource = payload.get("resource")
-    target: Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial | None = None
+    target: Range | Instance | VpnAccessProfile | GcpRangeProject | WorkerTrial | RangeCredentialRotation | None = None
     try:
         if resource == "range-project":
             target = GcpRangeProject.objects.select_for_update().filter(pk=UUID(str(payload.get("request_id")))).first()
@@ -29,6 +29,12 @@ def lock_provisioner_target(
             target = (
                 WorkerTrial.objects.select_for_update(of=("self",))
                 .filter(pk=UUID(str(payload.get("trial_id"))))
+                .first()
+            )
+        elif resource == "range-credentials":
+            target = (
+                RangeCredentialRotation.objects.select_for_update(of=("self",))
+                .filter(pk=UUID(str(payload.get("rotation_id"))))
                 .first()
             )
         elif resource in {"range", "raes-range", "ngfw"}:

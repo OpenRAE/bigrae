@@ -1,6 +1,0 @@
-environment          = "dev"
-aws_region           = "us-east-2"
-github_org           = "Brad-Edwards"
-github_repo          = "bigrae"
-github_repository_id = "1241599684"
-github_owner_id      = "56809295"

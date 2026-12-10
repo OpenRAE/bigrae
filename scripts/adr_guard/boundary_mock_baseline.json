@@ -1,21 +1,6 @@
 {
   "allowed_internal_patch_counts": [
     {
-      "count": 8,
-      "path": "scripts/bootstrap/tests/test_aws_bootstrap.py",
-      "target": "deploy.confirm"
-    },
-    {
-      "count": 11,
-      "path": "scripts/bootstrap/tests/test_aws_bootstrap.py",
-      "target": "deploy.get_aws_account_id"
-    },
-    {
-      "count": 11,
-      "path": "scripts/bootstrap/tests/test_aws_bootstrap.py",
-      "target": "deploy.get_repo_root"
-    },
-    {
       "count": 2,
       "path": "scripts/bootstrap/tests/test_cli.py",
       "target": "deploy.bootstrap_account"
@@ -144,36 +129,6 @@
       "count": 1,
       "path": "scripts/bootstrap/tests/test_gdc_cluster.py",
       "target": "deploy.time.sleep"
-    },
-    {
-      "count": 6,
-      "path": "scripts/bootstrap/tests/test_terraform_deploy.py",
-      "target": "deploy.confirm"
-    },
-    {
-      "count": 10,
-      "path": "scripts/bootstrap/tests/test_terraform_deploy.py",
-      "target": "deploy.get_repo_root"
-    },
-    {
-      "count": 3,
-      "path": "scripts/bootstrap/tests/test_walkthrough.py",
-      "target": "deploy.confirm"
-    },
-    {
-      "count": 7,
-      "path": "scripts/bootstrap/tests/test_walkthrough.py",
-      "target": "deploy.confirm_or_manual"
-    },
-    {
-      "count": 1,
-      "path": "scripts/bootstrap/tests/test_walkthrough.py",
-      "target": "deploy.run_cmd"
-    },
-    {
-      "count": 3,
-      "path": "scripts/bootstrap/tests/test_walkthrough.py",
-      "target": "deploy.wait_for_user"
     },
     {
       "count": 1,
