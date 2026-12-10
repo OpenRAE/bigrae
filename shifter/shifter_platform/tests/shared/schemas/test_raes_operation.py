@@ -77,6 +77,20 @@ def test_valid_supported_operation_records_pass(record_kind, contract_version, p
     assert result.diagnostic_refs == {"trace_ref": "traces/request-12345678"}
 
 
+@pytest.mark.parametrize("field", ["operation_id", "idempotency_key"])
+def test_identifier_longer_than_its_column_rejected(field):
+    record = _record(**{field: "x" * 129})
+    with pytest.raises(RaesOperationRecordError, match=f"{field} exceeds 128 characters"):
+        validate_raes_operation_record(record)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_payload_number_rejected(value):
+    record = _record(payload={"operation_id": "op-1", "accepted": value})
+    with pytest.raises(RaesOperationRecordError, match="finite"):
+        validate_raes_operation_record(record)
+
+
 def test_unsupported_profile_rejected():
     record = _record(contract_profile="orchestration")
     with pytest.raises(RaesOperationRecordError, match="contract_profile"):

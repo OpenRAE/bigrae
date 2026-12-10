@@ -136,7 +136,7 @@ def _require_choice(value: object, choices: frozenset[str], field: str) -> str:
     return value
 
 
-def canonical_payload_digest(payload: ContractDict) -> str:
+def canonical_payload_digest(payload: object) -> str:
     """Return a deterministic content digest independent of key order.
 
     Result identity replay detection compares this digest: the same result

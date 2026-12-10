@@ -3,6 +3,11 @@
 Issue: GitHub #1291, "22 - ACES migration: add participant runtime manifest
 and conformance gate."
 
+[ADR-073](../adr/073-retire-raes-participant-runtime-records.md) (#3044)
+retired the participant-runtime record store and
+`SHIFTER_SUPPORTED_PARTICIPANT_RUNTIME_PROFILES`. The sidecar statements
+below are historical. The manifest claim guidance still applies.
+
 This note documents the cutover and rollback posture for Shifter's ACES
 `participant_runtime` backend-manifest capability claim. It does not widen the
 manifest. Shifter's published manifest (`shared.aces.manifest`) still declares

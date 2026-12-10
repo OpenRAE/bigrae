@@ -27,6 +27,16 @@ from shared.schemas.raes_operation import canonical_raes_payload_digest
 
 pytestmark = pytest.mark.django_db
 
+CURRENT_RANGE_KEYS = {
+    "has_range",
+    "range",
+    "connection_urls",
+    "raes_projection",
+    "lifecycle",
+    "vpn_profile_available",
+    "scenario_name",
+}
+
 
 def _json(response):
     return json.loads(response.content)
@@ -70,7 +80,7 @@ class TestGetRange:
         assert data["lifecycle"] is None
         assert data["vpn_profile_available"] is False
         assert data["scenario_name"] is None
-        assert "raes_participant_runtime" not in data  # retired by ADR-073
+        assert set(data) == CURRENT_RANGE_KEYS
 
     def test_returns_active_range_after_launch(self, authenticated_client, launch_range_via_api):
         client, user = authenticated_client(email="active@example.com")
@@ -81,7 +91,7 @@ class TestGetRange:
         assert response.status_code == 200
         data = _json(response)
         assert data["has_range"] is True
-        assert "raes_participant_runtime" not in data  # retired by ADR-073
+        assert set(data) == CURRENT_RANGE_KEYS
         assert data["range"]["scenario_id"] == scenario_id
         assert data["range"]["user_id"] == user.id
         # CMS records the user-visible dispatch state before handing off to

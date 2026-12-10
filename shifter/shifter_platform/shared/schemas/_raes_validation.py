@@ -15,6 +15,7 @@ while sharing one validation implementation.
 from __future__ import annotations
 
 import json
+import math
 import re
 from datetime import datetime
 from uuid import UUID
@@ -94,9 +95,13 @@ def _require_single_line_ref(
     value: object,
     *,
     required: bool,
+    max_len: int = _MAX_REF_LEN,
     error_cls: type[Exception] = RaesRecordError,
 ) -> str:
-    """Normalize bounded reference strings and reject embedded content."""
+    """Normalize bounded reference strings and reject embedded content.
+
+    Pass ``max_len`` when the storage column is narrower than the generic cap.
+    """
     if value is None:
         value = ""
     if not isinstance(value, str):
@@ -105,8 +110,8 @@ def _require_single_line_ref(
         if required:
             raise error_cls(f"{name} is required")
         return ""
-    if len(value) > _MAX_REF_LEN:
-        raise error_cls(f"{name} exceeds {_MAX_REF_LEN} characters")
+    if len(value) > max_len:
+        raise error_cls(f"{name} exceeds {max_len} characters")
     if any(ch in value for ch in _FORBIDDEN_CHARS):
         raise error_cls(f"{name} must be single-line, not embedded content")
     _reject_secret_value(name, value, error_cls=error_cls)
@@ -173,6 +178,8 @@ def _validate_json_value(path: str, value: object, *, error_cls: type[Exception]
 
 def _validate_json_scalar(path: str, value: object, *, error_cls: type[Exception] = RaesRecordError) -> Scalar:
     """Validate one scalar JSON value."""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise error_cls(f"{path} must be a finite number")
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, str):
