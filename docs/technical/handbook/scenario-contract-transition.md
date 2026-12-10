@@ -36,6 +36,11 @@ The 2026-11-13 dependency security update raised the `opentelemetry-api` floor
 to 1.45.2 for CVE-2026-126360. It did not change the RAES package pins, the
 serialized plan versions, the ownership boundary, or the migration contract.
 
+The December 2026 security update moves the platform, Packer, and provisioner
+locks to `semver` 3.1.3. The provisioner image lock uses the same version.
+The platform lock also moves to `filelock` 4.3.0. The RAES package pins and
+supported producer tuples stay the same.
+
 Only `shared.raes` imports the released RAES module family. It validates and
 compiles authored intent into the RAES ProvisioningPlan. The independent
 provisioner `realization.plan` package validates and reads plain serialized data,
