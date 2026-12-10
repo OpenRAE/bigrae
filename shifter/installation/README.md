@@ -1,8 +1,8 @@
 # installation
 
 This reference describes the BigRAE installation parser and its contributor commands.
-For operator installation, use [Install on Google Cloud](../../docs/getting-started/install-gcp.md).
-Published AWS installation support is planned.
+For operator installation, use [Install on Google Cloud](../../docs/getting-started/install-gcp.md)
+or [Deploy BigRAE on AWS](../../docs/dev/aws-deployment.md).
 
 `bigrae-config` and `bigrae.yaml` are the current names.
 `shifter-config` and `shifter.yaml` remain compatibility aliases.
@@ -13,22 +13,18 @@ The `.shifter.yaml` operations policy is a separate file.
 backend bundle and provides deployment-level settings. The installation package
 is the authoritative parser for that file.
 
-## AWS EKS lifecycle
+## AWS lifecycle
 
-The canonical AWS platform package is the shared Helm chart on EKS. After
-validating `backend: aws`, deploy through the typed bundle entrypoint:
-
-```console
-./scripts/bootstrap/deploy.py eks-deploy --config bigrae.yaml \
-  --images .shifter/images.json --profile operator
-```
-
-The images JSON contains attested `repository@sha256:<digest>` identities, not
-tags. Teardown is explicit and scoped to the isolated EKS root:
+The canonical AWS platform package is the shared Helm chart on EKS. An AWS
+deployment installs from a published release and a deployment input bundle
+that holds `bigrae.yaml` (ADR-073):
 
 ```console
-./scripts/bootstrap/deploy.py eks-teardown --config bigrae.yaml --profile operator
+./scripts/bootstrap/deploy.py aws-deploy --store s3://<config-bucket> --profile <deploy-profile>
+./scripts/bootstrap/deploy.py aws-destroy --store s3://<config-bucket> --confirm <environment> --profile <deploy-profile>
 ```
+
+See [Deploy BigRAE on AWS](../../docs/dev/aws-deployment.md).
 
 ## Supported Backends
 

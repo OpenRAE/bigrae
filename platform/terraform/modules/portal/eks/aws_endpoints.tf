@@ -10,6 +10,8 @@
 locals {
   interface_endpoint_services = toset([
     "ec2messages",
+    "ecr.api",
+    "ecr.dkr",
     "secretsmanager",
     "ssm",
     "ssmmessages",
@@ -51,4 +53,15 @@ resource "aws_vpc_endpoint" "interface" {
   tags = merge(var.tags, {
     Name = "${var.cluster_name}-${each.key}-endpoint"
   })
+}
+
+
+# ECR image layers are fetched from regional S3. The endpoint route takes
+# precedence over NAT in the private node subnets.
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.this.id
+  service_name      = "com.amazonaws.${var.aws_region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [for table in aws_route_table.private : table.id]
+  tags              = var.tags
 }

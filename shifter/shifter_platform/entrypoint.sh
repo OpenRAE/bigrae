@@ -63,7 +63,7 @@ if [[ -n "${DB_SECRET_ID:-}" ]]; then
     # Fetch DB secret
     DB_SECRET=$(fetch_runtime_secret "$DB_SECRET_ID")
 
-    # Export DB credentials. DB_HOST / DB_PORT can be overridden via env var;
+    # Export DB credentials. DB_HOST / DB_PORT / DB_NAME can be overridden via env var;
     # the `${X:-...}` default still runs the command substitution when X is
     # empty, and its exit code now propagates because the assignment isn't
     # wrapped in `export`.
@@ -71,7 +71,9 @@ if [[ -n "${DB_SECRET_ID:-}" ]]; then
     export DB_HOST
     DB_PORT=${DB_PORT:-$(echo "$DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['port'])")}
     export DB_PORT
-    DB_NAME=$(echo "$DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['dbname'])")
+    # The AWS RDS-managed master secret holds only the username and the
+    # password (#3032); the runtime config supplies the host, port, and name.
+    DB_NAME=${DB_NAME:-$(echo "$DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['dbname'])")}
     export DB_NAME
     DB_USER=$(echo "$DB_SECRET" | python -c "import sys, json; print(json.load(sys.stdin)['username'])")
     export DB_USER

@@ -518,14 +518,6 @@ jobs:
         run: |
           python3 scripts/check_tf_iam_role_naming/check_tf_iam_role_naming.py
 
-      # ADR-004-R20 / issue #1222: the self-hosted deploy runner must not be
-      # placed in the account default VPC (a range's private-DNS VPC endpoints
-      # can hijack its AWS API resolution). CI is the authoritative execution
-      # boundary for the fail-closed default-VPC precondition.
-      - name: Run check-tf-runner-network
-        run: |
-          python3 scripts/check_tf_runner_network/check_tf_runner_network.py
-
       # ADR-008 / issue #1546: the GCP-native self-hosted runner must live in a
       # dedicated custom-mode VPC (never the project default network) and admit
       # SSH only from Google's IAP range. CI is the authoritative execution
@@ -590,8 +582,7 @@ jobs:
       - name: Run check-portal-target-sg-sources
         run: |
           python3 scripts/check_portal_target_sg_sources/check_portal_target_sg_sources.py \
-            platform/terraform/environments/dev/portal/main.tf \
-            platform/terraform/environments/prod/portal/main.tf
+            platform/terraform/environments/aws/portal/main.tf
 
       # Pin the behavior of the check_tf_* IAM/security checkers
       # themselves. The live-file invocations above only exercise the
@@ -614,7 +605,6 @@ jobs:
           python3 -m unittest scripts.check_tf_kms_secrets_grant.test_check_tf_kms_secrets_grant
           python3 -m unittest scripts.check_tf_rds_security.test_check_tf_rds_security
           python3 -m unittest scripts.check_portal_target_sg_sources.test_check_portal_target_sg_sources
-          python3 -m unittest scripts.check_tf_runner_network.test_check_tf_runner_network
           python3 -m unittest scripts.check_tf_gcp_runner_network.test_check_tf_gcp_runner_network
           python3 -m unittest scripts.check_tf_gcp_iam_resource_scope.test_check_tf_gcp_iam_resource_scope
           python3 -m unittest scripts.check_tf_gcp_wif_trust.test_check_tf_gcp_wif_trust

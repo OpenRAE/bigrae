@@ -244,27 +244,11 @@ def prevent_real_subprocess_calls():
 
 
 @pytest.fixture
-def bootstrap_config(github_identity):
-    """Return a valid BootstrapConfig for testing."""
-    return deploy.BootstrapConfig(env="dev", **github_identity)
-
-
-@pytest.fixture
 def mock_repo_root(tmp_path):
     """Mock repository structure for testing."""
     repo = tmp_path / "repo"
     repo.mkdir()
-    (repo / "platform").mkdir()
-    (repo / "platform" / "terraform").mkdir()
-    (repo / "platform" / "terraform" / "environments").mkdir()
-    (repo / "platform" / "terraform" / "environments" / "dev").mkdir()
-    (repo / "platform" / "terraform" / "environments" / "dev" / "portal").mkdir(parents=True)
-    (repo / "platform" / "terraform" / "environments" / "dev" / "range").mkdir(parents=True)
-    (repo / "platform" / "terraform" / "environments" / "prod").mkdir()
-    (repo / "platform" / "terraform" / "environments" / "prod" / "portal").mkdir(parents=True)
-    (repo / "platform" / "terraform" / "environments" / "prod" / "range").mkdir(parents=True)
-    # global/iam for bootstrap_account tests
-    (repo / "platform" / "terraform" / "global" / "iam").mkdir(parents=True)
+    (repo / "platform" / "terraform").mkdir(parents=True)
     return repo
 
 
@@ -368,30 +352,6 @@ class TestMainCLI:
         ):
             deploy.main()
 
-    def test_full_command_requires_env_and_profile(self):
-        """Full command requires both --env and --profile arguments."""
-        with (
-            patch("sys.argv", ["deploy.py", "full"]),
-            pytest.raises(SystemExit),
-        ):
-            deploy.main()
-
-    @pytest.mark.parametrize("command", ["bootstrap", "terraform", "full", "account-recovery"])
-    def test_aws_commands_reject_retired_proof_env(self, command, capsys):
-        """The AWS proof environment is retired, so --env proof is not a valid choice."""
-        with (
-            patch("sys.argv", ["deploy.py", command, "--env", "proof", "--profile", "test"]),
-            pytest.raises(SystemExit) as exc,
-        ):
-            deploy.main()
-
-        assert exc.value.code == 2
-        assert "invalid choice: 'proof'" in capsys.readouterr().err
-
-    # ---------------------------------------------------------------------
-    # Dependency checking
-    # ---------------------------------------------------------------------
-
     def test_checks_gdc_dependencies_before_running_command(self, capsys):
         """A missing GDC dependency stops the command before any work starts."""
         with (
@@ -413,51 +373,6 @@ class TestMainCLI:
     # ---------------------------------------------------------------------
     # Command execution
     # ---------------------------------------------------------------------
-
-    def test_executes_bootstrap_command(self, gh_default_repository, github_identity):
-        """CLI executes bootstrap_account with the resolved repository identity."""
-        with (
-            patch("sys.argv", ["deploy.py", "bootstrap", "--env", "dev", "--profile", "test"]),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.bootstrap_account") as mock_bootstrap,
-            patch("deploy.walkthrough_github_secrets"),
-            patch("deploy.walkthrough_backend_config"),
-        ):
-            mock_bootstrap.return_value = {"role_arn": "test"}
-
-            deploy.main(dependency_checker=_skip_dependency_check)
-
-            mock_bootstrap.assert_called_once_with(
-                deploy.BootstrapConfig(env="dev", **github_identity), "test", dry_run=False
-            )
-
-    def test_executes_terraform_command(self):
-        """CLI executes terraform_deploy when terraform command given."""
-        with (
-            patch("sys.argv", ["deploy.py", "terraform", "--env", "dev", "--profile", "test"]),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.terraform_deploy") as mock_terraform,
-            patch("deploy.walkthrough_acm_validation"),
-            patch("deploy.walkthrough_dns_setup"),
-            patch("deploy.walkthrough_cognito_user"),
-            patch("deploy.walkthrough_final_steps"),
-        ):
-            mock_terraform.return_value = {}
-
-            deploy.main(dependency_checker=_skip_dependency_check)
-
-            mock_terraform.assert_called_once_with("dev", "test", dry_run=False)
-
-    def test_executes_full_command(self):
-        """CLI executes full_deployment when full command given."""
-        with (
-            patch("sys.argv", ["deploy.py", "full", "--env", "dev", "--profile", "test"]),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.full_deployment") as mock_full,
-        ):
-            deploy.main(dependency_checker=_skip_dependency_check)
-
-            mock_full.assert_called_once_with("dev", "test", dry_run=False)
 
     def test_executes_gdc_bootstrap_dry_run(self, capsys, mock_subprocess, mock_repo_root):
         """gdc-bootstrap parses its configuration and completes a safe dry run."""
@@ -499,35 +414,6 @@ class TestMainCLI:
     # ---------------------------------------------------------------------
     # Dry-run mode
     # ---------------------------------------------------------------------
-
-    def test_passes_dry_run_flag_to_bootstrap(self, gh_default_repository):
-        """CLI passes --dry-run flag to bootstrap_account."""
-        with (
-            patch("sys.argv", ["deploy.py", "bootstrap", "--env", "dev", "--profile", "test", "--dry-run"]),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.bootstrap_account") as mock_bootstrap,
-            patch("deploy.walkthrough_github_secrets"),
-            patch("deploy.walkthrough_backend_config"),
-        ):
-            mock_bootstrap.return_value = {"role_arn": "test"}
-
-            deploy.main(dependency_checker=_skip_dependency_check)
-
-            # Should be called with dry_run=True
-            assert mock_bootstrap.call_args[1]["dry_run"] is True
-
-    def test_passes_dry_run_flag_to_terraform(self):
-        """CLI passes --dry-run flag to terraform_deploy."""
-        with (
-            patch("sys.argv", ["deploy.py", "terraform", "--env", "dev", "--profile", "test", "--dry-run"]),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            patch("deploy.terraform_deploy") as mock_terraform,
-        ):
-            mock_terraform.return_value = None
-
-            deploy.main(dependency_checker=_skip_dependency_check)
-
-            assert mock_terraform.call_args[1]["dry_run"] is True
 
     def test_passes_dry_run_flag_to_gdc_bootstrap(self):
         """CLI passes --dry-run flag to gdc_bootstrap_cluster."""
@@ -792,15 +678,15 @@ class TestMainCLI:
         assert exc.value.code == 1
 
     # ---------------------------------------------------------------------
-    # runners subcommand (issue #1433)
+    # runners subcommand (GCP, issue #1546)
     #
     # These assert observable behavior (argparse wiring + the dry-run command
     # plan printed by the real handler) rather than patching first-party seams,
     # per the ADR-019 boundary-mock policy.
     # ---------------------------------------------------------------------
 
-    def test_runners_command_requires_env_and_profile(self):
-        """runners subcommand requires both --env and --profile."""
+    def test_runners_command_requires_env(self):
+        """runners subcommand requires --env."""
         with (
             patch("sys.argv", ["deploy.py", "runners"]),
             pytest.raises(SystemExit),
@@ -816,11 +702,11 @@ class TestMainCLI:
             deploy.main()
 
         help_text = capsys.readouterr().out
-        assert "--use-existing-network" in help_text
         assert "--runner-count" in help_text
-        # GCP runner path (issue #1546) is wired on the same subcommand.
-        assert "--cloud" in help_text
         assert "--project-id" in help_text
+        # AWS has no runner (#2573): no AWS profile or AWS network option remains.
+        assert "--profile" not in help_text
+        assert "--use-existing-network" not in help_text
 
     def test_runners_cloud_gcp_dispatches_to_gcp_path(self, capsys, gh_default_repository):
         """--cloud gcp dry-run plans the GCP runner root, never the AWS SSM path.
@@ -842,61 +728,31 @@ class TestMainCLI:
         assert "project_id=my-proj" in out
         assert "send-command" not in out  # never the AWS SSM registration path
 
-    def test_runners_cloud_aws_requires_profile(self):
-        """--cloud aws (default) without --profile fails closed before any work."""
+    def test_runners_rejects_the_aws_cloud(self):
+        """AWS has no runner (#2573): argparse refuses --cloud aws before any work."""
         with (
-            patch("sys.argv", ["deploy.py", "runners", "--env", "dev"]),
-            patch("shutil.which", return_value="/usr/bin/tool"),
-            pytest.raises(SystemExit),
+            patch("sys.argv", ["deploy.py", "runners", "--cloud", "aws", "--env", "dev"]),
+            pytest.raises(SystemExit) as exc,
         ):
             deploy.main()
+        assert exc.value.code == 2
 
-    def test_stops_with_clear_message_without_gh_default_repository(self, capsys):
-        """Without a gh default repository the command stops before any work (ADR-069)."""
-        calls = []
 
-        def run(cmd, *_args, **_kwargs):
-            calls.append(cmd)
-            # gh prints nothing on stdout and exits 0 when no default is set.
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="no default repository has been set")
+class TestAwsLifecycleCommands:
+    """The GitHub-less AWS commands dispatch to their implementations (#2573)."""
 
+    def test_aws_deploy_reports_an_invalid_bundle(self, tmp_path, capsys):
+        """The command loads the bundle first and stops on a missing root config."""
+        (tmp_path / "terraform.tfvars.json").write_text("{}", encoding="utf-8")
         with (
-            patch("sys.argv", ["deploy.py", "runners", "--env", "dev", "--profile", "test", "--dry-run"]),
-            patch("subprocess.run", side_effect=run),
-            pytest.raises(SystemExit) as exc,
+            patch("sys.argv", ["deploy.py", "aws-deploy", "--inputs", str(tmp_path)]),
+            pytest.raises(Exception, match=r"bigrae\.yaml"),
         ):
             deploy.main(dependency_checker=_skip_dependency_check)
 
-        assert exc.value.code == 1
-        assert "No gh default repository is set" in capsys.readouterr().err
-        assert calls == [["gh", "repo", "set-default", "--view"]]
-
-
-@pytest.mark.usefixtures("gh_default_repository")
-class TestRunnersDeployment:
-    """Observable behavior of the runners_deployment handler in dry-run."""
-
-    def test_provisions_dedicated_network_by_default(self, capsys):
-        """Dry-run plans the runner apply with create_runner_network=true and no token."""
-        deploy.runners_deployment("dev", "test", dry_run=True)
-
-        out = capsys.readouterr().out
-        assert "terraform" in out
-        assert "create_runner_network=true" in out
-        # Dry-run must not mint a token or send an SSM command.
-        assert "registration-token" not in out
-        assert "send-command" not in out
-
-    def test_use_existing_network_disables_created_vpc(self, capsys):
-        """--use-existing-network plans with create_runner_network=false."""
-        deploy.runners_deployment("dev", "test", dry_run=True, use_existing_network=True)
-
-        out = capsys.readouterr().out
-        assert "create_runner_network=false" in out
-
-    def test_runner_count_override_reaches_terraform(self, capsys):
-        """--runner-count is threaded into the terraform plan vars."""
-        deploy.runners_deployment("dev", "test", dry_run=True, runner_count=5)
-
-        out = capsys.readouterr().out
-        assert "runner_count=5" in out
+    def test_aws_destroy_requires_a_confirmation(self):
+        with (
+            patch("sys.argv", ["deploy.py", "aws-destroy", "--store", "s3://example-config"]),
+            pytest.raises(SystemExit),
+        ):
+            deploy.main(dependency_checker=_skip_dependency_check)

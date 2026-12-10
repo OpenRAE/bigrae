@@ -451,6 +451,10 @@ def apply_validated_result(row: OperationResultInbox) -> tuple[str, str]:
             from .._worker.trials import apply_worker_trial_result
 
             disposition = apply_worker_trial_result(row, payload)
+        elif row.resource == "range-credentials":
+            from .._range_credentials import apply_rotation_result
+
+            disposition = apply_rotation_result(row, payload)
         else:
             target = _lock_and_authorize(row, step)
             disposition = (

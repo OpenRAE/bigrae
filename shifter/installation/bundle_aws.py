@@ -36,10 +36,10 @@ from .contract import (
 from .settings_aws import AWS_REFERENCE_GRAMMAR, AWS_REFERENCE_PATTERN, AwsSettings
 
 # The AWS platform runtime env is authored by the AWS backend runtime-env renderer
-# (scripts/bootstrap/aws_eks.py render_aws_values). Its complete emitted key set is owned by
+# (scripts/bootstrap/aws_rollout.py render_aws_values). Its complete emitted key set is owned by
 # ``runtime_inventory_aws``. The bundle's generated outputs are built from that single source
 # so the contract projection and the renderer cannot drift (an oracle test asserts they agree).
-_AWS_RENDERER = "aws backend runtime-env renderer (scripts/bootstrap/aws_eks.py render_aws_values)"
+_AWS_RENDERER = "aws backend runtime-env renderer (scripts/bootstrap/aws_rollout.py render_aws_values)"
 
 # Generated runtime-env keys whose *value* is an AWS Secrets Manager reference (fetched at
 # startup by entrypoint.sh); the reference id rides the ConfigMap-bound env, the value never
@@ -105,7 +105,7 @@ def _aws_generated_outputs() -> tuple[GeneratedOutput, ...]:
     range/portal topology the Terraform provisioner_env re-supplies, minus hydrated-secret keys)
     so the contract's generated outputs are exactly the keys the renderer emits, sorted by name.
     Hydrated-secret keys are excluded: a value hydrated from a secret reference after startup is
-    not a renderer-emitted ConfigMap value. An oracle test (``test_aws_eks``) asserts a
+    not a renderer-emitted ConfigMap value. An oracle test (``test_aws_rollout``) asserts a
     representative ``render_aws_values`` emits exactly this classified set.
     """
     projection = sorted(runtime_inventory_aws.AWS_GENERATED_RUNTIME_ENV_KEYS)
@@ -189,22 +189,18 @@ AWS_BUNDLE = BackendBundle(
     supported_profiles=frozenset({"prod", "dev"}),
     # Migrated by #1116 / GH #728: the closed operator-intent schema, no longer None.
     settings_model=AwsSettings,
-    deploy=CommandSpec(
-        argv=("python3", "scripts/bootstrap/deploy.py", "eks-deploy", "--config", ROOT_CONFIG_PATH),
-        description="Deploy the AWS EKS bundle selected by the validated root config.",
-    ),
-    teardown=CommandSpec(
-        argv=("python3", "scripts/bootstrap/deploy.py", "eks-teardown", "--config", ROOT_CONFIG_PATH),
-        description="Tear down only the AWS EKS bundle selected by the validated root config.",
-    ),
+    # Like GCP, the AWS deploy reads a deployment input bundle, not the root
+    # config alone: deploy.py aws-deploy and aws-destroy (ADR-073). No static
+    # lifecycle argv can name the operator's bundle location.
     required_tools=(
-        RequiredTool(name="python3", purpose="run the explicit backend lifecycle entrypoint"),
+        RequiredTool(name="python3", purpose="run deploy.py aws-deploy and aws-destroy"),
         RequiredTool(name="uv", purpose="run the Shifter installation tooling (shifter-config validate)"),
         RequiredTool(name="terraform", purpose="provision AWS infrastructure (platform/terraform)"),
-        RequiredTool(name="aws", purpose="AWS CLI: authentication, EKS access, Secrets Manager, and ECS tasks"),
-        RequiredTool(name="docker", purpose="build the Shifter Platform container image"),
+        RequiredTool(name="aws", purpose="AWS CLI: authentication, EKS access, Secrets Manager, and S3 bundle access"),
         RequiredTool(name="helm", purpose="validate and atomically roll out the shared Shifter chart"),
         RequiredTool(name="kubectl", purpose="validate bounded EKS access and inspect rollout health"),
+        RequiredTool(name="oras", purpose="copy the release images into ECR by digest"),
+        RequiredTool(name="trivy", purpose="scan each exact release image digest before rollout"),
     ),
     required_secrets=(
         RequiredSecret(

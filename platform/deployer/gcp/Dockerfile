@@ -105,7 +105,9 @@ COPY --from=terraform-source /out/terraform /out/bin/terraform
 # ---------------------------------------------------------------------------
 FROM tools AS providers
 COPY platform/terraform/gcp /opt/bigrae/platform/terraform/gcp
-RUN find /opt/bigrae/platform/terraform/gcp -name .terraform.lock.hcl -printf '%h\n' | sort > /opt/bigrae/terraform-roots && \
+# Allow recovery from slow registry responses while preparing the mirror.
+RUN export TF_REGISTRY_CLIENT_TIMEOUT=30 TF_REGISTRY_DISCOVERY_RETRY=3 && \
+    find /opt/bigrae/platform/terraform/gcp -name .terraform.lock.hcl -printf '%h\n' | sort > /opt/bigrae/terraform-roots && \
     test -s /opt/bigrae/terraform-roots && \
     while IFS= read -r root; do \
       TF_DATA_DIR="$(mktemp -d)" && export TF_DATA_DIR && \

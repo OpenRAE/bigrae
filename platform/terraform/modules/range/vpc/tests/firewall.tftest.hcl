@@ -107,3 +107,34 @@ run "many_chunks_still_single_group" {
     error_message = "a two-chunk allowlist must render ALLOWED_IPS_2 inside the single group"
   }
 }
+
+run "ngfw_management_egress_is_explicit" {
+  command = plan
+
+  variables {
+    enable_ngfw_infrastructure = true
+    ngfw_management_egress     = [{ cidr = "203.0.113.8/32", port = 443 }]
+  }
+
+  assert {
+    condition = (
+      one(values(aws_security_group_rule.ngfw_mgmt)).type == "egress" &&
+      one(values(aws_security_group_rule.ngfw_mgmt)).cidr_blocks == tolist(["203.0.113.8/32"]) &&
+      one(values(aws_security_group_rule.ngfw_mgmt)).protocol == "tcp" &&
+      one(values(aws_security_group_rule.ngfw_mgmt)).from_port == 443 &&
+      one(values(aws_security_group_rule.ngfw_mgmt)).to_port == 443
+    )
+    error_message = "NGFW management must allow only the approved destination and port."
+  }
+}
+
+run "ngfw_management_rejects_world_egress" {
+  command = plan
+
+  variables {
+    enable_ngfw_infrastructure = true
+    ngfw_management_egress     = [{ cidr = "0.0.0.0/0", port = 443 }]
+  }
+
+  expect_failures = [var.ngfw_management_egress]
+}

@@ -45,56 +45,32 @@ profiles:
 # `terraform test` suite run with the root's own toolchain against its committed
 # lockfile, for behavior that lives in the root rather than a reusable module.
 roots:
-  - id: aws-dev-core
-    path: platform/terraform/environments/dev
+  # Parameterized AWS roots (ADR-073). The deploy command supplies every
+  # deployment value from the deployment input bundle.
+  - id: aws-core
+    path: platform/terraform/environments/aws/core
     owner: "@Brad-Edwards"
     toolchain: aws-1.13.3
     providers:
       - registry.terraform.io/hashicorp/aws
-  - id: aws-dev-eks
-    path: platform/terraform/environments/dev/eks
-    owner: "@Brad-Edwards"
-    toolchain: aws-1.13.3
-    providers:
-      - registry.terraform.io/hashicorp/aws
-      - registry.terraform.io/hashicorp/random
-  - id: aws-dev-portal
-    path: platform/terraform/environments/dev/portal
+  - id: aws-eks
+    path: platform/terraform/environments/aws/eks
     owner: "@Brad-Edwards"
     toolchain: aws-1.13.3
     providers:
       - registry.terraform.io/hashicorp/archive
       - registry.terraform.io/hashicorp/aws
       - registry.terraform.io/hashicorp/random
-  - id: aws-dev-range
-    path: platform/terraform/environments/dev/range
-    owner: "@Brad-Edwards"
-    toolchain: aws-1.13.3
-    providers:
-      - registry.terraform.io/hashicorp/aws
-  - id: aws-prod-core
-    path: platform/terraform/environments/prod
-    owner: "@Brad-Edwards"
-    toolchain: aws-1.13.3
-    providers:
-      - registry.terraform.io/hashicorp/aws
-  - id: aws-prod-eks
-    path: platform/terraform/environments/prod/eks
-    owner: "@Brad-Edwards"
-    toolchain: aws-1.13.3
-    providers:
-      - registry.terraform.io/hashicorp/aws
-      - registry.terraform.io/hashicorp/random
-  - id: aws-prod-portal
-    path: platform/terraform/environments/prod/portal
+  - id: aws-portal
+    path: platform/terraform/environments/aws/portal
     owner: "@Brad-Edwards"
     toolchain: aws-1.13.3
     providers:
       - registry.terraform.io/hashicorp/archive
       - registry.terraform.io/hashicorp/aws
       - registry.terraform.io/hashicorp/random
-  - id: aws-prod-range
-    path: platform/terraform/environments/prod/range
+  - id: aws-range
+    path: platform/terraform/environments/aws/range
     owner: "@Brad-Edwards"
     toolchain: aws-1.13.3
     providers:
@@ -132,17 +108,9 @@ roots:
       - registry.terraform.io/hashicorp/google
   - id: aws-global-iam
     path: platform/terraform/global/iam
-    test: tests/github-subject.tftest.hcl
+    test: tests/deploy-trust.tftest.hcl
     owner: "@Brad-Edwards"
     toolchain: aws-1.13.3
-    providers:
-      - registry.terraform.io/hashicorp/aws
-  # Carries a credential-free placement contract test (issue #1437).
-  - id: aws-global-github-runner
-    path: platform/terraform/global/github-runner
-    owner: "@Brad-Edwards"
-    toolchain: aws-1.13.3
-    test: tests/placement.tftest.hcl
     providers:
       - registry.terraform.io/hashicorp/aws
   - id: provisioner-range
@@ -180,11 +148,6 @@ modules:
     reason: "Contract-test rollout tracked in #1597."
     tracking: "#1597"
   - path: platform/terraform/modules/engine-state
-    owner: "@Brad-Edwards"
-    contract: deferred
-    reason: "Contract-test rollout tracked in #1597."
-    tracking: "#1597"
-  - path: platform/terraform/modules/github-runner-network
     owner: "@Brad-Edwards"
     contract: deferred
     reason: "Contract-test rollout tracked in #1597."
@@ -230,6 +193,11 @@ modules:
     contract: deferred
     reason: "Contract-test rollout tracked in #1597."
     tracking: "#1597"
+  - path: platform/terraform/modules/portal/secret-rotation
+    owner: "@Brad-Edwards"
+    contract: terraform_test
+    test: tests/main.tftest.hcl
+    test_profile: aws-1.13.3
   - path: platform/terraform/modules/portal/rds
     owner: "@Brad-Edwards"
     contract: deferred
@@ -293,9 +261,9 @@ modules:
     test_profile: gcp-1.17.1
   - path: platform/terraform/gcp/modules/image-build-network
     owner: "@Brad-Edwards"
-    contract: deferred
-    reason: "Contract-test rollout tracked in #1597."
-    tracking: "#1597"
+    contract: terraform_test
+    test: tests/main.tftest.hcl
+    test_profile: gcp-1.17.1
   - path: platform/terraform/gcp/modules/image-export-storage
     owner: "@Brad-Edwards"
     contract: terraform_test
@@ -333,9 +301,9 @@ modules:
     test_profile: gcp-1.17.1
   - path: platform/terraform/gcp/modules/github-runner-network
     owner: "@Brad-Edwards"
-    contract: deferred
-    reason: "Contract-test rollout tracked in #1597."
-    tracking: "#1597"
+    contract: terraform_test
+    test: tests/main.tftest.hcl
+    test_profile: gcp-1.17.1
   # GCP portal modules
   - path: platform/terraform/gcp/modules/portal/artifact-registry
     owner: "@Brad-Edwards"
@@ -364,9 +332,9 @@ modules:
     tracking: "#1597"
   - path: platform/terraform/gcp/modules/portal/identity-platform
     owner: "@Brad-Edwards"
-    contract: deferred
-    reason: "Contract-test rollout tracked in #1597."
-    tracking: "#1597"
+    contract: terraform_test
+    test: tests/main.tftest.hcl
+    test_profile: gcp-1.17.1
   - path: platform/terraform/gcp/modules/portal/ingress
     owner: "@Brad-Edwards"
     contract: deferred

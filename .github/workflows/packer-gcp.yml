@@ -136,14 +136,16 @@ jobs:
       - name: Resolve Packer variables from secrets/variables
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
-          GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_PACKER_ZONE: ${{ vars.GCP_PACKER_ZONE }}
-          GCP_PACKER_NETWORK: ${{ vars.GCP_PACKER_NETWORK || 'default' }}
-          GCP_PACKER_SUBNETWORK: ${{ vars.GCP_PACKER_SUBNETWORK || 'default' }}
+          GCP_PACKER_NETWORK_ID: ${{ vars.GCP_PACKER_NETWORK_ID }}
+          GCP_PACKER_NETWORK: ${{ vars.GCP_PACKER_NETWORK }}
+          GCP_PACKER_SUBNETWORK: ${{ vars.GCP_PACKER_SUBNETWORK }}
           GCP_PACKER_MACHINE_TYPE: ${{ vars.GCP_PACKER_MACHINE_TYPE || 'e2-standard-2' }}
-          GCP_PACKER_USE_INTERNAL_IP: ${{ vars.GCP_PACKER_USE_INTERNAL_IP || 'false' }}
+          GCP_PACKER_USE_INTERNAL_IP: ${{ vars.GCP_PACKER_USE_INTERNAL_IP }}
           GCP_PACKER_BUILD_SERVICE_ACCOUNT: ${{ secrets.GCP_PACKER_BUILD_SERVICE_ACCOUNT }}
         run: |
+          python3 scripts/bootstrap/gcp_image_network.py build
           if [ -z "${GCP_PROJECT_ID}" ]; then
             echo "::error::Required secret GCP_PROJECT_ID is not set. See docs/dev/deploy-secrets.md."
             exit 1
@@ -359,6 +361,11 @@ jobs:
               ;;
           esac
 
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
       - name: Check the validated candidate
         run: |
           set -euo pipefail
@@ -431,11 +438,15 @@ jobs:
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           GCP_GCE_BASE_IMAGE_BUCKET: ${{ vars.GCP_GCE_BASE_IMAGE_BUCKET }}
-          GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_PACKER_ZONE: ${{ vars.GCP_PACKER_ZONE }}
+          GCP_PACKER_NETWORK_ID: ${{ vars.GCP_PACKER_NETWORK_ID }}
+          GCP_PACKER_NETWORK: ${{ vars.GCP_PACKER_NETWORK }}
           GCP_PACKER_SUBNETWORK: ${{ vars.GCP_PACKER_SUBNETWORK }}
           GCP_PACKER_BUILD_SERVICE_ACCOUNT: ${{ secrets.GCP_PACKER_BUILD_SERVICE_ACCOUNT }}
+          GCP_PACKER_EXPORT_QUALIFICATION: ${{ vars.GCP_PACKER_EXPORT_QUALIFICATION }}
         run: |
+          python3 scripts/bootstrap/gcp_image_network.py export
           set -euo pipefail
           ZONE="${GCP_PACKER_ZONE:-${GCP_REGION}-a}"
           # The object is keyed on the numeric image ID.
@@ -446,7 +457,8 @@ jobs:
             --destination-uri="gs://${GCP_GCE_BASE_IMAGE_BUCKET}/${OBJECT}" \
             --project="${GCP_PROJECT_ID}" \
             --zone="${ZONE}" \
-            ${GCP_PACKER_SUBNETWORK:+--subnet="${GCP_PACKER_SUBNETWORK}"} \
+            --network="${GCP_PACKER_NETWORK}" \
+            --subnet="${GCP_PACKER_SUBNETWORK}" \
             --cloudbuild-service-account="${GCP_PACKER_BUILD_SERVICE_ACCOUNT}" \
             --compute-service-account="${GCP_PACKER_BUILD_SERVICE_ACCOUNT}" \
             --log-location="gs://${GCP_GCE_BASE_IMAGE_BUCKET}/export-logs"

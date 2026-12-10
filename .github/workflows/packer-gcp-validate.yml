@@ -239,11 +239,14 @@ jobs:
       - name: Create disposable validation VM
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
-          GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_PACKER_ZONE: ${{ vars.GCP_PACKER_ZONE }}
-          GCP_PACKER_SUBNETWORK: ${{ vars.GCP_PACKER_SUBNETWORK || 'default' }}
+          GCP_PACKER_NETWORK_ID: ${{ vars.GCP_PACKER_NETWORK_ID }}
+          GCP_PACKER_NETWORK: ${{ vars.GCP_PACKER_NETWORK }}
+          GCP_PACKER_SUBNETWORK: ${{ vars.GCP_PACKER_SUBNETWORK }}
           GCP_VALIDATE_MACHINE_TYPE: ${{ vars.GCP_VALIDATE_MACHINE_TYPE || 'e2-standard-4' }}
         run: |
+          python3 scripts/bootstrap/gcp_image_network.py validate
           set -euo pipefail
           umask 077
           ZONE="${GCP_PACKER_ZONE:-${GCP_REGION}-a}"
@@ -363,11 +366,14 @@ jobs:
       - name: Create isolated credentialless SBOM scanner
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
-          GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_PACKER_ZONE: ${{ vars.GCP_PACKER_ZONE }}
-          GCP_PACKER_SUBNETWORK: ${{ vars.GCP_PACKER_SUBNETWORK || 'default' }}
+          GCP_PACKER_NETWORK_ID: ${{ vars.GCP_PACKER_NETWORK_ID }}
+          GCP_PACKER_NETWORK: ${{ vars.GCP_PACKER_NETWORK }}
+          GCP_PACKER_SUBNETWORK: ${{ vars.GCP_PACKER_SUBNETWORK }}
           GCP_VALIDATE_MACHINE_TYPE: ${{ vars.GCP_VALIDATE_MACHINE_TYPE || 'e2-standard-4' }}
         run: |
+          python3 scripts/bootstrap/gcp_image_network.py validate
           set -euo pipefail
           ZONE="${GCP_PACKER_ZONE:-${GCP_REGION}-a}"
           SCANNER_SOURCE_IMAGE="$(gcloud compute images describe-from-family ubuntu-2204-lts \

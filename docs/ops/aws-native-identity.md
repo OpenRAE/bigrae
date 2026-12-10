@@ -33,8 +33,9 @@ yourself.
 
 ## Deploy
 
-Run `deploy.py eks-deploy` with the usual config, images, backend and Terraform
-inputs. The command does these steps in this order:
+Run `deploy.py aws-deploy` with the deployment input bundle (ADR-073). After it
+applies the core, range, and portal roots and copies the release images, its
+rollout does these steps in this order:
 
 1. It downloads the region's public RDS CA bundle from the AWS trust store.
 2. It builds the datastore rotation function from its hash-pinned lock.
