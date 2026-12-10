@@ -202,9 +202,8 @@ resource "aws_iam_instance_profile" "runner" {
 
 # SSM for remote access (alternative to SSH). Keep this inline because the
 # target AWS organization can deny iam:AttachRolePolicy via SCP.
+# The runner uses Session Manager and Run Command without Parameter Store reads.
 resource "aws_iam_role_policy" "ssm" {
-  # checkov:skip=CKV_AWS_288:SSM managed-instance agent permissions require wildcard resources. See ADR-004-R11 exception aws-dev-runner-inline-ssm.
-
   name = "ssm-managed-instance-core"
   role = aws_iam_role.runner.id
 
@@ -219,8 +218,6 @@ resource "aws_iam_role_policy" "ssm" {
           "ssm:GetDocument",
           "ssm:DescribeDocument",
           "ssm:GetManifest",
-          "ssm:GetParameter",
-          "ssm:GetParameters",
           "ssm:ListAssociations",
           "ssm:ListInstanceAssociations",
           "ssm:PutInventory",
