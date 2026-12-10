@@ -457,7 +457,7 @@ def test_released_model_accepts_event_only_range_ancestry_and_denies_conflicting
     assert not provider.batch_check((request,))[0].allowed
 
 
-@pytest.mark.parametrize("delivery", ["command", "retry_archived", "lost_ack", "never_published"])
+@pytest.mark.parametrize("delivery", ["command", "retry_archived", "lost_ack", "never_published", "restored"])
 def test_native_scope_move_recovers_with_the_released_openfga_server(
     provider, transferable_range, monkeypatch, delivery
 ) -> None:
@@ -555,6 +555,27 @@ def test_native_scope_move_recovers_with_the_released_openfga_server(
     assert not read_at(before).allowed
     assert require_range_action(fixture.credential, range_uuid, "range.read").uuid == range_uuid
     assert not transfer().changed
+    if delivery == "restored":
+        publication = RangeParentPublication.objects.get()
+        confirmed_at = publication.confirmed_at
+        marker = provider._range_parent_marker(f"range:{range_uuid}", f"move-{publication.receipt_id}")
+        provider._client.write(
+            ClientWriteRequest(
+                writes=[ClientTuple(old_edge.user, old_edge.relation, old_edge.object)],
+                deletes=[
+                    ClientTuple(f"workspace:{destination.workspace.uuid}", "workspace", old_edge.object),
+                    ClientTuple(marker.user, marker.relation, marker.object),
+                ],
+            ),
+            {"authorization_model_id": provider.model_id},
+        )
+        with pytest.raises(CMSError):
+            require_range_action(fixture.credential, range_uuid, "range.read")
+        call_command("reconcile_range_authorization", request_id=fixture.request.request_id, stdout=output)
+        publication.refresh_from_db()
+        assert publication.confirmed_at == confirmed_at
+        assert not read_at(before).allowed
+        assert require_range_action(fixture.credential, range_uuid, "range.read").uuid == range_uuid
 
 
 def test_stale_range_parent_writes_cannot_reapply_after_ancestry_cycles(provider) -> None:

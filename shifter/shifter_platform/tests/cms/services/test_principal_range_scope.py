@@ -183,6 +183,42 @@ def test_listing_uses_custody_and_nullable_owner_for_native_ranges(transferable_
     assert binding["is_reassignable"] is False
 
 
+@pytest.mark.parametrize("mismatch", [None, "scope_kind", "account_id", "organization_id", "workspace_id", "unbound"])
+def test_mounted_listing_checks_engine_request_ancestry(transferable_range, monkeypatch, mismatch):
+    from django.test import override_settings
+    from rest_framework.test import APIClient
+
+    fixture = transferable_range
+    destination = fixture.destination
+    rows = (fixture.instance, fixture.request, fixture.realized, fixture.realized.request)
+    for row in rows:
+        row.scope_kind = "account"
+        row.account_id = destination.account.id
+        row.organization_id = destination.organization.id
+        row.workspace_id = destination.workspace.id
+        row.save(update_fields=["scope_kind", "account_id", "organization_id", "workspace_id"])
+    intent = fixture.realized.request
+    if mismatch == "unbound":
+        intent.scope_kind, intent.account_id, intent.organization_id, intent.workspace_id = "", None, None, None
+        intent.save(update_fields=["scope_kind", "account_id", "organization_id", "workspace_id"])
+    elif mismatch is not None:
+        setattr(intent, mismatch, "" if mismatch == "scope_kind" else None)
+        intent.save(update_fields=[mismatch])
+
+    def authenticate(_self, incoming):
+        incoming.credential_context = fixture.credential
+        return None, fixture.credential
+
+    monkeypatch.setattr("shared.api_tokens.authentication.ApiTokenAuthentication.authenticate", authenticate)
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION="Bearer admitted-service")
+    with override_settings(ROOT_URLCONF="config.account_admin_urls"):
+        response = client.get(f"/api/v1/cms/workspaces/{destination.workspace.uuid}/range-scoping/")
+    assert response.status_code == 200
+    assert response.data["count"] == 1
+    assert response.data["results"][0]["is_reassignable"] is (mismatch in {None, "unbound"})
+
+
 def test_destination_denial_cannot_partially_move_source_range(transferable_range, monkeypatch):
     from cms.services import policy_rebind_range_workspace
     from shared.audit import RequestAudit

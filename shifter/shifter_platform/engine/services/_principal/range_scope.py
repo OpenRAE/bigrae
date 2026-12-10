@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import Exists, F, OuterRef, Q, QuerySet
 
 from shared.authorization import AuthorizationProvider, AuthorizationRequest
 from shared.authorization.policy import require_authorization, scope_parent
@@ -63,7 +63,19 @@ def principal_range_scope_move_candidates(request_ids: list[UUID]) -> set[UUID]:
 
     active_vpn = VpnAccessProfile.objects.filter(range_id=OuterRef("pk"), secret_removed_at__isnull=True)
     pending = RangeParentPublication.objects.filter(receipt__range_id=OuterRef("pk"), confirmed_at__isnull=True)
+    matching_scope = Q()
+    for field in RANGE_SCOPE_FIELDS:
+        matching_scope &= Q(**{f"request__{field}": F(field)}) | Q(
+            **{f"request__{field}__isnull": True, f"{field}__isnull": True}
+        )
+    unbound_request = Q(
+        request__scope_kind="",
+        request__account_id__isnull=True,
+        request__organization_id__isnull=True,
+        request__workspace_id__isnull=True,
+    )
     candidates = _range_scope_move_candidates(request_ids).filter(
+        matching_scope | unbound_request,
         ~Exists(active_vpn),
         ~Exists(pending),
         owner_principal_uuid__isnull=False,

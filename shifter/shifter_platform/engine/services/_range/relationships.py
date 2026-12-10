@@ -62,9 +62,8 @@ def _publish_move(
         ),
         HierarchyRelationshipChange(f"{snapshot.parent.type}:{snapshot.parent.uuid}", snapshot.parent.type, target),
     )
-    if publication.confirmed_at is None:
-        with suppress(Exception):
-            provider.write_range_parent_move(move)
+    with suppress(Exception):
+        provider.write_range_parent_move(move)
     if (
         not provider.range_parent_move_confirmed(move)
         or project_range_authority(snapshot.request_uuid, allow_archived=True) != snapshot

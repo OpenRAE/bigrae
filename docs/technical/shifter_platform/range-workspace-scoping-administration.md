@@ -77,6 +77,8 @@ The range fails authorization while its SQL and OpenFGA ancestry differ.
 Further moves wait until OpenFGA confirms the recorded parent.
 The upgrade stages old scope moves with retained source ancestry for the same reconciliation command.
 
+After an OpenFGA restore, the command can replay the latest move even when SQL records its earlier confirmation.
+
 ## Engine compare-and-set
 
 `engine.services.rebind_range_workspace_by_request` was changed from an
