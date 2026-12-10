@@ -9,9 +9,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.db import connection
 
-from tests.workspaces.test_account_policy_admin import Provider, _actor
-from tests.workspaces.test_policy_invitations import _legacy_invitation, _workspace
-from tests.workspaces.test_policy_invitations import staged_invitation as staged_invitation
+from tests.workspaces.policy_support import Provider, create_account_workspace, create_legacy_invitation, policy_actor
 from workspaces import services
 from workspaces.models import WorkspaceInvitation, WorkspaceMembership
 from workspaces.services._invitations import _token
@@ -59,7 +57,7 @@ def test_concurrent_policy_acceptance_creates_exactly_one_membership(staged_invi
 
 def test_resend_fences_an_already_staged_generation(staged_invitation):
     invitation, user, principal, identity, claim = staged_invitation
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    actor = policy_actor("service", actions=frozenset({"workspace.manage_invitations"}))
     services.admin_resend_workspace_invitation(actor, Provider(), invitation.workspace.uuid, invitation.public_id)
     invitation.refresh_from_db()
 
@@ -73,9 +71,9 @@ def test_resend_fences_an_already_staged_generation(staged_invitation):
 
 
 def test_concurrent_replacement_produces_one_current_policy_invitation(monkeypatch):
-    legacy = _legacy_invitation(_workspace())
+    legacy = create_legacy_invitation(create_account_workspace())
     workspace_uuid = legacy.workspace.uuid
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    actor = policy_actor("service", actions=frozenset({"workspace.manage_invitations"}))
     barrier = threading.Barrier(2)
     monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", lambda _: None)
 

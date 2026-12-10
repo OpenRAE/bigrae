@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
-from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from django.core import signing
@@ -22,20 +21,10 @@ from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.credential_delivery import credential_delivery_allowed
 from shared.email import render_template
 from shared.site_url import SiteUrlUnavailable, validated_site_url
-from workspaces.models import Workspace, WorkspaceInvitation, WorkspaceMembership
-from workspaces.roles import WorkspaceOperation, WorkspaceRole
+from workspaces.models import Workspace, WorkspaceInvitation
 
-from ._invitation_delivery import deliver_invitation, reset_delivery
-from ._memberships import (
-    MembershipAuditContext,
-    WorkspaceMembershipError,
-    _lock_workspace_and_actor,
-    _require_owner_authority,
-    _role_value,
-)
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
+from ._invitation_delivery import deliver_invitation
+from ._memberships import MembershipAuditContext, WorkspaceMembershipError
 
 WORKSPACE_INVITATION_SIGNING_SALT = "shifter.workspaces.invitation.v1"
 WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS = 60 * 60 * 24 * 7
@@ -93,26 +82,26 @@ def _normalized_email(value: object) -> str:
     return email
 
 
-def _status(invitation: WorkspaceInvitation, *, now: datetime | None = None) -> str:
+def _status(invitation: WorkspaceInvitation) -> str:
     """Derive the public status without mutating the invitation."""
     status = "pending"
     if invitation.accepted_at is not None:
         status = "accepted"
     elif invitation.revoked_at is not None:
         status = "revoked"
-    elif invitation.expires_at <= (now or timezone.now()):
+    elif invitation.expires_at <= timezone.now():
         status = "expired"
     return status
 
 
-def _projection(invitation: WorkspaceInvitation, *, now: datetime | None = None) -> WorkspaceInvitationProjection:
+def _projection(invitation: WorkspaceInvitation) -> WorkspaceInvitationProjection:
     """Project a persistent invitation into its public domain contract."""
     return WorkspaceInvitationProjection(
         invitation_uuid=invitation.public_id,
         workspace_uuid=invitation.workspace.uuid,
         email=invitation.email,
         role=invitation.role,
-        status=_status(invitation, now=now),
+        status=_status(invitation),
         delivery_status=invitation.delivery_status,
         expires_at=invitation.expires_at,
         created_at=invitation.created_at,
@@ -201,7 +190,7 @@ def _render_delivery(invitation: WorkspaceInvitation) -> tuple[str, str, str]:
         "accept_url": accept_url,
         "workspace_name": invitation.workspace.name,
         "organization_name": invitation.workspace.organization.name,
-        "role_label": WorkspaceRole(invitation.role).label if invitation.role else "Member",
+        "role_label": "Member",
         "expires_at": invitation.expires_at,
     }
     html, text = render_template("workspaces/email/member_invitation", context)
@@ -216,7 +205,7 @@ def _schedule_delivery(invitation: WorkspaceInvitation) -> None:
     )
 
 
-def _consume_delivery_budget(actor_id: int | uuid.UUID) -> None:
+def _consume_delivery_budget(actor_id: uuid.UUID) -> None:
     """Consume the shared credential-delivery rate-limit budget."""
     try:
         allowed = credential_delivery_allowed(actor_id, limit=20, window=3600)
@@ -227,144 +216,9 @@ def _consume_delivery_budget(actor_id: int | uuid.UUID) -> None:
 
 
 def _require_workspace_eligible(workspace: Workspace) -> None:
-    """Reject invitation mutations for protected workspace states."""
+    """Reject invitations in a protected personal workspace."""
     if workspace.personal_for_user_id is not None:
         raise WorkspaceMembershipError("personal_workspace_protected", "Personal workspaces cannot have collaborators")
-    if workspace.archived_at is not None:
-        raise _error("workspace_archived", "Archived workspaces cannot manage invitations")
-
-
-def _require_owner_for_owner_invitation(actor_membership: WorkspaceMembership, role: str) -> None:
-    """Require owner authority whenever the invitation grants ownership."""
-    if role == WorkspaceRole.OWNER.value:
-        _require_owner_authority(actor_membership)
-
-
-def list_workspace_invitations(actor: User, workspace_uuid: str | uuid.UUID) -> list[WorkspaceInvitationProjection]:
-    """Return an authorized invitation list with one derived status policy."""
-    from ._authorization import authorize_workspace
-
-    authorization = authorize_workspace(actor, workspace_uuid, WorkspaceOperation.READ_INVITATIONS)
-    now = timezone.now()
-    invitations = WorkspaceInvitation.objects.select_related("workspace").filter(
-        workspace_id=authorization.workspace_id
-    )
-    return [_projection(invitation, now=now) for invitation in invitations]
-
-
-def issue_workspace_invitation(
-    actor: User,
-    workspace_uuid: str | uuid.UUID,
-    target_email: object,
-    role: object,
-    *,
-    audit: MembershipAuditContext,
-) -> WorkspaceInvitationProjection:
-    """Issue one current signed invitation after staff/API admission and live role authorization."""
-    role_value = _role_value(role)
-    email = _normalized_email(target_email)
-    with transaction.atomic():
-        workspace, actor_membership = _lock_workspace_and_actor(
-            actor,
-            workspace_uuid,
-            WorkspaceOperation.ISSUE_INVITATION,
-        )
-        _require_workspace_eligible(workspace)
-        _require_owner_for_owner_invitation(actor_membership, role_value)
-        _consume_delivery_budget(actor.pk)
-        if WorkspaceMembership.objects.filter(workspace=workspace, user__email__iexact=email).exists():
-            raise WorkspaceMembershipError("membership_exists", "The account already has a workspace membership")
-        if (
-            WorkspaceInvitation.objects.select_for_update()
-            .filter(
-                workspace=workspace,
-                email__iexact=email,
-                accepted_at__isnull=True,
-                revoked_at__isnull=True,
-            )
-            .exists()
-        ):
-            raise _error("invitation_exists", "A current invitation already exists for this address")
-        invitation = WorkspaceInvitation.objects.create(
-            workspace=workspace,
-            email=email,
-            role=role_value,
-            expires_at=timezone.now() + timedelta(seconds=WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS),
-            created_by=actor,
-        )
-        invitation = WorkspaceInvitation.objects.select_related("workspace__organization").get(pk=invitation.pk)
-        _write_audit(invitation, AuditAction.CREATE, audit, new_state=_audit_state(invitation))
-        _schedule_delivery(invitation)
-    return _committed_projection(invitation.pk)
-
-
-def _locked_managed_invitation(
-    actor: User,
-    workspace_uuid: str | uuid.UUID,
-    invitation_uuid: str | uuid.UUID,
-    operation: WorkspaceOperation,
-) -> tuple[Workspace, WorkspaceMembership, WorkspaceInvitation]:
-    """Lock and authorize one invitation-management target."""
-    workspace, actor_membership = _lock_workspace_and_actor(actor, workspace_uuid, operation)
-    _require_workspace_eligible(workspace)
-    invitation = (
-        WorkspaceInvitation.objects.select_for_update()
-        .select_related("workspace__organization")
-        .filter(workspace=workspace, public_id=invitation_uuid)
-        .first()
-    )
-    if invitation is None:
-        raise _error("invitation_not_found", "Workspace invitation not found")
-    _require_owner_for_owner_invitation(actor_membership, invitation.role)
-    return workspace, actor_membership, invitation
-
-
-def resend_workspace_invitation(
-    actor: User,
-    workspace_uuid: str | uuid.UUID,
-    invitation_uuid: str | uuid.UUID,
-    *,
-    audit: MembershipAuditContext,
-) -> WorkspaceInvitationProjection:
-    """Rotate and redeliver a current invitation, invalidating every earlier token."""
-    with transaction.atomic():
-        _workspace, _membership, invitation = _locked_managed_invitation(
-            actor,
-            workspace_uuid,
-            invitation_uuid,
-            WorkspaceOperation.RESEND_INVITATION,
-        )
-        if invitation.accepted_at is not None or invitation.revoked_at is not None:
-            raise _error("invitation_not_current", "Workspace invitation is not current")
-        _consume_delivery_budget(actor.pk)
-        previous = _audit_state(invitation)
-        invitation.generation = uuid.uuid4()
-        invitation.expires_at = timezone.now() + timedelta(seconds=WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS)
-        invitation.save(update_fields=["generation", "expires_at", "updated_at", *reset_delivery(invitation)])
-        _write_audit(invitation, AuditAction.UPDATE, audit, previous_state=previous, new_state=_audit_state(invitation))
-        _schedule_delivery(invitation)
-    return _committed_projection(invitation.pk)
-
-
-def revoke_workspace_invitation(
-    actor: User,
-    workspace_uuid: str | uuid.UUID,
-    invitation_uuid: str | uuid.UUID,
-    *,
-    audit: MembershipAuditContext,
-) -> WorkspaceInvitationProjection:
-    """Revoke a current invitation and invalidate its signed generation."""
-    with transaction.atomic():
-        _workspace, _membership, invitation = _locked_managed_invitation(
-            actor,
-            workspace_uuid,
-            invitation_uuid,
-            WorkspaceOperation.REVOKE_INVITATION,
-        )
-        if invitation.accepted_at is not None or invitation.revoked_at is not None:
-            raise _error("invitation_not_current", "Workspace invitation is not current")
-        _cancel_locked_invitation(invitation, audit)
-        return _projection(invitation)
 
 
 def _payload_claim(payload: object) -> WorkspaceInvitationClaim:

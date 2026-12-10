@@ -123,13 +123,6 @@ class WorkspaceInvitationSerializer(serializers.Serializer):
     updated_at = serializers.DateTimeField(read_only=True)
 
 
-class IssueWorkspaceInvitationSerializer(serializers.Serializer):
-    """Closed invitation-issuance command."""
-
-    email = serializers.EmailField(max_length=254)
-    role = serializers.ChoiceField(choices=WorkspaceRole.choices)
-
-
 class WorkspaceSerializer(serializers.Serializer):
     """Read-only workspace lifecycle projection (#1940, PLAT-233).
 

@@ -25,7 +25,7 @@ from shared.workspace_invitation_handoff import (
     POST_LOGIN_CONTINUATION_SESSION_KEY,
     STAGED_INVITATION_SESSION_KEY,
 )
-from tests.workspaces.test_account_policy_admin import Provider, _actor
+from tests.workspaces.policy_support import Provider, policy_actor
 from workspaces import services
 from workspaces.models import Workspace, WorkspaceInvitation, WorkspaceMembership
 from workspaces.roles import WorkspaceRole
@@ -39,7 +39,7 @@ _TOKEN_RE = re.compile(r"#token=([^\s<\"']+)")
 def issued_invitation(django_user_model, settings, recorded_workspace_email, django_capture_on_commit_callbacks):
     """Deliver a real signed invitation within the test's rollback isolation."""
     settings.SITE_URL = "https://shifter.example.test"
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    actor = policy_actor("service", actions=frozenset({"workspace.manage_invitations"}))
     invitee = django_user_model.objects.create_user(
         username="public-flow-invitee@example.com",
         email="public-flow-invitee@example.com",

@@ -85,6 +85,7 @@ it. Session writes and the HTTP response are outside the acceptance transaction.
 ## Administration boundary
 
 The mounted invitation routes are under `/api/v1/account-workspaces/`.
+These routes replace role-based invitation administration.
 The policy service authorizes `workspace.manage_invitations` against the
 workspace's SQL ancestry and the caller's current credential.
 Issue and resend use the shared credential-delivery limiter and email adapter.

@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import replace
-from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -15,14 +14,19 @@ from management.models import Principal, UserProfile
 from shared.audit import AuditAction, AuditEntityType, RequestAudit
 from shared.authorization import AuthorizationDecision, DecisionKind
 from shared.models import AuditLog
-from shared.verified_identity import VerifiedIdentity
-from tests.workspaces.test_account_policy_admin import Provider, _actor
+from tests.workspaces.policy_support import (
+    Provider,
+    create_account_workspace,
+    create_invitation_recipient,
+    create_legacy_invitation,
+    create_policy_invitation,
+    policy_actor,
+)
 from workspaces import services
 from workspaces.models import (
     QUOTA_MODE_ENFORCING,
     QUOTA_OUTCOME_REJECTED,
     QUOTA_RESOURCE_MEMBER_SEATS,
-    Workspace,
     WorkspaceInvitation,
     WorkspaceMembership,
     WorkspaceQuotaDecision,
@@ -34,14 +38,9 @@ from workspaces.services._invitations import _token
 pytestmark = pytest.mark.django_db
 
 
-def _workspace():
-    account = services.create_account(kind="team", name="Team")
-    return Workspace.objects.get(organization__account_id=account.id)
-
-
 def test_service_issues_rotates_and_revokes_invitation_without_human_creator(monkeypatch):
-    workspace = _workspace()
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    workspace = create_account_workspace()
+    actor = policy_actor("service", actions=frozenset({"workspace.manage_invitations"}))
     monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", lambda _: None)
     invitation = services.admin_issue_workspace_invitation(actor, Provider(), workspace.uuid, "recipient@example.test")
     row = WorkspaceInvitation.objects.get(public_id=invitation.invitation_uuid)
@@ -58,28 +57,6 @@ def test_service_issues_rotates_and_revokes_invitation_without_human_creator(mon
     assert not WorkspaceMembership.objects.filter(workspace=workspace).exists()
 
 
-def _policy_invitation(monkeypatch, workspace, email):
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
-    monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", lambda _: None)
-    invitation = services.admin_issue_workspace_invitation(actor, Provider(), workspace.uuid, email)
-    return WorkspaceInvitation.objects.get(public_id=invitation.invitation_uuid)
-
-
-def _recipient(email):
-    user = get_user_model().objects.create_user(username=f"recipient-{uuid4()}", email=email)
-    principal = identities.principal_for_user(user)
-    identity = VerifiedIdentity("https://identity.example.test", f"subject-{user.pk}", email, True)
-    identities.bind_principal_provider_identity(principal, identity.issuer, identity.subject)
-    return user, principal, identity
-
-
-@pytest.fixture
-def staged_invitation(monkeypatch):
-    row = _policy_invitation(monkeypatch, _workspace(), "recipient@example.test")
-    user, principal, identity = _recipient(row.email)
-    return row, user, principal, identity, services.stage_workspace_invitation_token(_token(row))
-
-
 def _assert_unconsumed(row):
     row.refresh_from_db()
     assert row.accepted_at is None
@@ -88,8 +65,8 @@ def _assert_unconsumed(row):
 
 def test_acceptance_requires_fresh_matching_provider_binding_and_current_inviter_authority(staged_invitation):
     row, user, principal, identity, claim = staged_invitation
-    sibling = _workspace()
-    _, _, other_identity = _recipient("other@example.test")
+    sibling = create_account_workspace()
+    _, _, other_identity = create_invitation_recipient("other@example.test")
     denied_cases = (
         (replace(identity, issuer="https://other.example.test"), Provider()),
         (replace(identity, subject="different-subject"), Provider()),
@@ -190,8 +167,8 @@ def test_ambiguity_checks_all_active_non_temporary_accounts(monkeypatch):
         UserProfile.objects.filter(user=temporary).update(is_ctf_account=True, user_type="ctf_participant")
     conflict = get_user_model().objects.create_user(username="eligible-conflict", email=email.upper())
     UserProfile.objects.filter(user=conflict).delete()
-    user, principal, identity = _recipient(email)
-    row = _policy_invitation(monkeypatch, _workspace(), email)
+    user, principal, identity = create_invitation_recipient(email)
+    row = create_policy_invitation(monkeypatch, create_account_workspace(), email)
     claim = services.stage_workspace_invitation_token(_token(row))
 
     with pytest.raises(services.WorkspaceInvitationError) as caught:
@@ -285,8 +262,8 @@ def test_acceptance_rolls_back_membership_and_consumption_on_strict_audit_failur
 
 
 def test_invitation_sibling_scope_cannot_be_managed(monkeypatch):
-    first, sibling = _workspace(), _workspace()
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    first, sibling = create_account_workspace(), create_account_workspace()
+    actor = policy_actor("service", actions=frozenset({"workspace.manage_invitations"}))
     monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", lambda _: None)
     invitation = services.admin_issue_workspace_invitation(actor, Provider(), first.uuid, "recipient@example.test")
     with pytest.raises(services.WorkspaceInvitationError):
@@ -297,8 +274,8 @@ def test_invitation_sibling_scope_cannot_be_managed(monkeypatch):
 def test_database_rejects_partial_principal_acceptance_and_mixed_creator(monkeypatch):
     from django.db import IntegrityError, transaction
 
-    workspace = _workspace()
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    workspace = create_account_workspace()
+    actor = policy_actor("service", actions=frozenset({"workspace.manage_invitations"}))
     monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", lambda _: None)
     invitation = services.admin_issue_workspace_invitation(actor, Provider(), workspace.uuid, "recipient@example.test")
     for changes in ({"accepted_by_principal_uuid": actor.principal.uuid}, {"role": "owner"}):
@@ -306,23 +283,12 @@ def test_database_rejects_partial_principal_acceptance_and_mixed_creator(monkeyp
             WorkspaceInvitation.objects.filter(public_id=invitation.invitation_uuid).update(**changes)
 
 
-def _legacy_invitation(workspace, *, expired=False):
-    creator = get_user_model().objects.create_user(username=f"legacy-creator-{uuid4()}")
-    return WorkspaceInvitation.objects.create(
-        workspace=workspace,
-        email="legacy@example.test",
-        role=WorkspaceRole.MEMBER,
-        created_by=creator,
-        expires_at=timezone.now() + timedelta(days=-1 if expired else 1),
-    )
-
-
 @pytest.mark.parametrize("expired", [False, True])
 def test_authorized_issue_retires_legacy_invitation(monkeypatch, expired):
-    workspace = _workspace()
-    legacy = _legacy_invitation(workspace, expired=expired)
+    workspace = create_account_workspace()
+    legacy = create_legacy_invitation(workspace, expired=expired)
     original_generation = legacy.generation
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    actor = policy_actor("service", actions=frozenset({"workspace.manage_invitations"}))
     monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", lambda _: None)
     audit = RequestAudit(request_id="replace-legacy-invitation")
 
@@ -358,9 +324,9 @@ def test_authorized_issue_retires_legacy_invitation(monkeypatch, expired):
 def test_reissue_restores_legacy_invitation_if_create_audit_fails(monkeypatch):
     from workspaces.services._invitations import audit_log
 
-    legacy = _legacy_invitation(_workspace())
+    legacy = create_legacy_invitation(create_account_workspace())
     original_generation = legacy.generation
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    actor = policy_actor("service", actions=frozenset({"workspace.manage_invitations"}))
     audit = RequestAudit(request_id="failed-reissue-audit")
 
     def reject_create(event, *, strict):
@@ -395,13 +361,13 @@ def test_accepted_invitation_history_survives_account_deletion(staged_invitation
 
 @pytest.mark.parametrize("terminal_field", ["accepted_at", "revoked_at"])
 def test_issue_preserves_terminal_legacy_history(monkeypatch, terminal_field):
-    legacy = _legacy_invitation(_workspace())
+    legacy = create_legacy_invitation(create_account_workspace())
     updates = {terminal_field: timezone.now()}
     if terminal_field == "accepted_at":
         updates["accepted_by_id"] = legacy.created_by_id
     WorkspaceInvitation.objects.filter(pk=legacy.pk).update(**updates)
     original_generation = legacy.generation
-    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    actor = policy_actor("service", actions=frozenset({"workspace.manage_invitations"}))
     monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", lambda _: None)
 
     replacement = services.admin_issue_workspace_invitation(actor, Provider(), legacy.workspace.uuid, legacy.email)

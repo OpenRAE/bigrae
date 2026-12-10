@@ -140,9 +140,10 @@ policy-model change.
 Remove the role-based callback, acceptance service, and acceptance-only helpers
 and exports. Keep token, delivery, and membership helpers with live callers.
 In `_memberships.py`, remove the insertion mode that only the old acceptor
-used. Preserve the idempotent direct-add behavior. The unmounted
-`workspaces/api/urls.py` references the role-based invitation views.
-Those views still call the legacy administration services.
+used. Preserve the idempotent direct-add behavior.
+Retire the role-based list, issue, resend, and revoke services and their
+unmounted invitation routes. Policy administration creates links that the
+single acceptance service can redeem.
 
 In `config/workspace_invitation_auth.py`, check that both staged UUID values
 are strings before parsing them. Pop the staged claim before dispatch. Record
