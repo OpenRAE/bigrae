@@ -125,6 +125,7 @@ def _queue_delivery(hook: CTFWebhook, body: bytes, event_type: str) -> Callable[
     webhook_pk, url, secret = hook.pk, hook.url, hook.secret
 
     def queue_webhook_delivery() -> None:
+        """Submit the bound delivery to the webhook worker pool."""
         _executor.submit(_deliver_with_retries, webhook_pk, url, secret, body, event_type)
 
     return queue_webhook_delivery

@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_RANGE_NOT_FOUND = "Range not found"
+
 __all__ = [
     "authorize_range_status",
     "get_active_range",
@@ -308,28 +310,28 @@ def authorize_range_status(
     try:
         identifier = UUID(str(request_id))
     except ValueError:
-        raise CMSError("Range not found") from None
+        raise CMSError(_RANGE_NOT_FOUND) from None
     candidate = (
         RangeInstance.all_objects.only("uuid", "owner_principal_uuid", "user_id", "workspace_id")
         .filter(request__request_id=identifier)
         .first()
     )
     if candidate is None:
-        raise CMSError("Range not found")
+        raise CMSError(_RANGE_NOT_FOUND)
     if candidate.owner_principal_uuid is None:
         if (
             user is None
             or candidate.user_id != user.id
             or candidate.workspace_id not in authorized_range_workspace_ids(user, WorkspaceOperation.READ_RANGE)
         ):
-            raise CMSError("Range not found")
+            raise CMSError(_RANGE_NOT_FOUND)
         return user
     if credential is None:
-        raise CMSError("Range not found")
+        raise CMSError(_RANGE_NOT_FOUND)
     try:
         require_range_action(credential, candidate.uuid, "range.read", include_terminal=True)
     except (PermissionError, ValueError):
-        raise CMSError("Range not found") from None
+        raise CMSError(_RANGE_NOT_FOUND) from None
     return credential
 
 
@@ -387,7 +389,7 @@ def get_range_by_request_id(
             safe_log_value(request_id),
             user.id,
         )
-        raise CMSError("Range not found")
+        raise CMSError(_RANGE_NOT_FOUND)
 
     if instance.request is None:
         raise CMSError("Range has no associated request")

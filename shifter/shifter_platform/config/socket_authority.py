@@ -57,6 +57,7 @@ def binds_session_credential(path: str) -> bool:
 
 
 def _is_resource_status_path(path: str) -> bool:
+    """Return whether ``path`` is a range or device status stream."""
     return bool(_RANGE_STATUS.fullmatch(path) or _NGFW_STATUS.fullmatch(path))
 
 
