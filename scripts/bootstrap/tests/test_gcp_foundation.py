@@ -156,6 +156,37 @@ class FoundationProcess:
         self.envs = []
         self.image_subnet_overrides = {}
         self.worker_external_ip_policy = "DENY"
+        self.worker_export_log = (
+            "[CreateInstances] Falling back to no-external-ip mode for creating instance "
+            "because external IP is denied by organization policy."
+        )
+
+    def _export_qualification(self, argv):
+        if argv[:3] == ["gcloud", "builds", "describe"]:
+            service_account = self.outputs["packer_build_service_account_email"]
+            build = {
+                "id": argv[3],
+                "status": "SUCCESS",
+                "startTime": "2026-01-02T10:00:00Z",
+                "serviceAccount": f"projects/example-builds/serviceAccounts/{service_account}",
+                "steps": [
+                    {
+                        "name": "gcr.io/compute-image-import/gce_vm_image_export:release",
+                        "args": [
+                            f"-compute_service_account={service_account}",
+                            f"-network={self.outputs['image_build_network_name']}",
+                            f"-subnet={self.outputs['image_build_subnetwork_name']}",
+                            f"-destination_uri=gs://{self.outputs['image_export_bucket_name']}/qualification/probe.tar.gz",
+                        ],
+                    }
+                ],
+            }
+            return subprocess.CompletedProcess(argv, 0, json.dumps(build))
+        if argv[:3] == ["gcloud", "builds", "log"]:
+            return subprocess.CompletedProcess(argv, 0, self.worker_export_log)
+        if argv[:4] == ["gcloud", "storage", "objects", "describe"]:
+            obj = {"bucket": self.outputs["image_export_bucket_name"], "size": "1234"}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(obj))
 
     def __call__(self, argv, **kwargs):
         self.calls.append(argv)
@@ -170,6 +201,7 @@ class FoundationProcess:
                 "name": self.outputs["image_build_network_name"],
                 "selfLink": f"projects/example-builds/global/networks/{self.outputs['image_build_network_name']}",
                 "autoCreateSubnetworks": False,
+                "creationTimestamp": "2026-01-01T10:00:00Z",
             }
             return subprocess.CompletedProcess(argv, 0, json.dumps(network))
         if argv[:5] == ["gcloud", "compute", "networks", "subnets", "describe"]:
@@ -181,6 +213,7 @@ class FoundationProcess:
                 "region": "projects/example-builds/regions/us-central1",
                 "ipCidrRange": "10.201.0.0/24",
                 "privateIpGoogleAccess": True,
+                "creationTimestamp": "2026-01-01T10:00:00Z",
                 "stackType": "IPV4_ONLY",
                 **self.image_subnet_overrides,
             }
@@ -188,6 +221,8 @@ class FoundationProcess:
         if argv[:4] == ["gcloud", "resource-manager", "org-policies", "describe"]:
             policy = {"constraint": argv[4], "listPolicy": {"allValues": self.worker_external_ip_policy}}
             return subprocess.CompletedProcess(argv, 0, json.dumps(policy))
+        if argv[:2] == ["gcloud", "builds"] or argv[:4] == ["gcloud", "storage", "objects", "describe"]:
+            return self._export_qualification(argv)
         if argv[:2] == ["gh", "api"] and argv[2].startswith("repos/") and "/environments/" not in argv[2]:
             return subprocess.CompletedProcess(argv, 0, '{"id":456,"owner":{"id":789}}')
         if argv[:4] == ["gcloud", "storage", "buckets", "describe"] and "--raw" in argv:
@@ -371,7 +406,15 @@ def test_a_foundation_without_the_bucket_key_output_fails_closed(inputs, monkeyp
 def _builder_inputs(path):
     example = json.loads((get_repo_root() / "scripts/bootstrap/gcp-image-builder.example.tfvars.json").read_text())
     path.write_text(
-        json.dumps({**example, "project_number": "123", "github_repository_id": "456", "github_owner_id": "789"})
+        json.dumps(
+            {
+                **example,
+                "project_number": "123",
+                "github_repository_id": "456",
+                "github_owner_id": "789",
+                "image_export_qualification_build_id": "00000000-0000-4000-8000-000000000001",
+            }
+        )
     )
     return path
 
@@ -502,6 +545,26 @@ def test_builder_foundation_publishes_the_verified_network_id_for_both_purposes(
     assert any(
         process.terraform("apply")[-1] < read < min(index for index, _ in writes.values()) for read in subnet_reads
     )
+
+
+@pytest.mark.parametrize("reason", ["missing-build", "public-worker-log", "replaced-subnet"])
+def test_foundation_requires_live_export_qualification_before_environment_writes(reason, tmp_path, monkeypatch):
+    from gcp_foundation import publish_image_environments
+
+    path = _builder_inputs(tmp_path / "builder.json")
+    inputs = json.loads(path.read_text())
+    process = FoundationProcess(path, outputs=_BUILDER_OUTPUTS)
+    if reason == "missing-build":
+        inputs.pop("image_export_qualification_build_id")
+    if reason == "public-worker-log":
+        process.worker_export_log = "Finished export."
+    if reason == "replaced-subnet":
+        process.image_subnet_overrides["creationTimestamp"] = "2026-01-03T10:00:00Z"
+    monkeypatch.setattr(subprocess, "run", process)
+
+    with pytest.raises(ValueError, match=r"qualification|private export build"):
+        publish_image_environments(inputs, _BUILDER_OUTPUTS, dry_run=False)
+    assert not any(call[0] == "gh" for call in process.calls)
 
 
 def test_foundation_rejects_external_export_worker_before_environment_writes(tmp_path, monkeypatch):

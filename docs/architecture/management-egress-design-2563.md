@@ -59,7 +59,8 @@ NetworkPolicy continues to control pod access within those bounds.
 Before the first full EKS apply, the deployer applies a saved plan that
 targets the primary group rules and their dependencies. The plan does not
 create managed node groups. The deployer uses the same step to repair missing
-scoped rules on an existing cluster. It compares the EKS primary group and VPC
+scoped rules. It also checks the saved full plan for cluster replacement and
+applies the network policy before it applies the replacement node groups. It compares the EKS primary group and VPC
 with Terraform.
 
 It requires the Terraform rule IDs and AWS's self rule
@@ -246,9 +247,11 @@ identity's read-only policy permission.
 [Google Cloud image export command](https://docs.cloud.google.com/sdk/gcloud/reference/compute/images/export)
 [Google export worker workflow](https://github.com/GoogleCloudPlatform/compute-image-import/blob/main/daisy_workflows/export/disk_export_ext_tar.wf.json)
 
-During qualification, the foundation operator checks worker creation
-evidence for the NIC, builder identity, and Storage access. Withhold
-the placement binding if proof is missing or the worker differs.
+Foundation reads a successful qualification export by Cloud Build ID. It
+checks the builder identity, network, subnet, and export arguments. It requires
+the worker log entry for private IP fallback and checks that Cloud Storage
+contains the export. Foundation withholds the placement binding if proof is
+missing or the network or subnet was replaced after qualification.
 Repeat qualification when the export worker configuration or effective
 project policy changes.
 

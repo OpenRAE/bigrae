@@ -1295,6 +1295,8 @@ def test_applied_rotation_schedules_stay_on_in_one_plan(tmp_path, monkeypatch):
         if cmd[-2:] == ["output", "-json"]:
             outputs = {**_terraform_outputs(), "openfga_rotation_scheduled": {"value": True}}
             return SimpleNamespace(stdout=json.dumps(outputs), returncode=0)
+        if cmd[2] == "show":
+            return SimpleNamespace(stdout='{"resource_changes": []}')
         return SimpleNamespace(stdout="", returncode=0)
 
     monkeypatch.setattr(aws_rollout, "run_cmd", runner)
@@ -1322,6 +1324,8 @@ def test_new_cluster_applies_and_reconciles_egress_before_the_full_plan(tmp_path
         commands.append(cmd[2:])
         if cmd[2] == "output":
             return SimpleNamespace(stdout=json.dumps(next(calls)))
+        if cmd[2] == "show":
+            return SimpleNamespace(stdout='{"resource_changes": []}')
         return SimpleNamespace(stdout="")
 
     def reconcile(outputs, **kwargs):
@@ -1347,10 +1351,52 @@ def test_new_cluster_applies_and_reconciles_egress_before_the_full_plan(tmp_path
         "output",
         "reconcile",
         "plan",
+        "show",
         "apply",
     ]
     assert commands[2][-1] == "-target=module.eks.terraform_data.primary_group_egress"
     assert not any(arg.startswith("-target=") for arg in commands[6])
+
+
+@pytest.mark.parametrize("converges", [True, False])
+def test_cluster_replacement_reconciles_new_egress_before_full_apply(tmp_path, monkeypatch, converges):
+    commands = []
+    replacement = {
+        "resource_changes": [
+            {"address": "module.eks.aws_eks_cluster.this", "change": {"actions": ["delete", "create"]}},
+        ]
+    }
+    plans = iter([replacement, {"resource_changes": []} if converges else replacement])
+
+    def run(cmd, **kwargs):
+        commands.append(cmd[2:])
+        if cmd[2] == "output":
+            return SimpleNamespace(stdout=json.dumps({"primary_group_egress": {"value": {}}}))
+        if cmd[2] == "show":
+            return SimpleNamespace(stdout=json.dumps(next(plans)))
+        return SimpleNamespace(stdout="")
+
+    def reconcile(_outputs, **_kwargs):
+        commands.append(["reconcile"])
+
+    monkeypatch.setattr(aws_rollout, "run_cmd", run)
+    monkeypatch.setattr(aws_rollout, "_reconcile_primary_egress", reconcile)
+    args = {
+        "backend_config": tmp_path / "state.s3.tfbackend",
+        "terraform_inputs": tmp_path / "aws.tfvars.json",
+        "rotation_package": tmp_path / "rotation.zip",
+        "aws_profile": None,
+        "region": "us-east-2",
+        "dry_run": False,
+    }
+    if converges:
+        aws_rollout._apply_eks_terraform(tmp_path, **args)
+    else:
+        with pytest.raises(ValueError, match="still creates an EKS cluster"):
+            aws_rollout._apply_eks_terraform(tmp_path, **args)
+    assert commands[5][-1] == "-target=module.eks.terraform_data.primary_group_egress"
+    sequence = ["init", "output", "reconcile", "plan", "show", "plan", "apply", "output", "reconcile", "plan", "show"]
+    assert [command[0] for command in commands] == sequence + (["apply"] if converges else [])
 
 
 def test_first_publication_status_probe_gets_the_portal_rds_iam_login(tmp_path):

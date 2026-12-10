@@ -158,6 +158,24 @@ environment values, never `-var` CLI flags.
 | `GCP_PACKER_MACHINE_TYPE` | variable | optional | Builder machine type. Default `e2-standard-2`. |
 | `GCP_VALIDATE_MACHINE_TYPE` | variable | optional | Validation VM machine type. Default `e2-standard-4`. |
 
+### Private export qualification
+
+The image foundation apply creates the network and export bucket before it
+publishes the protected Environment bindings. To qualify the export worker,
+export a disposable image from the build project to a new object under
+`qualification/` in that bucket. Use the foundation network, subnet, and
+region. Pass the foundation build service account to both
+`--cloudbuild-service-account` and `--compute-service-account`.
+
+Use the Cloud Build ID as `image_export_qualification_build_id` in the
+foundation input JSON. Foundation checks the build identity and arguments.
+It reads the exporter log for the retry without external IPv4 and checks
+that Cloud Storage contains the disk archive. Keep the qualification
+archive and build log available for foundation readback. Repeat the export
+if the network, subnet, worker configuration, or effective policy changes.
+[Google Cloud image export command](https://docs.cloud.google.com/sdk/gcloud/reference/compute/images/export)
+
+
 The publish job exports and pushes an image only after the validation job of the
 same run passes for the exact numeric image ID. For Windows-family builds, the
 workflow generates a throwaway `winrm_bootstrap_password` for each run, and the

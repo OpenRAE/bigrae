@@ -1262,25 +1262,35 @@ class _ScopedEgressUnavailable(ValueError):
 
 def _prepare_primary_egress(
     root: Path,
-    current: Mapping[str, object],
     plan: list[str],
     apply: list[str],
     *,
     region: str,
     aws_profile: str | None,
 ) -> None:
-    if "primary_group_egress" in current:
-        try:
-            _reconcile_primary_egress(current, region=region, aws_profile=aws_profile)
-            return
-        except _ScopedEgressUnavailable:
-            pass
-
-    # Bootstrap or repair the security boundary without starting the node groups.
+    """Apply the network policy before applying or replacing the node groups."""
     target = "-target=module.eks.terraform_data.primary_group_egress"
     run_cmd([*plan, target], profile=aws_profile)
     run_cmd(apply, profile=aws_profile)
     _reconcile_primary_egress(_terraform_outputs(root, aws_profile=aws_profile), region=region, aws_profile=aws_profile)
+
+
+def _plan_creates_eks_cluster(root: Path, plan_name: str, aws_profile: str | None) -> bool:
+    """Read the exact saved plan to detect a new cluster or replacement."""
+    result = run_cmd(
+        ["terraform", f"-chdir={root}", "show", "-json", plan_name],
+        capture=True,
+        profile=aws_profile,
+    )
+    plan_data = _as_mapping(json.loads(result.stdout))
+    changes = plan_data.get("resource_changes", [])
+    if not isinstance(changes, list):
+        raise ValueError("Invalid resource changes in the saved EKS plan.")
+    return any(
+        _as_mapping(change).get("address") == "module.eks.aws_eks_cluster.this"
+        and "create" in _as_mapping(_as_mapping(change).get("change")).get("actions", ())
+        for change in changes
+    )
 
 
 def _apply_eks_terraform(
@@ -1330,8 +1340,18 @@ def _apply_eks_terraform(
     ]
     apply = ["terraform", f"-chdir={root}", "apply", plan_name]
     if not dry_run:
-        _prepare_primary_egress(root, current, plan, apply, region=region, aws_profile=aws_profile)
+        try:
+            if "primary_group_egress" not in current:
+                raise _ScopedEgressUnavailable("The EKS state has no scoped egress yet.")
+            _reconcile_primary_egress(current, region=region, aws_profile=aws_profile)
+        except _ScopedEgressUnavailable:
+            _prepare_primary_egress(root, plan, apply, region=region, aws_profile=aws_profile)
     run_cmd(plan, dry_run=dry_run, profile=aws_profile)
+    if not dry_run and _plan_creates_eks_cluster(root, plan_name, aws_profile):
+        _prepare_primary_egress(root, plan, apply, region=region, aws_profile=aws_profile)
+        run_cmd(plan, profile=aws_profile)
+        if _plan_creates_eks_cluster(root, plan_name, aws_profile):
+            raise ValueError("The saved plan still creates an EKS cluster after applying its scoped network policy.")
     run_cmd(apply, dry_run=dry_run, profile=aws_profile)
     return rotation_schedule
 

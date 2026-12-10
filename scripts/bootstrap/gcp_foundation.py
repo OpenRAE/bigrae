@@ -28,7 +28,12 @@ from pathlib import Path
 from typing import Any
 
 from bootstrap_core import confirm, gcloud_resource_exists, get_repo_root, info, run_cmd, run_cmd_secret_stdin, warn
-from gcp_image_network import require_private_export_workers, verify_placement
+from gcp_image_network import (
+    ImagePlacement,
+    require_export_qualification,
+    require_private_export_workers,
+    verify_placement,
+)
 from gcp_process import ProcessRunner, scoped_environment
 from gcp_terraform import transient_cause
 
@@ -383,6 +388,10 @@ def _confirm_foundation(inputs: dict[str, object], project: str) -> None:
 
 def _var_files(inputs: dict[str, object], path: Path, staging: Path) -> list[str]:
     """Return the -var-file arguments of the foundation plan."""
+    if "image_export_qualification_build_id" in inputs:
+        path = staging / "foundation.tfvars.json"
+        terraform_values = {key: value for key, value in inputs.items() if key != "image_export_qualification_build_id"}
+        path.write_text(json.dumps(terraform_values), encoding="utf-8")
     var_files = [f"-var-file={path}"]
     if not inputs.get("purpose_contexts"):
         # The federation inputs have no Terraform default (ADR-069), so the
@@ -641,15 +650,22 @@ def publish_image_environments(inputs: dict[str, object], outputs: dict[str, obj
             def read_cloud(argv: list[str]) -> str:
                 return run_cmd(argv, capture=True).stdout
 
-            verify_placement(
-                read_cloud,
+            binding = ImagePlacement(
                 project=str(inputs["project_id"]),
                 region=placement["GCP_REGION"],
                 network=placement["GCP_PACKER_NETWORK"],
                 network_id=placement["GCP_PACKER_NETWORK_ID"],
                 subnet=placement["GCP_PACKER_SUBNETWORK"],
             )
-            require_private_export_workers(read_cloud, str(inputs["project_id"]))
+            require_private_export_workers(read_cloud, binding.project)
+            qualified_at = require_export_qualification(
+                read_cloud,
+                binding,
+                build_id=inputs.get("image_export_qualification_build_id"),
+                service_account=str(outputs.get("packer_build_service_account_email") or ""),
+                bucket=str(outputs.get("image_export_bucket_name") or ""),
+            )
+            verify_placement(read_cloud, binding, created_before=qualified_at)
     for environment, (secrets, variables) in values.items():
         api = f"repos/{repository}/environments/{environment}"
         _write_environment(api, _environment_branches(inputs, environment), dry_run=dry_run)
