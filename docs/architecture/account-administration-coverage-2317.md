@@ -245,6 +245,9 @@ revocation in the audit log. It also stores the latest open invitation ID for
 the removed principal in that workspace. Acceptance rejects earlier issue IDs
 for that principal even if the principal's email changes.
 
+The regression test changes the same principal's email to match an older,
+still-open invitation. It checks rejection and then accepts a fresh invitation.
+
 Policy membership commands exclude user-keyed rows. Seat quota still counts
 them. The `identity_cutover` command exits early after activation. Workspaces
 data reconciliation for any remaining rows needs a separate change. The

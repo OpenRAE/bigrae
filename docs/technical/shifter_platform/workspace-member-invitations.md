@@ -123,6 +123,7 @@ The API returns HTTP 409 for a duplicate issue or a resend that requires
 reissue. When the delivery limit is reached, it returns HTTP 429 with
 `Retry-After`. It returns HTTP 503 when authorization or delivery
 infrastructure is unavailable.
+List and revoke also return HTTP 503 when authorization is unavailable.
 
 ## Delivery status
 

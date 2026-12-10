@@ -134,6 +134,19 @@ def test_removing_member_revokes_matching_invitation_and_fences_prior_issues(mon
         request_id=audit.request_id,
         actor_principal_uuid=administrator.principal.uuid,
     ).exists()
+    user.email = other.email
+    user.save(update_fields=["email"])
+    identity = replace(identity, email=other.email)
+    old_claim = services.stage_workspace_invitation_token(_token(other))
+    with pytest.raises(services.WorkspaceInvitationError) as caught:
+        services.policy_accept_workspace_invitation(user, identity, old_claim, Provider())
+    assert caught.value.code == "invitation_invalid"
+    assert not WorkspaceMembership.objects.filter(workspace=row.workspace, principal_uuid=principal.uuid).exists()
+    _assert_unconsumed(other)
+    assert not AuditLog.objects.filter(
+        entity_type=AuditEntityType.WORKSPACE_INVITATION, entity_id=other.pk, action=AuditAction.CLOSE
+    ).exists()
+    services.admin_revoke_workspace_invitation(administrator, Provider(), row.workspace.uuid, other.public_id)
     fresh = create_policy_invitation(monkeypatch, row.workspace, identity.email)
     claim = services.stage_workspace_invitation_token(_token(fresh))
     assert services.policy_accept_workspace_invitation(user, identity, claim, Provider()) == row.workspace.uuid

@@ -62,6 +62,16 @@
             },
             "description": ""
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
           "401": {
             "content": {
               "application/json": {
@@ -371,6 +381,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PolicyWorkspaceInvitation"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },

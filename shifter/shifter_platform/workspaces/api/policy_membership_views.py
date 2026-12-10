@@ -176,7 +176,7 @@ class PolicyInvitationCollectionView(_AccountAPIView):
 
     @extend_schema(
         parameters=[AccountPageQuerySerializer],
-        responses=PolicyInvitationPageSerializer,
+        responses={200: PolicyInvitationPageSerializer, 503: ApiErrorSerializer},
         operation_id="api_v1_workspace_invitations_list",
     )
     def get(self, request: Request, workspace_uuid: UUID) -> Response:
@@ -251,7 +251,7 @@ class PolicyInvitationRevokeView(PolicyInvitationMutationView):
 
     @extend_schema(
         request=EmptyAccountCommandSerializer,
-        responses=PolicyWorkspaceInvitationSerializer,
+        responses={200: PolicyWorkspaceInvitationSerializer, 503: ApiErrorSerializer},
         operation_id="api_v1_workspace_invitations_revoke",
     )
     def post(self, request: Request, workspace_uuid: UUID, invitation_uuid: UUID, operation: str) -> Response:
