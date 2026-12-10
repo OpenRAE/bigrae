@@ -134,12 +134,9 @@ def assert_event_capability(actor_id: object, event: CTFEvent, capability: str) 
 
     Defense-in-depth service gate (issue #765, #1922) for operational mutators
     (challenges, hints, attachments, prerequisites, content, config, lifecycle,
-    ranges, delete, ...). Admits the owner, a live staff role the closed role map
-    grants the capability to (a full co-organizer holds every operational
-    capability), or the platform-admin override — the same least-authority order
-    as :func:`resolve_event_authority`, which it delegates to. Fail closed:
-    an unknown role/capability or an ineligible (deactivated / demoted) staff
-    account is denied. The error envelope names only the event.
+    ranges, delete, ...). Map the capability to its named action and use
+    :func:`assert_event_action` to require current policy or validate an
+    existing admission. Reject unknown capabilities with an event-only error.
     """
     action_by_capability = {
         EventCapability.CONFIG.value: "event.manage_config",

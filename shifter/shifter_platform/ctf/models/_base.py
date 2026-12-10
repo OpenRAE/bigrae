@@ -35,10 +35,6 @@ class SoftDeleteManager(models.Manager[_M]):
         """Return queryset excluding soft-deleted records."""
         return super().get_queryset().filter(deleted_at__isnull=True)
 
-    def with_deleted(self) -> QuerySet[_M]:
-        """Return queryset including soft-deleted records."""
-        return super().get_queryset()
-
 
 # -----------------------------------------------------------------------------
 # Abstract Base Models

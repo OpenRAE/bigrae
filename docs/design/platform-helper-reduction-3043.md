@@ -42,11 +42,12 @@ A later contract retirement needs its own decision and evidence.
 | `cms/post_deploy_smoke/github_issue.py` | Module | Keep the workflow's `actions/github-script` issue reporting and the other smoke helpers. |
 | `config/_env_manifest.py` | `manifest_is_current` | Keep `generate_env_manifest`, the committed manifest, and the drift check. |
 | `ctf/exceptions.py` | `CTFNotificationError` | Keep active communication errors and their response mapping. |
-| `ctf/models/_base.py` | `SoftDeleteManager.deleted_only` | Keep the manager and its default soft-delete filter. |
+| `ctf/models/_base.py` | `SoftDeleteManager.deleted_only`, `SoftDeleteManager.with_deleted` | Keep the default soft-delete filter and use `all_objects` for queries that include deleted rows. |
 | `ctf/models/event.py` | `CTFEvent.is_paused`, `CTFEvent.is_upcoming` | Keep event state fields and transition rules. |
 | `ctf/models/scheduled_task.py` | `CTFScheduledTask.requeue_for_resume`, `CTFScheduledTask.mark_completed` | Keep `requeue_if_claimed` for interruption and `complete_if_claimed` for completion. |
 | `ctf/services/authorization.py` | `_actor_id_is_platform_admin`, `events_with_capability`, `assert_actor_owns_event` | Keep live event action admission and scoped collection checks. |
 | `ctf/services/communication/campaigns.py` | `_legacy_workspace_id` | Keep campaign scope and recipient admission. |
+| `ctf/services/event/staff.py` | `actor_has_event_capability` | Keep current event action admission and the resolver referenced by ADR-058-R4. |
 | `ctf/services/participant/lifecycle.py` | `_set_ctf_participant_profile`, `_clear_ctf_participant_profile` | Keep event-scoped participant identity, eligibility, and account lifecycle. |
 | `engine/models/_range.py` | `Range.get_instance_by_role`, `Range.standup_duration`, `Range.get_destroyable_for_user`, `Range.kali_private_ip`, `Range.victim_private_ip` | Keep persisted range fields, active queries, and lifecycle and connection services. |
 | `engine/models/_request.py` | `Instantiation.is_destroyed` | Keep the stored destruction timestamp and lifecycle transitions. |

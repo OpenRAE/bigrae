@@ -293,18 +293,27 @@ def test_collection_preserves_credential_and_provider_failures(organizer_user, c
 
 
 @pytest.mark.parametrize(("role", "granted"), [("moderator", True), ("judge", False), ("co_organizer", True)])
-def test_communications_authority_requires_live_staff_grant(ctf_event, second_organizer_user, role, granted):
-    from django.utils import timezone
+def test_communications_authority_requires_live_staff_grant(
+    ctf_event, organizer_credential, second_organizer_user, live_session_credential, role, granted
+):
+    from ctf.exceptions import CTFPermissionError
+    from ctf.services.authorization import admit_event_actions
+    from ctf.services.event.staff import assign_event_staff, revoke_event_staff
 
-    from ctf.models import CTFEventStaff
-    from ctf.services.authorization import EventAuthoritySource, resolve_event_authority
+    principal = principal_for_user(second_organizer_user)
+    assign_event_staff(ctf_event.pk, organizer_credential, principal.uuid, role)
+    credential = live_session_credential(second_organizer_user)
+    action = "event.manage_communications"
 
-    staff = CTFEventStaff.objects.create(event=ctf_event, user=second_organizer_user, role=role)
+    if granted:
+        admit_event_actions(credential, ctf_event, action)
+    else:
+        with pytest.raises(CTFPermissionError):
+            admit_event_actions(credential, ctf_event, action)
 
-    expected = EventAuthoritySource.EVENT_STAFF if granted else None
-    assert resolve_event_authority(second_organizer_user, ctf_event, capability="notifications") is expected
-    CTFEventStaff.all_objects.filter(pk=staff.pk).update(deleted_at=timezone.now())
-    assert resolve_event_authority(second_organizer_user, ctf_event, capability="notifications") is None
+    revoke_event_staff(ctf_event.pk, organizer_credential, principal.uuid)
+    with pytest.raises(CTFPermissionError):
+        admit_event_actions(credential, ctf_event, action)
 
 
 def test_demoted_event_owner_loses_communications(organizer_user, ctf_event, monkeypatch):

@@ -28,18 +28,16 @@ boundaries. Application paths below are relative to `shifter/shifter_platform/`.
 
 Every discovery, preview, detail, revision, release, schedule, cancel and report
 must authorize the complete selected or persisted target set. Reuse
-`communication/admission.py:reauthorize`, `lock_authorized_campaign`,
-`ctf.services.authorization.resolve_event_authority`, and `workspaces.services`
-with `USE_CTF_COMMUNICATIONS`. One current campaign has one immutable workspace
+`communication/admission.py:reauthorize` and `lock_authorized_campaign` for campaign
+admission. Use `workspaces.services` for `USE_CTF_COMMUNICATIONS`.
+One current campaign has one immutable workspace
 binding. A platform administrator cannot cross workspaces in one campaign or
 bypass workspace admission. Do not fabricate membership to make a request pass.
 
-The current event decision is owner, applicable live staff capability, then
-audited platform-admin override. Moderators have notification capability;
-judges do not. Use the existing role map, including co-organizers, rather than
-another role table. Organizer group membership, workspace membership, `is_staff`,
-token scope, selected UI context and participation are separate facts. Removed,
-demoted, inactive and temporary accounts must not retain organizer authority.
+`ctf.services.authorization.admit_event_actions` checks the current credential
+and requires `event.manage_communications` through `require_event_action`.
+This check uses the live policy for event owners, delegated staff, and platform
+operators. Workspace admission and communication token scopes also apply.
 
 Use `communication/targets.py:list_target_options` for event discovery.
 Campaign collections use `communication/read_admission.py:authorized_campaign`
