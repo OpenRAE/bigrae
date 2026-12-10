@@ -78,6 +78,16 @@ def canonical_raes_payload_digest(payload: dict[str, Any], *, error_cls: type[Ex
         raise error_cls("payload must be JSON-serializable") from exc
 
 
+def _reject_unstorable_text(path: str, value: str, *, error_cls: type[Exception] = RaesRecordError) -> None:
+    """Reject text that PostgreSQL jsonb cannot store: NUL or unpaired surrogates."""
+    if "\x00" in value:
+        raise error_cls(f"{path} must not contain NUL characters")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise error_cls(f"{path} must be valid Unicode text") from exc
+
+
 def _reject_secret_key(path: str, key: str, *, error_cls: type[Exception] = RaesRecordError) -> None:
     """Reject field names that indicate embedded secrets or raw provider data."""
     lowered = key.lower()
@@ -115,6 +125,7 @@ def _require_single_line_ref(
         raise error_cls(f"{name} exceeds {max_len} characters")
     if any(ch in value for ch in _FORBIDDEN_CHARS):
         raise error_cls(f"{name} must be single-line, not embedded content")
+    _reject_unstorable_text(name, value, error_cls=error_cls)
     _reject_secret_value(name, value, error_cls=error_cls)
     return value
 
@@ -188,6 +199,7 @@ def _validate_json_scalar(path: str, value: object, *, error_cls: type[Exception
             raise error_cls(f"{path} exceeds {_MAX_SCALAR_LEN} characters")
         if any(ch in value for ch in _FORBIDDEN_CHARS):
             raise error_cls(f"{path} must be single-line, not embedded content")
+        _reject_unstorable_text(path, value, error_cls=error_cls)
         _reject_secret_value(path, value, error_cls=error_cls)
         return value
     raise error_cls(f"{path} must contain JSON-compatible values")
@@ -201,6 +213,7 @@ def _validate_json_object(
     for key, item in value.items():
         if not isinstance(key, str):
             raise error_cls(f"{path} keys must be strings")
+        _reject_unstorable_text(f"{path} key", key, error_cls=error_cls)
         _reject_secret_key(path, key, error_cls=error_cls)
         validated[key] = _validate_json_value(f"{path}.{key}", item, error_cls=error_cls)
     return validated

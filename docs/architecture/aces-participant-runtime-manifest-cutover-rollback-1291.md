@@ -3,10 +3,20 @@
 Issue: GitHub #1291, "22 - ACES migration: add participant runtime manifest
 and conformance gate."
 
+This note is a historical record from before the RAES cutover (ADR-024).
+Its ACES module and test paths no longer exist.
 [ADR-073](../adr/073-retire-raes-participant-runtime-records.md) (#3044)
 retired the participant-runtime record store and
-`SHIFTER_SUPPORTED_PARTICIPANT_RUNTIME_PROFILES`. The sidecar statements
-below are historical. The manifest claim guidance still applies.
+`SHIFTER_SUPPORTED_PARTICIPANT_RUNTIME_PROFILES`. A future manifest claim
+does not need that store.
+
+For the current manifest claim, use these sources:
+
+- `shifter/shifter_platform/shared/raes/manifest.py` builds the manifest.
+- `tests/shared/raes/test_participant_runtime_conformance_gate.py` is the
+  conformance gate.
+- `tests/shared/raes/test_backend_manifest_publication.py` checks the
+  published manifest.
 
 This note documents the cutover and rollback posture for Shifter's ACES
 `participant_runtime` backend-manifest capability claim. It does not widen the

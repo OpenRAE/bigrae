@@ -249,6 +249,8 @@ def validate_raes_operation_record(record: RaesOperationRecordData) -> Validated
     _require_aware_datetime("source_timestamp", record.source_timestamp, error_cls=RaesOperationRecordError)
     _require_digest("payload_digest", record.payload_digest, error_cls=RaesOperationRecordError)
     payload = _validate_payload(record.record_kind, record.payload)
+    if "operation_id" in payload and payload["operation_id"] != record.operation_id:
+        raise RaesOperationRecordError("payload operation_id must match the record operation_id")
     expected_digest = canonical_raes_payload_digest(payload, error_cls=RaesOperationRecordError)
     if record.payload_digest != expected_digest:
         raise RaesOperationRecordError("payload_digest must match canonical payload digest")

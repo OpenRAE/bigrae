@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from django.db import connection
 from django.urls import Resolver404, resolve
 
 from shared.api import contract
@@ -43,3 +44,11 @@ def test_retired_record_list_is_unroutable_for_owner(authenticated_client, path_
     assert response.status_code == 404
     with pytest.raises(Resolver404):
         resolve(path)
+
+
+@pytest.mark.django_db
+def test_migrations_drop_the_retired_table_and_keep_operation_records():
+    tables = connection.introspection.table_names()
+
+    assert "shared_raes_participant_runtime_record" not in tables
+    assert "shared_raes_operation_record" in tables

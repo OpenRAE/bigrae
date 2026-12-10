@@ -70,7 +70,12 @@ def _record(**overrides):
 )
 def test_valid_supported_operation_records_pass(record_kind, contract_version, payload):
     result = validate_raes_operation_record(
-        _record(record_kind=record_kind, contract_version=contract_version, payload=payload)
+        _record(
+            record_kind=record_kind,
+            contract_version=contract_version,
+            operation_id=payload.get("operation_id", "op-12345678"),
+            payload=payload,
+        )
     )
 
     assert result.payload == payload
@@ -89,6 +94,34 @@ def test_non_finite_payload_number_rejected(value):
     record = _record(payload={"operation_id": "op-1", "accepted": value})
     with pytest.raises(RaesOperationRecordError, match="finite"):
         validate_raes_operation_record(record)
+
+
+@pytest.mark.parametrize(
+    ("payload", "diagnostic_refs", "message"),
+    [
+        ({"operation_id": "op-12345678", "accepted": {"bad\x00key": True}}, None, "NUL"),
+        ({"operation_id": "op-12345678", "accepted": "\ud800"}, None, "valid Unicode"),
+        ({"operation_id": "op-12345678", "accepted": True}, {"trace_ref": "traces/\udfff"}, "valid Unicode"),
+    ],
+    ids=["nul-key", "surrogate-value", "surrogate-reference"],
+)
+def test_text_postgres_jsonb_cannot_store_rejected(payload, diagnostic_refs, message):
+    record = _record(payload=payload, diagnostic_refs=diagnostic_refs or {"trace_ref": "traces/request-12345678"})
+    with pytest.raises(RaesOperationRecordError, match=message):
+        validate_raes_operation_record(record)
+
+
+def test_payload_operation_id_must_match_record():
+    record = _record(payload={"operation_id": "op-other", "accepted": True})
+    with pytest.raises(RaesOperationRecordError, match="payload operation_id must match"):
+        validate_raes_operation_record(record)
+
+
+def test_payload_digest_is_stable_for_a_fixed_payload():
+    # Retained records and replays compare this digest; serialization must not drift.
+    assert canonical_raes_payload_digest({"operation_id": "op-1", "accepted": True}) == (
+        "sha256:a9d870ebc76c844a3a71e75b7abb8669d678752db8aeea0cd0c6b3ca4b284d9f"
+    )
 
 
 def test_unsupported_profile_rejected():

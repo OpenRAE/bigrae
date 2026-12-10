@@ -118,7 +118,6 @@ class RangeRaesProjection:
     operation_id: str | None
     status: str | None
     status_label: str
-    status_reason: str | None
     observed_at: datetime | None
     contract_profile: str
     contract_version: str | None
@@ -131,7 +130,6 @@ class RangeRaesProjection:
             "operation_id": self.operation_id,
             "status": self.status,
             "status_label": self.status_label,
-            "status_reason": self.status_reason,
             "observed_at": _iso(self.observed_at),
             "contract_profile": self.contract_profile,
             "contract_version": self.contract_version,
@@ -192,12 +190,9 @@ def build_range_raes_projection(
     if status_record is not None:
         raw_status = status_record.payload.get("status")
         status = raw_status if isinstance(raw_status, str) else None
-        reason = status_record.payload.get("status_reason")
-        status_reason = reason if isinstance(reason, str) else None
         observed_at = status_record.source_timestamp
     else:
         status = None
-        status_reason = None
         observed_at = None
 
     operation_id = primary.payload.get("operation_id")
@@ -206,7 +201,6 @@ def build_range_raes_projection(
         operation_id=operation_id if isinstance(operation_id, str) else None,
         status=status,
         status_label=status_label_for(status),
-        status_reason=status_reason,
         observed_at=observed_at,
         contract_profile=primary.contract_profile,
         contract_version=primary.contract_version,
