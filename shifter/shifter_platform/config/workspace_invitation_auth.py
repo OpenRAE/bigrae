@@ -72,9 +72,9 @@ def _claim_from_session(value: object) -> tuple[uuid.UUID, uuid.UUID] | None:
 def consume_staged_workspace_invitation(sender: object, request: HttpRequest, user: User, **kwargs: object) -> None:
     """Consume a grant only during login carrying fresh provider evidence."""
     del sender, kwargs
-    staged = request.session.pop(STAGED_INVITATION_SESSION_KEY, None)
-    if staged is None:
+    if STAGED_INVITATION_SESSION_KEY not in request.session:
         return
+    staged = request.session.pop(STAGED_INVITATION_SESSION_KEY)
     outcome: dict[str, str] = {"status": "failed", "code": "invitation_invalid"}
     claim = _claim_from_session(staged)
     identity = getattr(request, _VERIFIED_IDENTITY_REQUEST_ATTRIBUTE, None)

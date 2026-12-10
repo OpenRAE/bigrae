@@ -31,17 +31,34 @@ Staging requires a current invitation with an empty role and an inviter
 principal UUID.
 Successful staging stores only the invitation UUID and generation in the session.
 
+| Interface | Contract |
+| --- | --- |
+| `GET /workspace-invitations/accept/` | Renders the fragment exchange or consumes the one-time session outcome. |
+| `POST /workspace-invitations/stage/` | Accepts JSON with a `token` string. Success returns `redirect_url` for platform login. Invalid input returns `400 invitation_invalid`. The staging limit returns `429 invitation_throttled`. An unexpected staging failure returns `503 invitation_unavailable`. |
+| Signed payload | Django signing with salt `shifter.workspaces.invitation.v1`. The version-1 payload carries exactly `v`, `invitation`, and `generation`. The token limit is 4,096 characters and the signature age limit is seven days. The invitation must also be unexpired in the database. |
+| Staged session claim | Exactly `invitation_uuid` and `generation` as UUID strings. The receiver parses both and removes the claim before dispatch. |
+| Shared acceptance port | `WorkspaceInvitationAcceptance` carries the login user, fresh `VerifiedIdentity`, the two parsed UUIDs, and optional request audit data. The callback returns a workspace UUID or raises `WorkspaceInvitationAcceptanceError` for a domain failure. |
+
 The raw token stays in the invitation link and the staging exchange. It stays
 out of logs, the application database, the session, and administration responses.
 
 Acceptance runs during provider login. An existing Django session must pass
-provider reauthentication. The `user_logged_in` receiver sends fresh
-`VerifiedIdentity` evidence and the staged claim through the shared handoff.
+through the provider login flow again. The portal clears the old login session
+and carries over only the staged claim. The `user_logged_in` receiver sends
+`VerifiedIdentity` evidence from that request through the shared handoff.
+Evidence from the old session cannot authorize acceptance.
 
-The exact provider issuer and subject must resolve to the logged-in active
-human principal. The verified email must match the invitation. Temporary CTF
-accounts and ambiguous active email matches are refused. The recorded inviter
-must still have `workspace.manage_invitations` on the exact workspace.
+The configured provider can use its existing single sign-on session.
+The invitation flow adds no provider prompt or authentication-age check.
+
+The exact, case-sensitive provider issuer and subject must resolve to the
+logged-in active human principal. Email is stripped and case-folded for
+comparison with the stored invitation email. A temporary CTF recipient fails
+the check. Another active non-temporary user with the invitation email also
+blocks acceptance, including a user without a profile.
+The recorded active human or service inviter must still have
+`workspace.manage_invitations` on the exact workspace.
+Archived workspaces and protected personal workspaces reject acceptance.
 
 Acceptance consumes the matching, unexpired generation and creates one
 principal membership fact in the same transaction. The membership has an empty
@@ -53,12 +70,17 @@ A user-keyed membership still counts toward the workspace seat limit. The policy
 membership list displays principal-keyed rows only. Acceptance leaves the
 user-keyed row intact.
 
-The receiver records an accepted outcome with the workspace UUID, or a failure
-with `invitation_invalid` or `membership_exists`. The latter applies to an
-otherwise eligible invitation whose recipient already has the membership.
-Policy, identity, quota, and audit failures leave the invitation unconsumed.
-The receiver clears the staged claim. Login continues to the invitation landing
-page even when acceptance fails.
+| Session result | Meaning |
+| --- | --- |
+| `{"status": "accepted", "workspace_uuid": "<uuid>"}` | Acceptance completed and the membership and invitation consumption commit together. |
+| `{"status": "failed", "code": "membership_exists"}` | The invitation and recipient passed eligibility checks. The recipient already has the membership. |
+| `{"status": "failed", "code": "invitation_invalid"}` | Includes invalid evidence, replay, policy denial or failure, quota rejection, and unexpected acceptance errors. |
+
+If the receiver finds no staged claim, it leaves ordinary login flow alone.
+With a staged claim, login can continue after an acceptance error. The
+dashboard router consumes only the invitation landing continuation. A failed
+acceptance leaves the invitation unconsumed unless another transaction consumed
+it. Session writes and the HTTP response are outside the acceptance transaction.
 
 ## Administration boundary
 
@@ -70,19 +92,30 @@ Every lifecycle mutation writes strict invitation audit records.
 These records omit recipient email and signed credentials.
 
 A role-based invitation requires a fresh issue through the policy API.
+Current policy tokens and staged claims keep their existing formats and
+remain eligible if they pass the acceptance checks.
 An authorized issue retires any unconsumed and unrevoked legacy row for that
 workspace and email, including expired rows. It records the revocation and
-creates a fresh policy invitation in one transaction. Terminal rows stay
-available as historical records.
+creates a fresh policy invitation in one transaction.
+Legacy rows stay in storage and are absent from the policy list.
+Policy resend and revoke also exclude them.
+
+A current policy invitation occupies its workspace and email slot even after
+expiry. Use resend to rotate its generation, or revoke it before a new issue.
+Resend keeps the original inviter. Only issuance records a new inviter.
 
 ## Delivery status
 
 Delivery follows ADR-071.
 Issue and resend commit the invitation and audit first.
 An `on_commit` callback makes one bounded `shared.email.attempt_email()` call.
-It sends only when the invitation is current and its generation has not changed.
+Before sending, it checks that the invitation is unconsumed, unrevoked, and
+still on the same generation. Staging and acceptance enforce expiry.
+
+An in-flight send can finish after a resend or revocation.
 The result updates only the matching generation.
-A later resend or revoke prevents an earlier send from updating the current result.
+The superseded token fails redemption. A failed send leaves the replacement
+and legacy revocation committed.
 
 | Field | Meaning |
 | --- | --- |

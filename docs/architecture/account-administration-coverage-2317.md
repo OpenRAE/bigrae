@@ -87,6 +87,13 @@ Issue #3041 completes that binding for workspace invitation acceptance.
 The [workspace invitation reference](../technical/shifter_platform/workspace-member-invitations.md)
 specifies the acceptance contract.
 
+The old acceptor checked activity, temporary account status, and verified email.
+It used the stored role to create a user-keyed membership.
+It omitted the exact directory binding comparison and the inviter policy check.
+The prepared S8 service already made both checks and wrote a role-free
+principal membership. Use that service as the sole acceptor so a legacy role
+cannot supply authority after the cutover.
+
 ### Ownership and data flow
 
 ```text
@@ -116,10 +123,26 @@ The shared command carries the login user, `VerifiedIdentity`, the two UUIDs,
 and the existing request audit fields. Workspaces derives the audit actor.
 The handoff returns a workspace UUID or a bounded error.
 
+| Owner | Contract and reuse |
+| --- | --- |
+| Authentication composition | `config/apps.py` registers one `user_logged_in` receiver with a stable dispatch UID. `config/oidc.py` and `config/identity_platform.py` attach `shared/verified_identity.py::VerifiedIdentity` after successful provider authentication and principal binding. Local and test logins can authenticate without evidence and cannot redeem an invitation through that path. |
+| Shared handoff | `shared/workspace_invitation_handoff.py` owns the command, session keys, callback protocol, and boundary error. Binding the same callable again is safe. A different callable or dispatch before binding raises a composition error. The port has no domain import. |
+| Workspace composition | `workspaces/invitation_adapter.py` translates the UUID pair into the existing `WorkspaceInvitationClaim`. It injects the configured provider and `RequestAudit`, and maps invitation and membership errors to the handoff error. The request correlation fields supply audit context only. |
+| Directory and policy | `management/apps.py` binds the SQL directory via `shared/principal_port.py`. `config/apps.py` binds the factory from `config/openfga_authorization.py` via `shared/authorization/port.py`. Reuse the registered action in `shared/authorization/catalog.py`; acceptance issues a read-only check. |
+| Staging and delivery | `workspaces/public_views.py` uses `shared/rate_limit.py::consume_fixed_window` and calls `stage_workspace_invitation_token`. `_invitations.py` owns signing, claim validation, normalization, and strict invitation audit. `_invitation_delivery.py` owns generation-fenced email delivery. |
+
+This uses the existing ADR-001 and ADR-046 dependency rules in
+`.importlinter` and `scripts/check_layer_imports/layer_imports.yaml`.
+Config calls the shared port. Workspaces calls the directory port and
+receives the provider through the adapter. These connections need no rule or
+policy-model change.
+
 Remove the role-based callback, acceptance service, and acceptance-only helpers
 and exports. Keep token, delivery, and membership helpers with live callers.
-The retired role-based administration URL configuration stays outside the live
-route tree. Its broader cleanup is outside this acceptance design.
+In `_memberships.py`, remove the insertion mode that only the old acceptor
+used. Preserve the idempotent direct-add behavior. The unmounted
+`workspaces/api/urls.py` references the role-based invitation views.
+Those views still call the legacy administration services.
 
 In `config/workspace_invitation_auth.py`, check that both staged UUID values
 are strings before parsing them. Pop the staged claim before dispatch. Record
@@ -155,15 +178,22 @@ workspace and SQL scope. Limit the policy request to this action and target.
 
 The stored inviter UUID is the durable reference. Use the existing
 `AuthorizationRequest` with an exact-action `CredentialCeiling`, which limits
-the policy check to the invitation's stored effect. Deny when identity,
-ancestry, or policy is unavailable. Use the configured OpenFGA provider
-before taking SQL locks.
+the policy check to the invitation's exact action and workspace target.
+Issue authorizes the caller with its live credential and ceiling. Acceptance
+checks the stored inviter's current principal permission for the stored effect.
+
+The invitation has no issuing credential reference. Revoking the original
+credential alone does not revoke the invitation while its inviter retains
+permission. Deny when identity, ancestry, or policy is unavailable.
+Use the configured OpenFGA provider before taking SQL locks.
 
 If the provider returns `DecisionKind.EVALUATOR_ERROR`, log the fixed reason
-`evaluator_unavailable` and the `RequestAudit` request ID in the policy service.
+`evaluator_unavailable` in the policy service. Use
+`shared/audit/attribution.py::accepted_request_id` for the request ID.
 Return the same bounded invitation error as a regular denial. The directory
 port reports missing and unavailable identities with the same exception type.
 Preserve that bounded denial without logging the directory exception.
+Ordinary denials and malformed claims produce no invitation warning.
 
 Catch the expected directory and domain errors at their boundaries. Let
 unexpected failures reach the login receiver after rollback.
@@ -176,7 +206,8 @@ caller supplies the administrator's principal UUID. Adapt the existing
 and quota records. Use a principal UUID for audit attribution.
 
 In one SQL transaction, use `_locked_scope` to lock the workspace before the
-invitation. Recheck ancestry, workspace eligibility, and the invitation's email,
+invitation. Reject archived or protected personal workspaces.
+Recheck ancestry and the invitation's email,
 inviter UUID, generation, expiry, and current state. Recheck the exact provider
 binding, the recipient's active principal and account eligibility, and the
 inviter's active principal through local directory reads after taking the locks.
@@ -198,9 +229,26 @@ data reconciliation for any remaining rows needs a separate change. The
 acceptor leaves each row and its seat count intact.
 
 The SQL lock serializes workspace mutations. The OpenFGA check and the SQL commit
-have separate consistency boundaries. A policy change after the check can race
-the commit. Local admission rechecks narrow the window for identity changes.
-They do not lock the directory for the duration of the write.
+have separate consistency boundaries. A denial observed by the check blocks
+the write. An allow already returned by the provider permits the transaction
+to proceed if its SQL checks pass. Later policy revocation can race the commit.
+
+Local admission rechecks narrow the window for identity changes.
+The directory can still change after the last read.
+
+| Failure or race | Required result |
+| --- | --- |
+| Consumed, revoked, replaced, expired, wrong workspace or scope, or changed inviter or email | Reject as `invitation_invalid`. The current row and membership stay intact. |
+| Accept races with resend, revoke, replacement, or direct membership add | The first committed workspace-locked change determines the state the next writer checks. If acceptance commits first, resend or revoke cannot update that accepted row. An authorized new issue can create a new invitation. |
+| Two logins for the same current generation | One can consume it. The next sees a consumed invitation and gets `invitation_invalid`, even if the first created its membership. |
+| Valid invitation and existing membership | Return `membership_exists` after eligibility checks. Leave the invitation open and the membership intact. |
+| Hard seat limit, failed strict audit, or unexpected SQL error | Roll back membership and consumption. Record a hard quota rejection through the existing post-rollback audit path. Login returns `invitation_invalid`. |
+| SQL commits but session persistence or the response fails | The membership and consumption remain committed. Login outcome delivery is best effort. A later redemption of that generation fails. |
+
+The staged claim selects a row and generation. Acceptance also requires
+provider evidence and inviter permission. The login outcome and audit log
+omit the bearer token and raw provider evidence. Staging and authorization
+are separate trust boundaries.
 
 ### Invitations issued before the cutover
 
@@ -246,12 +294,17 @@ handoff. Keep tests for signing, staging, delivery, and administration that
 still exercise retained code.
 
 Use the migrated SQLite schema for the focused login and invitation tests.
-Run the PostgreSQL concurrency cases separately against PostgreSQL.
+Set `TEST_DB_BACKEND=sqlite` and use pytest with `-n0` and `--create-db`.
+Keep migrations on to exercise the directory constraints.
 Login tests that create immutable provider bindings use transaction rollback
 for isolation. The fixture executes the normal post-commit delivery callback.
 
+Run `test_invitation_concurrency_postgres.py` against PostgreSQL for row locking.
+Run `frontend/src/test/workspace-invitation-accept.test.ts` for the browser
+fragment, staging, and redirect contract.
+
 Exercise generation and expiry changes after the provider decision begins.
-Check the request ID in the formatted console warning for each failure path.
+Check request correlation for evaluator errors and unexpected receiver failures.
 
 | Surface | Expected evidence |
 | --- | --- |

@@ -149,10 +149,10 @@ def _login(request, invitee):
     login(request, invitee, backend="django.contrib.auth.backends.ModelBackend")
 
 
-def _attach_identity(request, invitee):
+def _attach_identity(request, invitee, *, subject="public-flow-subject"):
     attach_fresh_verified_identity(
         request,
-        VerifiedIdentity("https://issuer.example.test", "public-flow-subject", invitee.email, True),
+        VerifiedIdentity("https://issuer.example.test", subject, invitee.email, True),
     )
 
 
@@ -183,6 +183,48 @@ def test_login_signal_accepts_through_startup_binding(issued_invitation, monkeyp
     assert request.session[POST_LOGIN_CONTINUATION_SESSION_KEY] == reverse("workspace_invitation_accept")
     assert STAGED_INVITATION_SESSION_KEY not in request.session
 
+    replay_request = _request_with_session()
+    replay_request.session[STAGED_INVITATION_SESSION_KEY] = {
+        "invitation_uuid": str(claim.invitation_uuid),
+        "generation": str(claim.generation),
+    }
+    _attach_identity(replay_request, invitee)
+    _login(replay_request, invitee)
+
+    _assert_failed_login(replay_request, invitee)
+    assert list(WorkspaceMembership.objects.filter(workspace=workspace)) == [membership]
+    invitation = WorkspaceInvitation.objects.get(public_id=claim.invitation_uuid)
+    assert invitation.accepted_at is not None
+    assert invitation.accepted_by_principal_uuid == principal.uuid
+
+
+@pytest.mark.parametrize(
+    ("subject", "inviter_allowed"),
+    [
+        pytest.param("unbound-subject", True, id="unbound-subject"),
+        pytest.param("public-flow-subject", False, id="inviter-permission-denied"),
+    ],
+)
+def test_login_signal_rejects_ineligible_policy_acceptance(issued_invitation, monkeypatch, subject, inviter_allowed):
+    invitee, workspace, token = issued_invitation
+    claim = services.stage_workspace_invitation_token(token)
+    request = _request_with_session()
+    request.session[STAGED_INVITATION_SESSION_KEY] = {
+        "invitation_uuid": str(claim.invitation_uuid),
+        "generation": str(claim.generation),
+    }
+    provider = Provider(allowed=inviter_allowed)
+    monkeypatch.setattr("shared.authorization.port._provider_factory", lambda: provider)
+    _attach_identity(request, invitee, subject=subject)
+
+    _login(request, invitee)
+
+    _assert_failed_login(request, invitee)
+    invitation = WorkspaceInvitation.objects.get(public_id=claim.invitation_uuid)
+    assert invitation.accepted_at is None
+    assert invitation.accepted_by_principal_uuid is None
+    assert not WorkspaceMembership.objects.filter(workspace=workspace).exists()
+
 
 def test_login_handoff_without_fresh_provider_evidence_fails_closed(issued_invitation):
     invitee, workspace, token = issued_invitation
@@ -203,22 +245,44 @@ def test_login_handoff_without_fresh_provider_evidence_fails_closed(issued_invit
     }
 
 
+@pytest.mark.parametrize("field", ["invitation_uuid", "generation"])
 @pytest.mark.parametrize("bad_value", [123, ["wrong-type"]])
-def test_login_signal_ignores_malformed_session_uuid(django_user_model, bad_value):
+def test_login_signal_ignores_malformed_session_uuid(django_user_model, field, bad_value):
     invitee = django_user_model.objects.create_user(username="malformed-claim", email="malformed@example.test")
     request = _request_with_session()
     request.session[STAGED_INVITATION_SESSION_KEY] = {
-        "invitation_uuid": bad_value,
-        "generation": "6727eb8e-7f6d-4c54-95a8-af8e816b0994",
+        "invitation_uuid": "6727eb8e-7f6d-4c54-95a8-af8e816b0994",
+        "generation": "106227c5-9d6d-422f-8f72-25c802b903fe",
+        field: bad_value,
     }
     _attach_identity(request, invitee)
 
     _login(request, invitee)
 
-    assert request.session[SESSION_KEY] == str(invitee.pk)
-    assert STAGED_INVITATION_SESSION_KEY not in request.session
-    assert request.session[INVITATION_OUTCOME_SESSION_KEY] == {"status": "failed", "code": "invitation_invalid"}
-    assert request.session[POST_LOGIN_CONTINUATION_SESSION_KEY] == reverse("workspace_invitation_accept")
+    _assert_failed_login(request, invitee)
+
+
+def test_login_signal_rejects_null_staged_claim(django_user_model):
+    invitee = django_user_model.objects.create_user(username="null-claim", email="null-claim@example.test")
+    request = _request_with_session()
+    request.session[STAGED_INVITATION_SESSION_KEY] = None
+    _attach_identity(request, invitee)
+
+    _login(request, invitee)
+
+    _assert_failed_login(request, invitee)
+
+
+def test_login_signal_without_staged_claim_has_no_invitation_outcome(django_user_model):
+    user = django_user_model.objects.create_user(username="ordinary-login", email="ordinary@example.test")
+    request = _request_with_session()
+    _attach_identity(request, user)
+
+    _login(request, user)
+
+    assert request.session[SESSION_KEY] == str(user.pk)
+    assert INVITATION_OUTCOME_SESSION_KEY not in request.session
+    assert POST_LOGIN_CONTINUATION_SESSION_KEY not in request.session
 
 
 @pytest.mark.parametrize("boundary", ["staging", "login"])
@@ -256,7 +320,7 @@ def test_legacy_token_and_previous_claim_are_ineligible(issued_invitation, monke
 def _assert_failed_login(request, invitee):
     assert request.session[SESSION_KEY] == str(invitee.pk)
     assert STAGED_INVITATION_SESSION_KEY not in request.session
-    assert request.session[INVITATION_OUTCOME_SESSION_KEY] == {"status": "failed", "code": "invitation_invalid"}
+    assert request.session.get(INVITATION_OUTCOME_SESSION_KEY) == {"status": "failed", "code": "invitation_invalid"}
     assert request.session[POST_LOGIN_CONTINUATION_SESSION_KEY] == reverse("workspace_invitation_accept")
 
 
