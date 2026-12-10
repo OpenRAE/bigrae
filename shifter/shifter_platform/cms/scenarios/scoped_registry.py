@@ -4,19 +4,20 @@ from __future__ import annotations
 
 from django.db.models import Q
 
+from cms.content_authority import content_scope, content_scope_fields, require_content_scope
 from cms.exceptions import CMSError
 from cms.models import RaesPackageSource, ScenarioMetadata
-from cms.services._content_authority import content_scope, content_scope_fields, require_content_scope
 from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
 from shared.schemas.cms_projections import ScenarioProjection
+
+from .source_entries import _raes_launchable, _raes_source_to_dict
 
 
 def list_scoped_scenarios(
     credential: CredentialContext, scope: ResourceScope | None, *, include_unavailable: bool
 ) -> list[ScenarioProjection]:
     """Filter before metadata lookup, projection, sorting, counts or cache use."""
-    from .registry import _raes_launchable, _raes_source_to_dict
 
     if scope is None:
         raise CMSError("Content unavailable")

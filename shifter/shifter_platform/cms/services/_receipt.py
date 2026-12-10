@@ -10,6 +10,8 @@ from django.utils import timezone
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
 from engine.services import ReceiptBindingUnavailable
+from engine.services import confirm_receipt_verifier_binding as engine_confirm_receipt_verifier_binding
+from engine.services import project_receipt_verifier_binding as engine_project_receipt_verifier_binding
 from shared.enums import RangeSource, ResourceStatus
 
 _BINDING_UNAVAILABLE = "CTF receipt range binding is unavailable"
@@ -44,10 +46,9 @@ def project_ctf_receipt_binding(
     request = instance.request
     if request is None:
         raise ReceiptRangeBindingUnavailable(_BINDING_UNAVAILABLE)
-    from cms import services as cms_services
 
     try:
-        return cms_services.engine_project_receipt_verifier_binding(
+        return engine_project_receipt_verifier_binding(
             request.request_id,
             owner_user_id=owner_user_id,
             event_id=event_id,
@@ -78,10 +79,9 @@ def confirm_ctf_receipt_binding(
     )
     if instance is None or not _cms_binding_is_usable(instance, owner_user_id) or instance.request is None:
         raise ReceiptRangeBindingUnavailable("CTF receipt range binding is no longer active")
-    from cms import services as cms_services
 
     try:
-        cms_services.engine_confirm_receipt_verifier_binding(
+        engine_confirm_receipt_verifier_binding(
             instance.request.request_id,
             owner_user_id=owner_user_id,
             objective_id=objective_id,

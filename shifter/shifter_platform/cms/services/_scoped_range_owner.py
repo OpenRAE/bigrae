@@ -6,11 +6,11 @@ from django.db import transaction
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance, Request
-from engine.services import commit_range_owner_move, prepare_range_owner_move
+from engine.services import commit_range_owner_move, prepare_event_range_owner_move, prepare_range_owner_move
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.credentials import CredentialContext
 from shared.identity_scope import PrincipalRef, ResourceScope
-from shared.range_workspace_aggregate import range_in_domain_aggregate
+from shared.range_workspace_aggregate import fence_range_event_association, range_in_domain_aggregate
 from workspaces.services import lock_resource_scope_bindings, resource_scope_from_ids
 
 from ._unified_authorization import require_range_action
@@ -21,15 +21,11 @@ def reassign_event_range_owner(
 ) -> None:
     """Transfer an event spare to a participant while retaining event scope."""
     try:
-        from engine.services import prepare_event_range_owner_move
-
         candidate = RangeInstance.objects.select_related("request").get(pk=instance_pk)
         if candidate.request is None or candidate.event_uuid != event_uuid or candidate.range_source != "ctf":
             raise ValueError("Event range unavailable")
         prepared = prepare_event_range_owner_move(credential, candidate.request.request_id, new_owner, event_uuid)
         with transaction.atomic():
-            from shared.range_workspace_aggregate import fence_range_event_association
-
             fence_range_event_association(candidate.request.request_id, event_uuid)
             lock_resource_scope_bindings((prepared.source.scope, _snapshot_scope(candidate)))
             row = RangeInstance.objects.select_for_update().get(pk=candidate.pk)

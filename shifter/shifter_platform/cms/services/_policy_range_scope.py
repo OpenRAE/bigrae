@@ -31,7 +31,7 @@ from workspaces.services import (
     resolve_resource_scope,
 )
 
-from ._range_workspace_admin import RangeRebindResult, _resolve_locked_range
+from ._range_scope_records import RangeRebindResult, _resolve_locked_range
 
 _SCOPE_UNAVAILABLE = "Range scope unavailable"
 _SCOPE_PROJECTIONS_DISAGREE = "Range scope projections disagree"

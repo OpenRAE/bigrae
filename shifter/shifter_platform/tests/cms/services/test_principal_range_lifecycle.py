@@ -545,10 +545,32 @@ def test_anonymous_engine_lifecycle_call_cannot_mutate_principal_owned_range(lif
     from engine.models import ProvisionerLaunchIntent
     from engine.services import pause_range
 
-    with pytest.raises(PermissionError):
+    with pytest.raises(TypeError):
         pause_range(lifecycle_range.request.request_id)
     lifecycle_range.realized.refresh_from_db()
     assert lifecycle_range.realized.status == "ready"
+    assert not ProvisionerLaunchIntent.objects.exists()
+
+
+@pytest.mark.parametrize("operation", ["pause", "resume", "cancel", "destroy"])
+@pytest.mark.parametrize("by_request_id", [False, True])
+def test_range_lifecycle_operations_require_principal_credentials(lifecycle_range, operation, by_request_id):
+    from django.contrib.auth.models import AnonymousUser
+
+    from cms import services
+    from cms.exceptions import CMSError
+    from engine.models import ProvisionerLaunchIntent
+
+    fixture = lifecycle_range
+    entry_point = f"{operation}_range_by_request_id" if by_request_id else f"{operation}_range"
+    identifier = str(fixture.request.request_id) if by_request_id else fixture.instance.pk
+
+    with pytest.raises(CMSError, match="Range operation unavailable"):
+        getattr(services, entry_point)(AnonymousUser(), identifier)
+
+    fixture.instance.refresh_from_db()
+    fixture.realized.refresh_from_db()
+    assert fixture.instance.status == fixture.realized.status == "ready"
     assert not ProvisionerLaunchIntent.objects.exists()
 
 
@@ -563,13 +585,21 @@ def test_source_cms_audit_failure_rolls_back_both_projections_and_native_queue(l
     from engine.models import OperationInput, ProvisionerLaunchIntent
     from shared.models import AuditLog
 
+    observed = []
+
     def unavailable(*args, **kwargs):
+        lifecycle_range.instance.refresh_from_db()
+        lifecycle_range.realized.refresh_from_db()
+        intent = ProvisionerLaunchIntent.objects.get(payload__operation="pause")
+        assert OperationInput.objects.filter(operation_id=intent.operation_id).exists()
+        observed.append((lifecycle_range.instance.status, lifecycle_range.realized.status))
         raise RuntimeError("Synthetic audit outage")
 
     before = AuditLog.objects.count()
     monkeypatch.setattr("cms.services._scoped_range_lifecycle.audit_log", unavailable)
     with pytest.raises(CMSError):
         pause_range(lifecycle_range.credential, lifecycle_range.instance.pk)
+    assert observed == [("pausing", "pausing")]
     lifecycle_range.instance.refresh_from_db()
     lifecycle_range.realized.refresh_from_db()
     assert lifecycle_range.instance.status == lifecycle_range.realized.status == "ready"

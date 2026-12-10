@@ -8,13 +8,8 @@ terraform {
     }
   }
 
-  # Backend bucket/key are environment-specific and supplied via
-  # -backend-config=<env>.s3.tfbackend at init time. The values below are
-  # placeholders so `terraform validate` succeeds standalone.
+  # The foundation command supplies bucket, key, and region at init time.
   backend "s3" {
-    bucket       = "OVERRIDDEN_VIA_BACKEND_CONFIG"
-    key          = "OVERRIDDEN_VIA_BACKEND_CONFIG"
-    region       = "us-east-2"
     encrypt      = true
     use_lockfile = true
   }

@@ -30,7 +30,7 @@ Write-Host "Windows Firewall remains disabled after promotion."
 # Pin the promoted DC's DNS forwarder to the link-local AmazonProvidedDNS so the
 # DC (which owns its own DNS and forwards outbound queries) resolves external
 # names deterministically. This is the DC-role equivalent of the FallbackDNS
-# baked into the Linux range guests (see docs/dev/aws-ami-seeding-runbook.md).
+# baked into the Linux range guests (see docs/technical/platform_infrastructure/ami-management.md).
 $fwd = "169.254.169.253"
 if (Test-Path "C:\dc-prebaked-dns-forwarder.txt") {
     $fwd = (Get-Content "C:\dc-prebaked-dns-forwarder.txt" -Raw).Trim()

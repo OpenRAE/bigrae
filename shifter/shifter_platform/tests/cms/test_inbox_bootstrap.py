@@ -18,9 +18,10 @@ from django.contrib.auth import get_user_model
 
 from cms.exceptions import CMSError
 from cms.models import RaesPackageSource
-from cms.scenarios.inbox import SHIPPED_INBOX_MANIFEST, load_inbox_manifest, register_inbox_packs
 from cms.scenarios.pack_validation import PackDigestError, pack_digest
 from cms.scenarios.registry import get_catalog_entry
+from cms.services import load_inbox_manifest
+from cms.services._inbox_catalog import SHIPPED_INBOX_MANIFEST, register_inbox_packs
 from shared.identity_scope import ResourceScope
 from tests.cms._native_catalog import native_catalog as native_catalog
 
@@ -302,6 +303,6 @@ class TestBootstrapCommand:
     def test_command_surfaces_missing_shipped_manifest(self, admin_actor, tmp_path, monkeypatch, credential_file):
         from django.core.management import CommandError, call_command
 
-        monkeypatch.setattr("cms.scenarios.inbox.SHIPPED_INBOX_MANIFEST", tmp_path / "missing.yaml")
+        monkeypatch.setattr("cms.services._inbox_catalog.SHIPPED_INBOX_MANIFEST", tmp_path / "missing.yaml")
         with pytest.raises(CommandError, match="initialization incomplete"):
             call_command("bootstrap_inbox_catalog", "--credential-file", credential_file)

@@ -2,19 +2,19 @@
 
 from django.db import transaction
 
+from cms.content_authority import content_scope, require_content_scope
 from cms.models import RaesPackageSource, ScenarioMetadata
-from cms.services._content_authority import content_scope, require_content_scope
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.credentials import CredentialContext, resolve_local_credential
 
 from ._common import ScenarioEditorError
+from ._publication import _assert_publishable
 
 
 def update_scoped_metadata(
     credential: CredentialContext, scenario_id: str, *, enabled: bool | None, staff_only: bool | None
 ) -> ScenarioMetadata:
     """Authorize the actual parent before assessment and fence it before write."""
-    from ._metadata import _assert_publishable
 
     try:
         _validate_metadata_flags(enabled, staff_only)

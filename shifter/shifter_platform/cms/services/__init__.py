@@ -1,15 +1,14 @@
-"""Public CMS services and legacy patch bindings.
+"""Public CMS service interface.
 
-Private modules own implementations; this facade preserves existing caller and
-patch targets. Cross-layer imports remain confined to this service interface.
+Private modules own implementations. This facade re-exports their public names
+and the engine, model, and shared names that other layers call through CMS.
+Private modules never import this facade (ADR-001-R6).
 """
 
 from __future__ import annotations
 
-# --- Names tests patch via ``patch("cms.services.X")`` -----------------------
-# Rebound here so the patch target resolves at the package level, which means
-# submodules that look these up at call time through ``cms.services`` honour
-# the mock for free.
+# --- Engine, model, and shared names re-exported for facade callers ----------
+from cms.content_authority import set_catalog_publication
 from cms.exceptions import CMSError, RangeScopeAdminError, WorkspaceLaunchDenied, WorkspaceLaunchQuotaExceeded
 from cms.models import AgentConfig, RangeInstance
 from cms.scenarios.images import project_scenario_images
@@ -51,7 +50,6 @@ from ._agents import (
     list_agents,
     max_agent_file_size_bytes,
 )
-from ._content_authority import set_catalog_publication
 from ._content_ingestion import PackRegistrationRequest, RegisteredPack, register_pack
 from ._content_scope_options import content_scope_options
 from ._credential_scope import range_credential_scope, range_identity_present
@@ -91,7 +89,7 @@ from ._identity_cutover import (
 from ._identity_cutover import (
     pending_identity_cutover_work as pending_identity_cutover_work,
 )
-from ._inbox_catalog import register_inbox_catalog
+from ._inbox_catalog import load_inbox_manifest, register_inbox_catalog
 from ._ngfws import authorize_device_status, create_ngfw, destroy_ngfw, get_ngfw, list_ngfws
 from ._non_user_range_launch import NonUserWorkflow, create_non_user_range
 
@@ -131,6 +129,7 @@ from ._range_destroy import (
     cancel_range_by_request_id,
     destroy_range,
     destroy_range_by_request_id,
+    destroy_validation_range,
 )
 from ._range_lease import (
     RangeLeaseConflict,
@@ -169,6 +168,7 @@ from ._range_reassign import (
     reassign_range_owner,
 )
 from ._range_resume import resume_range, resume_range_by_request_id
+from ._range_scope_records import RangeRebindResult, RangeScopeAuditContext
 from ._range_vpn import (
     CtfOpenVpnProfileConflict,
     CtfOpenVpnProfileNotFound,
@@ -183,8 +183,6 @@ from ._range_vpn import (
 )
 from ._range_vpn import OpenVpnProfilePending as OpenVpnProfilePending
 from ._range_workspace_admin import (
-    RangeRebindResult,
-    RangeScopeAuditContext,
     list_range_scope_bindings,
     rebind_range_workspace,
 )
@@ -216,12 +214,12 @@ from ._tenant_pack_removal import (
     relocate_tenant_pack_archive,
     request_tenant_pack_removal,
 )
+from ._trial_archive_exports import publish_experiment_export
 from ._trial_archives import (
     TrialArchiveCollection,
     configure_trial_archive_destination,
     intake_trial_archive,
     list_trial_archives,
-    publish_experiment_export,
     purge_trial_archives,
     retrieve_trial_archive,
 )
@@ -322,6 +320,7 @@ __all__ = (
     "destroy_ngfw",
     "destroy_range",
     "destroy_range_by_request_id",
+    "destroy_validation_range",
     "dispatch_bound_event_range",
     "engine_admit_range_capacity",
     "engine_assess_declared_event_capacity",
@@ -385,6 +384,7 @@ __all__ = (
     "list_scenarios",
     "list_trial_archives",
     "load_experiment_batch",
+    "load_inbox_manifest",
     "load_runtime_file_inputs",
     "max_agent_file_size_bytes",
     "observe_experiment_attempt",

@@ -15,13 +15,10 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING
 
 from cms.range_escape.model import ObservedProbe, ParticipantContext, ProbeTarget
 from cms.range_escape.probe import parse_probe_record, render_probe_program
-
-if TYPE_CHECKING:
-    from engine.services import GuestProbeRequest
+from engine.services import GuestProbeError, GuestProbeRequest, get_ssh_key, run_guest_probe
 
 SecretReader = Callable[[str], str]
 GuestExec = Callable[["GuestProbeRequest"], str]
@@ -35,14 +32,12 @@ _DEFAULT_PER_TARGET_TIMEOUT_S = 4
 
 def _default_secret_reader(secret_ref: str) -> str:
     """Resolve an SSH private key from the platform secret store."""
-    from engine.services import get_ssh_key
 
     return get_ssh_key(secret_ref)
 
 
 def _default_guest_exec(request: GuestProbeRequest) -> str:
     """Default guest-exec: run the probe over the portal SSH transport."""
-    from engine.services import run_guest_probe
 
     return run_guest_probe(request)
 
@@ -71,7 +66,6 @@ class NativeVmProbeLauncher:
         *,
         per_target_timeout_s: int = _DEFAULT_PER_TARGET_TIMEOUT_S,
     ) -> dict[str, ObservedProbe]:
-        from engine.services import GuestProbeError, GuestProbeRequest
 
         program = render_probe_program(targets, per_target_timeout_s=per_target_timeout_s)
         private_key = self._secret_reader(participant.credential_ref)

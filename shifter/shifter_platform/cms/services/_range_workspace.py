@@ -10,8 +10,19 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from installation.range_egress import RangeEgressMode
+
 from cms.exceptions import CMSError, WorkspaceLaunchDenied
-from workspaces.services import WorkspaceOperation
+from workspaces.services import (
+    WorkspaceAuthorizationError,
+    WorkspaceOperation,
+    authorize_bound_workspace,
+    authorize_launch_workspace_locked,
+    authorize_workspace,
+    authorized_workspace_ids,
+    resolve_personal_workspace,
+    workspace_egress_policy,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -31,7 +42,6 @@ _LAUNCH_SCOPE_DENIED = "Selected workspace is not available"
 
 def authorize_ctf_policy_workspace(actor: User, workspace_id: int) -> None:
     """Authorize the event owner to use a server-derived CTF policy source."""
-    from workspaces.services import WorkspaceAuthorizationError, authorize_bound_workspace
 
     try:
         authorize_bound_workspace(actor, workspace_id, WorkspaceOperation.USE_CTF_COMMUNICATIONS)
@@ -41,7 +51,6 @@ def authorize_ctf_policy_workspace(actor: User, workspace_id: int) -> None:
 
 def reauthorize_ctf_policy_workspace_locked(actor: User, workspace_id: int) -> None:
     """Recheck the event policy grant under the workspace mutation mutex."""
-    from workspaces.services import WorkspaceAuthorizationError, authorize_launch_workspace_locked
 
     try:
         authorize_launch_workspace_locked(actor, workspace_id, WorkspaceOperation.USE_CTF_COMMUNICATIONS)
@@ -68,12 +77,6 @@ def resolve_launch_workspace(user: User, workspace_uuid: str | uuid.UUID | None 
     under the workspace mutex at reservation time by
     :func:`reauthorize_launch_workspace_locked`.
     """
-    from workspaces.services import (
-        WorkspaceAuthorizationError,
-        authorize_bound_workspace,
-        authorize_workspace,
-        resolve_personal_workspace,
-    )
 
     if workspace_uuid is None:
         workspace_id = resolve_personal_workspace(user).workspace_id
@@ -96,7 +99,6 @@ def reauthorize_launch_workspace_locked(user: User, workspace_id: int) -> None:
     :func:`resolve_launch_workspace` and the range insert without this locked
     re-check denying the launch.
     """
-    from workspaces.services import WorkspaceAuthorizationError, authorize_launch_workspace_locked
 
     try:
         authorize_launch_workspace_locked(user, workspace_id, WorkspaceOperation.LAUNCH_RANGE)
@@ -123,9 +125,6 @@ def resolve_effective_egress_mode(workspace_id: int) -> str:
     never interpreted as zero egress (preflight gotcha): only an explicit ``none``
     selection resolves to ``none`` here.
     """
-    from installation.range_egress import RangeEgressMode
-
-    from workspaces.services import workspace_egress_policy
 
     selector = workspace_egress_policy(workspace_id)
     if selector == RangeEgressMode.NONE.value:
@@ -175,7 +174,6 @@ def resolve_scope_egress_mode(workspace_id: int | None) -> str:
     zero egress; a missing selector never does. Every path that pins or compares
     a range's egress for a scope uses this function, so they agree.
     """
-    from installation.range_egress import RangeEgressMode
 
     if workspace_id is None:
         return RangeEgressMode.STATUS_QUO.value
@@ -221,13 +219,8 @@ def admit_workspace_launch(
     )
 
 
-def authorize_range_workspace(
-    user: User,
-    workspace_id: int | None,
-    operation: WorkspaceOperation,
-) -> None:
+def authorize_range_workspace(user: User, workspace_id: int | None, operation: WorkspaceOperation) -> None:
     """Authorize an interactive operation against a persisted range binding."""
-    from workspaces.services import WorkspaceAuthorizationError, authorize_bound_workspace
 
     try:
         authorize_bound_workspace(user, workspace_id, operation)
@@ -240,6 +233,5 @@ def authorized_range_workspace_ids(
     operation: WorkspaceOperation,
 ) -> tuple[int, ...]:
     """Return workspace bindings visible to ``user`` for a collection query."""
-    from workspaces.services import authorized_workspace_ids
 
     return authorized_workspace_ids(user, operation)

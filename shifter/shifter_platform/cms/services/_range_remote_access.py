@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from django.conf import settings
+
 if TYPE_CHECKING:
     from datetime import datetime
 
@@ -27,7 +29,6 @@ def openvpn_deadline(backend: str | None, lease_ceiling: datetime | None) -> dat
     ceiling (a warm-pool generation) never requests VPN, so a system-owned range
     carries no participant access.
     """
-    from django.conf import settings
 
     if (
         lease_ceiling is None

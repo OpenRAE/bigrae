@@ -8,6 +8,7 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
+from rest_framework.exceptions import APIException
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -25,8 +26,11 @@ from shared.api.principals import authenticated_credential
 from shared.api_tokens import scopes
 from shared.api_tokens.permissions import require_scope
 from shared.audit import RequestAudit, get_actor_from_request, get_client_ip, get_request_id
+from shared.authorization import AuthorizationProviderBindingError, AuthorizationRequest, TargetRef
+from shared.authorization.policy import require_authorization
 from shared.credentials import CredentialContext, resolve_current_credential
 from shared.exceptions import ValidationError
+from shared.identity_scope import ResourceScope
 
 
 def preparation_actor(request: Request) -> CredentialContext:
@@ -41,9 +45,6 @@ class HasPreparationAdministration(BasePermission):
     """Staff/content-author privileges never imply executable installation."""
 
     def has_permission(self, request: Request, view: APIView) -> bool:
-        from shared.authorization import AuthorizationProviderBindingError, AuthorizationRequest, TargetRef
-        from shared.authorization.policy import require_authorization
-        from shared.identity_scope import ResourceScope
 
         try:
             actor = preparation_actor(request)
@@ -58,8 +59,6 @@ class HasPreparationAdministration(BasePermission):
             )
             return True
         except AuthorizationProviderBindingError:
-            from rest_framework.exceptions import APIException
-
             exc = APIException("Artifact preparation authority unavailable")
             exc.status_code = 503
             raise exc from None

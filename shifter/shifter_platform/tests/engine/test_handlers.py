@@ -1,20 +1,10 @@
-"""Behavior tests for the Engine SNS event handlers.
-
-The engine handlers consume range/ngfw events published by the provisioner and
-update the real ``Range`` model (status, timestamps, provisioned instances) plus
-record an audit row. These tests drive the handlers against real rows and assert
-the persisted effect, instead of mocking ``Range.objects`` / the audit helper /
-the sub-handlers.
-"""
+"""Behavior tests for the Engine SNS notification handlers."""
 
 import json
 import logging
-from datetime import timedelta
-from uuid import uuid4
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.utils import timezone
 
 from engine.handlers import process_event, process_range_event
 from engine.models import Range
@@ -54,11 +44,11 @@ def _status_event(range_obj, *, new_status, **extra):
 
 
 class TestProcessEventRouting:
-    def test_routes_range_event_to_range_handler(self, user):
+    def test_status_notification_cannot_change_retained_range(self, user):
         range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
         process_event(_status_event(range_obj, new_status=ResourceStatus.PROVISIONING.value))
         range_obj.refresh_from_db()
-        assert range_obj.status == ResourceStatus.PROVISIONING.value
+        assert range_obj.status == ResourceStatus.PENDING.value
 
     def test_ignores_unknown_event_type(self, user):
         range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
@@ -85,185 +75,6 @@ class TestParseSnsMessage:
         from engine.handlers import parse_sns_message
 
         assert parse_sns_message({"event_type": "range.status.updated"})["event_type"] == "range.status.updated"
-
-
-class TestProcessRangeEventStatusUpdates:
-    @pytest.mark.postgres
-    @pytest.mark.parametrize("notification", ["ready", "failed", "destroyed"])
-    def test_operation_owned_range_ignores_delayed_notification(self, user, notification):
-        operation_id = uuid4()
-        range_obj = Range.objects.create(
-            workspace_id=_WORKSPACE_ID,
-            user=user,
-            status=Range.Status.DESTROYING,
-            provisioner_operation="raes-range:destroy",
-            provisioner_operation_id=operation_id,
-        )
-        before = AuditLog.objects.count()
-
-        process_range_event(_status_event(range_obj, new_status=notification))
-
-        range_obj.refresh_from_db()
-        assert range_obj.status == Range.Status.DESTROYING
-        assert range_obj.provisioner_operation_id == operation_id
-        assert range_obj.ready_at is None
-        assert range_obj.destroyed_at is None
-        assert AuditLog.objects.count() == before
-
-    def test_updates_status(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
-        process_range_event(_status_event(range_obj, new_status=ResourceStatus.PROVISIONING.value))
-        range_obj.refresh_from_db()
-        assert range_obj.status == ResourceStatus.PROVISIONING.value
-
-    def test_sets_ready_at_on_ready(self, user):
-        range_obj = Range.objects.create(
-            workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PROVISIONING, ready_at=None
-        )
-        process_range_event(_status_event(range_obj, new_status=ResourceStatus.READY.value))
-        range_obj.refresh_from_db()
-        assert range_obj.status == ResourceStatus.READY.value
-        assert range_obj.ready_at is not None
-
-    def test_sets_destroyed_at_on_destroyed(self, user):
-        range_obj = Range.objects.create(
-            workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYING, destroyed_at=None
-        )
-        process_range_event(_status_event(range_obj, new_status=ResourceStatus.DESTROYED.value))
-        range_obj.refresh_from_db()
-        assert range_obj.status == ResourceStatus.DESTROYED.value
-        assert range_obj.destroyed_at is not None
-
-    def test_stores_error_message_on_failed(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PROVISIONING)
-        process_range_event(
-            _status_event(range_obj, new_status=ResourceStatus.FAILED.value, error_message="subnet exhausted")
-        )
-        range_obj.refresh_from_db()
-        assert range_obj.status == ResourceStatus.FAILED.value
-        assert range_obj.error_message == "subnet exhausted"
-
-    def test_records_an_audit_row(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
-        before = AuditLog.objects.count()
-        process_range_event(_status_event(range_obj, new_status=ResourceStatus.PROVISIONING.value))
-        assert AuditLog.objects.count() > before
-
-    def test_advances_updated_at(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
-        # auto_now is bypassed by save(update_fields=...), so force a stale
-        # baseline that the handler must overwrite.
-        stale = timezone.now() - timedelta(hours=1)
-        Range.objects.filter(id=range_obj.id).update(updated_at=stale)
-        process_range_event(_status_event(range_obj, new_status=ResourceStatus.PROVISIONING.value))
-        range_obj.refresh_from_db()
-        assert range_obj.updated_at > stale
-
-
-class TestProcessRangeEventInvalidInputs:
-    def test_ignores_unknown_event_type(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
-        process_range_event(_sns({"event_type": "range.other", "range_id": range_obj.id, "user_id": user.id}))
-        range_obj.refresh_from_db()
-        assert range_obj.status == Range.Status.PENDING
-
-    def test_handles_missing_range(self, user, caplog):
-        # No row with this id: handler logs a warning and makes no change.
-        before = AuditLog.objects.count()
-        with caplog.at_level(logging.WARNING, logger="engine"):
-            process_range_event(
-                _sns(
-                    {
-                        "event_type": "range.status.updated",
-                        "range_id": 999999,
-                        "user_id": user.id,
-                        "new_status": "ready",
-                    }
-                )
-            )
-        assert "999999" in caplog.text
-        assert AuditLog.objects.count() == before
-
-    def test_ignores_user_id_mismatch(self, user, django_user_model):
-        other = django_user_model.objects.create_user(username="eh-other@example.com", email="eh-other@example.com")
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
-        # Event claims a different user than the range owner.
-        process_range_event(
-            _sns(
-                {
-                    "event_type": "range.status.updated",
-                    "range_id": range_obj.id,
-                    "user_id": other.id,
-                    "new_status": ResourceStatus.READY.value,
-                }
-            )
-        )
-        range_obj.refresh_from_db()
-        assert range_obj.status == Range.Status.PENDING
-
-
-class TestProcessRangeEventTransientErrors:
-    def test_db_save_error_propagates(self, user):
-        """A transient DB save failure in _handle_status_updated raises.
-
-        The worker must not ack the message when the DB call fails; propagating
-        the exception causes the SQS visibility timeout to expire so the message
-        is redelivered (DLQ backstops poison).
-        """
-        from django.db.models.signals import pre_save
-
-        from engine.models import Range
-
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
-        target_pk = range_obj.pk
-
-        def _fail_if_target(sender, instance, **kwargs):
-            if instance.pk == target_pk:
-                raise Exception("DB connection error")
-
-        pre_save.connect(_fail_if_target, sender=Range)
-        try:
-            status_event = _status_event(range_obj, new_status=ResourceStatus.READY.value)
-            with pytest.raises(Exception, match="DB connection error"):
-                process_range_event(status_event)
-        finally:
-            pre_save.disconnect(_fail_if_target, sender=Range)
-
-    def test_permanent_early_returns_still_ack(self, user, caplog):
-        """A permanent validation failure acks (returns) without touching any state.
-
-        "Acks" is the load-bearing part: the handler must return rather than
-        raise, so the message is not retried forever. But returning quietly is
-        only correct if nothing was written on the way out -- an early return
-        that still emitted an audit row, or that swallowed an unrelated real
-        error, would be a regression this test has to catch.
-        """
-        audit_before = AuditLog.objects.count()
-        ranges_before = list(Range.objects.values_list("id", "status"))
-
-        with caplog.at_level(logging.WARNING, logger="engine"):
-            process_range_event(
-                _sns(
-                    {
-                        "event_type": "range.status.updated",
-                        "range_id": 999999,
-                        "user_id": user.id,
-                        "new_status": ResourceStatus.READY.value,
-                    }
-                )
-            )
-
-        assert "999999" in caplog.text
-        assert AuditLog.objects.count() == audit_before
-        assert list(Range.objects.values_list("id", "status")) == ranges_before
-
-
-class TestProcessRangeEventLogging:
-    def test_logs_on_successful_update(self, user, caplog):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
-        with caplog.at_level(logging.INFO, logger="engine"):
-            process_range_event(_status_event(range_obj, new_status=ResourceStatus.PROVISIONING.value))
-        assert str(range_obj.id) in caplog.text
 
 
 class TestHandleProvisioned:

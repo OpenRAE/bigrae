@@ -64,8 +64,8 @@ pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 Use [local development setup](docs/technical/dev/local-setup.md) and
 [contribution guidance](CONTRIBUTING.md) for the development workflow.
-To deploy a development environment from your own fork with GitHub Actions,
-use the selectable `aws-dev` target in [developer environment setup](docs/technical/dev/setup.md).
+To deploy a development environment from a published release, use
+[developer environment setup](docs/technical/dev/setup.md).
 
 ## Test and document
 

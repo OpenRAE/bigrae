@@ -22,6 +22,32 @@ override_data {
   }
 }
 
+# Canonical secrets owned outside this module (#3032): the RDS-managed master
+# credential, the portal Cognito client, and the portal Secrets Manager key.
+override_data {
+  target = data.aws_db_instance.portal
+  values = {
+    address     = "test-portal-db.example.rds.amazonaws.com"
+    port        = 5432
+    resource_id = "db-MOCKRESOURCEID"
+    master_user_secret = [{
+      secret_arn    = "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-mock"
+      kms_key_id    = "arn:aws:kms:us-east-2:123456789012:key/mock-portal-secrets-manager"
+      secret_status = "active"
+    }]
+  }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.portal_cognito_secret_arn
+  values = { value = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter-test-portal-cognito" }
+}
+
+override_data {
+  target = data.aws_kms_alias.portal_secrets
+  values = { target_key_arn = "arn:aws:kms:us-east-2:123456789012:key/mock-portal-secrets-manager" }
+}
+
 # Portal Secrets Manager CMK the provisioner encrypts range guest credentials with.
 override_data {
   target = data.aws_kms_alias.range_credential_secrets
@@ -46,23 +72,6 @@ override_data {
   target = data.aws_route_tables.portal_private
   values = {
     ids = ["rtb-mock-portal-a", "rtb-mock-portal-b"]
-  }
-}
-
-# GitHub Actions runner VPC discovered by name for the runner<->EKS peering
-# (runner_network.tf). Disjoint from portal/eks/range CIDRs.
-override_data {
-  target = data.aws_vpc.runner
-  values = {
-    id         = "vpc-mock-runner"
-    cidr_block = "10.20.0.0/24"
-  }
-}
-
-override_data {
-  target = data.aws_route_tables.runner
-  values = {
-    ids = ["rtb-mock-runner"]
   }
 }
 
@@ -130,6 +139,48 @@ override_resource {
   target = aws_lambda_function.openfga_rotation
   values = {
     arn = "arn:aws:lambda:us-east-2:123456789012:function:shifter-test-openfga-rotation"
+  }
+}
+
+override_resource {
+  target = module.platform_secret_rotation.module.rotation_package.aws_signer_signing_job.this
+  values = {
+    signed_object = [{ s3 = [{ bucket = "test-lambda-artifacts", key = "signed/shifter-test-secret-rotation/mock-job.zip" }] }]
+  }
+}
+
+override_resource {
+  target = module.platform_secret_rotation.aws_lambda_function.rotation
+  values = {
+    arn = "arn:aws:lambda:us-east-2:123456789012:function:shifter-test-secret-rotation"
+  }
+}
+
+override_resource {
+  target = module.platform_secret_rotation.aws_iam_role.rotation
+  values = {
+    arn = "arn:aws:iam::123456789012:role/shifter-test-secret-rotation"
+  }
+}
+
+override_resource {
+  target = aws_secretsmanager_secret.platform["django"]
+  values = {
+    arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/django"
+  }
+}
+
+override_resource {
+  target = aws_secretsmanager_secret.platform["guacamole-db"]
+  values = {
+    arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/guacamole-db"
+  }
+}
+
+override_resource {
+  target = aws_secretsmanager_secret.platform["guacamole-json-auth"]
+  values = {
+    arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/test/eks/guacamole-json-auth"
   }
 }
 
@@ -422,7 +473,6 @@ variables {
   openfga_rotation_package = "tests/fixtures/openfga-rotation.zip"
   cognito_user_pool_arn    = "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Synthetic1"
   secret_names = [
-    "database",
     "django",
     "guacamole-db",
     "guacamole-json-auth",
@@ -791,17 +841,41 @@ run "private_route_tables" {
     error_message = "Every private EKS route table must reach the portal data plane (RDS/Redis) over the portal peering."
   }
   assert {
-    condition = alltrue([for table in aws_route_table.private :
-      length([for route in table.route : route if route.cidr_block == data.aws_vpc.runner.cidr_block && route.vpc_peering_connection_id == aws_vpc_peering_connection.runner.id]) == 1
-    ])
-    error_message = "Every private EKS route table must return eks-deploy/smoke traffic to the runner VPC over the runner peering."
-  }
-  assert {
     condition = alltrue(flatten([for table in aws_route_table.private : [
       for route in table.route :
-      (route.vpc_peering_connection_id == null || route.vpc_peering_connection_id == "") || route.cidr_block == "10.50.0.0/16" || route.cidr_block == data.aws_vpc.portal.cidr_block || route.cidr_block == data.aws_vpc.runner.cidr_block
+      (route.vpc_peering_connection_id == null || route.vpc_peering_connection_id == "") || route.cidr_block == "10.50.0.0/16" || route.cidr_block == data.aws_vpc.portal.cidr_block
     ]]))
-    error_message = "Peering routes must stay bounded to the range + portal + runner CIDRs; the default route uses NAT."
+    error_message = "Peering routes must stay bounded to the range + portal CIDRs; the default route uses NAT."
+  }
+}
+
+run "private_ecr_image_pull_has_registry_endpoints" {
+  command = apply
+
+  assert {
+    condition = toset([
+      for service, endpoint in aws_vpc_endpoint.interface : service
+      if endpoint.vpc_id == aws_vpc.this.id
+      && endpoint.private_dns_enabled
+      && endpoint.vpc_endpoint_type == "Interface"
+      && endpoint.security_group_ids == toset([aws_security_group.interface_endpoints.id])
+      && endpoint.subnet_ids == toset([for subnet in aws_subnet.private : subnet.id])
+      && endpoint.service_name == "com.amazonaws.${var.aws_region}.${service}"
+      && contains(["ecr.api", "ecr.dkr"], service)
+    ]) == toset(["ecr.api", "ecr.dkr"])
+    error_message = "Private nodes need regional ECR API and registry endpoints with private DNS in the EKS VPC."
+  }
+
+  assert {
+    condition = (
+      aws_vpc_endpoint.s3.vpc_endpoint_type == "Gateway" &&
+      aws_vpc_endpoint.s3.route_table_ids == toset([for table in aws_route_table.private : table.id]) &&
+      aws_vpc_security_group_egress_rule.primary_s3.prefix_list_id == aws_vpc_endpoint.s3.prefix_list_id &&
+      aws_vpc_security_group_egress_rule.primary_s3.security_group_id == aws_eks_cluster.this.vpc_config[0].cluster_security_group_id &&
+      aws_vpc_security_group_egress_rule.primary_s3.from_port == 443 &&
+      aws_vpc_security_group_egress_rule.primary_s3.to_port == 443
+    )
+    error_message = "ECR layers need an S3 gateway route and scoped HTTPS egress from the primary group."
   }
 }
 
@@ -821,7 +895,27 @@ run "native_identity_contract" {
 
   assert {
     condition = (
-      !contains(jsondecode(aws_iam_role_policy.workload_secrets["portal"].policy).Statement[0].Resource, aws_secretsmanager_secret.platform["database"].arn) &&
+      aws_secretsmanager_secret_rotation.django.secret_id == aws_secretsmanager_secret.platform["django"].id &&
+      aws_secretsmanager_secret_rotation.guacamole_json_auth.secret_id == aws_secretsmanager_secret.platform["guacamole-json-auth"].id &&
+      one(aws_secretsmanager_secret_rotation.django.rotation_rules).automatically_after_days == 30 &&
+      one(aws_secretsmanager_secret_rotation.guacamole_json_auth.rotation_rules).automatically_after_days == 30 &&
+      aws_secretsmanager_secret_rotation.django.rotation_lambda_arn == module.platform_secret_rotation.function_arn
+    )
+    error_message = "The Django keys and the Guacamole JSON-auth key rotate every 30 days with their fixed strategies (#3032)."
+  }
+
+  assert {
+    condition = (
+      !contains(keys(output.secret_arns), "redis") &&
+      output.secret_arns["database"] == "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-mock" &&
+      output.secret_arns["cognito"] == "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter-test-portal-cognito"
+    )
+    error_message = "Workloads read the canonical RDS master and Cognito secrets; no copy exists (#3032)."
+  }
+
+  assert {
+    condition = (
+      !contains(jsondecode(aws_iam_role_policy.workload_secrets["portal"].policy).Statement[0].Resource, "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-mock") &&
       !contains(jsondecode(aws_iam_role_policy.workload_secrets["portal"].policy).Statement[0].Resource, aws_secretsmanager_secret.platform["guacamole-db"].arn) &&
       endswith(jsondecode(aws_iam_role_policy.workload_rds_iam["portal"].policy).Statement[0].Resource, "/portal_web")
     )
@@ -866,9 +960,13 @@ run "native_identity_contract" {
 
   assert {
     condition = alltrue([
-      for duty in ["runtime", "admin", "migrator"] :
-      aws_secretsmanager_secret_rotation.openfga_datastore[duty].rotate_immediately == false &&
-      one(aws_secretsmanager_secret_rotation.openfga_datastore[duty].rotation_rules).automatically_after_days == 30
+      for rotation in [
+        aws_secretsmanager_secret_rotation.openfga_runtime[0],
+        aws_secretsmanager_secret_rotation.openfga_admin[0],
+        aws_secretsmanager_secret_rotation.openfga_migrator[0],
+        aws_secretsmanager_secret_rotation.guacamole_db[0],
+      ] :
+      rotation.rotate_immediately == false && one(rotation.rotation_rules).automatically_after_days == 30
     ]) && output.openfga_rotation_scheduled && aws_lambda_function.openfga_rotation["alternating"].environment[0].variables.ROTATION_STRATEGY == "alternating" && aws_iam_role.openfga_rotation.permissions_boundary == var.permissions_boundary_arn
     error_message = "OpenFGA logins rotate every 30 days, after provisioning, through the bounded in-repo function."
   }
@@ -878,11 +976,12 @@ run "native_identity_contract" {
       jsondecode(aws_lambda_function.openfga_rotation["alternating"].environment[0].variables.ROTATION_LOGINS) == {
         (aws_secretsmanager_secret.openfga_datastore["runtime"].arn) = "openfga_runtime"
         (aws_secretsmanager_secret.openfga_datastore["admin"].arn)   = "openfga_admin"
+        (aws_secretsmanager_secret.platform["guacamole-db"].arn)     = "guacamole_admin"
       } &&
       jsondecode(aws_lambda_function.openfga_rotation["single"].environment[0].variables.ROTATION_LOGINS) == {
         (aws_secretsmanager_secret.openfga_datastore["migrator"].arn) = "openfga_migrator"
       } &&
-      aws_lambda_function.openfga_rotation["alternating"].environment[0].variables.MASTER_SECRET_ARN == aws_secretsmanager_secret.platform["database"].arn &&
+      aws_lambda_function.openfga_rotation["alternating"].environment[0].variables.MASTER_SECRET_ARN == "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-mock" &&
       !contains(keys(aws_lambda_function.openfga_rotation["single"].environment[0].variables), "MASTER_SECRET_ARN")
     )
     error_message = "Configuration binds each rotated secret to its own login; only the alternating function names the master secret."
@@ -935,7 +1034,7 @@ run "native_identity_contract" {
 
   assert {
     condition = (
-      toset(keys(aws_vpc_endpoint.interface)) == toset(["ec2messages", "secretsmanager", "ssm", "ssmmessages"]) &&
+      toset(keys(aws_vpc_endpoint.interface)) == toset(["ec2messages", "ecr.api", "ecr.dkr", "secretsmanager", "ssm", "ssmmessages"]) &&
       alltrue([
         for endpoint in aws_vpc_endpoint.interface :
         endpoint.vpc_endpoint_type == "Interface" && endpoint.private_dns_enabled &&
@@ -960,8 +1059,19 @@ run "native_identity_contract" {
 
 run "rotation_schedules_wait_for_the_logins" {
   command = plan
+
+  # A first install passes false until the provisioning Jobs create the logins.
+  variables {
+    openfga_rotation_schedule = false
+  }
   assert {
-    condition     = length(aws_secretsmanager_secret_rotation.openfga_datastore) == 0 && output.openfga_rotation_scheduled == false
+    condition = (
+      length(aws_secretsmanager_secret_rotation.openfga_runtime) == 0 &&
+      length(aws_secretsmanager_secret_rotation.openfga_admin) == 0 &&
+      length(aws_secretsmanager_secret_rotation.openfga_migrator) == 0 &&
+      length(aws_secretsmanager_secret_rotation.guacamole_db) == 0 &&
+      output.openfga_rotation_scheduled == false
+    )
     error_message = "Without the deploy's go-ahead no rotation schedule exists, because creating one tests the login at once."
   }
 }
@@ -984,7 +1094,7 @@ run "channels_follow_a_redis_portal" {
   command = apply
 
   variables {
-    secret_names = ["database", "django", "guacamole-db", "guacamole-json-auth", "redis"]
+    secret_names = ["django", "guacamole-db", "guacamole-json-auth"]
   }
 
   override_data {
@@ -995,6 +1105,11 @@ run "channels_follow_a_redis_portal" {
   override_data {
     target = data.aws_ssm_parameter.portal_redis_endpoint
     values = { value = "test-portal-redis.example.cache.amazonaws.com" }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.portal_redis_secret_arn
+    values = { value = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter-test-portal-redis-auth" }
   }
 
   override_data {
@@ -1014,7 +1129,7 @@ run "channels_follow_a_redis_portal" {
       output.channel_runtime_env["REDIS_PORT"] == "6379" &&
       output.channel_runtime_env["REDIS_TLS"] == "true" &&
       output.channel_runtime_env["REDIS_CA_MODE"] == "system" &&
-      output.channel_runtime_env["REDIS_SECRET_ID"] == aws_secretsmanager_secret.platform["redis"].arn
+      output.channel_runtime_env["REDIS_SECRET_ID"] == "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter-test-portal-redis-auth"
     )
     error_message = "A Redis portal gives every EKS pod the shared TLS channel layer and only a secret reference for its AUTH token."
   }

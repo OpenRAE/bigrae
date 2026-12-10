@@ -258,7 +258,7 @@ async def test_principal_credential_cannot_open_a_device_terminal(browser_range,
     from channels.testing import WebsocketCommunicator
     from django.urls import re_path
 
-    from cms.services._content_authority import require_content_scope
+    from cms.content_authority import require_content_scope
     from cms.services._scoped_devices import _request_scope
     from config.session_credentials import session_credential
     from config.websocket_auth import CredentialSessionWebSocketBoundary

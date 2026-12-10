@@ -147,7 +147,18 @@ def _set_alternating(client: Any, current: dict[str, Any], pending: dict[str, An
     master_arn = os.environ.get("MASTER_SECRET_ARN", "")
     if not master_arn:
         raise RotationError("Alternating rotation requires the master secret reference")
-    master = _secret(client, master_arn, "AWSCURRENT")
+    # The RDS-managed master secret holds only the username and the password
+    # (#3032). The master signs in to the same database target as the login.
+    master_secret = json.loads(client.get_secret_value(SecretId=master_arn, VersionStage="AWSCURRENT")["SecretString"])
+    if not isinstance(master_secret, dict) or not master_secret.get("username") or not master_secret.get("password"):
+        raise RotationError("Master secret has an unexpected structure")
+    master = {
+        "host": current["host"],
+        "port": current["port"],
+        "dbname": current["dbname"],
+        "username": master_secret["username"],
+        "password": master_secret["password"],
+    }
     with _connect(master) as connection, connection.cursor() as cursor:
         cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", [pending["username"]])
         target = sql.Identifier(pending["username"])

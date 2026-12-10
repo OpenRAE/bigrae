@@ -90,15 +90,22 @@ def destroy_range_by_request(request_id: UUID, *, credential: CredentialContext 
         from .._principal.lifecycle import commit_prepared_range_lifecycle, prepare_range_lifecycle
 
         return commit_prepared_range_lifecycle(prepare_range_lifecycle(credential, request_id, "destroy"))
-    logger.debug("destroy_range_by_request: request_id=%s", request_id)
-    range_obj = Range.objects.filter(request__request_id=request_id).first()
-    if not range_obj:
-        logger.warning("destroy_range_by_request: no range for request_id=%s", request_id)
-        return False
-    if range_obj.owner_principal_uuid is not None:
-        raise PermissionError("Range operation authority unavailable")
-    teardown = start_raes_range_teardown if is_raes_provisioning_plan(range_obj.range_config) else start_range_teardown
-    return _apply_destroy_by_request(range_obj, request_id, teardown)
+    from django.db import transaction
+
+    with transaction.atomic():
+        range_obj = Range.objects.select_for_update(of=("self",)).filter(request__request_id=request_id).first()
+        if range_obj is None:
+            logger.warning("destroy_range_by_request: no range for request_id=%s", request_id)
+            return False
+        if range_obj.owner_principal_uuid is not None:
+            raise PermissionError("Range operation authority unavailable")
+        teardown = (
+            start_raes_range_teardown if is_raes_provisioning_plan(range_obj.range_config) else start_range_teardown
+        )
+        accepted = _apply_destroy_by_request(range_obj, request_id, teardown)
+        if not accepted:
+            transaction.set_rollback(True)
+        return accepted
 
 
 def _apply_destroy_by_request(
@@ -106,46 +113,47 @@ def _apply_destroy_by_request(
     request_id: UUID,
     start_range_teardown: Callable[[UUID], str | None],
 ) -> bool:
-    """Status-branch helper for ``destroy_range_by_request`` (same shape as ``_apply_destroy_to_range``)."""
-    if range_obj.status == ResourceStatus.DESTROYED.value:
-        from .._receipt import revoke_receipt_verifier
+    """Reserve cleanup for the locked retained range, reusing its current intent."""
+    from engine.models import InterruptState, ProvisionerLaunchIntent, ProvisionerLaunchStatus
 
-        revoke_receipt_verifier(request_id)
-        logger.warning("destroy_range_by_request: already destroyed request_id=%s", request_id)
-        return False
-    if range_obj.status == ResourceStatus.DESTROYING.value:
-        from .._receipt import revoke_receipt_verifier
-
-        revoke_receipt_verifier(request_id)
-        logger.info("destroy_range_by_request: already destroying request_id=%s", request_id)
-        return True
-
-    previous_status = range_obj.status
-    range_obj.status = ResourceStatus.DESTROYING.value
-    range_obj.save(update_fields=["status"])
-    # A destroying materialization must stop authorizing receipt callbacks before
-    # provider teardown starts. Revocation is intentionally not rolled back if
-    # the external teardown launch fails: a later retry may re-register a new
-    # assignment, but stale proof must never become valid again.
     from .._receipt import revoke_receipt_verifier
 
-    revoke_receipt_verifier(request_id)
-    logger.info(
-        "destroy_range_by_request: set DESTROYING request_id=%s range_id=%s",
-        request_id,
-        range_obj.id,
-    )
+    if range_obj.status == ResourceStatus.DESTROYED.value:
+        return False
+    operation_id = range_obj.provisioner_operation_id
+    if (
+        range_obj.status == ResourceStatus.DESTROYING.value
+        and operation_id is not None
+        and ProvisionerLaunchIntent.objects.filter(
+            operation_id=operation_id,
+            payload__operation="provision",
+        )
+        .exclude(interrupt_state=InterruptState.NONE)
+        .exists()
+    ):
+        # The interrupt worker owns the transition from provision to teardown.
+        return False
 
-    try:
-        task_arn = start_range_teardown(request_id)
-    except Exception:
-        range_obj.status = previous_status
-        range_obj.save(update_fields=["status", "updated_at"])
-        raise
-    if task_arn:
-        _persist_task_arn(range_obj, "destroy", task_arn)
-        logger.info("destroy_range_by_request: started ECS task=%s", task_arn)
-    return True
+    update_fields = ["status", "updated_at"]
+    if (
+        range_obj.status == ResourceStatus.FAILED.value
+        and operation_id is not None
+        and ProvisionerLaunchIntent.objects.filter(
+            operation_id=operation_id,
+            payload__operation="destroy",
+            status=ProvisionerLaunchStatus.SUCCEEDED,
+        ).exists()
+    ):
+        range_obj.provisioner_operation = ""
+        range_obj.provisioner_operation_id = None
+        update_fields.extend(["provisioner_operation", "provisioner_operation_id"])
+    range_obj.status = ResourceStatus.DESTROYING.value
+    range_obj.save(update_fields=update_fields)
+    task_ref = start_range_teardown(request_id)
+    if task_ref:
+        revoke_receipt_verifier(request_id)
+        _persist_task_arn(range_obj, "destroy", task_ref)
+    return bool(task_ref)
 
 
 def cancel_range_by_request(request_id: UUID, *, credential: CredentialContext | None = None) -> bool:

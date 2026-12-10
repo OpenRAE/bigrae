@@ -3,7 +3,7 @@
 The persisted truth is the serialized RAES ``ProvisioningPlan`` stored in
 ``mission_control_range.range_config`` and realized by the provisioner's
 ``raes-range`` command. This module is reached through the RAES dispatch port
-(``cms.raes.dispatch``) and is the only range-creation authority.
+(``cms.services._raes_dispatch_port``) and is the only range-creation authority.
 """
 
 from __future__ import annotations

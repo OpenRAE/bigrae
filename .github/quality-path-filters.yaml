@@ -428,7 +428,6 @@ exclusions:
       jobs that invoke them (terraform-lint IaC guards, deploy helpers, dev/ops
       utilities). Not product or infrastructure source that ships at runtime.
     paths:
-      - scripts/check_tf_runner_network/**
       - scripts/check_tf_iam_ssm_scope/**
       - scripts/check_tf_iam_role_naming/**
       - scripts/check_tf_gcp_runner_network/**
@@ -443,16 +442,12 @@ exclusions:
       - scripts/tests/**
       # Root-level helper scripts are enumerated (not a scripts/* wildcard) so a
       # new script package under scripts/ still fails closed as unclassified.
-      - scripts/ami.sh
       - scripts/delete-user.sh
-      - scripts/iam-deploy.sh
-      - scripts/runner-deploy.sh
       - scripts/setup-worktree.sh
       - scripts/shifter-django-admin-tunnel.sh
       - scripts/smoke-test-windows.sh
       - scripts/smoke-test.sh
       - scripts/smoke-test-gcp.sh
-      - scripts/sync-deploy-secrets.sh
       - scripts/update-coverage-readme.py
       # Operator display for a live CTF event; shellcheck covers refresh.sh.
       - tools/ctf-leaderboard/**

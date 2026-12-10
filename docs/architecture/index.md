@@ -35,6 +35,9 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 
+The [CMS import preflight](cms-imports-preflight-2867.md) records the startup and lint boundaries for issue #2867.
+The [CMS import design](cms-import-design-2867.md) records the layers and cycle removal for issue #2867.
+
 The [Guacamole credential-file preflight (#2565)](guacamole-secret-files-preflight-2565.md)
 records the image, Secret, parser, and verification boundaries before implementation.
 The [Guacamole credential-file design (#2565)](guacamole-secret-files-design-2565.md)

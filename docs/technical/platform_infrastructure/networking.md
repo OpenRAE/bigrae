@@ -120,11 +120,12 @@ private services tier:
 - **Default-off baseline + post-apply assertion (#932)**: enabling
   inspection removes the direct private → NAT default route, so a stale,
   wrong-AZ, unhealthy, or missing firewall endpoint silently blackholes
-  egress while `terraform apply` still reports success. The committed
-  dev / prod tfvars therefore set `enable_portal_inspection = false`; a
-  deploy opts in through the `TF_VARS_*_PORTAL` secret. With inspection enabled, the portal apply job runs `scripts/assert_portal_inspection/assert_portal_inspection.py`. It reads typed `portal_inspection_assertion` output and checks live AWS state. Firewall configuration must be `IN_SYNC`. Every AZ attachment must be `READY` and match the Terraform endpoint. Firewall-targeted public/private routes must use the same-AZ endpoint. Each private table must route `0.0.0.0/0` through the firewall, without direct NAT bypass; firewall tables must forward it to shared NAT. Any mismatch fails the deploy
-  instead of shipping a blackhole. The check is a no-op when inspection
-  is disabled.
+  egress while `terraform apply` still reports success. The portal
+  root therefore defaults `enable_portal_inspection = false`; a deployment
+  opts in through its bundle values. After the portal apply, `deploy.py
+  aws-deploy` runs `scripts/assert_portal_inspection/assert_portal_inspection.py`. It reads typed `portal_inspection_assertion` output and checks live AWS state. Firewall configuration must be `IN_SYNC`. Every AZ attachment must be `READY` and match the Terraform endpoint. Firewall-targeted public/private routes must use the same-AZ endpoint. Each private table must route `0.0.0.0/0` through the firewall, without direct NAT bypass; firewall tables must forward it to shared NAT. Any mismatch fails the deploy
+  instead of shipping a blackhole. When inspection is disabled, the check
+  proves that each private default route goes directly to NAT (#1134).
 - **Enforce vs alert (decision)**: the firewall stays visibility-first—
   stateful default pass with ALERT-only east-west rules—for this
   issue. The assertion proves the inline path is wired and healthy; it

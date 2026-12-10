@@ -2,6 +2,7 @@
 
 import logging
 
+from cms.raes.feature_artifacts import request_pack_feature_artifacts
 from shared.log_sanitize import safe_log_value
 
 logger = logging.getLogger(__name__)
@@ -14,7 +15,6 @@ def _request_feature_artifacts(scenario_id: str) -> None:
     claimed. A launch that still finds an artifact unavailable fails only that
     range.
     """
-    from cms.raes.feature_artifacts import request_pack_feature_artifacts
 
     try:
         request_pack_feature_artifacts(scenario_id)

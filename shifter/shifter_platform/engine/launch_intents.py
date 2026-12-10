@@ -30,6 +30,7 @@ from engine.models import (
     Range,
     Request,
 )
+from engine.native_operations import INPUT_FENCES, native_hook
 from engine.operation_inputs import operation_input_payload
 from shared.cloud import PROVISIONER_CONTAINER_NAME
 from shared.cloud.kubernetes.naming import build_idempotent_job_name
@@ -143,6 +144,10 @@ def validate_provisioner_command(command: list[str]) -> dict[str, object]:
         from engine.services._worker.trials import validate_worker_trial_command
 
         payload = validate_worker_trial_command(base)
+    elif base[:1] == ["range-credentials"]:
+        from engine.services._range_credentials import validate_rotation_command
+
+        payload = validate_rotation_command(base)
     else:
         payload = _request_payload(base) or _legacy_range_payload(base)
     if payload is None:
@@ -164,6 +169,8 @@ def command_from_payload(payload: dict[str, object]) -> list[str]:
             command.extend(["--profile-id", str(payload["profile_id"])])
         elif resource == "worker-trial":
             command.extend(["--trial-id", str(payload["trial_id"])])
+        elif resource == "range-credentials":
+            command.extend(["--rotation-id", str(payload["rotation_id"])])
     else:
         command = [
             str(resource),
@@ -276,20 +283,9 @@ def _authorize_request_ngfw(
 
 def assert_provisioner_input_matches(payload: dict[str, object], operation_id: UUID) -> None:
     """Fence immutable input at effect admission, independently of failure evidence."""
-    if payload.get("resource") == "range-project":
-        from engine.services._gcp_project.operations import validate_project_operation
-
-        validate_project_operation(payload, operation_id)
-        return
-    if payload.get("resource") == "vpn-profile":
-        from engine.services._vpn.profile_operations import validate_vpn_operation
-
-        validate_vpn_operation(payload, operation_id)
-        return
-    if payload.get("resource") == "worker-trial":
-        from engine.services._worker.trials import validate_worker_trial_operation
-
-        validate_worker_trial_operation(payload, operation_id)
+    fence = native_hook(INPUT_FENCES, payload)
+    if fence is not None:
+        fence(payload, operation_id)
         return
     intent = ProvisionerLaunchIntent.objects.filter(operation_id=operation_id).first()
     if intent is not None and intent.authority_kind:
@@ -311,6 +307,10 @@ def _validate_native_generation(payload: dict[str, object], expected_operation_i
         from engine.services._worker.trials import validate_worker_trial_operation
 
         validate_worker_trial_operation(payload, expected_operation_id)
+    elif resource == "range-credentials":
+        from engine.services._range_credentials import validate_rotation_operation
+
+        validate_rotation_operation(payload, expected_operation_id)
     else:
         return False
     return True

@@ -1,9 +1,9 @@
-"""ADR-003-R2 change-routing contracts for `deploy.yml` and `_shifter-platform.yml`.
+"""ADR-003-R2 change-routing contracts for `deploy.yml`.
 
-The deploy workflow routes a push or PR to Quality and to the platform build
+The deploy workflow routes a push or PR to Quality and to the stack smoke
 through `dorny/paths-filter` classifiers. These checks keep the classifiers and
 the job conditions that consume them intact, so a docs-only diff is the only
-Quality skip path and an app-only diff still builds and deploys the portal image.
+Quality skip path and an app-only diff still reaches the stack smoke.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ import re
 from pathlib import Path
 
 from .._common import Violation
-from .._workflow_model import _PLATFORM_WORKFLOW_PATH
 from ._deploy_workflow_plan_scope import (
     _DEPLOY_WORKFLOW_PATH,
     _plan_scope_violation,
@@ -62,7 +61,6 @@ _PORTAL_DOCKERFILE_PATH = "shifter/shifter_platform/Dockerfile"
 _ENVIRONMENT_PACKS_DIR = "shifter/environment-packs"
 _ENVIRONMENT_PACK_COLLECTION_GLOB = f"{_ENVIRONMENT_PACKS_DIR}/**"
 _PORTAL_PACK_COPY_RE = re.compile(r"^COPY\s+(?:--\S+\s+)*environment-packs/([^/\s]+)/?\s", re.MULTILINE)
-_PORTAL_IMAGE_BUILD_INPUT = "inputs.portal_image_changes"
 
 
 def _platform_app_source_globs(deploy_text: str) -> list[str]:
@@ -191,31 +189,23 @@ def _check_deploy_workflow_quality_only_routing(deploy_text: str) -> list[Violat
 
 
 def _check_deploy_workflow_portal_image_routing(deploy_text: str) -> list[Violation]:
-    """Require the portal-image deploy trigger restored by #913.
+    """Require the portal-image classifier restored by #913.
 
-    Application-code changes must reach the portal build/deploy path through
-    a dedicated `portal_image` filter, without widening the Terraform-scoped
-    `shifter_platform` plan trigger.
+    Application-code changes reach the stack smoke through a dedicated
+    `portal_image` filter and changes-job output.
     """
     portal_block = _paths_filter_block(deploy_text, "portal_image")
     changes_block = _workflow_job_block(deploy_text, "changes")
-    platform_job_block = _workflow_job_block(deploy_text, "shifter_platform")
     if not portal_block or not _active_line_contains(changes_block, _PORTAL_IMAGE_OUTPUT):
         message = (
             "Portal application changes must retain a `portal_image` filter/output "
-            "so app-only pushes still build and deploy the portal image (#913); "
+            "so app-only changes still reach the stack smoke (#913); "
             "missing the filter or changes-job output"
         )
     elif not _block_contains_glob(portal_block, _PORTAL_IMAGE_REQUIRED_GLOB):
         message = (
             f"`portal_image` must include `{_PORTAL_IMAGE_REQUIRED_GLOB}` so portal "
-            "application changes trigger the image build/deploy path"
-        )
-    elif not _active_line_contains(platform_job_block, _PORTAL_IMAGE_DEPLOY_CONDITION):
-        message = (
-            "The `shifter_platform` job must include "
-            f"`{_PORTAL_IMAGE_DEPLOY_CONDITION}` so application-code pushes still "
-            "invoke the portal build/deploy workflow"
+            "application changes reach the stack smoke"
         )
     else:
         return []
@@ -262,17 +252,3 @@ def _check_deploy_workflow_environment_pack_routing(repo_root: Path, deploy_text
         )
         for problem in problems
     ]
-
-
-def _check_platform_build_portal_image_gate(platform_text: str) -> list[Violation]:
-    """Require the platform build job to gate on the portal-image input (#913)."""
-    build_block = _workflow_job_block(platform_text, "build")
-    if not build_block or not _active_line_contains(build_block, _PORTAL_IMAGE_BUILD_INPUT):
-        return [
-            _plan_scope_violation(
-                _PLATFORM_WORKFLOW_PATH,
-                f"The `build` job must gate on `{_PORTAL_IMAGE_BUILD_INPUT}` so app-only "
-                "changes build and deploy the portal image without running Terraform",
-            )
-        ]
-    return []

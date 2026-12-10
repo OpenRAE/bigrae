@@ -23,6 +23,13 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
+from cms.services import (
+    confirm_tenant_pack_archive_absent,
+    reconcile_tenant_pack_removals,
+    relocate_tenant_pack_archive,
+)
+from cms.services._scoped_uploads import reconcile_upload_cleanup
+
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_FILE = Path(tempfile.gettempdir()) / "worker-pack-removal-reconciler-heartbeat"
@@ -54,10 +61,6 @@ class Command(BaseCommand):
         parser.add_argument("--object-key", default="", help="Object key for --relocate-archive.")
 
     def handle(self, *args: Any, **options: Any) -> None:
-        from cms.services import (
-            reconcile_tenant_pack_removals,
-        )
-        from cms.services._scoped_uploads import reconcile_upload_cleanup
 
         if not 1 <= options["interval"] <= 3600 or not 1 <= options["batch_size"] <= 100:
             raise CommandError("Invalid tenant pack removal reconciler bounds")
@@ -90,7 +93,6 @@ class Command(BaseCommand):
 
     def _configure_archive(self, options: dict[str, Any]) -> None:
         """Apply only an explicit operator correction to retained legacy storage custody."""
-        from cms.services import confirm_tenant_pack_archive_absent, relocate_tenant_pack_archive
 
         try:
             if options["relocate_archive"] is not None:

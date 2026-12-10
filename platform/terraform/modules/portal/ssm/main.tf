@@ -152,15 +152,6 @@ resource "aws_ssm_parameter" "db_secret_arn" {
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "app_secret_arn" {
-  name        = "${local.ps_prefix}/app-secret-arn"
-  description = "Application secret ARN"
-  type        = "String"
-  value       = var.app_secret_arn
-
-  tags = local.common_tags
-}
-
 resource "aws_ssm_parameter" "cognito_secret_arn" {
   name        = "${local.ps_prefix}/cognito-secret-arn"
   description = "Cognito secret ARN"

@@ -202,6 +202,7 @@ repos:
     hooks:
       - id: shellcheck
         files: ^(scripts|tools)/
+        args: [scripts/stack-smoke/openfga_fixture.sh]
 
   # Terraform formatting (fast). Validation/tflint/checkov are deferred to CI.
   - repo: https://github.com/antonbabenko/pre-commit-terraform
@@ -225,7 +226,7 @@ repos:
         name: Portal target-service SG ingress source scoping (#933)
         entry: python3 scripts/check_portal_target_sg_sources/check_portal_target_sg_sources.py
         language: system
-        files: ^platform/terraform/environments/(dev|prod)/portal/main\.tf$
+        files: ^platform/terraform/environments/aws/portal/main\.tf$
 
       - id: check-tf-iam-ec2-scope
         name: AWS EC2 lifecycle IAM scoping (shared provisioner IAM)
@@ -249,13 +250,7 @@ repos:
         name: AWS IAM role naming seam (shifter-* prefix)
         entry: python3 scripts/check_tf_iam_role_naming/check_tf_iam_role_naming.py
         language: system
-        files: ^platform/terraform/(modules/.+|global/iam/github-oidc\.tf|environments/.+/main\.tf)$
-
-      - id: check-tf-runner-network
-        name: GitHub runner default-VPC isolation (ADR-004-R20)
-        entry: python3 scripts/check_tf_runner_network/check_tf_runner_network.py
-        language: system
-        files: ^platform/terraform/global/github-runner/main\.tf$
+        files: ^platform/terraform/(modules/.+|global/iam/deploy-role\.tf|environments/.+/main\.tf)$
 
       - id: check-tf-gcp-runner-network
         name: GCP runner network isolation (ADR-008)

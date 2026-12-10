@@ -4,16 +4,23 @@ from __future__ import annotations
 
 import logging
 from typing import cast
+from uuid import UUID
 
-from django.db import transaction
+from django.db import OperationalError, transaction
 
 from cms.handlers.ctf_bridge import notify_ctf_range_status
 from cms.models import RangeInstance
+from engine.services import (
+    is_cleanup_verified_absent,
+    verified_range_status_projection,
+    verify_retained_range_status,
+)
 from shared.enums import ResourceStatus
 from shared.log_sanitize import safe_log_value
 from shared.messages.envelope import parse_sns_message
 from shared.messages.events import EVENT_TYPE_STATUS_UPDATED
 from shared.messages.payloads import RangeStatusUpdatedPayload
+from workspaces.services import release_workspace_concurrent_range, resource_scope_from_ids
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +40,6 @@ def _cleanup_verified_for(instance: RangeInstance, new_status: str) -> bool:
     """
     if new_status != ResourceStatus.DESTROYED.value:
         return False
-    from engine.services import is_cleanup_verified_absent
 
     request = getattr(instance, "request", None)
     request_id = getattr(request, "request_id", None)
@@ -50,7 +56,6 @@ def _release_concurrent_range_quota(instance: RangeInstance) -> None:
     status event and the ``reconcile_range_events`` backstop converge on exactly
     one release.
     """
-    from workspaces.services import release_workspace_concurrent_range
 
     workspace_id = getattr(instance, "workspace_id", None)
     request = getattr(instance, "request", None)
@@ -58,35 +63,6 @@ def _release_concurrent_range_quota(instance: RangeInstance) -> None:
     if workspace_id is None or correlation_key is None:
         return
     release_workspace_concurrent_range(workspace_id, correlation_key)
-
-
-def _lookup_range_instance(
-    request_id: str | None,
-    range_id: int | None,
-    *,
-    include_deleted: bool = False,
-) -> RangeInstance | None:
-    """Resolve a `RangeInstance` from request_id (new pattern) or range_id (legacy).
-
-    Returns the instance or None; the caller is responsible for short-circuiting
-    when this returns None (it has already logged the reason).
-    """
-    manager = RangeInstance.all_objects if include_deleted else RangeInstance.objects
-    if request_id:
-        lookup: dict[str, str | int] = {"request__request_id": request_id}
-        label = f"request_id={safe_log_value(request_id)}"
-    elif range_id is not None:
-        lookup = {"range_id": range_id}
-        label = f"range_id={safe_log_value(range_id)}"
-    else:
-        logger.warning("Missing both request_id and range_id in event")
-        return None
-
-    try:
-        return manager.get(**lookup)
-    except RangeInstance.DoesNotExist:
-        logger.warning("RangeInstance not found: %s", label)
-        return None
 
 
 def apply_range_status(
@@ -97,8 +73,8 @@ def apply_range_status(
 ) -> bool:
     """Update a RangeInstance's status and fire downstream CTF bridge.
 
-    Idempotent: if ``instance.status`` already equals ``new_status`` this
-    function is a no-op and returns ``False``.  The caller is responsible for
+    If the status already matches, persist extra projection fields without
+    notifying CTF and return ``False``. The caller is responsible for
     validating ``new_status`` and enforcing any forward-only ordering before
     calling this function.
 
@@ -129,6 +105,8 @@ def apply_range_status(
         with transaction.atomic():
             current = RangeInstance.all_objects.select_for_update().get(pk=instance.pk)
             if current.status == new_status:
+                if extra_update_fields:
+                    instance.save(update_fields=extra_update_fields)
                 instance.status = current.status
                 return False
             previous_status = current.status
@@ -138,7 +116,10 @@ def apply_range_status(
             instance.request_id = current.request_id
             instance.status = new_status
             instance.save(update_fields=save_fields)
-            if new_status in _QUOTA_RELEASING_STATUSES:
+            cleanup_failed = (
+                previous_status == ResourceStatus.DESTROYING.value and new_status == ResourceStatus.FAILED.value
+            )
+            if new_status in _QUOTA_RELEASING_STATUSES and not cleanup_failed:
                 # Release inside the same atomic unit as the status write so a
                 # redelivered terminal event re-runs the whole convergent step.
                 _release_concurrent_range_quota(instance)
@@ -182,105 +163,75 @@ def _validated_status(new_status: str | None, range_id: int | None) -> str | Non
     return new_status
 
 
-def _event_owns_instance(
-    instance: RangeInstance,
-    user_id: int | None,
-    range_id: int | None,
-    *,
-    event: RangeStatusUpdatedPayload | None = None,
-) -> bool:
-    """Return True when the event's ``user_id`` matches the instance owner.
+def process_range_event(message: str | dict) -> None:
+    """Mirror an Engine status only after verifying its committed outbox record."""
+    event = parse_sns_message(message)
+    if event.get("event_type") != EVENT_TYPE_STATUS_UPDATED:
+        return
+    payload = cast(RangeStatusUpdatedPayload, event)
+    range_id = payload.get("range_id")
+    new_status = _validated_status(payload.get("new_status"), range_id)
+    request_ref = payload.get("request_id")
+    if new_status is None or type(range_id) is not int or not isinstance(request_ref, str):
+        return
+    try:
+        request_uuid = UUID(request_ref)
+    except ValueError:
+        return
 
-    Logs a mismatch (the ownership trust boundary) before returning False.
-    """
+    _apply_recorded_range_event(payload, request_uuid, range_id, new_status)
+
+
+def _apply_recorded_range_event(
+    payload: RangeStatusUpdatedPayload, request_uuid: UUID, range_id: int, new_status: str
+) -> None:
+    """Lock the CMS projection and apply a matching committed status observation."""
+    rows = RangeInstance.objects.all()
+    if new_status in _QUOTA_RELEASING_STATUSES:
+        rows = RangeInstance.all_objects.all()
+    with transaction.atomic():
+        instance = (
+            rows.select_for_update(of=("self",))
+            .select_related("request")
+            .filter(request__request_id=request_uuid)
+            .first()
+        )
+        if instance is None:
+            return
+        if not _event_matches_instance(instance, payload, request_uuid, range_id):
+            return
+        extra_fields = None
+        if instance.range_id is None:
+            instance.range_id = range_id
+            extra_fields = ["range_id"]
+        apply_range_status(instance, new_status, extra_update_fields=extra_fields)
+
+
+def _event_matches_instance(
+    instance: RangeInstance, payload: RangeStatusUpdatedPayload, request_uuid: UUID, range_id: int
+) -> bool:
+    """Reject changed runtime bindings and events for a completed cleanup."""
+    if instance.range_id is not None and instance.range_id != range_id:
+        return False
+    if instance.is_deleted and instance.status == ResourceStatus.DESTROYED.value:
+        return False
+    return _event_owns_instance(instance, payload, request_uuid)
+
+
+def _event_owns_instance(instance: RangeInstance, event: RangeStatusUpdatedPayload, request_uuid: UUID) -> bool:
+    """Verify principal custody or retained range ownership before changing CMS state."""
     if instance.owner_principal_uuid is not None:
         return _principal_event_owns_instance(instance, event)
-    if instance.user_id != user_id:
-        logger.warning(
-            "user_id mismatch: message=%s, instance=%s (range_id=%s)",
-            safe_log_value(user_id),
-            instance.user_id,
-            safe_log_value(range_id),
-        )
-        return False
-    return True
-
-
-def process_range_event(message: str | dict) -> None:
-    """Process range event from SNS/SQS - updates RangeInstance.status.
-
-    This handler consumes range status events published by the Engine
-    provisioner and updates the CMS RangeInstance model accordingly.
-
-    Args:
-        message: SNS-wrapped message containing range event data.
-            Expected event format:
-            {
-                "event_type": "range.status.updated",
-                "range_id": int,
-                "user_id": int,
-                "new_status": str,
-                "error_message": str | None
-            }
-
-    Returns:
-        None. Errors are logged and handled gracefully.
-    """
-    event = parse_sns_message(message)
-
-    event_type = event.get("event_type")
-    if event_type != EVENT_TYPE_STATUS_UPDATED:
-        logger.debug("Ignoring event_type=%s", safe_log_value(event_type))
-        return
-
-    # event_type confirmed; narrow to the typed payload. Runtime shape/ownership
-    # validation below is retained — the payload is still untrusted input.
-    payload = cast(RangeStatusUpdatedPayload, event)
-
-    request_id = payload.get("request_id")
-    range_id = payload.get("range_id")
-    event_id = payload.get("event_id", "unknown")
-
-    new_status = _validated_status(payload.get("new_status"), range_id)
-    if new_status is None:
-        return
-
-    include_deleted = new_status == ResourceStatus.DESTROYED.value
-    instance = _lookup_range_instance(request_id, range_id, include_deleted=include_deleted)
-    if instance is None or not _event_owns_instance(instance, payload.get("user_id"), range_id, event=payload):
-        return
-
-    previous_status = instance.status
-
-    extra_fields: list[str] = []
-    if range_id is not None and instance.range_id is None:
-        instance.range_id = range_id
-        extra_fields.append("range_id")
-
-    applied = apply_range_status(
-        instance,
-        new_status,
-        extra_update_fields=extra_fields or None,
+    return instance.user_id is not None and verify_retained_range_status(
+        event, request_uuid=request_uuid, user_id=instance.user_id, workspace_id=instance.workspace_id
     )
 
-    if applied:
-        logger.info(
-            "CMS updated RangeInstance: request_id=%s range_id=%s status=%s->%s event_id=%s",
-            safe_log_value(request_id),
-            safe_log_value(range_id),
-            previous_status,
-            new_status,
-            safe_log_value(event_id),
-        )
 
-
-def _principal_event_owns_instance(instance: RangeInstance, event: RangeStatusUpdatedPayload | None) -> bool:
+def _principal_event_owns_instance(instance: RangeInstance, event: RangeStatusUpdatedPayload) -> bool:
     """Verify an accepted native callback against the unchanged CMS range projection."""
-    from engine.services import verified_range_status_projection
-    from workspaces.services import resource_scope_from_ids
 
     try:
-        proof = verified_range_status_projection(event) if event is not None else None
+        proof = verified_range_status_projection(event)
         scope = resource_scope_from_ids(
             kind=instance.scope_kind,
             account_id=instance.account_id,
@@ -296,6 +247,8 @@ def _principal_event_owns_instance(instance: RangeInstance, event: RangeStatusUp
                 and (instance.range_id is None or proof.native_id == instance.range_id)
             )
         )
+    except OperationalError:
+        raise
     except Exception:
         # Fail closed: an ownership check that cannot complete rejects the event.
         logger.exception("Principal range callback ownership check failed: instance_pk=%s", instance.pk)

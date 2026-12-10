@@ -25,6 +25,7 @@ The RDS module and CI now distinguish dev/prod database apply behavior and verif
 - IMPLEMENTS → CONFIG `platform/terraform/modules/portal/rds/main.tf` (RDS apply_immediately input and maintenance-window default)
 - IMPLEMENTS → CONFIG `platform/terraform/modules/portal/rds/variables.tf` (RDS apply_immediately variable contract)
 - IMPLEMENTS → CODE_FILE `scripts/check_rds_pending_modifications/check_rds_pending_modifications.py` (RDS pending modification CI checker)
-- IMPLEMENTS → CONFIG `.github/workflows/_shifter-platform.yml` (Deploy workflow RDS pending-modification gate)
+- IMPLEMENTS → CODE_FILE `scripts/bootstrap/aws_deploy.py` (aws-deploy runs the RDS pending-modification gate after the portal apply when the bundle sets db_apply_immediately, #2573)
+- TESTS → TEST `scripts/bootstrap/tests/test_aws_deploy.py` (Portal verification runs the RDS gate only when immediate application is requested)
 - TESTS → TEST `scripts/check_rds_pending_modifications/tests/test_check_rds_pending_modifications.py` (RDS pending-modification checker tests)
 - IMPLEMENTS → PULL_REQUEST `1090` (RDS module apply_immediately maintenance-window merge)
