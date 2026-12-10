@@ -13,7 +13,7 @@ INVENTORY = Path(__file__).with_name("identity_authorization_surfaces.json")
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 
 
-def test_historical_and_current_http_operations_have_one_disposition_and_mapping() -> None:
+def test_http_inventory_matches_all_mounted_contract_operations() -> None:
     inventory = json.loads(INVENTORY.read_text(encoding="utf-8"))
     current = json.loads(generate_openapi_document())
     current_keys = {
@@ -23,23 +23,18 @@ def test_historical_and_current_http_operations_have_one_disposition_and_mapping
         if method in METHODS
     }
     rows = inventory["http"]
-    live_rows = {
-        (row["path"], row["method"], row["operation_id"]) for row in rows if row["disposition"] in {"retained", "added"}
-    }
+    recorded_keys = {(row["path"], row["method"], row["operation_id"]) for row in rows}
     assert inventory["historical_baseline"]["operation_count"] == 220
     assert inventory["current_operation_count"] == len(current_keys)
-    assert live_rows == current_keys
-    assert len(rows) == len({(row["path"], row["method"], row["operation_id"]) for row in rows})
-    assert all(row["disposition"] in {"retained", "added", "retired"} for row in rows)
+    assert recorded_keys == current_keys
+    assert len(rows) == len(recorded_keys)
+    assert all(row["disposition"] in {"retained", "added"} for row in rows)
     assert all(set(row["authority"]) == {"decision", "target", "scope"} for row in rows)
 
 
 def test_exact_operation_policy_values_match_the_reviewed_inventory() -> None:
-    rows = {
-        row["operation_id"]: row["authority"]
-        for row in json.loads(INVENTORY.read_text(encoding="utf-8"))["http"]
-        if row["disposition"] in {"retained", "added"}
-    }
+    operations = json.loads(INVENTORY.read_text(encoding="utf-8"))["http"]
+    rows = {row["operation_id"]: row["authority"] for row in operations}
     policies = {**CMS_OPERATION_POLICY, **CTF_OPERATION_POLICY, **MC_OPERATION_POLICY}
     registered_actions = {action.code for action in ACTION_CATALOG}
     for operation_id, policy in policies.items():
@@ -56,14 +51,12 @@ def test_exact_operation_policy_values_match_the_reviewed_inventory() -> None:
             "scope": f"sql:{policy.locator or 'none'}{suffix}",
         }
     assert not any(
-        row["authority"]["decision"] in {"ctf-operation-policy", "owning-service-action"}
-        for row in json.loads(INVENTORY.read_text(encoding="utf-8"))["http"]
-        if row["disposition"] in {"retained", "added"}
+        row["authority"]["decision"] in {"ctf-operation-policy", "owning-service-action"} for row in operations
     )
     assert all(
         row["authority"]["decision"] != "authenticated-platform-contract"
-        for row in json.loads(INVENTORY.read_text(encoding="utf-8"))["http"]
-        if row["disposition"] != "retired" and row["path"].startswith("/api/v1/model-access/")
+        for row in operations
+        if row["path"].startswith("/api/v1/model-access/")
     )
 
 

@@ -777,17 +777,6 @@
     },
     {
       "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_administer_users_grant_organizer",
-      "path": "/api/v1/administer/users/{id}/grant-organizer/"
-    },
-    {
-      "authority": {
         "decision": "registered-action",
         "scope": "sql-ancestry",
         "target": "route-resource"
@@ -997,94 +986,6 @@
     },
     {
       "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_model_source_options_retrieve",
-      "path": "/api/v1/cms/model-source-options/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_organizations_model_ranges_retrieve",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-ranges/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_organizations_model_source_users_retrieve",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-source-users/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_organizations_model_sources_retrieve",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "cms_organizations_model_sources_create",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_organizations_model_sources_available_retrieve",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/available/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PUT",
-      "operation_id": "cms_organizations_model_sources_update",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/{source_id}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "cms_organizations_model_sources_retire_credentials_create",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/{source_id}/retire-credentials/"
-    },
-    {
-      "authority": {
         "decision": "organization.manage_content",
         "scope": "sql:organization",
         "target": "organization"
@@ -1250,28 +1151,6 @@
     },
     {
       "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_ranges_model_sources_retrieve",
-      "path": "/api/v1/cms/ranges/{request_id}/model-sources/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PUT",
-      "operation_id": "cms_ranges_model_sources_update",
-      "path": "/api/v1/cms/ranges/{request_id}/model-sources/"
-    },
-    {
-      "authority": {
         "decision": "account.manage_range_scope|organization.manage_range_scope|workspace.manage_range_scope",
         "scope": "sql:range_source_and_destination;selector=both_scopes",
         "target": "scope"
@@ -1280,17 +1159,6 @@
       "method": "POST",
       "operation_id": "api_v1_cms_range_workspace_rebind",
       "path": "/api/v1/cms/ranges/{request_id}/scope/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_cms_range_workspace_rebind",
-      "path": "/api/v1/cms/ranges/{request_id}/workspace/"
     },
     {
       "authority": {
@@ -1877,39 +1745,6 @@
     },
     {
       "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "DELETE",
-      "operation_id": "ctf_events_email_templates_destroy",
-      "path": "/api/v1/ctf/events/{event_id}/email-templates/{notification_type}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "ctf_events_email_templates_retrieve",
-      "path": "/api/v1/ctf/events/{event_id}/email-templates/{notification_type}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PUT",
-      "operation_id": "ctf_events_email_templates_update",
-      "path": "/api/v1/ctf/events/{event_id}/email-templates/{notification_type}/"
-    },
-    {
-      "authority": {
         "decision": "event.delete",
         "scope": "sql:event",
         "target": "event"
@@ -2174,39 +2009,6 @@
     },
     {
       "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "ctf_events_staff_retrieve",
-      "path": "/api/v1/ctf/events/{event_id}/staff/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "ctf_events_staff_create",
-      "path": "/api/v1/ctf/events/{event_id}/staff/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "DELETE",
-      "operation_id": "ctf_events_staff_destroy",
-      "path": "/api/v1/ctf/events/{event_id}/staff/{user_id}/"
-    },
-    {
-      "authority": {
         "decision": "event.manage_submissions",
         "scope": "sql:event",
         "target": "event"
@@ -2237,17 +2039,6 @@
       "method": "POST",
       "operation_id": "ctf_events_tasks_run_create",
       "path": "/api/v1/ctf/events/{event_id}/tasks/{task_id}/run/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "ctf_events_transfer_ownership_create",
-      "path": "/api/v1/ctf/events/{event_id}/transfer-ownership/"
     },
     {
       "authority": {
@@ -2900,17 +2691,6 @@
     },
     {
       "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "ctf_scenarios_retrieve",
-      "path": "/api/v1/ctf/scenarios/"
-    },
-    {
-      "authority": {
         "decision": "event.participate",
         "scope": "sql:active_event",
         "target": "event"
@@ -3406,28 +3186,6 @@
     },
     {
       "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspaces_list",
-      "path": "/api/v1/workspaces/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspaces_create",
-      "path": "/api/v1/workspaces/"
-    },
-    {
-      "authority": {
         "decision": "registered-action",
         "scope": "sql-ancestry",
         "target": "route-resource"
@@ -3447,50 +3205,6 @@
       "method": "GET",
       "operation_id": "workspaces_authorization_predefined_catalog_list",
       "path": "/api/v1/workspaces/authorization/predefined-catalog/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspaces_principal_context",
-      "path": "/api/v1/workspaces/context/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_organizations_administrable_list",
-      "path": "/api/v1/workspaces/organizations/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_organization_retrieve",
-      "path": "/api/v1/workspaces/organizations/{organization_uuid}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PATCH",
-      "operation_id": "api_v1_organization_update",
-      "path": "/api/v1/workspaces/organizations/{organization_uuid}/"
     },
     {
       "authority": {
@@ -3648,28 +3362,6 @@
     },
     {
       "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspace_detail",
-      "path": "/api/v1/workspaces/{workspace_uuid}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PATCH",
-      "operation_id": "api_v1_workspace_rename",
-      "path": "/api/v1/workspaces/{workspace_uuid}/"
-    },
-    {
-      "authority": {
         "decision": "registered-action",
         "scope": "sql-ancestry",
         "target": "route-resource"
@@ -3689,116 +3381,6 @@
       "method": "PUT",
       "operation_id": "api_v1_workspace_set_egress_policy",
       "path": "/api/v1/workspaces/{workspace_uuid}/egress-policy/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspace_invitations_list",
-      "path": "/api/v1/workspaces/{workspace_uuid}/invitations/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_invitations_issue",
-      "path": "/api/v1/workspaces/{workspace_uuid}/invitations/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_invitations_resend",
-      "path": "/api/v1/workspaces/{workspace_uuid}/invitations/{invitation_uuid}/resend/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_invitations_revoke",
-      "path": "/api/v1/workspaces/{workspace_uuid}/invitations/{invitation_uuid}/revoke/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspace_membership_self",
-      "path": "/api/v1/workspaces/{workspace_uuid}/membership/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspace_memberships_list",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_memberships_add",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_memberships_leave",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/leave/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_memberships_remove",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/{user_id}/remove/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_memberships_change_role",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/{user_id}/role/"
     },
     {
       "authority": {
@@ -3865,17 +3447,6 @@
       "method": "POST",
       "operation_id": "api_v1_workspace_restore",
       "path": "/api/v1/workspaces/{workspace_uuid}/restore/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_transfer_ownership",
-      "path": "/api/v1/workspaces/{workspace_uuid}/transfer/"
     }
   ],
   "non_http": [
