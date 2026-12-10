@@ -10,8 +10,7 @@ from uuid import UUID
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
 from engine.services import get_range_pause_resume_capability as engine_get_range_pause_resume_capability
-from engine.services import pause_range as engine_pause_range
-from engine.services import resume_range as engine_resume_range
+from engine.services import pause_legacy_range, resume_legacy_range
 from shared.audit import AuditAction
 from shared.enums import ResourceStatus
 
@@ -47,9 +46,8 @@ class _LifecycleOp:
 
     name: str
     verb: str
-    engine_call: Callable[[UUID], bool]
+    engine_call: Callable[[UUID], str | None]
     target_status: str
-    revert_status: str
     audit_action: AuditAction
     failure_message: str
 
@@ -57,18 +55,16 @@ class _LifecycleOp:
 PAUSE_OP = _LifecycleOp(
     name="pause_range",
     verb="pause",
-    engine_call=engine_pause_range,
+    engine_call=pause_legacy_range,
     target_status=ResourceStatus.PAUSING.value,
-    revert_status=ResourceStatus.READY.value,
     audit_action=AuditAction.PAUSE,
     failure_message="Range cannot be paused in current state",
 )
 RESUME_OP = _LifecycleOp(
     name="resume_range",
     verb="resume",
-    engine_call=engine_resume_range,
+    engine_call=resume_legacy_range,
     target_status=ResourceStatus.RESUMING.value,
-    revert_status=ResourceStatus.PAUSED.value,
     audit_action=AuditAction.RESUME,
     failure_message="Range cannot be resumed in current state",
 )

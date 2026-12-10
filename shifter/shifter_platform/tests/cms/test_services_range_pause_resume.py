@@ -3,8 +3,7 @@
 Drives the real services against a real provisioned range. CMS delegates to the
 engine pause/resume ops, which only succeed when the engine Range is in the right
 status and ECS is configured; ECS is mocked at the ``boto3`` boundary. When the
-engine op cannot run, CMS reverts the status and raises CMSError. No first-party
-patching of ``RangeInstance.objects`` / the engine calls / ``audit_log``.
+engine op cannot run, CMS preserves the status and raises CMSError.
 """
 
 from unittest.mock import MagicMock, patch
@@ -16,6 +15,7 @@ from django.test import override_settings
 from cms import services
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
+from engine.models import ProvisionerLaunchIntent
 from engine.models import Range as EngineRange
 from shared.enums import ResourceStatus
 
@@ -71,13 +71,14 @@ class TestPauseRange:
             services.pause_range(user, ri.pk)
         assert RangeInstance.objects.get(pk=ri.pk).status == ResourceStatus.PAUSING.value
 
-    def test_reverts_and_raises_when_engine_rejects(self, user, legacy_range):
+    def test_preserves_status_and_raises_when_engine_rejects(self, user, legacy_range):
         # Engine Range is PROVISIONING (not pausable) -> engine pause returns
-        # False -> CMS reverts to READY and raises.
+        # False -> CMS keeps its previous status and raises.
         ri = legacy_range(user, range_id=42, engine_status=EngineRange.Status.PROVISIONING)
+        RangeInstance.objects.filter(pk=ri.pk).update(status=ResourceStatus.PROVISIONING.value)
         with pytest.raises(CMSError, match="cannot be paused"):
             services.pause_range(user, ri.pk)
-        assert RangeInstance.objects.get(pk=ri.pk).status == ResourceStatus.READY.value
+        assert RangeInstance.objects.get(pk=ri.pk).status == ResourceStatus.PROVISIONING.value
 
     def test_raises_cms_error_when_range_not_found(self, user):
         with pytest.raises(CMSError, match="not found"):
@@ -98,13 +99,14 @@ class TestResumeRange:
             services.resume_range(user, ri.pk)
         assert RangeInstance.objects.get(pk=ri.pk).status == ResourceStatus.RESUMING.value
 
-    def test_reverts_and_raises_when_engine_rejects(self, user, legacy_range):
+    def test_preserves_status_and_raises_when_engine_rejects(self, user, legacy_range):
         # Engine Range is PROVISIONING (not resumable) -> engine resume returns
-        # False -> CMS reverts to PAUSED and raises.
+        # False -> CMS keeps its previous status and raises.
         ri = legacy_range(user, range_id=42, engine_status=EngineRange.Status.PROVISIONING)
+        RangeInstance.objects.filter(pk=ri.pk).update(status=ResourceStatus.PROVISIONING.value)
         with pytest.raises(CMSError, match="cannot be resumed"):
             services.resume_range(user, ri.pk)
-        assert RangeInstance.objects.get(pk=ri.pk).status == ResourceStatus.PAUSED.value
+        assert RangeInstance.objects.get(pk=ri.pk).status == ResourceStatus.PROVISIONING.value
 
     def test_raises_cms_error_when_range_not_found(self, user):
         with pytest.raises(CMSError, match="not found"):
@@ -146,12 +148,13 @@ class TestPauseRangeByRequestId:
             services.pause_range_by_request_id(user, _request_id_of(ri))
         assert RangeInstance.objects.get(range_id=42).status == ResourceStatus.PAUSING.value
 
-    def test_reverts_when_engine_rejects(self, user, legacy_range):
+    def test_preserves_status_when_engine_rejects(self, user, legacy_range):
         ri = legacy_range(user, range_id=42, engine_status=EngineRange.Status.PROVISIONING)
+        RangeInstance.objects.filter(pk=ri.pk).update(status=ResourceStatus.PROVISIONING.value)
         request_id = _request_id_of(ri)
         with pytest.raises(CMSError):
             services.pause_range_by_request_id(user, request_id)
-        assert RangeInstance.objects.get(range_id=42).status == ResourceStatus.READY.value
+        assert RangeInstance.objects.get(range_id=42).status == ResourceStatus.PROVISIONING.value
 
     def test_raises_cms_error_when_not_found(self, user):
         from uuid import uuid4
@@ -167,12 +170,13 @@ class TestResumeRangeByRequestId:
             services.resume_range_by_request_id(user, _request_id_of(ri))
         assert RangeInstance.objects.get(range_id=42).status == ResourceStatus.RESUMING.value
 
-    def test_reverts_when_engine_rejects(self, user, legacy_range):
+    def test_preserves_status_when_engine_rejects(self, user, legacy_range):
         ri = legacy_range(user, range_id=42, engine_status=EngineRange.Status.PROVISIONING)
+        RangeInstance.objects.filter(pk=ri.pk).update(status=ResourceStatus.PROVISIONING.value)
         request_id = _request_id_of(ri)
         with pytest.raises(CMSError):
             services.resume_range_by_request_id(user, request_id)
-        assert RangeInstance.objects.get(range_id=42).status == ResourceStatus.PAUSED.value
+        assert RangeInstance.objects.get(range_id=42).status == ResourceStatus.PROVISIONING.value
 
     def test_raises_cms_error_when_not_found(self, user):
         from uuid import uuid4
@@ -255,3 +259,58 @@ def test_native_range_cannot_dispatch_legacy_pause(user, provision_range, backen
     engine_range.refresh_from_db()
     assert engine_range.status == ResourceStatus.READY.value
     client.run_task.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("operation", "status"),
+    [
+        ("pause", ResourceStatus.PAUSED.value),
+        ("pause", ResourceStatus.PAUSING.value),
+        ("resume", ResourceStatus.READY.value),
+        ("resume", ResourceStatus.RESUMING.value),
+    ],
+)
+@pytest.mark.parametrize("by_request_id", [False, True])
+def test_retry_projects_engine_status_without_enqueuing(user, legacy_range, operation, status, by_request_id):
+    instance = legacy_range(user, engine_status=status)
+    if by_request_id:
+        service = getattr(services, f"{operation}_range_by_request_id")
+        identifier = _request_id_of(instance)
+    else:
+        service = getattr(services, f"{operation}_range")
+        identifier = instance.pk
+
+    with override_settings(**ECS_SETTINGS):
+        service(user, identifier)
+        service(user, identifier)
+
+    instance.refresh_from_db()
+    assert instance.status == status
+    assert not ProvisionerLaunchIntent.objects.filter(payload__operation=operation).exists()
+
+
+@pytest.mark.parametrize(
+    ("operation", "previous"),
+    [("pause", ResourceStatus.READY.value), ("resume", ResourceStatus.PAUSED.value)],
+)
+def test_dispatch_exception_rolls_back_both_statuses_and_intent(user, legacy_range, operation, previous, monkeypatch):
+    from engine import ecs
+
+    instance = legacy_range(user, engine_status=previous)
+    RangeInstance.objects.filter(pk=instance.pk).update(status=previous)
+    start_operation = ecs.start_range_operation
+
+    def fail_after_enqueue(request_id, operation):
+        assert start_operation(request_id, operation)
+        raise RuntimeError("dispatch failed")
+
+    monkeypatch.setattr(ecs, "start_range_operation", fail_after_enqueue)
+    service = getattr(services, f"{operation}_range")
+
+    with override_settings(**ECS_SETTINGS), pytest.raises(RuntimeError, match="dispatch failed"):
+        service(user, instance.pk)
+
+    instance.refresh_from_db()
+    assert instance.status == previous
+    assert EngineRange.objects.get(request__request_id=instance.request.request_id).status == previous
+    assert not ProvisionerLaunchIntent.objects.filter(payload__operation=operation).exists()

@@ -182,7 +182,9 @@ await_ready = _api_feature_artifacts.await_ready
 request_acquisition = _api_feature_artifacts.request_acquisition
 
 dispatch_prepared_range_resume = _api_lifecycle.dispatch_prepared_range_resume
+pause_legacy_range = _api_lifecycle.pause_legacy_range
 pause_range = _api_lifecycle.pause_range
+resume_legacy_range = _api_lifecycle.resume_legacy_range
 resume_range = _api_lifecycle.resume_range
 
 

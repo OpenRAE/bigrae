@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -22,12 +21,13 @@ from shared.raes.runtime_target import is_raes_provisioning_plan
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager as ContextManager
 
-    from engine.models import Range
 
 __all__ = [
     "is_range_terminal",
     "is_range_usable",
+    "pause_legacy_range",
     "pause_range",
+    "resume_legacy_range",
     "resume_range",
 ]
 
@@ -41,6 +41,10 @@ def _atomic() -> ContextManager[None]:
     return _es.transaction.atomic()
 
 
+class _LifecycleLaunchUnavailable(Exception):
+    """The launcher did not reserve an intent for the transition."""
+
+
 def _run_range_lifecycle_op(
     request_id: UUID,
     op_name: str,
@@ -48,35 +52,27 @@ def _run_range_lifecycle_op(
     idempotent_statuses: tuple[str, ...],
     required_status: str,
     target_status: str,
-    revert_status: str,
     defer_dispatch: bool = False,
-) -> bool:
-    """Shared pause/resume transition + ECS-dispatch helper.
-
-    Returns True if the operation was initiated (or already complete);
-    False if the range was missing, in the wrong state, or the ECS task
-    could not be started. Status transitions and revert-on-failure mirror
-    the original per-operation implementations so behaviour is unchanged.
-    """
+) -> str | None:
+    """Return the resulting status, or None when Engine declines the operation."""
     from engine.ecs import start_range_operation
     from engine.models import Range
     from shared.cloud.exceptions import CloudTaskError
 
     logger.debug("%s_range: request_id=%s", op_name, request_id)
 
-    with _atomic():
-        range_obj = Range.objects.select_for_update().filter(request__request_id=request_id).first()
-        decision: bool | None
-        if not range_obj:
-            logger.warning("%s_range: no range for request_id=%s", op_name, request_id)
-            decision = False
-        elif range_obj.owner_principal_uuid is not None:
-            raise PermissionError("Range operation authority unavailable")
-        elif is_raes_provisioning_plan(range_obj.range_config):
-            # Native realization owns its member inventory outside engine_instance;
-            # the legacy power worker cannot consume it. Refuse before state changes.
-            decision = False
-        else:
+    try:
+        with _atomic():
+            range_obj = Range.objects.select_for_update().filter(request__request_id=request_id).first()
+            if range_obj is None:
+                logger.warning("%s_range: no range for request_id=%s", op_name, request_id)
+                return None
+            if range_obj.owner_principal_uuid is not None:
+                raise PermissionError("Range operation authority unavailable")
+            if is_raes_provisioning_plan(range_obj.range_config):
+                # The legacy power worker cannot consume native member inventory.
+                return None
+
             decision = _classify_lifecycle_decision(
                 range_obj.status,
                 request_id=request_id,
@@ -84,18 +80,24 @@ def _run_range_lifecycle_op(
                 idempotent_statuses=idempotent_statuses,
                 required_status=required_status,
             )
-            if decision is None:
-                range_obj.status = target_status
-                range_obj.save(update_fields=["status", "updated_at"])
+            if decision is not None:
+                return range_obj.status if decision else None
 
-    if decision is not None:
-        return decision
-
-    if defer_dispatch:
-        return True
-    # Invoke ECS task outside the atomic block (don't hold DB lock during network call)
-    assert range_obj is not None
-    return _dispatch_lifecycle_ecs(range_obj, request_id, op_name, revert_status, start_range_operation, CloudTaskError)
+            range_obj.status = target_status
+            range_obj.save(update_fields=["status", "updated_at"])
+            # This reserves a durable intent. Provider calls occur after commit.
+            if not defer_dispatch:
+                try:
+                    launch_ref = start_range_operation(request_id, op_name)
+                except CloudTaskError:
+                    logger.exception("%s_range: cannot enqueue operation request_id=%s", op_name, request_id)
+                    raise _LifecycleLaunchUnavailable from None
+                if not launch_ref:
+                    raise _LifecycleLaunchUnavailable
+    except _LifecycleLaunchUnavailable:
+        logger.warning("%s_range: no launch intent for request_id=%s", op_name, request_id)
+        return None
+    return target_status
 
 
 def _classify_lifecycle_decision(
@@ -122,46 +124,23 @@ def _classify_lifecycle_decision(
     return None
 
 
-def _dispatch_lifecycle_ecs(
-    range_obj: Range,
-    request_id: UUID,
-    op_name: str,
-    revert_status: str,
-    start_range_operation: Callable[[UUID, str], str | None],
-    cloud_task_error_cls: type[BaseException],
-) -> bool:
-    """Invoke the ECS task and revert state on failure."""
-    try:
-        task_arn = start_range_operation(request_id, op_name)
-    except cloud_task_error_cls:
-        logger.exception("%s_range: ECS CloudTaskError request_id=%s", op_name, request_id)
-        range_obj.status = revert_status
-        range_obj.save(update_fields=["status", "updated_at"])
-        return False
-
-    if task_arn:
-        logger.info("%s_range: started ECS task=%s request_id=%s", op_name, task_arn, request_id)
-        return True
-
-    logger.warning("%s_range: ECS returned None, reverting status request_id=%s", op_name, request_id)
-    range_obj.status = revert_status
-    range_obj.save(update_fields=["status", "updated_at"])
-    return False
-
-
 def pause_range(request_id: UUID, *, credential: CredentialContext | None = None) -> bool:
     """Pause all instances in a range. Idempotent."""
     if credential is not None:
         from ._principal.lifecycle import commit_prepared_range_lifecycle, prepare_range_lifecycle
 
         return commit_prepared_range_lifecycle(prepare_range_lifecycle(credential, request_id, "pause"))
+    return pause_legacy_range(request_id) is not None
+
+
+def pause_legacy_range(request_id: UUID) -> str | None:
+    """Queue legacy pause or return the status of an existing pause."""
     return _run_range_lifecycle_op(
         request_id,
         "pause",
         idempotent_statuses=(ResourceStatus.PAUSED.value, ResourceStatus.PAUSING.value),
         required_status=ResourceStatus.READY.value,
         target_status=ResourceStatus.PAUSING.value,
-        revert_status=ResourceStatus.READY.value,
     )
 
 
@@ -175,13 +154,17 @@ def resume_range(
         if defer_dispatch:
             raise ValueError("Principal lifecycle requires an atomic launch intent")
         return commit_prepared_range_lifecycle(prepare_range_lifecycle(credential, request_id, "resume"))
+    return resume_legacy_range(request_id, defer_dispatch=defer_dispatch) is not None
+
+
+def resume_legacy_range(request_id: UUID, *, defer_dispatch: bool = False) -> str | None:
+    """Queue legacy resume or return the status of an existing resume."""
     return _run_range_lifecycle_op(
         request_id,
         "resume",
         idempotent_statuses=(ResourceStatus.READY.value, ResourceStatus.RESUMING.value),
         required_status=ResourceStatus.PAUSED.value,
         target_status=ResourceStatus.RESUMING.value,
-        revert_status=ResourceStatus.PAUSED.value,
         defer_dispatch=defer_dispatch,
     )
 

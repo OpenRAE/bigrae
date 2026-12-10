@@ -3,7 +3,7 @@
 ``pause_range`` and ``resume_range`` (each with a ``_by_request_id`` variant)
 were near-identical copies that differed only in operation-specific facts. This
 module parameterizes those facts on an ``_LifecycleOp`` spec so the validation,
-ownership masking, CMS status transition + revert-on-engine-rejection, and audit
+ownership masking, CMS status projection and audit
 logging live in one place. It mirrors the engine-side parameterized pattern in
 ``engine.services._lifecycle``.
 
@@ -16,6 +16,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 from uuid import UUID
+
+from django.db import transaction
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
@@ -50,30 +52,41 @@ def _attempt_transition(
     label: str,
     engine_false_detail: str,
 ) -> None:
-    """Set CMS status, dispatch to the engine, revert on rejection, then audit."""
-    # Fail closed before any status change/dispatch when the mix is unsupported.
-    _assert_lifecycle_supported(instance, op)
-
-    instance.status = op.target_status
-    instance.save(update_fields=["status"])
-
-    if not op.engine_call(request_id):
-        instance.status = op.revert_status
-        instance.save(update_fields=["status"])
-        logger.warning("%s: engine returned False for %s", label, engine_false_detail)
-        raise CMSError(op.failure_message)
-
-    audit_log(
-        AuditEvent(
-            entity_type=AuditEntityType.RANGE,
-            entity_id=audit_entity_id,
-            action=op.audit_action,
-            actor_type=AuditActorType.USER,
-            actor_id=user.id,
-            new_state={"status": op.target_status},
-            request_id=str(request_id),
+    """Commit Engine admission and the CMS status projection together."""
+    with transaction.atomic():
+        current = (
+            RangeInstance.objects.select_for_update()
+            .filter(
+                pk=instance.pk,
+                user_id=user.id,
+                request_id=instance.request_id,
+                workspace_id=instance.workspace_id,
+            )
+            .first()
         )
-    )
+        if current is None:
+            raise CMSError(op.failure_message)
+        _assert_lifecycle_supported(current, op)
+        status = op.engine_call(request_id)
+        if status is None:
+            logger.warning("%s: engine rejected operation for %s", label, engine_false_detail)
+            raise CMSError(op.failure_message)
+        if current.status == status:
+            return
+
+        current.status = status
+        current.save(update_fields=["status"])
+        audit_log(
+            AuditEvent(
+                entity_type=AuditEntityType.RANGE,
+                entity_id=audit_entity_id,
+                action=op.audit_action,
+                actor_type=AuditActorType.USER,
+                actor_id=user.id,
+                new_state={"status": status},
+                request_id=str(request_id),
+            )
+        )
 
 
 def run_by_instance_pk(user: User | CredentialContext, range_instance_pk: int, op: _LifecycleOp) -> None:
@@ -85,9 +98,8 @@ def run_by_instance_pk(user: User | CredentialContext, range_instance_pk: int, o
     (the engine Range id), which is unset for new Request-based ranges and would
     otherwise miss or resolve the wrong range (issue #1139).
 
-    Fetches the RangeInstance, verifies ownership, updates CMS status, then
-    delegates to the engine facade. Status is reverted and a ``CMSError`` raised
-    when the engine rejects the transition.
+    Verifies ownership and projects the Engine result into CMS.
+    An Engine rejection raises ``CMSError`` without writing CMS status.
     """
     label = op.name
     if isinstance(user, CredentialContext):
@@ -172,9 +184,8 @@ def run_by_instance_pk(user: User | CredentialContext, range_instance_pk: int, o
 def run_by_request_id(user: User | CredentialContext, request_id: str, op: _LifecycleOp) -> None:
     """Run a pause/resume operation against a range identified by ``request_id``.
 
-    Fetches the owned RangeInstance by request_id, then delegates to the engine
-    facade. Status is reverted and a ``CMSError`` raised when the engine rejects
-    the transition.
+    Finds the owned range by request ID and projects the Engine result into CMS.
+    An Engine rejection raises ``CMSError`` without writing CMS status.
     """
     label = f"{op.name}_by_request_id"
 

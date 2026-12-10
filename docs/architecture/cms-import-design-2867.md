@@ -22,9 +22,8 @@ Paths are relative to `shifter/shifter_platform/` unless marked as repository-ro
    `cms.services` is the public interface (ADR-001).
    No product code used the root exports.
    The maintainer authorized their removal on 2026-11-29.
-4. Product behavior does not change.
-   Function bodies, signatures, transactions, lock order, and log names stay the same.
-   Only module locations and import statements change.
+4. The import refactor preserves product behavior.
+   The approved legacy pause and resume fix changes status handling for rejected and repeated operations.
 
 ## Architecture
 
@@ -142,10 +141,16 @@ CI runs the full suite.
 
 ## Data flows
 
-No data flow changes.
+The import refactor changes no data flows.
 Processes, stores, external entities, and named flows stay the same.
 The launch, dispatch, upload, and pack registration flows keep their order and transactions.
 The existing CMS feature designs remain the data flow references.
+
+The approved legacy pause and resume fix commits the Engine status, launch intent, and CMS status together.
+Engine returns the current status for an operation that is complete or in progress.
+CMS projects that status, so a retry leaves a settled range settled.
+A refusal or an exception before commit preserves both prior statuses and creates no launch intent.
+The launcher still dispatches the committed intent outside the transaction.
 
 ## Policy and architecture as code
 

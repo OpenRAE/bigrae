@@ -21,8 +21,7 @@ if TYPE_CHECKING:
 def pause_range(user: User | CredentialContext, range_instance_pk: int) -> None:
     """Pause a running range.
 
-    Fetches RangeInstance, verifies ownership, updates CMS status to PAUSING,
-    then delegates to engine.services.pause_range.
+    Verifies ownership and projects the Engine pause status into CMS.
 
     Args:
         user: User requesting pause

@@ -21,8 +21,7 @@ if TYPE_CHECKING:
 def resume_range(user: User | CredentialContext, range_instance_pk: int) -> None:
     """Resume a paused range.
 
-    Fetches RangeInstance, verifies ownership, updates CMS status to RESUMING,
-    then delegates to engine.services.resume_range.
+    Verifies ownership and projects the Engine resume status into CMS.
 
     Args:
         user: User requesting resume
