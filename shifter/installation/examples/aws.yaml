@@ -6,8 +6,9 @@
 # See shifter/installation/README.md for the full field reference.
 #
 # This file is user-authored installation intent only. It holds *references* to
-# secrets, never secret values — store the values in AWS Secrets Manager / GitHub
-# Actions secrets and reference them by name here.
+# secrets, never secret values — store the values in AWS Secrets Manager and
+# reference them by name here. deploy.py aws-deploy reads this file from the
+# deployment input bundle; see docs/dev/aws-deployment.md.
 version: 1
 backend: aws
 
@@ -21,7 +22,7 @@ deployment:
 
 # References to the secrets this deployment needs. The names on the right are
 # resolved by the AWS backend bundle at deploy/runtime (a Secrets Manager name,
-# a GitHub Actions secret name, an environment variable, or the literal "prompt").
+# an environment variable, or the literal "prompt").
 secrets:
   django_secret_key: shifter/prod/django-secret-key
   db_password: shifter/prod/db-password
@@ -35,8 +36,8 @@ settings:
   # PLAT-220: range network egress policy. Same shape on AWS and GCP. Omit the
   # block entirely (or set mode: status-quo) to preserve the backend's existing
   # posture. CIDRs are operator configuration, not secrets — but the actual list
-  # for *your* deployment should live in a gitignored local override (see
-  # docs/dev/deploy-secrets.md and docs/architecture/range-egress-ip-allowlist.md),
+  # for *your* deployment belongs in the deployment input bundle (see
+  # docs/dev/aws-deployment.md and docs/architecture/range-egress-ip-allowlist.md),
   # not in this committed example.
   range_egress:
     mode: status-quo

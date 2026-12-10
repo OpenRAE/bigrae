@@ -164,6 +164,27 @@ class TestSubprocessPagerSuppression:
         assert result.stdout == "set:"
 
 
+def test_run_cmd_sets_aws_region_in_child_environment(monkeypatch):
+    import os
+    from unittest.mock import Mock
+
+    import bootstrap_core
+
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
+    child = Mock()
+    monkeypatch.setattr(bootstrap_core.subprocess, "run", child)
+
+    command = ["aws", "sts", "get-caller-identity"]
+    bootstrap_core.run_cmd(command, aws_region="eu-west-1")
+
+    assert child.call_args.args == (command,)
+    assert child.call_args.kwargs["env"]["AWS_REGION"] == "eu-west-1"
+    assert child.call_args.kwargs["env"]["AWS_DEFAULT_REGION"] == "eu-west-1"
+    assert os.environ["AWS_REGION"] == "us-east-1"
+    assert os.environ["AWS_DEFAULT_REGION"] == "us-east-2"
+
+
 class TestResolveGithubRepository:
     """ADR-069: the target comes from the gh default and the IDs from the GitHub API."""
 

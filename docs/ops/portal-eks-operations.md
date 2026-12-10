@@ -14,12 +14,9 @@ scope here.
 ## Scope and status
 
 Under [ADR-044](../adr/README.md), EKS plus the `platform/charts/shifter` Helm
-chart is the canonical AWS platform compute path. New AWS contributor deployments use EKS. The earlier portal ASG path has separate Terraform state and requires a controlled cutover. In CI the ASG
-deploy lane is disabled (`inputs.environment == '__legacy-disabled__'` in
-`.github/workflows/_shifter-platform.yml`); the active AWS deploy lane is the
-`eks-deploy` job in the same workflow. For an ASG-to-EKS or EKS-to-ASG
-transition, follow
-[Migrate an AWS deployment from ECS to EKS](../how-to/aws-ecs-to-eks-migration.md).
+chart is the canonical AWS platform compute path. `deploy.py aws-deploy`
+installs and updates it from a published release (ADR-073); no GitHub workflow
+deploys AWS. See [Deploy BigRAE on AWS](../dev/aws-deployment.md).
 
 Prerequisites for the commands below:
 
@@ -172,11 +169,10 @@ removing the node group. Restore the original bounds afterward.
 Deployment is a Helm upgrade driven by the deploy tooling, not an SSM instance
 refresh (that is the legacy ASG path).
 
-- **Pipeline.** The `eks-deploy` job in `.github/workflows/_shifter-platform.yml`
-  runs `scripts/bootstrap/deploy.py eks-deploy` with the rendered `bigrae.yaml`
-  (`backend: aws`), a digest-pinned image file, the backend config, and the EKS
-  Terraform inputs. Image identities are `repository@sha256:<digest>`; tags are
-  rejected.
+- **Command.** `scripts/bootstrap/deploy.py aws-deploy` reads the deployment
+  input bundle (`bigrae.yaml` with `backend: aws`), copies the release images
+  into ECR by digest, and applies the roots. Image identities are
+  `repository@sha256:<digest>`; tags are rejected.
 - **What happens.** Terraform applies the isolated `eks` root (cluster, private
   placement, IRSA roles, add-ons, ALB and WAF prerequisites, KMS, secret
   stores). Helm then performs an atomic upgrade of the `platform/charts/shifter`
@@ -247,8 +243,8 @@ NetworkPolicy allowance rather than an application bug.
 
 ### Roll back a platform release
 
-For a bad chart or image release, roll the Helm release back to the previous
-revision through the normal `eks-deploy` lifecycle.
+For a bad chart or image release, run `deploy.py aws-deploy` with the previous
+release manifest.
 Use its exact verified images and compatible configuration.
 Read release history in the Helm metadata namespace:
 
@@ -273,8 +269,3 @@ reduced to one replica; a single-replica Redis posture is the safer,
 event-representative configuration. With an explicit `redis` posture, a missing
 `REDIS_HOST` fails closed at startup rather than silently degrading, which is the
 intended behavior.
-
-### Roll back to the legacy ASG compatibility path
-
-An EKS-to-ASG rollback requires a controlled traffic cutover. The control planes must never run concurrently against shared queues, outboxes, schedulers, or reconciliation state. Follow [the migration rollback procedure](../how-to/aws-ecs-to-eks-migration.md). Stop EKS consumers and confirm they have stopped. Restore the previous traffic target, then start legacy consumers. Retire either platform root only after the observation window,
-recovery evidence, queue and outbox reconciliation, and operator approval.

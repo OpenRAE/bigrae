@@ -244,6 +244,36 @@ finally { $PasswordText = $null; $Password = $null }
 """
 )
 
+# Rotation (range credential rotation): Windows sets a DSRM password only from
+# an interactive prompt or a domain account. A disabled helper account carries
+# the new password, ntdsutil copies it, and the helper is removed. The value
+# never appears on a command line.
+_ROTATE_DSRM = (
+    _READ_VALUE
+    + r"""
+$ErrorActionPreference = "Stop"
+$DnsName = Read-RaesValue
+$PasswordText = Read-RaesValue
+$Helper = "shifter-dsrm-" + [Guid]::NewGuid().ToString("N").Substring(0, 6)
+try {
+    $domain = Get-ADDomain -ErrorAction Stop
+    if ($domain.DNSRoot -cne $DnsName) { exit 1 }
+    $Password = ConvertTo-SecureString $PasswordText -AsPlainText -Force
+    $PasswordText = $null
+    New-ADUser -Name $Helper -SamAccountName $Helper -AccountPassword $Password -Enabled $false -ErrorAction Stop
+    try {
+        $Output = (& ntdsutil.exe "set dsrm password" "sync from domain account $Helper" q q 2>&1) -join "`n"
+        if ($Output -notmatch "synchronized successfully") { exit 1 }
+    } finally {
+        Remove-ADUser -Identity $Helper -Confirm:$false -ErrorAction Stop
+    }
+    Write-Output "RAES_AD_DSRM_ROTATED"
+    exit 0
+} catch { Write-Error "RAES_AD_DSRM_FAILED"; exit 1 }
+finally { $PasswordText = $null; $Password = $null }
+"""
+)
+
 __all__ = [
     "_AUTHORITY",
     "_JOIN_MEMBER",
@@ -252,6 +282,7 @@ __all__ = [
     "_PROVISION_OFFLINE_JOIN",
     "_READ_VALUE",
     "_REALIZE_ACCOUNT",
+    "_ROTATE_DSRM",
     "_VERIFY_CONTROLLER",
     "_VERIFY_MEMBER",
 ]

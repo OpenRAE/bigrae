@@ -61,11 +61,6 @@ variable "db_secret_arn" {
   type        = string
 }
 
-variable "app_secret_arn" {
-  description = "ARN of application secret"
-  type        = string
-}
-
 variable "cognito_secret_arn" {
   description = "ARN of Cognito secret"
   type        = string

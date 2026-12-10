@@ -113,9 +113,10 @@ hand-edit `CHANGELOG.md` or add changelog fragments. See
 model.
 
 Deployment-specific configuration (domain names, alarm emails, GCP project IDs,
-SSH keys, etc.) is supplied via gitignored `local.auto.tfvars` files or GitHub
-secrets/repository variables, never hardcoded in the committed tree. The full
-inventory is in [`docs/dev/deploy-secrets.md`](docs/dev/deploy-secrets.md).
+SSH keys, etc.) is supplied in each deployment's input bundle, never hardcoded
+in the committed tree. See [Deploy BigRAE on AWS](docs/dev/aws-deployment.md),
+the [GitHub-less GCP deployment guide](docs/technical/handbook/gcp-github-less-deployment.md),
+and, for the retained GitHub workflows, [`docs/dev/deploy-secrets.md`](docs/dev/deploy-secrets.md).
 
 Review the [current-state handbook](docs/technical/architecture.md) when an architecture interface changes.
 The documentation coverage manifest maps affected source paths to their technical pages.

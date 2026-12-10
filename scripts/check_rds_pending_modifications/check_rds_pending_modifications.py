@@ -10,7 +10,8 @@ was accepted by `terraform apply` and then queued for the maintenance window,
 so the live database stayed at the old class while the ops team believed the
 fix had landed.
 
-This check runs after `terraform apply` in the deploy job and fails the run
+`deploy.py aws-deploy` runs this check after the portal `terraform apply` when
+the bundle sets `db_apply_immediately`. It fails the run
 if any of the named RDS instances still have non-empty `PendingModifiedValues`
 after the modify operation has had a reasonable chance to complete. A
 successful apply that leaves pending mods is an incomplete deploy.
@@ -22,9 +23,9 @@ is being applied, with `PendingModifiedValues` still populated. We therefore
 poll: while `DBInstanceStatus` is non-terminal and pending values are present,
 wait. Once status is `available` the verdict is final — empty pending is a
 pass, non-empty pending is a fail (queued for maintenance window, or AWS is
-not accepting the change). We bound the poll so a stuck modify cannot hang CI.
+not accepting the change). We bound the poll so a stuck modify cannot hang the deploy.
 
-Usage from the workflow:
+Usage:
 
     python3 scripts/check_rds_pending_modifications/check_rds_pending_modifications.py \
         --tf-outputs-from <terraform-working-dir>
@@ -100,22 +101,21 @@ _TRANSITIONAL_STATUSES = frozenset(
     }
 )
 
-DEFAULT_MAX_ATTEMPTS = 20  # 20 x 30 s = 10 min — fits well under the CI cap.
+DEFAULT_MAX_ATTEMPTS = 20  # 20 x 30 s = 10 min.
 DEFAULT_POLL_INTERVAL = 30.0
 
 
 def _default_aws_describe(instance_id: str) -> dict:
     """Call `aws rds describe-db-instances` and return the parsed JSON.
 
-    The AWS CLI is the contract used elsewhere in `_shifter-platform.yml`
-    (e.g. `aws ecs describe-services`); we keep that consistency so the
-    self-hosted runner does not need an additional Python AWS SDK install.
+    The AWS CLI is the deploy interface that `deploy.py aws-deploy` already
+    requires, so this check needs no additional Python AWS SDK install.
     """
     aws_bin = shutil.which("aws")
     if aws_bin is None:
         raise RuntimeError(
             "aws CLI not found on PATH; this script is intended to run inside "
-            "the Terraform deploy job where AWS credentials are already configured."
+            "deploy.py aws-deploy, where AWS credentials are already configured."
         )
     proc = subprocess.run(  # nosec B603 - args list, no shell, fixed argv
         [

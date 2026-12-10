@@ -156,6 +156,26 @@ variable "enable_ngfw_infrastructure" {
   default     = false
 }
 
+variable "ngfw_management_egress" {
+  description = "Approved NGFW management IPv4 CIDRs and their TCP destination ports."
+  type = set(object({
+    cidr = string
+    port = number
+  }))
+  default = []
+
+  validation {
+    condition = try(alltrue([
+      for rule in var.ngfw_management_egress :
+      can(cidrnetmask(rule.cidr)) &&
+      tonumber(split("/", rule.cidr)[1]) > 0 &&
+      rule.cidr == "${cidrhost(rule.cidr, 0)}/${split("/", rule.cidr)[1]}" &&
+      rule.port >= 1 && rule.port <= 65535 && floor(rule.port) == rule.port
+    ]), false)
+    error_message = "NGFW management egress requires scoped canonical IPv4 CIDRs and valid TCP ports."
+  }
+}
+
 variable "permissions_boundary_arn" {
   description = "Permissions boundary ARN required on CI-created shifter-* roles"
   type        = string

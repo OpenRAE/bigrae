@@ -149,7 +149,9 @@ def master_connection_parameters(master: Mapping[str, Any], environ: Mapping[str
         "port": str(environ.get("DB_PORT") or master.get("port", 5432)),
         "user": master["username"],
         "password": master["password"],
-        "dbname": master["dbname"],
+        # The RDS-managed master secret holds only the username and the password
+        # (#3032); the deploy Job supplies the database name.
+        "dbname": environ.get("DB_NAME") or master["dbname"],
         "sslmode": "verify-full",
         "sslrootcert": rds_ca_path(environ),
         "connect_timeout": 15,

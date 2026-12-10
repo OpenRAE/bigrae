@@ -30,25 +30,18 @@ from urllib import error as urllib_error
 from urllib import parse as urllib_parse
 from urllib import request as urllib_request
 
-import aws_bootstrap as _aws_bootstrap
-import aws_eks as _aws_eks
+import aws_rollout as _aws_rollout
 import bootstrap_core as _bootstrap_core
 import cli as _cli
 import gcp_control_plane as _gcp_control_plane
 import gdc_cluster as _gdc_cluster
 import preflight as _preflight
-import terraform_backend as tb
-import terraform_deploy as _terraform_deploy_module
-import walkthrough as _walkthrough
 
 _OWNING_MODULES: tuple[ModuleType, ...] = (
-    _aws_bootstrap,
-    _aws_eks,
+    _aws_rollout,
     _gdc_cluster,
     _gcp_control_plane,
     _preflight,
-    _terraform_deploy_module,
-    _walkthrough,
     _cli,
 )
 _SYNC_MODULES: tuple[ModuleType, ...] = (_bootstrap_core, *_OWNING_MODULES)
@@ -75,7 +68,6 @@ _COMPAT_EXPORTS: dict[str, object] = {
     "shutil": shutil,
     "subprocess": subprocess,
     "sys": sys,
-    "tb": tb,
     "tempfile": tempfile,
     "time": time,
     "urllib_error": urllib_error,
