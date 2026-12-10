@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from django.db import transaction
 from django.db.models import Q
 
+from cms.content_authority import content_scope, require_content_scope
 from cms.exceptions import CMSError
 from cms.models import RaesPackageSource
 from cms.scenarios.catalog_presentation import list_catalog_presentations
@@ -31,7 +32,7 @@ from shared.raes.realizability import RealizabilityOutcome, assess_scenario_capa
 from shared.runtime_plugin_binding import PluginTargetBindings, RuntimePluginScope
 from workspaces.services import OrganizationAuthorizationError
 
-from ._content_authority import content_scope, require_content_scope
+from ._runtime_file_admission import fence_file_selection, prepare_file_selection
 
 _ORGANIZATION_DENIED = "Organization access denied"
 _PACK_UNAVAILABLE = "The pack is unavailable"
@@ -168,7 +169,6 @@ def set_runtime_plugin_pack(
         raise ValidationError(_PACK_CHANGED)
     if not set(bindings.targets.values()) <= {row["address"] for row in configured["targets"]}:
         raise ValidationError("Select a pack guest for every required plugin target")
-    from ._runtime_file_admission import fence_file_selection, prepare_file_selection
 
     tenant_scope = resolve_credential_scope(TargetRef("organization", organization_uuid))
     files = prepare_file_selection(user, tenant_scope, bindings.file_assets, assignment=True)

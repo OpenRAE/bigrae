@@ -84,6 +84,19 @@ def test_parent_package_facade_cycle_breaks_the_contract(tmp_path, monkeypatch):
     assert check.metadata["cycles"] == [["app.low", "app.pkg", "app.pkg.high"]]
 
 
+def test_direct_self_import_breaks_the_contract(tmp_path, monkeypatch):
+    check = _check(
+        tmp_path,
+        monkeypatch,
+        {
+            "app/__init__.py": "",
+            "app/a.py": "from app.a import A\nA = 1\n",
+        },
+    )
+    assert not check.kept
+    assert check.metadata["cycles"] == [["app.a"]]
+
+
 def test_import_of_an_enclosing_package_child_adds_no_parent_edge(tmp_path, monkeypatch):
     check = _check(
         tmp_path,

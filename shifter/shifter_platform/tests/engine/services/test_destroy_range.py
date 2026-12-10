@@ -125,7 +125,7 @@ class TestDestroyRange:
     def test_returns_false_when_not_found(self, user):
         assert destroy_range(_ref(range_id=999999, user_id=user.id)) is False
 
-    def test_destroys_via_request_id_when_range_id_none(self, user):
+    def test_destroys_via_request_id_when_range_id_none(self, user, ecs_dispatch):
         spec = _request_spec(user.id)
         create_range(spec, workspace_id=_WORKSPACE_ID)
         ref = RangeRef(
@@ -152,7 +152,7 @@ class TestDestroyRange:
 
 
 class TestDestroyRangeByRequest:
-    def test_returns_true_and_sets_destroying(self, user):
+    def test_returns_true_and_sets_destroying(self, user, ecs_dispatch):
         spec = _request_spec(user.id)
         create_range(spec, workspace_id=_WORKSPACE_ID)
         assert destroy_range_by_request(spec.request_id) is True
@@ -184,11 +184,13 @@ class TestDestroyRangeByRequest:
     # provider-dispatch failure (DLQ -> FAILED), covered by
     # tests/engine/test_provisioner_launch_outbox.py (ADR-043-R2, #1833).
 
-    def test_idempotent_for_already_destroying(self, user):
+    def test_recovers_missing_intent_and_retries_idempotently(self, user, ecs_dispatch):
         spec = _request_spec(user.id)
         create_range(spec, workspace_id=_WORKSPACE_ID)
         Range.objects.filter(request__request_id=spec.request_id).update(status=Range.Status.DESTROYING)
         assert destroy_range_by_request(spec.request_id) is True
+        assert destroy_range_by_request(spec.request_id) is True
+        assert ProvisionerLaunchIntent.objects.filter(payload__operation="destroy").count() == 1
         assert Range.objects.get(request__request_id=spec.request_id).status == Range.Status.DESTROYING
 
     def test_returns_false_when_already_destroyed(self, user):

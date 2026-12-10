@@ -105,7 +105,6 @@ PUBLIC_API = (
     "destroy_range_by_request",
     "disable_raes_image_mapping",
     "dispatch_created_raes_range",
-    "dispatch_prepared_range_resume",
     "end_vpn_session",
     "enqueue_admitted_warm_activation",
     "enqueue_range_activation",
@@ -146,6 +145,7 @@ PUBLIC_API = (
     "list_runtime_plugin_bindings",
     "list_runtime_plugins",
     "lock_native_device_access_binding",
+    "lock_range_status_projection",
     "lookup_public_operation",
     "operation_id_for_request",
     "pause_range",
@@ -210,6 +210,7 @@ PUBLIC_API = (
     "transaction",
     "upsert_raes_image_mapping",
     "verified_device_status_projection",
+    "verify_retained_range_status",
     "warm_capacity_scope_ref",
     "policy_admin_registrations",
 )

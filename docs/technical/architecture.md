@@ -506,6 +506,8 @@ The authoritative dependency map is
 backed by `.importlinter` and model-boundary checks. The following is its reader's map.
 Inside `engine`, imports are at module level and the package has no import cycle (ADR-001-R5).
 
+Inside `cms`, imports are at module level and the package has no import cycle (ADR-001-R6).
+
 | Package/root | Owns | Supported dependency seam |
 | --- | --- | --- |
 | `mission_control` and `frontend` | Presentation and browser state | Owning public API/services; CMS lifecycle; only allowlisted Engine terminal/access functions |

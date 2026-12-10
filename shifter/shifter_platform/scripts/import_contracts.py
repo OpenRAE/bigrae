@@ -82,7 +82,7 @@ def _reachable(start: str, edges: Mapping[str, Set[str]], assigned: set[str]) ->
 
 
 def strongly_connected_components(edges: Mapping[str, Set[str]]) -> list[set[str]]:
-    """Return the strongly connected components that contain import cycles."""
+    """Return every strongly connected component that contains a cycle (Kosaraju)."""
     reverse: dict[str, set[str]] = {module: set() for module in edges}
     for importer, imported in edges.items():
         for module in imported:

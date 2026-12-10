@@ -1,11 +1,10 @@
 """Retain file purpose, admitted object bytes and range input selections."""
 
-from importlib import import_module
-
 from django.db import migrations
 
-_LEGACY = import_module("cms.migrations.0060_upload_custody_guards")
-_UPLOAD_FIELDS = (*_LEGACY._INPUT, "asset_kind", "file_owner_uuid", "replaces_file_id", "replacement_generation")
+from ._upload_custody_guards import LEGACY_UPLOAD_FIELDS, install_guard, remove_guard
+
+_UPLOAD_FIELDS = (*LEGACY_UPLOAD_FIELDS, "asset_kind", "file_owner_uuid", "replaces_file_id", "replacement_generation")
 _FILE_FIELDS = (
     "id",
     "asset_uuid",
@@ -53,7 +52,7 @@ def _create_guard(editor, names, fields, extra=()):
 
 
 def install_guards(apps, schema_editor):
-    _LEGACY.remove_guard(apps, schema_editor)
+    remove_guard(apps, schema_editor)
     _create_guard(
         schema_editor,
         _GUARDS[0],
@@ -86,7 +85,7 @@ def remove_guards(apps, schema_editor):
         schema_editor.execute(f"DROP TRIGGER IF EXISTS {trigger}{suffix}")
         if schema_editor.connection.vendor == "postgresql":
             schema_editor.execute(f"DROP FUNCTION IF EXISTS {function}()")
-    _LEGACY.install_guard(apps, schema_editor)
+    install_guard(apps, schema_editor)
 
 
 class Migration(migrations.Migration):

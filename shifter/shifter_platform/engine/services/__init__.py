@@ -41,6 +41,7 @@ from engine.services._preparation import operations as _api_preparation_operatio
 from engine.services._preparation import worker as _api_preparation_worker
 from engine.services._principal import warm_claim as _api_principal_warm_claim
 from engine.services._principal.range_events import verified_range_status_projection as verified_range_status_projection
+from engine.services._principal.range_events import verify_retained_range_status as verify_retained_range_status
 from engine.services._principal.range_owner import commit_range_owner_move as commit_range_owner_move
 from engine.services._principal.range_owner import prepare_event_range_owner_move as prepare_event_range_owner_move
 from engine.services._principal.range_owner import prepare_range_owner_move as prepare_range_owner_move
@@ -211,7 +212,6 @@ StorageTarget = _api_feature_artifacts.StorageTarget
 await_ready = _api_feature_artifacts.await_ready
 request_acquisition = _api_feature_artifacts.request_acquisition
 
-dispatch_prepared_range_resume = _api_lifecycle.dispatch_prepared_range_resume
 pause_range = _api_lifecycle.pause_range
 resume_range = _api_lifecycle.resume_range
 
@@ -269,6 +269,7 @@ operation_id_for_request = _api_public_operations.operation_id_for_request
 prune_expired_retry_bindings = _api_public_operations.prune_expired_retry_bindings
 
 get_authoritative_range_status = _api_queries.get_authoritative_range_status
+lock_range_status_projection = _api_queries.lock_range_status_projection
 get_principal_ready_range_instances = _api_queries.get_principal_ready_range_instances
 get_ranges_for_ngfw = _api_queries.get_ranges_for_ngfw
 get_user_ready_range_instances = _api_queries.get_user_ready_range_instances

@@ -8,11 +8,13 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
+from cms.content_authority import content_scope, content_scope_fields, fence_content_scope, require_content_scope
 from cms.exceptions import CMSError
-from cms.models import AgentConfig, AgentUpload, OperatingSystem
+from cms.models import AgentConfig, AgentUpload, AgentUploadBudget, OperatingSystem
+from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 
 from ._common import _agent_projection_dict
-from ._content_authority import content_scope, content_scope_fields, fence_content_scope, require_content_scope
+from ._file_asset_records import file_storage_used
 
 if TYPE_CHECKING:
     from shared.credentials import CredentialContext
@@ -77,7 +79,6 @@ def scoped_storage_used(credential: CredentialContext, scope: ResourceScope | No
     if scope is None:
         raise CMSError(_CONTENT_UNAVAILABLE)
     require_content_scope(credential, scope, "read_content")
-    from ._file_assets import file_storage_used
 
     rows = AgentConfig.objects.filter(**content_scope_fields(scope), owner_principal_uuid__isnull=False)
     return (rows.aggregate(total=Sum("file_size_bytes"))["total"] or 0) + file_storage_used(scope)
@@ -85,8 +86,6 @@ def scoped_storage_used(credential: CredentialContext, scope: ResourceScope | No
 
 def delete_scoped_agent(credential: CredentialContext, identifier: int) -> None:
     """Retire an authorized installer and retain evidence for storage cleanup."""
-    from cms.models import AgentUpload, AgentUploadBudget
-    from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 
     snapshot = get_scoped_agent(credential, identifier, operation="manage_content")
     scope = content_scope(snapshot)

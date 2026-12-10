@@ -1,4 +1,7 @@
-"""Bind scoped ingestion to recorded content custody before resolving references."""
+"""Bind scoped ingestion to recorded content custody before resolving references.
+
+The invocation-local admission records also live here.
+"""
 
 from __future__ import annotations
 
@@ -9,11 +12,13 @@ from uuid import UUID
 from django.conf import settings
 from django.db import transaction
 
+from cms.content_authority import ContentAuthorityError, content_scope, fence_content_scope, require_content_scope
 from cms.models import RaesPackageSource, TenantPackArchive
 from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
 
-from ._content_authority import ContentAuthorityError, content_scope, fence_content_scope, require_content_scope
+from ._tenant_pack_authority import TenantPackAdmission
+from ._tenant_pack_upload_journal import claim_pack_upload
 
 if TYPE_CHECKING:
     from ._pack_registration_types import PackRegistrationRequest
@@ -54,6 +59,16 @@ class RegistrationReferenceAdmission:
     upload: PackUploadJournal | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class PackRegistrationAdmission:
+    """Freeze native authority and reference custody for one exact registration."""
+
+    credential: CredentialContext
+    scope: ResourceScope
+    request_digest: str
+    reference: RegistrationReferenceAdmission
+
+
 def _snapshot(row: object, fields: tuple[str, ...]) -> tuple[tuple[str, object], ...]:
     """Freeze the named scalar custody facts for a later local commit fence."""
     return tuple((name, getattr(row, name)) for name in fields)
@@ -80,8 +95,6 @@ def _check_upload(
     credential: CredentialContext, request: PackRegistrationRequest, scope: ResourceScope, journal: PackUploadJournal
 ) -> None:
     """Require the uploader's exact unexpired native journal before publication."""
-    from ._tenant_pack_authority import TenantPackAdmission
-    from ._tenant_pack_upload_journal import claim_pack_upload
 
     if scope.organization_uuid is None:
         raise ContentAuthorityError(_UNAVAILABLE)

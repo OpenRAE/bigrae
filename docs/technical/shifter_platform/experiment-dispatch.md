@@ -3,6 +3,7 @@
 Reference for dispatch, trial control, collection, and cleanup contracts.
 
 `cms.services` runs a retained batch on disposable workers.
+The dispatch modules import their Engine and shared dependencies at module level (ADR-001-R6).
 The [design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/parallel-trial-dispatch-design-2743.md) records the boundaries and controls.
 
 ## Services

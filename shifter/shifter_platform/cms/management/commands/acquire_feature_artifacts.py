@@ -13,6 +13,8 @@ from typing import Any
 
 from django.core.management.base import BaseCommand
 
+from cms.models import RaesPackageSource
+from cms.raes.feature_artifacts import acquisition_enabled, request_pack_feature_artifacts
 from shared.log_sanitize import safe_log_value
 
 logger = logging.getLogger(__name__)
@@ -25,8 +27,6 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         """Request each pack's artifacts; one unassessable pack never blocks the rest."""
-        from cms.models import RaesPackageSource
-        from cms.raes.feature_artifacts import acquisition_enabled, request_pack_feature_artifacts
 
         if not acquisition_enabled():
             self.stdout.write("feature artifact acquisition is not enabled on this deployment")

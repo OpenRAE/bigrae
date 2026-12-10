@@ -7,6 +7,8 @@ from uuid import uuid4
 from django.conf import settings
 from django.db import models
 
+from shared.schemas.raes_package_source import PackageSourceRecord, validate_package_source
+
 
 class ScenarioMetadata(models.Model):
     """Staff-configurable overlay for a RAES catalog scenario.
@@ -192,7 +194,6 @@ class RaesPackageSource(models.Model):
             shared.schemas.raes_package_source.RaesPackageSourceError: if any
                 field or the provenance JSON violates the provenance-only shape.
         """
-        from shared.schemas.raes_package_source import PackageSourceRecord, validate_package_source
 
         self.provenance = validate_package_source(
             PackageSourceRecord(
@@ -223,7 +224,7 @@ class RaesPackageSource(models.Model):
         This is only ONE input to launchability. The authoritative launchability
         decision (supported source/contract/profile, valid refs/digests,
         no-shadow, and conformance) lives in
-        :func:`cms.scenarios.registry._raes_launchable`; do not treat this
+        :func:`cms.scenarios.source_entries._raes_launchable`; do not treat this
         conformance signal as launchability on its own.
         """
         return self.conformance_status == self.ConformanceStatus.PASSED

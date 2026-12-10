@@ -50,6 +50,18 @@ def get_authoritative_range_status(
     return None
 
 
+def lock_range_status_projection(*, request_id: UUID | None, range_id: int | None) -> tuple[int, str] | None:
+    """Read the exact Engine runtime while holding its row lock."""
+    rows = Range.objects.select_for_update(of=("self",))
+    if request_id is not None:
+        rows = rows.filter(request__request_id=request_id)
+    if range_id is not None:
+        rows = rows.filter(pk=range_id)
+    if request_id is None and range_id is None:
+        return None
+    return rows.values_list("pk", "status").first()
+
+
 def get_user_ready_range_instances(
     user_id: int,
     *,

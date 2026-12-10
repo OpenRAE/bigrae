@@ -3,11 +3,10 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+from cms.content_authority import require_content_scope
 from shared.credentials import CredentialContext, resolve_local_credential
 from shared.identity_scope import ResourceScope
 from workspaces.services import OrganizationAuthorizationError, hierarchy_target_scope, resolve_range_scope_binding
-
-from ._content_authority import require_content_scope
 
 
 @dataclass(frozen=True, slots=True)

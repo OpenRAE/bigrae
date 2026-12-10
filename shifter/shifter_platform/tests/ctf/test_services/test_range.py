@@ -639,7 +639,7 @@ class TestCmsBridgeRangeSource:
     @pytest.fixture
     def _ctf_raes_source(self, ctf_event, organizer_user, monkeypatch, settings, transactional_db):
         from cms.models import RaesPackageSource
-        from cms.raes.dispatch import CmsRaesDispatchPort
+        from cms.services._raes_dispatch_port import CmsRaesDispatchPort
         from workspaces.services import resource_scope_from_ids
 
         monkeypatch.setattr("engine.services._raes_range.start_raes_range_provisioning", lambda *_a, **_kw: None)
@@ -662,7 +662,7 @@ class TestCmsBridgeRangeSource:
             )
             port.realize({"kind": "raes_provisioning_plan", "raes_version": "2.0", "resources": {}})
 
-        monkeypatch.setattr("cms.services._raes_dispatch.dispatch_repo_raes_package", dispatch)
+        monkeypatch.setattr("cms.services._scoped_range_launch.dispatch_repo_raes_package", dispatch)
         scope = resource_scope_from_ids(
             kind=ctf_event.scope_kind,
             account_id=ctf_event.account_id,

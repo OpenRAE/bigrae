@@ -103,14 +103,13 @@ def test_recovery_batch_bound_is_checked_before_query(limit):
 
 
 def test_command_isolates_recovery_failure_and_does_not_log_diagnostics(monkeypatch, caplog):
-    from cms.management.commands.reconcile_range_events import Command
-    from engine import services
+    from cms.management.commands import reconcile_range_events
 
     def unavailable(**kwargs):
         raise RuntimeError("PRIVATE_PROVIDER_MARKER")
 
-    monkeypatch.setattr(services, "reconcile_range_cleanup_verification", unavailable)
-    Command()._reconcile_range_cleanup(25)
+    monkeypatch.setattr(reconcile_range_events, "reconcile_range_cleanup_verification", unavailable)
+    reconcile_range_events.Command()._reconcile_range_cleanup(25)
     assert "range cleanup recovery pass failed" in caplog.text
     assert "PRIVATE_PROVIDER_MARKER" not in caplog.text
 

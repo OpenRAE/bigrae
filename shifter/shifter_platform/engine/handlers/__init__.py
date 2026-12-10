@@ -1,8 +1,8 @@
 """Engine event handlers (package facade).
 
-Processes range and NGFW status updates from the Shifter Engine provisioner
+Records range and NGFW notifications from the Shifter Engine provisioner
 delivered over SNS/SQS. Envelope parsing and event-type routing live here; the
-range state application, NGFW notification handling, and audit-action mapping
+range evidence, NGFW notification handling, and audit-action mapping
 live in private submodules (``_range``, ``_ngfw``, ``_audit``) and are wired in
 here (#685). ``engine.handlers.process_event`` remains the SQS worker entry
 point (referenced by dotted path in ``config``); ``parse_sns_message`` is
@@ -15,18 +15,16 @@ import logging
 from typing import cast
 
 from engine.handlers._ngfw import _handle_ngfw_event
-from engine.handlers._range import _handle_provisioned, _handle_status_updated
+from engine.handlers._range import _handle_provisioned
 from engine.services import record_raes_operation_status, record_raes_runtime_snapshot
 from shared.messages.envelope import parse_sns_message
 from shared.messages.events import (
     EVENT_TYPE_NGFW,
     EVENT_TYPE_PROVISIONED,
-    EVENT_TYPE_STATUS_UPDATED,
 )
 from shared.messages.payloads import (
     NGFWEventPayload,
     RangeProvisionedPayload,
-    RangeStatusUpdatedPayload,
 )
 from shared.raes.contracts import EVENT_TYPE_RAES_OPERATION, EVENT_TYPE_RAES_SNAPSHOT
 
@@ -57,25 +55,12 @@ def process_event(message: str | dict) -> None:
 
 
 def process_range_event(message: str | dict) -> None:
-    """Process range event from SNS/SQS - updates Range model.
-
-    This handler consumes range events published by the Engine provisioner:
-    - range.status.updated: Updates only unfenced legacy status and timestamps
-    - range.provisioned: Updates provisioned_instances with instance details
-
-    Args:
-        message: SNS-wrapped message containing range event data.
-
-    Returns:
-        None. Errors are logged and handled gracefully.
-    """
+    """Record provisioning notifications and RAES evidence without applying status."""
     event = parse_sns_message(message)
 
     event_type = event.get("event_type")
 
-    if event_type == EVENT_TYPE_STATUS_UPDATED:
-        _handle_status_updated(cast(RangeStatusUpdatedPayload, event))
-    elif event_type == EVENT_TYPE_PROVISIONED:
+    if event_type == EVENT_TYPE_PROVISIONED:
         _handle_provisioned(cast(RangeProvisionedPayload, event))
     elif event_type == EVENT_TYPE_RAES_OPERATION:
         record_raes_operation_status(cast("dict", event))

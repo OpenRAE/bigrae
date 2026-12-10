@@ -156,12 +156,11 @@ def test_service_launch_denies_sibling_account_before_reservation(launch_actor):
 def test_launch_revalidates_after_compilation_before_native_creation(launch_actor, monkeypatch, change):
     from cms.exceptions import CMSError
     from cms.models import RaesPackageSource, RangeInstance
-    from cms.services import create_range
+    from cms.services import _raes_dispatch, create_range
     from engine.models import OperationInput, ProvisionerLaunchIntent, Range
     from management.models import ServiceCredentialAdmission
-    from shared.raes import package_loader
 
-    launch = package_loader.launch_raes_package
+    launch = _raes_dispatch.launch_raes_package
 
     def change_before_apply(**kwargs):
         if change == "credential":
@@ -172,7 +171,7 @@ def test_launch_revalidates_after_compilation_before_native_creation(launch_acto
             RaesPackageSource.objects.filter(pk=launch_actor.source.pk).update(conformance_status="failed")
         return launch(**kwargs)
 
-    monkeypatch.setattr(package_loader, "launch_raes_package", change_before_apply)
+    monkeypatch.setattr(_raes_dispatch, "launch_raes_package", change_before_apply)
     with pytest.raises(CMSError):
         create_range(launch_actor.credential, launch_actor.source.scenario_id, scope=launch_actor.scope)
     assert RangeInstance.all_objects.get().status == "failed"
@@ -185,8 +184,7 @@ def test_launch_revalidates_after_compilation_before_native_creation(launch_acto
 def test_cold_launch_rejects_source_eligibility_changed_after_native_admission(launch_actor, monkeypatch, changed):
     from cms.exceptions import CMSError
     from cms.models import RaesPackageSource, RangeInstance, ScenarioMetadata
-    from cms.services import create_range
-    from engine import services as engine_services
+    from cms.services import _raes_dispatch_port, create_range
     from engine.models import OperationInput, ProvisionerLaunchIntent, Range
 
     actor = launch_actor
@@ -195,7 +193,7 @@ def test_cold_launch_rejects_source_eligibility_changed_after_native_admission(l
             scope_kind="installation", account_uuid=None, is_operator_published=True
         )
         actor.source.refresh_from_db()
-    original = engine_services.prepare_raes_range_creation
+    original = _raes_dispatch_port.prepare_raes_range_creation
 
     def prepare_then_change(*args, **kwargs):
         prepared = original(*args, **kwargs)
@@ -212,7 +210,7 @@ def test_cold_launch_rejects_source_eligibility_changed_after_native_admission(l
             RaesPackageSource.objects.filter(pk=actor.source.pk).update(**{field: value})
         return prepared
 
-    monkeypatch.setattr(engine_services, "prepare_raes_range_creation", prepare_then_change)
+    monkeypatch.setattr(_raes_dispatch_port, "prepare_raes_range_creation", prepare_then_change)
     with pytest.raises(CMSError):
         create_range(actor.credential, actor.source.scenario_id, scope=actor.scope)
     assert RangeInstance.all_objects.get().status == "failed"
@@ -268,6 +266,7 @@ def test_failed_audit_rolls_back_native_range_and_queue(launch_actor, monkeypatc
     monkeypatch.setattr("shared.audit.audit_log", unavailable)
     for consumer in ("engine.services._principal_lifecycle.range_create", "engine.services._range.receipt"):
         monkeypatch.setattr(f"{consumer}.audit_log", unavailable)
+    monkeypatch.setattr("cms.services._raes_dispatch_port.audit_log", unavailable)
     with pytest.raises(CMSError):
         create_range(launch_actor.credential, launch_actor.source.scenario_id, scope=launch_actor.scope)
     assert RangeInstance.all_objects.get().status == "failed"
@@ -282,8 +281,8 @@ def failed_launch(launch_actor, monkeypatch):
 
     from cms.exceptions import CMSError
     from cms.models import RangeInstance
-    from cms.raes.dispatch import CmsRaesDispatchPort
     from cms.services import create_range
+    from cms.services._raes_dispatch_port import CmsRaesDispatchPort
     from management.models import ProviderBinding, ServiceCredentialAdmission
     from management.services import resolve_service_credential
 
@@ -411,8 +410,8 @@ def test_launch_policy_is_evaluated_outside_native_sql_transactions(launch_actor
 
 def test_launch_diagnostic_does_not_log_private_provider_material(launch_actor, monkeypatch, caplog):
     from cms.exceptions import CMSError
-    from cms.raes.dispatch import CmsRaesDispatchPort
     from cms.services import create_range
+    from cms.services._raes_dispatch_port import CmsRaesDispatchPort
 
     def failed(*args, **kwargs):
         raise RuntimeError("SYNTHETIC_PRIVATE_PROVIDER_MARKER")

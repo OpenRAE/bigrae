@@ -22,13 +22,14 @@ from cms.api.serializers import (
     ScenarioMetadataUpdateSerializer,
     ScenarioRealizabilitySerializer,
 )
+from cms.content_authority import ContentAuthorityError, content_scope, require_content_scope
 from cms.exceptions import CMSError
+from cms.models import RaesPackageSource
 from cms.scenario_editor._common import ScenarioEditorError
 from cms.scenario_editor._metadata import update_metadata
 from cms.scenarios import catalog_presentation
 from cms.scenarios import realizability as scenario_realizability
 from cms.services import PackRegistrationRequest, register_pack
-from cms.services._content_authority import ContentAuthorityError
 from shared.api.errors import api_error_response
 from shared.audit import get_request_id
 from shared.credentials import CredentialContext
@@ -194,8 +195,6 @@ class ScenarioRealizabilityView(ContentAPIView):
     @extend_schema(responses=ScenarioRealizabilitySerializer)
     def get(self, request: Request, scenario_id: str) -> Response:
         """Read realizability only after current authority admits the source scope."""
-        from cms.models import RaesPackageSource
-        from cms.services._content_authority import content_scope, require_content_scope
 
         source = RaesPackageSource.objects.filter(scenario_id=scenario_id).first()
         if source is None:

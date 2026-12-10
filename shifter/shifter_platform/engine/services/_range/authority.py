@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import Q
 
 from engine.models import Range, Request
@@ -86,6 +86,8 @@ def project_range_authority(request_uuid: UUID) -> RangeAuthorityProjection:
             parent,
             row.resource_generation,
         )
+    except OperationalError:
+        raise
     except Exception:  # noqa: BLE001  # fail-closed range authority; only bounded denial escapes
         raise EngineError(_RANGE_UNAVAILABLE) from None
 

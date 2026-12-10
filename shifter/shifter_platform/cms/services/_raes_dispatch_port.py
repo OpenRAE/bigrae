@@ -11,28 +11,55 @@ Conformance boundary (ADR-031-R1, ADR-032): the RAES code path imports **no**
 cyberscript module and carries **no** cyberscript semantics. The persisted
 artifact is the serialized RAES plan itself (a plain dict, self-describing via
 its ``kind``/``raes_version``) -- not a cyberscript envelope and not a
-Shifter-owned spec. This module imports only ``shared.raes`` and the public
-``engine.services`` facade.
+Shifter-owned spec. Outside CMS, this module imports ``shared``, the public
+``engine.services`` and ``workspaces.services`` facades, and installation
+configuration.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
 from installation.range_egress import RangeEgressMode
 
-from engine.services import RangeBindings, create_raes_range
+from cms.models import RangeInstance
+from cms.raes.feature_artifacts import feature_artifact_resolver
+from cms.services._pack_fence import fence_pack_reference
+from cms.services._range_remote_access import openvpn_deadline
+from cms.services._runtime_file_admission import pin_runtime_file_uses, prepare_runtime_files
+from cms.services._scoped_launch_source import revalidate_scoped_launch, source_launch_binding, source_launch_metadata
+from engine.services import (
+    RangeBindings,
+    create_raes_range,
+    dispatch_created_raes_range,
+    list_backend_artifacts,
+    native_range_id_by_request,
+    prepare_raes_range_creation,
+    project_range_authority,
+    publish_range_relationships,
+)
+from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
+from shared.cloud import get_object_storage
+from shared.credentials import resolve_local_credential
+from shared.operation_authority import credential_reference_fields
+from shared.raes.artifact_inventory import build_artifact_supply, resolve_plan_artifact_bindings
+from shared.raes.cloud_content import prepare_cloud_content
+from shared.raes.content_delivery_prep import DeliveryTarget, has_source_backed_content, prepare_content_delivery
 from shared.raes.dispatch_port import ShifterDispatchResult
+from shared.raes.manifest import shifter_artifact_mechanism_capabilities, shifter_backend_apparatus
+from shared.range_workspace_aggregate import fence_range_event_launch
+from workspaces.services import resolve_resource_scope
 
 if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from cms.models import RaesPackageSource, RangeInstance
+    from cms.models import RaesPackageSource
     from engine.services import PreparedRaesRangeCreation, RaesRangeRef
     from shared.authorization import TargetRef
     from shared.credentials import CredentialContext
@@ -109,7 +136,6 @@ class CmsRaesDispatchPort:
     ) -> ShifterDispatchResult:
         if self.credential is not None:
             return self._realize_principal(compiled_plan, participant_access, cloud_content)
-        from shared.raes.cloud_content import prepare_cloud_content
 
         sealed_content = prepare_cloud_content(cloud_content, compiled_plan, self.pack_root)
         delivery_bindings = self._prepare_delivery(compiled_plan)
@@ -142,15 +168,6 @@ class CmsRaesDispatchPort:
         cloud_content: dict[str, dict[str, Any]] | None = None,
     ) -> ShifterDispatchResult:
         """Stage policy before locks; native creation, source fences and queue commit together."""
-        from uuid import UUID
-
-        from cms.models import RangeInstance
-        from cms.services._scoped_range_launch import revalidate_scoped_launch, source_launch_metadata
-        from engine.services import (
-            dispatch_created_raes_range,
-            prepare_raes_range_creation,
-            publish_range_relationships,
-        )
 
         if self.credential is None or self.scope is None or self.source is None:
             raise ValueError(_RANGE_CREATION_AUTHORITY_UNAVAILABLE)
@@ -161,7 +178,6 @@ class CmsRaesDispatchPort:
             authority_action=self.authority_action,
             authority_target=self.authority_target,
         )
-        from shared.raes.cloud_content import prepare_cloud_content
 
         sealed_content = prepare_cloud_content(cloud_content, compiled_plan, self.pack_root)
         delivery = self._prepare_delivery(compiled_plan)
@@ -177,7 +193,6 @@ class CmsRaesDispatchPort:
         if not metadata[0]:
             raise ValueError("Range source unavailable")
         instance = RangeInstance.objects.select_related("request").get(request__request_id=self.request_id)
-        from cms.services._runtime_file_admission import prepare_runtime_files
 
         plugin_scope, _prepare_files = prepare_runtime_files(
             current, self.scope, self.runtime_plugin_scope, existing_range_id=instance.range_id
@@ -222,9 +237,6 @@ class CmsRaesDispatchPort:
         compiled_plan: dict[str, Any],
     ) -> ShifterDispatchResult | RaesRangeRef:
         """Commit the prepared exact runtime after the event and source fences acquire locks."""
-        from dataclasses import replace
-
-        from cms.models import RangeInstance
 
         with transaction.atomic():
             self._fence_event_launch(instance)
@@ -238,8 +250,6 @@ class CmsRaesDispatchPort:
                     and bindings.runtime_plugin_scope is not None
                     and bindings.runtime_plugin_scope.files
                 ):
-                    from cms.services._runtime_file_admission import pin_runtime_file_uses
-
                     if self.scope is None:
                         raise ValueError(_RANGE_CREATION_AUTHORITY_UNAVAILABLE)
                     pin_runtime_file_uses(current, self.scope, row, bindings.runtime_plugin_scope.files)
@@ -258,8 +268,6 @@ class CmsRaesDispatchPort:
             row.range_id = native_id
             row.save(update_fields=["range_id"])
             if created:
-                from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
-
                 audit_log(
                     AuditEvent(
                         entity_type=AuditEntityType.RANGE,
@@ -276,11 +284,8 @@ class CmsRaesDispatchPort:
 
     def _fence_event_launch(self, instance: RangeInstance) -> None:
         """Serialize a retained event launch with cancellation before locking its CMS row."""
-        from uuid import UUID
 
         if instance.launch_intent_digest:
-            from shared.range_workspace_aggregate import fence_range_event_launch
-
             if (
                 self.authority_target is None
                 or self.authority_target.type != "event"
@@ -291,12 +296,9 @@ class CmsRaesDispatchPort:
 
     def _replay_runtime(self, row: RangeInstance) -> ShifterDispatchResult | None:
         """An identical retained event runtime is reused without another native create."""
-        from uuid import UUID
 
         if not row.launch_intent_digest or self.authority_target is None or row.range_id is None:
             return None
-
-        from engine.services import project_range_authority
 
         projection = project_range_authority(UUID(self.request_id))
         if (
@@ -313,34 +315,26 @@ class CmsRaesDispatchPort:
 
     def _native_runtime_id(self) -> int:
         """Resolve the accepted runtime in its installation or customer authority domain."""
-        from uuid import UUID
 
         if self.scope is None:
             raise ValueError(_RANGE_CREATION_AUTHORITY_UNAVAILABLE)
 
         if self.scope.kind == "installation":
-            from engine.services import native_range_id_by_request
-
             return native_range_id_by_request(UUID(self.request_id))
         else:
-            from engine.services import project_range_authority
-
             return project_range_authority(UUID(self.request_id)).native_id
 
     def _assert_principal_launch_row(
         self, row: RangeInstance, current: CredentialContext, metadata: tuple[bool, bool]
     ) -> None:
         """Fence locked native custody and the original source before dispatch."""
-        from cms.services._pack_fence import fence_pack_reference
-        from workspaces.services import resolve_resource_scope
 
         if self.scope is None or self.source is None or row.request is None:
             raise ValueError(_RANGE_CREATION_AUTHORITY_UNAVAILABLE)
-        if row.launch_intent_digest:
-            from shared.operation_authority import credential_reference_fields
-
-            if any(getattr(row.request, key) != value for key, value in credential_reference_fields(current).items()):
-                raise ValueError("Range original proof changed")
+        if row.launch_intent_digest and any(
+            getattr(row.request, key) != value for key, value in credential_reference_fields(current).items()
+        ):
+            raise ValueError("Range original proof changed")
         source = fence_pack_reference(self.source.scenario_id, expected_digest=self.source.package_digest)
         resolved = resolve_resource_scope(self.scope)
         self._assert_principal_custody(row, current, resolved)
@@ -348,7 +342,6 @@ class CmsRaesDispatchPort:
 
     def _assert_launch_source(self, source: RaesPackageSource | None, metadata: tuple[bool, bool]) -> None:
         """Require the exact registered source and availability inspected before staging."""
-        from cms.services._scoped_launch_source import source_launch_binding, source_launch_metadata
 
         if self.source is None:
             raise ValueError(_RANGE_CREATION_AUTHORITY_UNAVAILABLE)
@@ -364,7 +357,6 @@ class CmsRaesDispatchPort:
         self, row: RangeInstance, current: CredentialContext, resolved: ResolvedResourceScope
     ) -> None:
         """Require both CMS custody records, current native proof and exact resolved ancestry."""
-        from shared.credentials import resolve_local_credential
 
         if row.request is None:
             raise ValueError(_RANGE_CREATION_AUTHORITY_UNAVAILABLE)
@@ -388,8 +380,6 @@ class CmsRaesDispatchPort:
 
     def _openvpn_deadline(self) -> datetime | None:
         """Return this launch's OpenVPN deadline: its persisted lease ceiling, when admitted (#2030)."""
-        from cms.models import RangeInstance
-        from cms.services._range_remote_access import openvpn_deadline
 
         admission = self.backend_admission
         lease_ceiling = (
@@ -412,8 +402,6 @@ class CmsRaesDispatchPort:
         legacy resolution. An exact requirement is never substituted (ADR-034-R8;
         codex #1580 review).
         """
-        from shared.raes.artifact_inventory import resolve_plan_artifact_bindings
-        from shared.raes.manifest import shifter_artifact_mechanism_capabilities, shifter_backend_apparatus
 
         return resolve_plan_artifact_bindings(
             compiled_plan,
@@ -424,7 +412,6 @@ class CmsRaesDispatchPort:
 
     def artifact_supply(self, requirements: ArtifactRequirements) -> ArtifactSupply:
         """Give planning the same admitted backend inventory used to fence dispatch."""
-        from shared.raes.artifact_inventory import build_artifact_supply
 
         return build_artifact_supply(requirements, self._backend_inventory())
 
@@ -439,7 +426,6 @@ class CmsRaesDispatchPort:
         provider = self.backend_admission.backend if self.backend_admission is not None else None
         if provider not in _ARTIFACT_REGISTRY_PROVIDERS:
             return ()
-        from engine.services import list_backend_artifacts
 
         if self.credential is not None:
             return tuple(list_backend_artifacts(provider=provider, credential=self.credential, scope=self.scope))
@@ -454,25 +440,17 @@ class CmsRaesDispatchPort:
         ``ContentDeliveryError``, which the RuntimeTarget apply boundary turns into
         a non-accepted dispatch so the range reservation is marked FAILED.
         """
-        from shared.raes.content_delivery_prep import (
-            DeliveryTarget,
-            has_source_backed_content,
-            prepare_content_delivery,
-        )
 
         # Cheap precheck: skip object-storage / pack resolution entirely for the
         # common plan with no source-backed content.
         if not has_source_backed_content(compiled_plan):
             return ()
 
-        from shared.cloud import get_object_storage
-
         target = DeliveryTarget(
             storage=get_object_storage(),
             bucket=settings.STORAGE_BUCKET_NAME,
             prefix=settings.RAES_CONTENT_DELIVERY_PREFIX,
         )
-        from cms.raes.feature_artifacts import feature_artifact_resolver
 
         return prepare_content_delivery(
             pack_root=self.pack_root,

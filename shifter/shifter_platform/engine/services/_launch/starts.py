@@ -238,34 +238,6 @@ def start_range_teardown(request_id: UUID, *, credential: CredentialContext | No
     return _start_range_ecs_task(request_id, "destroy", credential=credential)
 
 
-def start_range_operation(
-    request_id: UUID, operation: str, *, credential: CredentialContext | None = None
-) -> str | None:
-    """Start a range runtime operation (pause/resume) via ECS Fargate.
-
-    Args:
-        request_id: UUID of the Request containing the Range.
-        operation: Operation to perform ('pause' or 'resume').
-
-    Returns:
-        Reserved launch-intent task ref, or None if the engine task runner is not configured.
-
-    Raises:
-        TypeError: If request_id is None or not a UUID
-        ValueError: If operation is not 'pause' or 'resume'
-        ValueError: If current domain state does not authorize the operation
-    """
-
-    if request_id is None:
-        raise TypeError(REQUEST_ID_NONE_MSG)
-    if not isinstance(request_id, UUIDType):
-        raise TypeError(f"request_id must be a UUID, got {type(request_id).__name__}")
-    if operation not in ("pause", "resume"):
-        raise ValueError(f"Invalid operation: {operation}. Must be 'pause' or 'resume'.")
-
-    return _start_range_ecs_task(request_id, operation, credential=credential)
-
-
 def _start_ngfw_ecs_task(request_id: UUID, command: list[str]) -> str | None:
     """Start an ECS Fargate task for NGFW operations.
 

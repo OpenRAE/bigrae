@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import OperationalError
 
 from engine.models import Range, RangeEventOutbox
 from engine.services._common import EngineError
@@ -36,11 +37,11 @@ def range_status_authority_fields(row: Range) -> dict[str, object]:
 
 
 def verified_range_status_projection(event: Mapping[str, object]) -> RangeAuthorityProjection | None:
-    """A callback mirrors accepted facts; it cannot authorize a runtime mutation."""
+    """Lock and verify the accepted status and custody for a principal-owned range."""
 
     try:
         range_id = _verified_callback_range_id(event)
-        row = Range.objects.select_related("request").get(pk=range_id)
+        row = Range.objects.select_for_update(of=("self",)).select_related("request").get(pk=range_id)
         if row.owner_principal_uuid is None or row.request is None or row.status != event["new_status"]:
             raise ValueError(_RANGE_CALLBACK_UNAVAILABLE)
         fields = range_status_authority_fields(row)
@@ -49,6 +50,8 @@ def verified_range_status_projection(event: Mapping[str, object]) -> RangeAuthor
         if event["request_id"] != str(row.request.request_id):
             raise ValueError(_RANGE_CALLBACK_UNAVAILABLE)
         return project_range_authority(row.request.request_id)
+    except OperationalError:
+        raise
     except (KeyError, TypeError, ValueError, ObjectDoesNotExist, EngineError) as exc:
         # The callback does not match accepted native state: fail closed.
         logger.warning(
@@ -61,6 +64,31 @@ def verified_range_status_projection(event: Mapping[str, object]) -> RangeAuthor
         # An unexpected failure still fails closed; keep its traceback.
         logger.exception("range status callback verification failed event_id=%s", safe_log_value(event.get("event_id")))
         return None
+
+
+def verify_retained_range_status(
+    event: Mapping[str, object], *, request_uuid: UUID, user_id: int, workspace_id: int | None
+) -> bool:
+    """Verify an outbox observation for a range awaiting retirement."""
+
+    try:
+        if event["request_id"] != str(request_uuid) or event["user_id"] != user_id:
+            return False
+        range_id = _verified_callback_range_id(event)
+        return (
+            Range.objects.select_for_update(of=("self",))
+            .filter(
+                pk=range_id,
+                request__request_id=request_uuid,
+                owner_principal_uuid__isnull=True,
+                user_id=user_id,
+                workspace_id=workspace_id,
+                status=event["new_status"],
+            )
+            .exists()
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def _verified_callback_range_id(event: Mapping[str, object]) -> int:

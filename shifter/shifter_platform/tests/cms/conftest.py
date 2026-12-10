@@ -65,7 +65,7 @@ def hydratable_scenario(db, monkeypatch, settings) -> RaesPackageSource:
     monkeypatch.setattr("engine.services._raes_range.start_raes_range_provisioning", lambda *_a, **_kw: None)
 
     def dispatch(request_id, actor, source, *dispatch_args):
-        from cms.raes.dispatch import CmsRaesDispatchPort
+        from cms.services._raes_dispatch_port import CmsRaesDispatchPort
 
         if len(dispatch_args) == 1:
             options = dispatch_args[0]
@@ -89,8 +89,8 @@ def hydratable_scenario(db, monkeypatch, settings) -> RaesPackageSource:
         ).realize({"kind": "raes_provisioning_plan", "raes_version": "2.0", "resources": {}})
 
     monkeypatch.setattr("cms.services._raes_range_create._dispatch_raes_package", dispatch)
-    monkeypatch.setattr("cms.services._raes_dispatch.dispatch_repo_raes_package", dispatch)
-    monkeypatch.setattr("cms.services._raes_dispatch.dispatch_object_raes_package", dispatch)
+    monkeypatch.setattr("cms.services._scoped_range_launch.dispatch_repo_raes_package", dispatch)
+    monkeypatch.setattr("cms.services._scoped_range_launch.dispatch_object_raes_package", dispatch)
     return RaesPackageSource.objects.create(
         scenario_id="cms-behavior-test",
         contract_kind="raes",

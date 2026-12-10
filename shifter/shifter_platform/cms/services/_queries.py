@@ -8,6 +8,19 @@ from uuid import UUID
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
+from engine.services import (
+    get_principal_ready_range_instances,
+    get_user_ready_range_instances,
+    is_range_generation_cleanup_verified_absent,
+)
+from shared.credentials import resolve_current_credential
+from shared.enums import RangeSource, ResourceStatus
+from shared.range_workspace_aggregate import require_range_vpn_participation
+from workspaces.services import WorkspaceOperation
+
+from ._range_workspace import authorize_range_workspace
+from ._scenarios import range_scenario_name
+from ._unified_authorization import _range_binding, require_range_action
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -38,7 +51,6 @@ def get_range_scenario_name_by_id(range_instance_id: int) -> str | None:
     Returns:
         The catalog name, or None when the range or its package source is gone.
     """
-    from ._scenarios import range_scenario_name
 
     scenario_id = RangeInstance.all_objects.filter(pk=range_instance_id).values_list("scenario_id", flat=True).first()
     return range_scenario_name(scenario_id) if scenario_id else None
@@ -92,11 +104,6 @@ def get_range_target_instances(user: User) -> list[dict[str, str]]:
     Returns:
         List of dicts with name, private_ip, os_type for each accessible instance.
     """
-    from engine.services import get_user_ready_range_instances
-    from shared.enums import RangeSource, ResourceStatus
-    from workspaces.services import WorkspaceOperation
-
-    from ._range_workspace import authorize_range_workspace
 
     targets: list[dict[str, str]] = []
     user_id = getattr(user, "id", None)
@@ -131,11 +138,6 @@ def get_range_target_instances(user: User) -> list[dict[str, str]]:
 
 def get_principal_range_target_instances(credential: CredentialContext, range_instance_id: int) -> list[dict[str, str]]:
     """Return targets for the exact assigned, principal-owned ready CTF range."""
-    from engine.services import get_principal_ready_range_instances
-    from shared.credentials import resolve_current_credential
-    from shared.enums import RangeSource, ResourceStatus
-
-    from ._unified_authorization import _range_binding, require_range_action
 
     current = resolve_current_credential(credential)
     cms_range = (
@@ -152,8 +154,6 @@ def get_principal_range_target_instances(credential: CredentialContext, range_in
     if cms_range is None or cms_range.request is None:
         return []
     if current.kind == "temporary":
-        from shared.range_workspace_aggregate import require_range_vpn_participation
-
         # The aggregate-owned participation resolver proves the live exact
         # assignment; it does not require a VPN channel or widen the ceiling.
         try:
@@ -212,9 +212,6 @@ def _is_aws_open_access_attacker(instance: Mapping[str, object]) -> bool:
 
 def is_event_range_cleanup_verified_absent(event_uuid: UUID, range_instance_id: int, request_id: UUID) -> bool:
     """Read exact accepted old-generation cleanup, never a bare destroyed flag."""
-    from engine.services import is_range_generation_cleanup_verified_absent
-
-    from ._unified_authorization import _range_binding
 
     candidate = RangeInstance.all_objects.filter(
         pk=range_instance_id, event_uuid=event_uuid, request__request_id=request_id, status="destroyed"
