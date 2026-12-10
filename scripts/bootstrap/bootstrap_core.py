@@ -303,8 +303,10 @@ def run_cmd(
     check: bool = True,
     capture: bool = False,
     profile: str | None = None,
+    *,
+    aws_region: str | None = None,
 ) -> subprocess.CompletedProcess | None:
-    """Run a command, optionally in dry-run mode."""
+    """Run a command, with the AWS region supplied through the child environment."""
     # Insert --profile flag for AWS CLI commands
     if profile and cmd[0] == "aws":
         cmd = cmd[:1] + ["--profile", profile] + cmd[1:]
@@ -315,14 +317,16 @@ def run_cmd(
         _emit_line(f"{Colors.BLUE}[DRY-RUN] Would run: {cmd_str}{Colors.END}")
         return None
 
+    env = _subprocess_env()
+    if aws_region is not None:
+        # CLI v2 prefers AWS_REGION. CLI v1 reads AWS_DEFAULT_REGION.
+        env.update(AWS_REGION=aws_region, AWS_DEFAULT_REGION=aws_region)
     info(f"Running: {cmd_str}")
     try:
         if capture:
-            result = subprocess.run(  # nosec B603 B607
-                cmd, check=check, capture_output=True, text=True, env=_subprocess_env()
-            )
+            result = subprocess.run(cmd, check=check, capture_output=True, text=True, env=env)  # nosec B603 B607
         else:
-            result = subprocess.run(cmd, check=check, text=True, env=_subprocess_env())  # nosec B603 B607
+            result = subprocess.run(cmd, check=check, text=True, env=env)  # nosec B603 B607
         return result
     except subprocess.CalledProcessError as e:
         _report_command_failure(e, cmd_str)

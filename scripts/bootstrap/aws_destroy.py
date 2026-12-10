@@ -287,15 +287,26 @@ def _state_show_arn(ctx: TeardownContext, stack_dir: str, addr: str) -> str:
 def _s3(
     ctx: TeardownContext, *args: str, check: bool = True, capture: bool = False
 ) -> subprocess.CompletedProcess | None:
-    """Run an `aws --region <region> ...` command via run_cmd (None in dry-run)."""
-    cmd = ["aws", f"--region={ctx.region}", *args]
-    return run_cmd(cmd, dry_run=ctx.dry_run, check=check, capture=capture, profile=ctx.profile or None)
+    """Run AWS CLI in the deployment region (None in dry-run)."""
+    return run_cmd(
+        ["aws", *args],
+        dry_run=ctx.dry_run,
+        check=check,
+        capture=capture,
+        profile=ctx.profile or None,
+        aws_region=ctx.region,
+    )
 
 
 def _aws_json(ctx: TeardownContext, *args: str) -> dict | list:
     """Run a read-only ``aws ... --output json`` query; raise on failure."""
-    cmd = ["aws", f"--region={ctx.region}", *args, "--output", "json"]
-    result = run_cmd(cmd, capture=True, check=False, profile=ctx.profile or None)
+    result = run_cmd(
+        ["aws", *args, "--output", "json"],
+        capture=True,
+        check=False,
+        profile=ctx.profile or None,
+        aws_region=ctx.region,
+    )
     if result is None or result.returncode != 0:
         rc = getattr(result, "returncode", "n/a")
         raise TeardownError(f"`aws {' '.join(args)}` failed (exit {rc})")

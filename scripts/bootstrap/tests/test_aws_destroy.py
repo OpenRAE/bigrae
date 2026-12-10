@@ -80,13 +80,14 @@ class FakeAws:
         self.calls: list[list[str]] = []
         self.last_verify_filters: list[str] = []
 
-    def __call__(self, cmd, dry_run=False, check=True, capture=False, profile=None):
+    def __call__(self, cmd, dry_run=False, check=True, capture=False, profile=None, *, aws_region=None):
         self.calls.append(cmd)
         if dry_run:  # mirror run_cmd: dry-run returns None without side effects
             return None
         if cmd[0] == "terraform":
             return self._terraform(cmd)
         if cmd[0] == "aws":
+            assert aws_region is not None
             return self._aws(cmd)
         return _ns(0)
 
@@ -567,11 +568,11 @@ def test_account_recovery_failure_fails_closed(tmp_path, monkeypatch):
 def test_verify_query_error_fails_closed(tmp_path, monkeypatch, sweep_ok):
     fake = _fake()
 
-    def failing(cmd, dry_run=False, check=True, capture=False, profile=None):
+    def failing(cmd, **kwargs):
         # Only the verify inventory query fails (not the protection ownership one).
         if "resourcegroupstaggingapi" in cmd and "s3" in cmd:
             return _ns(1)
-        return fake(cmd, dry_run=dry_run, check=check, capture=capture, profile=profile)
+        return fake(cmd, **kwargs)
 
     _wire(monkeypatch, failing)
 

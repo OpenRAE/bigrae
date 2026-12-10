@@ -72,9 +72,9 @@ class AwsTarget:
         return self.profile or None
 
     def aws(self, *args: str) -> list[str]:
-        """Return an ``aws`` argv bound to this profile and region."""
+        """Return an ``aws`` argv bound to this profile."""
         scope = ["--profile", self.profile] if self.profile else []
-        return ["aws", *scope, f"--region={self.region}", *args]
+        return ["aws", *scope, *args]
 
 
 # Bounded wait for the asynchronous Network Firewall rule-group delete to
@@ -183,7 +183,7 @@ def _aws_json(args: list[str], target: AwsTarget) -> dict | list:
     "absent".
     """
     cmd = target.aws(*args, "--output", "json")
-    result = run_cmd(cmd, capture=True, check=False, profile=None)
+    result = run_cmd(cmd, capture=True, check=False, aws_region=target.region)
     if result is None or result.returncode != 0:
         rc = getattr(result, "returncode", "n/a")
         raise AwsQueryError(f"`aws {' '.join(args)}` failed (exit {rc})")
@@ -307,7 +307,7 @@ class _TaggedHandler(ResourceHandler):
     def delete(self, finding: LeftoverFinding, target: AwsTarget, dry_run: bool) -> Action:
         """Delete one owned leftover and return the outcome."""
         cmd = target.aws(*self._delete_cmd(finding.identifier))
-        result = run_cmd(cmd, dry_run=dry_run, check=False, profile=None)
+        result = run_cmd(cmd, dry_run=dry_run, check=False, aws_region=target.region)
         if dry_run:
             return Action.WOULD_DELETE
         return Action.DELETED if result is not None and result.returncode == 0 else Action.FAILED
@@ -431,7 +431,7 @@ class NetworkFirewallRuleGroupHandler(_TaggedHandler):
             "--rule-group-arn",
             arn,
         )
-        result = run_cmd(cmd, dry_run=dry_run, check=False, profile=None)
+        result = run_cmd(cmd, dry_run=dry_run, check=False, aws_region=target.region)
         if dry_run:
             return Action.WOULD_DELETE
         if result is None or result.returncode != 0:
@@ -469,7 +469,7 @@ class NetworkFirewallRuleGroupHandler(_TaggedHandler):
             "--output",
             "json",
         )
-        result = run_cmd(cmd, capture=True, check=False, profile=None)
+        result = run_cmd(cmd, capture=True, check=False, aws_region=target.region)
         if result is not None and result.returncode == 0:
             return "present"
         stderr = ((getattr(result, "stderr", "") or "") if result is not None else "").lower()
@@ -509,7 +509,7 @@ class KmsAliasHandler(ResourceHandler):
             "--alias-name",
             finding.identifier,
         )
-        result = run_cmd(cmd, dry_run=dry_run, check=False, profile=None)
+        result = run_cmd(cmd, dry_run=dry_run, check=False, aws_region=target.region)
         if dry_run:
             return Action.WOULD_DELETE
         return Action.DELETED if result is not None and result.returncode == 0 else Action.FAILED
@@ -552,7 +552,7 @@ class PortalSsmParameterHandler(ResourceHandler):
             "--name",
             finding.identifier,
         )
-        result = run_cmd(cmd, dry_run=dry_run, check=False, profile=None)
+        result = run_cmd(cmd, dry_run=dry_run, check=False, aws_region=target.region)
         if dry_run:
             return Action.WOULD_DELETE
         return Action.DELETED if result is not None and result.returncode == 0 else Action.FAILED

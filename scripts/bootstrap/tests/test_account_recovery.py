@@ -65,7 +65,7 @@ def _fake_run_cmd(responses: dict[str, str], deletes: list[list[str]]):
     ``__NOTFOUND__`` -> a not-found failure (exit 1 with a ResourceNotFound
     stderr), used to confirm a Network Firewall delete converged."""
 
-    def fake(cmd, dry_run=False, check=True, capture=False, profile=None):
+    def fake(cmd, dry_run=False, **kwargs):
         joined = " ".join(cmd)
         if any(verb in joined for verb in ("delete-", "delete ")):
             # Mirror run_cmd: a dry-run no-ops without executing, so only a real
@@ -300,7 +300,7 @@ class TestSafetyInvariants:
         """get-parameters-by-path must never pass WithDecryption (names only)."""
         seen: list[list[str]] = []
 
-        def fake(cmd, dry_run=False, check=True, capture=False, profile=None):
+        def fake(cmd, **kwargs):
             seen.append(cmd)
             return _FakeResult(stdout=json.dumps({"Parameters": []}), returncode=0)
 
@@ -427,21 +427,21 @@ class TestAwsTarget:
     def test_every_aws_call_uses_the_deployment_region(self, patched, monkeypatch):
         patched(_NOT_LIVE)
         inner = account_recovery.run_cmd
-        calls: list[list[str]] = []
+        calls = []
 
         def recording(cmd, **kwargs):
-            calls.append(cmd)
+            calls.append((cmd, kwargs["aws_region"]))
             return inner(cmd, **kwargs)
 
         monkeypatch.setattr(account_recovery, "run_cmd", recording)
         run_account_recovery("dev", _TARGET, sweep=False, dry_run=False)
         assert calls
-        assert all("--region=eu-west-1" in cmd and cmd[1:3] == ["--profile", "dev"] for cmd in calls)
+        assert all(region == "eu-west-1" for _, region in calls)
+        assert all(cmd[1:3] == ["--profile", "dev"] and "eu-west-1" not in " ".join(cmd) for cmd, _ in calls)
 
     def test_empty_profile_uses_ambient_credentials(self):
         assert AwsTarget("", "us-west-2").aws("sts", "get-caller-identity") == [
             "aws",
-            "--region=us-west-2",
             "sts",
             "get-caller-identity",
         ]
