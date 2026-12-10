@@ -17,6 +17,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
+from cms.content_authority import content_scope, fence_content_scope, require_content_scope
 from cms.models import (
     ExperimentBatch,
     ExperimentEntry,
@@ -26,6 +27,7 @@ from cms.models import (
     TrialArchiveReceipt,
 )
 from cms.scenarios.pack_validation import PackDigestError, verify_pack_digest
+from engine.services import published_worker_profile, validate_participant_configurations
 from shared.cloud import get_object_storage
 from shared.cloud.exceptions import CloudStorageError
 from shared.credentials import CredentialContext
@@ -47,7 +49,6 @@ from shared.raes.object_source import stage_object_pack
 from shared.raes.package_loader import RaesPackageError, resolve_pack_root
 from shared.raes.participant_owner_replay import OwnerValidation
 
-from ._content_authority import content_scope, fence_content_scope, require_content_scope
 from ._experiment_authority import _UNAVAILABLE, _audit, _authorize, _fence
 from ._experiment_batch_records import ExperimentClaim, RetainedExperimentBatch
 from ._tenant_pack_authority import TenantPackAdmission
@@ -171,7 +172,6 @@ def _source_unchanged(
 
 def _owner_validation(organization_uuid: UUID) -> OwnerValidation:
     """Run backend participant owners in the organization's installed adapter."""
-    from engine.services import validate_participant_configurations
 
     return lambda owner, family_digest, requests: validate_participant_configurations(
         organization_uuid, owner=owner, family_digest=family_digest, requests=requests
@@ -213,7 +213,6 @@ def admit_experiment_batch(
         if source is None or content_scope(source) != admission.scope:
             raise CMSError(_UNAVAILABLE)
         destination = _destination(organization_uuid)
-        from engine.services import published_worker_profile
 
         try:
             with _pack_snapshot(source) as root:

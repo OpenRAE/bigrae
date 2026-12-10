@@ -5,13 +5,14 @@ from typing import Literal
 
 from django.conf import settings
 
+from cms.assets.validation import ValidationError as AssetValidationError
+from cms.assets.validation import enforce_max_file_size_bytes, validate_file_extension
+from cms.content_authority import content_scope_fields
 from cms.exceptions import CMSError
 from cms.models import AgentType
 from shared.audit import AuditEntityType
 from shared.identity_scope import ResourceScope
 from shared.operation_envelope import canonical_payload_digest
-
-from ._content_authority import content_scope_fields
 
 _INVALID_UPLOAD_METADATA = "Invalid upload metadata"
 
@@ -42,8 +43,6 @@ def bounded_upload_label(value: object, maximum: int) -> None:
 
 def validated_installer_metadata(name: str, filename: str, file_size: int, agent_type: str) -> str:
     """Preserve installer format, operating-system and live size policy."""
-    from cms.assets.validation import ValidationError as AssetValidationError
-    from cms.assets.validation import enforce_max_file_size_bytes, validate_file_extension
 
     bounded_upload_label(name, 100)
     bounded_upload_label(filename, 255)

@@ -9,25 +9,20 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from cms.models import App, AppType, Instance, InstanceType, Request
 from cms.services._range_workspace import resolve_launch_workspace
-from shared.enums import ResourceStatus
+from shared.enums import RequestType, ResourceStatus
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
-
-    from cms.models import App, Instance, Request
 
 logger = logging.getLogger(__name__)
 
 
 def _provision_ngfw_request_records(user: User, name: str) -> tuple[UUID, Request, Instance, App]:
     """Create the Request / Instance / App rows that own an NGFW provisioning."""
-    from uuid import uuid4
-
-    from cms.models import App, AppType, Instance, InstanceType, Request
-    from shared.enums import RequestType
 
     request_id = uuid4()
     # The request records who asked, so it carries the requester's scope; the NGFW

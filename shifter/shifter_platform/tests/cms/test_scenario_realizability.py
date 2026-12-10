@@ -175,8 +175,8 @@ class TestObjectBackedPacks:
         def _fake_stage(**_kwargs):
             yield root
 
-        monkeypatch.setattr("shared.raes.object_source.stage_object_pack", _fake_stage)
-        monkeypatch.setattr("shared.cloud.get_object_storage", lambda: object())
+        monkeypatch.setattr("cms.scenarios.realizability.stage_object_pack", _fake_stage)
+        monkeypatch.setattr("cms.scenarios.realizability.get_object_storage", lambda: object())
         return root
 
     def _register_object(self, staff_user, digest):

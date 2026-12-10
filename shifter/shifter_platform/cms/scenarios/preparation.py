@@ -7,7 +7,9 @@ from uuid import UUID
 
 from pydantic import ValidationError as ModelValidationError
 
+from cms.content_authority import content_scope, require_content_scope
 from cms.exceptions import CMSError
+from cms.models import RaesPackageSource
 from cms.scenarios.realizability import _trusted_scenario_path
 from cms.scenarios.registry import check_scenario_access
 from engine.services import request_artifact_preparation
@@ -22,7 +24,6 @@ from shared.raes.preparation_contract import (
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
-    from cms.models import RaesPackageSource
     from engine.services import PreparationView
     from shared.audit import RequestAudit
     from shared.identity_scope import ResourceScope
@@ -45,15 +46,12 @@ def prepare_registered_artifact(
     The existing trusted staging context checks immutable bytes and contains
     private object packs until public RAES has extracted the exact requirement.
     """
-    from cms.models import RaesPackageSource
 
     _require_preparation_actor(user)
     source = RaesPackageSource.objects.filter(scenario_id=scenario_id).first()
     scope = None
     try:
         if isinstance(user, CredentialContext):
-            from cms.services._content_authority import content_scope, require_content_scope
-
             scope = content_scope(source)
             require_content_scope(user, scope, "prepare_content")
         detail = check_scenario_access(scenario_id, user, scope=scope)
@@ -95,8 +93,6 @@ def _revalidate_preparation_source(
     user: CredentialContext, source: RaesPackageSource, scope: ResourceScope | None
 ) -> None:
     """Recheck private source custody and original authority after staging provider I/O."""
-    from cms.models import RaesPackageSource
-    from cms.services._content_authority import require_content_scope
 
     # Staging is external I/O. Recheck the original reference and live
     # authority before admitting a durable job from those bytes.

@@ -281,7 +281,7 @@ def test_registration_revoked_after_final_admission_cannot_mutate(content_admini
 
 
 def test_customer_source_cannot_be_published_as_operator_catalog(content_administrator):
-    from cms.services._content_authority import set_catalog_publication
+    from cms.content_authority import set_catalog_publication
 
     fixture = content_administrator
     result = register_pack(user=fixture.credential, request=registration(), scope=fixture.scope)
@@ -330,7 +330,7 @@ def test_operator_publication_and_unpublication_control_shared_projection(conten
 def test_publication_revoked_after_admission_cannot_write(content_actor, monkeypatch, settings, allow_all_policy):
     from uuid import uuid4
 
-    from cms.services import _content_authority
+    from cms import content_authority as _content_authority
     from management.models import ProviderBinding, ServiceCredentialAdmission
     from management.services import resolve_service_credential
     from shared.identity_scope import ResourceScope

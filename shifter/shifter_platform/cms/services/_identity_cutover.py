@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from uuid import UUID
 
+from cms.models import AgentUpload, RangeInstance, Request
 from shared.operation_authority import credential_reference_from_record
 
 
 def identity_cutover_resource_disposition() -> tuple[int, int]:
     """Return retained resource count and rows with no reconstructable owner."""
-    from cms.models import RangeInstance, Request
 
     return (
         Request._base_manager.count() + RangeInstance._base_manager.count(),
@@ -21,7 +21,6 @@ def identity_cutover_resource_disposition() -> tuple[int, int]:
 
 def pending_identity_cutover_work() -> tuple[int, int]:
     """Count pending CMS work and rows lacking a complete initiator reference."""
-    from cms.models import AgentUpload
 
     pending = missing = 0
     for row in AgentUpload.objects.filter(state__in=("issued", "finalizing")).iterator():
@@ -38,7 +37,6 @@ def apply_identity_cutover_resources(
     mappings: Mapping[int, tuple[int, int | None, int | None]], principal_by_user: Mapping[int, UUID]
 ) -> None:
     """Bind retained CMS resources to planned account and principal facts."""
-    from cms.models import RangeInstance, Request
 
     for workspace_id, (account_id, organization_id, retained_workspace_id) in mappings.items():
         for model in (Request, RangeInstance):

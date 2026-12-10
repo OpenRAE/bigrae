@@ -1,10 +1,9 @@
 """CMS-owned action discovery delegates scalar hierarchy selection to Workspaces."""
 
+from cms.content_authority import ContentAuthorityError
 from shared.authorization import configured_authorization_provider
 from shared.credentials import CredentialContext
 from workspaces.services import ContentScopePage, list_content_scope_options
-
-from ._content_authority import ContentAuthorityError
 
 
 def content_scope_options(credential: CredentialContext, *, offset: int = 0, limit: int = 50) -> ContentScopePage:

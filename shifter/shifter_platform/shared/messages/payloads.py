@@ -35,7 +35,7 @@ class EventEnvelope(TypedDict):
 
 
 class RangeStatusUpdatedPayload(EventEnvelope):
-    """``range.status.updated`` — notification; unfenced legacy ranges may apply it."""
+    """``range.status.updated`` — notification of an accepted Engine status."""
 
     range_id: int
     user_id: int | None

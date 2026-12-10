@@ -16,6 +16,8 @@ disabling one -- the gate blocks publication only.
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 from django.conf import settings
 
@@ -112,17 +114,23 @@ class TestPublicationBlocked:
         # Existence verification and assessment are separate lookups, so a
         # catalog entry that disappears or resolves inconsistently between them
         # must fail closed. "No assessment" is not "nothing to assess".
-        monkeypatch.setattr("cms.scenario_editor._metadata.get_scenario_realizability", lambda _id, **kwargs: None)
+        _supply_base_image(metadata_credential)
+        assessment = Mock(return_value=None)
+        monkeypatch.setattr("cms.scenario_editor._publication.get_scenario_realizability", assessment)
 
         with pytest.raises(ScenarioEditorError):
             update_metadata(metadata_credential, "imageless", enabled=True)
+        assessment.assert_called_once()
 
     def test_absent_assessment_does_not_persist_enabled(self, metadata_credential, raes_pack, monkeypatch):
-        monkeypatch.setattr("cms.scenario_editor._metadata.get_scenario_realizability", lambda _id, **kwargs: None)
+        _supply_base_image(metadata_credential)
+        assessment = Mock(return_value=None)
+        monkeypatch.setattr("cms.scenario_editor._publication.get_scenario_realizability", assessment)
 
         with pytest.raises(ScenarioEditorError):
             update_metadata(metadata_credential, "imageless", enabled=True)
 
+        assessment.assert_called_once()
         metadata = ScenarioMetadata.objects.filter(scenario_id="imageless").first()
         assert metadata is None or metadata.enabled is False
 

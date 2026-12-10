@@ -5,26 +5,34 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
-from uuid import UUID
+from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
 
 from django.db import IntegrityError, transaction
 
 from cms.exceptions import CMSError, WorkspaceLaunchQuotaExceeded
-from cms.models import ACTIVE_RANGE_UNIQUE_CONSTRAINT, RangeInstance
+from cms.models import ACTIVE_RANGE_UNIQUE_CONSTRAINT, RangeInstance, Request
+from cms.scenarios.registry import get_catalog_entry
+from cms.services._range_queries import get_active_range
 from cms.services._range_workspace import (
+    reauthorize_ctf_policy_workspace_locked,
     reauthorize_launch_workspace_locked,
     resolve_effective_egress_mode_locked,
 )
 from shared.constants import USER_CANNOT_BE_NONE, USER_MUST_BE_SAVED
-from shared.enums import ResourceStatus
+from shared.enums import RequestType, ResourceStatus
+from workspaces.services import (
+    WorkspaceQuotaAuditContext,
+    WorkspaceQuotaRejected,
+    record_workspace_quota_rejection,
+    reserve_workspace_concurrent_range,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from django.contrib.auth.models import User
 
-    from cms.models import Request
     from shared.enums import RangeSource
 
 logger = logging.getLogger(__name__)
@@ -48,13 +56,6 @@ class LaunchOptions:
     # authorized by the event owner who selected the tenant pack.
     content_authorizer: User | None = None
     ctf_policy_workspace_id: int | None = None
-
-
-def _audit_log_call(**kwargs: Any) -> None:  # NOSONAR
-    """Late-bind the public audit seam so established test patches apply."""
-    from cms import services as cms_services
-
-    cms_services.audit_log(cms_services.AuditEvent(**kwargs))
 
 
 def _validate_create_range_user(user: User) -> None:
@@ -82,7 +83,6 @@ def _validate_create_range_scenario(user: User, scenario: str) -> None:
 
 def _assert_scenario_launchable(scenario: str) -> None:
     """Reject a registered RAES source that has not passed launch admission."""
-    from cms.scenarios.registry import get_catalog_entry
 
     entry = get_catalog_entry(scenario)
     if entry is not None and not entry.get("launchable", True):
@@ -90,16 +90,9 @@ def _assert_scenario_launchable(scenario: str) -> None:
         raise CMSError(f"Scenario '{scenario}' is not available for launch")
 
 
-def _get_active_range_call(user: User, range_source: RangeSource | None = None) -> Any:  # NOSONAR
-    """Late-bind active-range lookup so established test patches apply."""
-    from cms import services as cms_services
-
-    return cms_services.get_active_range(user, range_source)
-
-
 def _assert_no_active_range(user: User, range_source: RangeSource | None = None) -> None:
     """Fail fast when the user already occupies the source's active slot."""
-    existing = _get_active_range_call(user, range_source)
+    existing = get_active_range(user, range_source)
     if existing:
         logger.warning(
             "create_range: user_id=%s already has active %s range request_id=%s",
@@ -124,8 +117,6 @@ def _is_active_range_conflict(exc: IntegrityError) -> bool:
 
 def _create_cms_request(user: User, workspace_id: int, request_id: UUID) -> Request:
     """Create the CMS request row for a pre-minted correlation identifier."""
-    from cms.models import Request
-    from shared.enums import RequestType
 
     request = Request.objects.create(
         request_id=request_id,
@@ -154,27 +145,15 @@ def _reserve_active_range_slot(
     policy_actor: User | None = None,
 ) -> tuple[UUID, Request, RangeInstance, str]:
     """Atomically reauthorize scope, admit the workspace quota, and reserve the slot."""
-    from uuid import uuid4
-
-    from workspaces.services import (
-        WorkspaceQuotaAuditContext,
-        WorkspaceQuotaRejected,
-        record_workspace_quota_rejection,
-        reserve_workspace_concurrent_range,
-    )
 
     correlation_id = request_id or uuid4()
     quota_audit = WorkspaceQuotaAuditContext(actor_type="user", actor_id=getattr(user, "id", None))
     try:
         with transaction.atomic():
             if policy_workspace_id is not None and policy_actor is not None and policy_workspace_id < workspace_id:
-                from cms.services._range_workspace import reauthorize_ctf_policy_workspace_locked
-
                 reauthorize_ctf_policy_workspace_locked(policy_actor, policy_workspace_id)
             reauthorize_launch_workspace_locked(user, workspace_id)
             if policy_workspace_id is not None and policy_actor is not None and policy_workspace_id >= workspace_id:
-                from cms.services._range_workspace import reauthorize_ctf_policy_workspace_locked
-
                 reauthorize_ctf_policy_workspace_locked(policy_actor, policy_workspace_id)
             # Concurrent-range quota is evaluated under the same workspace mutex and
             # the open reservation is committed with the CMS reservation, so an

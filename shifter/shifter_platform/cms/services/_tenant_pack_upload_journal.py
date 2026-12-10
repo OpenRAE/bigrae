@@ -14,6 +14,7 @@ from cms.models import TenantPackArchive, TenantPackRemoval
 from shared.exceptions import ValidationError
 
 from ._tenant_pack_authority import TenantPackAdmission, fence_tenant_pack
+from ._tenant_pack_removal import reconcile_tenant_pack_removal
 
 if TYPE_CHECKING:
     from ._pack_registration_types import PackRegistrationRequest
@@ -132,7 +133,6 @@ def retain_installed_archive(journal: PackUploadJournal) -> None:
 
 def release_pack_upload(journal: PackUploadJournal) -> None:
     """Hand failed/uncertain writes to cleanup without resolving the initiator."""
-    from ._tenant_pack_removal import reconcile_tenant_pack_removal
 
     with transaction.atomic():
         removal, _ = _locked_journal(journal)

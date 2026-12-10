@@ -5,21 +5,31 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from cms.content_authority import ContentAuthorityError, fence_content_scope, require_content_scope
 from cms.exceptions import CMSError
-from cms.models import App
+from cms.models import App, Instance, Request
+from engine.services import (
+    admit_native_device_access,
+    commit_ngfw_lifecycle,
+    lock_native_device_access_binding,
+    prepare_ngfw_lifecycle,
+)
 from shared.authorization import AuthorizationUnavailable
+from shared.schemas.app import NGFWAppRef
 from workspaces.services import resolve_resource_scope, resource_scope_from_ids
 
-from ._content_authority import ContentAuthorityError, fence_content_scope, require_content_scope
+from ._ngfw_context import _app_to_ngfw_context
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from django.db.models import QuerySet
 
     from shared.credentials import CredentialContext
     from shared.identity_scope import ResourceScope
-    from shared.schemas.app import NGFWAppContext, NGFWAppRef
+    from shared.schemas.app import NGFWAppContext
 
 
 _DEVICE_UNAVAILABLE = "Device unavailable"
@@ -30,7 +40,6 @@ _AUTHORITY_UNAVAILABLE_CODE = "authority-unavailable"
 
 def _device_rows(*, for_destruction: bool = False) -> QuerySet[App]:
     """Select device request custody without exposing private runtime fields."""
-    from django.db.models import Q
 
     rows = (
         App.all_objects.filter(
@@ -67,7 +76,6 @@ def _request_scope(row: App) -> ResourceScope:
 
 def list_scoped_devices(credential: CredentialContext, scope: ResourceScope | None) -> list[NGFWAppContext]:
     """List only device projections admitted by the current parent decision."""
-    from ._ngfws import _app_to_ngfw_context
 
     if scope is None:
         raise CMSError("Content unavailable")
@@ -84,7 +92,6 @@ def list_scoped_devices(credential: CredentialContext, scope: ResourceScope | No
 
 def get_scoped_device(credential: CredentialContext, identifier: UUID | str) -> NGFWAppContext:
     """Read one device after checking its persisted customer ancestry."""
-    from ._ngfws import _app_to_ngfw_context
 
     try:
         snapshot = _device_rows().filter(pk=UUID(str(identifier))).first()
@@ -119,11 +126,6 @@ def get_scoped_device(credential: CredentialContext, identifier: UUID | str) -> 
 
 def destroy_scoped_device(credential: CredentialContext, identifier: UUID | str, confirm_name: str) -> NGFWAppRef:
     """Admit native destruction of the exact scoped device identity."""
-    from django.db import transaction
-    from django.utils import timezone
-
-    from engine.services import commit_ngfw_lifecycle, prepare_ngfw_lifecycle
-    from shared.schemas.app import NGFWAppRef
 
     try:
         snapshot = _device_rows(for_destruction=True).get(pk=UUID(str(identifier)))
@@ -160,7 +162,6 @@ def destroy_scoped_device(credential: CredentialContext, identifier: UUID | str,
 
 def admit_device_remote_authority(credential: CredentialContext, identifier: UUID | str) -> dict[str, object]:
     """Bind device access to the original credential and runtime custody."""
-    from engine.services import admit_native_device_access
 
     try:
         snapshot = _device_rows().get(pk=UUID(str(identifier)), status="ready", instance__status="ready")
@@ -196,8 +197,6 @@ def _assert_device_remote_projection(row: App, fields: dict[str, object], scope:
 
 def assert_device_remote_authority_binding(authority: dict[str, object], identifier: str) -> None:
     """Lock both device registries before consuming an admitted remote URL."""
-    from cms.models import Instance, Request
-    from engine.services import lock_native_device_access_binding
 
     row = _device_rows().select_for_update(of=("self",)).get(pk=UUID(identifier), status="ready")
     row.instance = Instance.objects.select_for_update().get(pk=row.instance_id, status="ready", deleted_at__isnull=True)

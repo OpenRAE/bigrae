@@ -8,12 +8,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
-from shared.audit import AuditAction, AuditActorType, AuditEntityType, AuditEvent, principal_actor_fields
+from cms.services._range_destroy import destroy_expired_range
+from shared.audit import AuditAction, AuditActorType, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.credentials import CredentialContext, resolve_current_credential
 from shared.enums import RangeSource, ResourceStatus
 from shared.identity_scope import PrincipalRef
@@ -23,6 +25,7 @@ from workspaces.services import WorkspaceOperation
 
 from ._range_lease_policy import resolve_mission_control_lease_policy
 from ._range_workspace import authorize_range_workspace, authorized_range_workspace_ids
+from ._unified_authorization import require_range_action
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -41,7 +44,6 @@ def _effective_lease_policy() -> MissionControlLeasePolicy:
     config composition root (avoids a cms->config import cycle) and tests can
     override the policy with ``@override_settings`` or an injected ``policy``.
     """
-    from django.conf import settings
 
     return settings.MISSION_CONTROL_LEASE_POLICY
 
@@ -253,9 +255,8 @@ def extend_mission_control_range(user: User | CredentialContext) -> RangeLeasePr
             instance.maximum_expires_at,
         )
         instance.save(update_fields=["expires_at", "updated_at"])
-        from cms import services as cms_services
 
-        cms_services.audit_log(
+        audit_log(
             AuditEvent(
                 entity_type=AuditEntityType.RANGE,
                 entity_id=instance.pk,
@@ -273,7 +274,6 @@ def extend_mission_control_range(user: User | CredentialContext) -> RangeLeasePr
 
 def _principal_mission_control_range(credential: CredentialContext, operation: str) -> RangeInstance | None:
     """Resolve the principal's unique active range and authorize its exact leaf."""
-    from ._unified_authorization import require_range_action
 
     try:
         current = resolve_current_credential(credential)
@@ -330,9 +330,8 @@ def _extend_principal_mission_control_range(credential: CredentialContext) -> Ra
             instance.maximum_expires_at,
         )
         instance.save(update_fields=["expires_at", "updated_at"])
-        from cms import services as cms_services
 
-        cms_services.audit_log(
+        audit_log(
             AuditEvent(
                 entity_type=AuditEntityType.RANGE,
                 entity_id=instance.pk,
@@ -380,7 +379,6 @@ def reconcile_ctf_range_leases(range_instance_ids: Iterable[int], enforced_deadl
 
 def _dispatch_expired_range(instance: RangeInstance) -> None:
     """Use the canonical system-attributed destroy boundary for one due range."""
-    from cms.services._range_destroy import destroy_expired_range
 
     destroy_expired_range(instance)
 

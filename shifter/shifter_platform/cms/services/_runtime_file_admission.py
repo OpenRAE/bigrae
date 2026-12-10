@@ -8,8 +8,10 @@ from uuid import UUID
 from django.db import transaction
 from shifter_adapter_sdk.runtime import MAX_FILE_INPUT_BYTES, canonical_digest
 
+from cms.content_authority import content_scope, fence_content_scope, require_content_scope
 from cms.exceptions import CMSError
 from cms.models import AgentUploadBudget, FileAssetUse, NamedFileAsset, RangeInstance
+from engine.services import runtime_plugin_file_selection
 from shared.authorization.policy import scope_parent
 from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
@@ -18,7 +20,6 @@ from shared.runtime_file_inputs import RuntimeFileBinding
 from shared.runtime_plugin_binding import RuntimePluginScope
 from workspaces.services import resolve_resource_scope
 
-from ._content_authority import content_scope, fence_content_scope, require_content_scope
 from ._upload_scope import _scope_digest
 
 UNAVAILABLE = "The adapter's required files are unavailable"
@@ -85,7 +86,6 @@ def prepare_runtime_files(
     """Bind CMS's admission to the exact executable and administrator selection."""
     if plugin is None or existing_range_id is not None:
         return plugin, False
-    from engine.services import runtime_plugin_file_selection
 
     digest, selections = runtime_plugin_file_selection(plugin)
     files = prepare_file_selection(credential, scope, selections)

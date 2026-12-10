@@ -36,6 +36,7 @@ from uuid import UUID
 from django.conf import settings
 from django.db import IntegrityError, transaction
 
+from cms.content_authority import content_scope_fields, require_content_scope, require_native_content_credential
 from cms.exceptions import CMSError
 from cms.models import RaesPackageSource
 from cms.scenarios.pack_validation import (
@@ -50,9 +51,9 @@ from shared.identity_scope import ResourceScope
 from shared.log_sanitize import safe_log_value
 from shared.schemas.raes_package_source import RaesPackageSourceError
 
-from ._content_authority import require_native_content_credential
 from ._pack_feature_acquisition import _request_feature_artifacts
 from ._pack_registration_custody import (
+    PackRegistrationAdmission,
     prepare_registration_reference,
 )
 from ._pack_registration_fences import (
@@ -62,7 +63,6 @@ from ._pack_registration_fences import (
     _registration_scope_matches,
 )
 from ._pack_registration_types import (
-    PackRegistrationAdmission,
     PackRegistrationRequest,
     RegisteredPack,
     _registration_digest,
@@ -101,7 +101,6 @@ def prepare_pack_registration(
     _upload_journal: PackUploadJournal | None = None,
 ) -> PackRegistrationAdmission:
     """Admit exact already-validated registration inputs before an enclosing aggregate write."""
-    from ._content_authority import require_content_scope
 
     current = require_content_scope(credential, scope, "manage_content")
     _authorize_registration(current, request, scope.organization_uuid, scope)
@@ -118,7 +117,6 @@ def _authorize_registration(
 ) -> UUID | None:
     """Authorize the ingestion scope and validate caller-supplied revision identity."""
     user = require_native_content_credential(user)
-    from ._content_authority import require_content_scope
 
     if scope is None:
         raise CMSError(_PACK_REGISTRATION_IS_UNAVAILABLE)
@@ -175,7 +173,6 @@ def register_pack(
         _prepared_admission = prepare_pack_registration(user, request, scope)
         user = _prepared_admission.credential
     organization_uuid = _authorize_registration(user, request, organization_uuid, scope, _prepared_admission)
-    from ._content_authority import content_scope_fields
 
     custody = {**content_scope_fields(scope), "owner_principal_uuid": user.principal.uuid}
     existing = RaesPackageSource.objects.filter(scenario_id=request.scenario_id).first()

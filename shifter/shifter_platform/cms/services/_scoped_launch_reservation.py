@@ -8,11 +8,13 @@ from django.db import IntegrityError, transaction
 
 from cms.exceptions import CMSError, WorkspaceLaunchQuotaExceeded
 from cms.models import RaesPackageSource, RangeInstance, Request
+from shared.audit import principal_actor_fields
 from shared.credentials import CredentialContext, resolve_local_credential
 from shared.enums import RangeSource, ResourceStatus
 from shared.identity_scope import PrincipalRef
 from shared.operation_authority import credential_reference_fields
 from shared.range_instantiation_policy import assert_range_backend_egress_supported
+from shared.range_workspace_aggregate import fence_range_event_launch
 from workspaces.services import (
     ResolvedResourceScope,
     WorkspaceQuotaAuditContext,
@@ -22,7 +24,8 @@ from workspaces.services import (
     resolve_range_scope_binding,
 )
 
-from ._range_lease import build_resolved_mission_control_range_lease
+from ._range_launch_common import _ACTIVE_RANGE_MESSAGE, _LAUNCH_QUOTA_MESSAGE
+from ._range_lease import build_range_lease, build_resolved_mission_control_range_lease
 from ._range_workspace import resolve_scope_egress_mode
 from ._scoped_launch_source import source_launch_binding
 from ._scoped_launch_types import PreparedScopedLaunch
@@ -30,9 +33,6 @@ from ._scoped_launch_types import PreparedScopedLaunch
 
 def reserve_scoped_launch(launch: PreparedScopedLaunch) -> tuple[RangeInstance, str]:
     """Atomically reserve the launch intent, owner slot and tenant lease."""
-    from shared.audit import principal_actor_fields
-
-    from ._range_launch_common import _ACTIVE_RANGE_MESSAGE, _LAUNCH_QUOTA_MESSAGE
 
     quota_audit = WorkspaceQuotaAuditContext(**principal_actor_fields(launch.current.principal))
     resolved = _resolve_scope(launch)
@@ -85,8 +85,6 @@ def _find_reservation(launch: PreparedScopedLaunch, resolved: ResolvedResourceSc
 def _fence_reservation(launch: PreparedScopedLaunch, resolved: ResolvedResourceScope) -> None:
     """Lock the event intent first, then require current proof, ancestry and source."""
     if launch.intent_digest:
-        from shared.range_workspace_aggregate import fence_range_event_launch
-
         if (
             launch.options.event.authority_target is None
             or launch.options.event.authority_target.type != "event"
@@ -107,8 +105,6 @@ def _fence_reservation(launch: PreparedScopedLaunch, resolved: ResolvedResourceS
 def _create_reservation(launch: PreparedScopedLaunch, resolved: ResolvedResourceScope) -> RangeInstance:
     """Write one native request and its CMS intent after every local fence succeeds."""
     if launch.effective_source is RangeSource.CTF:
-        from ._range_lease import build_range_lease
-
         lease = build_range_lease(
             launch.effective_source, enforced_deadline=launch.options.event.remote_access_teardown_at
         )
@@ -158,7 +154,6 @@ def _recover_reservation(
     launch: PreparedScopedLaunch, resolved: ResolvedResourceScope, exc: IntegrityError
 ) -> tuple[RangeInstance, str]:
     """Reuse only the exact concurrent winner or report the native owner-slot conflict."""
-    from ._range_launch_common import _ACTIVE_RANGE_MESSAGE
 
     if launch.intent_digest:
         existing = _existing_reservation(

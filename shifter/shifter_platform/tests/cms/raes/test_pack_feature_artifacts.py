@@ -8,7 +8,7 @@ import pytest
 from django.core.management import call_command
 
 from cms.raes.feature_artifacts import request_pack_feature_artifacts
-from cms.scenarios.inbox import SHIPPED_INBOX_MANIFEST, register_inbox_packs
+from cms.services._inbox_catalog import SHIPPED_INBOX_MANIFEST, register_inbox_packs
 from engine.models import AcquiredFeatureArtifact
 from engine.services._feature_artifacts.acquisition import StorageTarget
 from tests.cms._native_catalog import native_catalog as native_catalog
@@ -91,7 +91,7 @@ def test_a_pack_revision_claims_artifacts_its_new_version_declares(
     registered_inbox, monkeypatch, django_capture_on_commit_callbacks, native_catalog
 ):
     from cms.models import RaesPackageSource
-    from cms.scenarios.inbox import load_inbox_manifest
+    from cms.services._inbox_catalog import load_inbox_manifest
 
     shipped = next(r for r in load_inbox_manifest(SHIPPED_INBOX_MANIFEST) if r.scenario_id == "smoke-linux-aws")
     # The tenant still holds the prior revision the shipped entry upgrades from.

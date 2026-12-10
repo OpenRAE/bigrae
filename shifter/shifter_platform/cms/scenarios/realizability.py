@@ -19,19 +19,26 @@ provider payloads, credentials, or local paths.
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 
+from cms.models import RaesPackageSource
 from cms.scenarios.catalog_presentation import RAES_SCENARIO_TYPE
+from cms.scenarios.pack_validation import validate_pack, verify_pack_digest
 from cms.scenarios.project_parameters import configured_project_parameters, target_configuration_gap
 from cms.scenarios.registry import get_catalog_entry
+from engine.services import list_backend_artifacts, list_raes_image_mappings
+from shared.cloud import get_object_storage
 from shared.exceptions import ValidationError
 from shared.log_sanitize import safe_log_value
 from shared.raes.artifact_inventory import ArtifactSupply, BackendArtifact, build_artifact_supply
 from shared.raes.image_policy import is_concrete_image_ref, resolve_from_candidates
+from shared.raes.object_source import stage_object_pack
+from shared.raes.package_loader import resolve_pack_root, resolve_pack_scenario_path
 from shared.raes.realizability import (
     GapCategory,
     RealizabilityGap,
@@ -39,12 +46,12 @@ from shared.raes.realizability import (
     assess_scenario_capability,
     worst_outcome,
 )
+from shared.range_instantiation_policy import InstantiationPurpose, evaluate_gcp_backend_admission
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from contextlib import AbstractContextManager
 
-    from cms.models import RaesPackageSource
     from shared.credentials import CredentialContext
     from shared.identity_scope import ResourceScope
     from shared.raes.realizability import ImageDemand
@@ -173,7 +180,6 @@ def _assess_trusted_path(
 
 def _package_source(scenario_id: str) -> RaesPackageSource | None:
     """Return the registered RAES package-source row for ``scenario_id``, or None."""
-    from cms.models import RaesPackageSource
 
     return RaesPackageSource.objects.filter(scenario_id=scenario_id).first()
 
@@ -195,9 +201,6 @@ def _resolve_target_id() -> str:
 
 def _gcp_backend_admitted() -> bool:
     """Return whether the configured GCP range backend admits a live-fire launch."""
-    import os
-
-    from shared.range_instantiation_policy import InstantiationPurpose, evaluate_gcp_backend_admission
 
     admission = evaluate_gcp_backend_admission(
         os.environ.get("GCP_RANGE_BACKEND"),
@@ -240,8 +243,6 @@ def _staged_object_scenario_path(stack: ExitStack, source: RaesPackageSource) ->
 
 def _repo_scenario_path(source: RaesPackageSource) -> tuple[Path | None, RealizabilityGap]:
     """Resolve and digest-verify a repo-backed pack, exactly as launch does."""
-    from cms.scenarios.pack_validation import verify_pack_digest
-    from shared.raes.package_loader import resolve_pack_root, resolve_pack_scenario_path
 
     try:
         pack_root = resolve_pack_root(source.package_ref, package_root=Path(settings.RAES_PACKAGE_ROOT))
@@ -260,8 +261,6 @@ def _stage_object_pack(source: RaesPackageSource) -> AbstractContextManager[Path
     (``shared.raes.object_source``) with the configured bucket, prefix, and size
     bounds. The request never supplies a bucket, key, root, or credential.
     """
-    from shared.cloud import get_object_storage
-    from shared.raes.object_source import stage_object_pack
 
     bucket = str(getattr(settings, "RAES_PACKAGE_BUCKET", "") or "").strip()
     if not bucket:
@@ -288,8 +287,6 @@ def _verified_object_scenario_path(pack_root: Path, source: RaesPackageSource) -
     pack identity matches the registered scenario, and verifies the canonical
     digest before anything is compiled (ADR-034-R5).
     """
-    from cms.scenarios.pack_validation import validate_pack, verify_pack_digest
-    from shared.raes.package_loader import resolve_pack_scenario_path
 
     try:
         trusted = validate_pack(pack_root) == source.package_identity and (
@@ -375,7 +372,6 @@ def _registry_candidates(
     provider-filtered read serves every node, so assessment never issues a query
     per node.
     """
-    from engine.services import list_raes_image_mappings
 
     wanted = {name for name in names if name}
     if not wanted:
@@ -425,7 +421,6 @@ def _backend_inventory(
     so the editor realizability contributor and the launch-time fencing resolver
     agree on exactly what the backend owns.
     """
-    from engine.services import list_backend_artifacts
 
     return list_backend_artifacts(provider=target_id, credential=credential, scope=scope)
 
