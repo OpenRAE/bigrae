@@ -401,7 +401,7 @@ def remove_workspace_member(
             .filter(workspace=workspace, user_id=target_user_id)
             .first()
         )
-        if target is None:
+        if target is None or target.user is None:
             raise _error("membership_not_found", "Workspace membership not found")
         _require_not_personal_owner(workspace, target)
         if target.user_id == actor.pk:
