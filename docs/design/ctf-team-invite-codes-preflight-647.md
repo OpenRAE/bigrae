@@ -35,7 +35,7 @@ The data flow runs from the participant browser or API client through authentica
 Only the refreshed participant projection returns to the caller.
 
 - Preserve session CSRF, bearer resolution in `config/_drf_settings.py`, and temporary-account restrictions in `CTFAccountBoundaryMiddleware`.
-  Keep `CTF_PARTICIPANT_PERMISSIONS`, play read/write scopes, and the active-event `event.participate` mapping in `ctf.api.operation_policy`.
+  Keep `CTF_PARTICIPANT_PERMISSIONS`, play read/write scopes, and the active-event `event.participate` rows in `tests/contracts/identity_authorization_surfaces.json`.
   For secret-bearing reads and writes, reuse `_require_admitted_participant` for the current credential, event ceiling, and live policy decision.
   Preserve its failure mapping. Resource selection from the active event alone does not establish that decision.
 - Use `_load_participant`, `assert_participant_can_compete`, and the service's team-mode check for mutations.

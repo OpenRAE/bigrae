@@ -20,10 +20,12 @@ The refresh path is the existing path:
 
 `mounted scoreboard → useQuery → apiFetch → /api/v1/ctf/events/<uuid>/… → current authorization/publication policy → scoring read → existing response → query cache → render`.
 
-The 30 seconds is solve commit to displayed authorized result, not simply timer
+The 30 seconds is solve commit to displayed authorized result, not only timer
 frequency. Verify it with a solve immediately after an initial fetch and with
 another participant doing the solving. Local submission invalidation alone
-cannot meet the contract. Normal successful request/render latency must fit the
+cannot meet the contract.
+
+Normal successful request/render latency must fit the
 remaining budget; no browser timer guarantees freshness during a suspended tab,
 offline operation, or server failure. Keep default background-tab suspension;
 use hook-local focus/reconnect reconciliation as the inbox hooks do. Focus
@@ -32,7 +34,7 @@ unconditional immediate request. Do not promise a hidden-tab wall-clock SLA.
 
 Poll only while an enabled observer is mounted, retain AbortSignal propagation,
 and rely on Query lifecycle cleanup. Do not stop because a returned board is
-hidden, frozen, empty, or an event projection says it has ended: policy may
+hidden, frozen, empty, or an event projection says it has ended. Policy may
 change, final results may be published, and that projection is not polled here.
 Participant freezes intentionally withhold post-freeze solves. Organizer reads
 remain live despite the displayed freeze flag.
@@ -46,7 +48,7 @@ Paths below are relative to `shifter/shifter_platform/` unless stated otherwise.
 | SPA state: `frontend/src/api/ctf.ts`, `queryClient.ts`; polling examples in `ctfInbox.ts`, `ctfOrganizerAlerts.ts`, `mission-control.ts` | Reuse Query scheduling, deduplication, bounded GET retry/backoff, cancellation and offline handling. Global `staleTime: 15_000` is cache freshness, not polling. Keep participant and organizer key namespaces separate, including event and bracket. Do not invalidate all CTF data every tick. |
 | Transport and secret handling: `frontend/src/api/client.ts`, `csrf.ts` | Reuse `apiFetch`: same-origin session cookies, guarded API paths, URLSearchParams query encoding, request IDs and AbortSignal. No browser API token, token in URL/local storage, extra origin, custom fetch client or manual CSRF logic. These GETs create no unsafe request. |
 | Participant admission: `ctf/api/views.py`, `ctf/services/event_projection.py` | Each poll rechecks public/participants-only/hidden publication. Restricted reads use `authenticated_credential`, current credential resolution, native event-read policy or exact viewing-participant authority. Preserve temporary-credential confinement and unavailable-authority failure. `AllowAny` on this API is deliberate publication policy, not unrestricted ranking access. |
-| Organizer admission: `ctf/api/_base.py`, `ctf/api/organizer/_base.py`, `OrganizerScoreboardView`, `ctf/api/operation_policy.py` | Preserve session/token admission, active credential, declared read scopes, non-temporary admission and `_resolve_owned_event(..., capability=EventCapability.SUBMISSIONS)`. Native operation policy decides authority; do not replace it with owner-only, staff-flag or workspace-role checks. Never route participants through this endpoint. |
+| Organizer admission: `ctf/api/_base.py`, `ctf/api/organizer/_base.py`, `OrganizerScoreboardView`, `tests/contracts/identity_authorization_surfaces.json` | Preserve session/token admission, active credential, declared read scopes, non-temporary admission and `_resolve_owned_event(..., capability=EventCapability.SUBMISSIONS)`. Native operation policy decides authority; do not replace it with owner-only, staff-flag or workspace-role checks. Never route participants through this endpoint. |
 | Input shape: `ctf/api/urls.py`, `ctf/views/_parsing.py::_resolve_bracket_filter` | Keep UUID path converters and the event-owned bracket resolver. Unknown/foreign bracket values currently resolve to no selected bracket, rather than a new validation error. Preserve query parameters on every poll; introduce no duplicate parser or client-side policy validator. |
 | Response shape: `ctf/api/serializers/organizer_ops.py`, `openapi/v1.json`, `frontend/src/api/schema.d.ts`, `types.ts` | Reuse `PublicScoreboardResponse` and `OrganizerScoreboardResponse` generated aliases. Hidden participant responses are successful empty projections with `scoreboard_hidden`; organizer responses deliberately lack that sentinel. No new DTO, aliases, runtime schema library or contract regeneration is needed for unchanged payloads. The current generic client casts successful JSON; it does not runtime-validate DTOs. |
 | Domain/persistence: `ctf/services/scoring/_read.py`, `_maintenance.py`, `submission.py`, `award.py` | Keep server-owned ranking, tie-breaking, eligibility, dynamic scoring, team mode and bracket/freeze semantics. Live reads use materialized participant/team scores; frozen and filtered paths can require recomputation. Existing score owners maintain derived state transactionally. Polls read it; they must not trigger a rebuild command, write scores, add a table or calculate rankings in JavaScript. |
@@ -68,12 +70,12 @@ Paths below are relative to `shifter/shifter_platform/` unless stated otherwise.
   (plus retries, focus and hints). Multiple tabs multiply it. Bracket views fetch
   overall and bracket rankings; frozen/filtered reads are more expensive than
   materialized live reads. Assess existing request latency and representative
-  event size before claiming the 30-second bound; do not add a cache that
+  event size before claiming the 30-second bound. Do not add a cache that
   ignores audience, publication changes, bracket or freeze policy.
 - Reuse Vitest/Testing Library, `frontend/src/test/utils.tsx`, existing
   `ScoreboardPage.test.tsx`, `admin/MonitoringPage.test.tsx` and Query-client
   tests. Acceptance evidence must exercise both real hooks through elapsed
-  time and changed server responses, with sockets absent, rather than merely
+  time and changed server responses, with sockets absent. It must not merely
   assert an option equals a constant. Include event/bracket changes, disabled
   and unmounted queries, focus/offline recovery, error recovery, and continued
   hidden/frozen polling without disclosure. Restore fake timers/focus/online

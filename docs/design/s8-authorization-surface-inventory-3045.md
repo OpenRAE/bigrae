@@ -250,26 +250,21 @@ that an inventory row is not admission evidence.
 
 ## Note edits
 
-A note is current when the [architecture index][archindex] lists it as a
-durable note, or the [design index][designindex] lists it as a current
-route. Edit a current note only when it tells implementers to update an
-`operation_policy.py` map for later changes.
+Edit each note in `docs/architecture` and `docs/design` that tells a reader
+to register, keep, preserve, classify, or update an entry in a removed map.
+Point the instruction to the JSON inventory and the contract test module.
+For a removed effect map, point it to the owning service and its tests.
+Bring each edited note into STE.
 
-| Note | Instruction to redirect |
-| --- | --- |
-| `docs/architecture/ctf-team-captain-preflight-646.md` | Register each new operation in the CTF map. Use the deleted `test_authorization_operation_map.py`. |
-| `docs/design/ctf-participant-inbox-boundaries-2053.md` | New operations belong in the CTF map. |
-| `docs/design/ctf-dual-scoreboards-preflight-2968.md` | A new named Django route needs a CTF map classification. |
-| `docs/design/ctf-leaderboard-graphs-preflight-3004.md` | New operations need the CTF map. |
+The redirect applies to these notes:
 
-Redirect each instruction to the JSON inventory and the contract test
-module. Bring each of the four notes into STE.
+- Architecture: the 528, 644, 646, 2052 API, 2321, 2577, and 2863 notes.
+- Design notes for issues 539, 576, 582, 647, 701, 2052, and 2053.
+- Design preflights for issues 2968, 2997, 2998, 2999, 3002, 3004, and 3012.
 
-The other current notes stay unchanged. Some record the change set of one
-completed issue, for example the #3002, #537, #539, #580, #582, and #2968
-designs. Other notes keep an existing registration and do not ask for an
-update. The notes outside the two indexes are historical. The index redirect
-sentence covers all of them.
+A note that only records the change set of a completed issue stays
+unchanged. Examples are the #522, #537, #580, #2968, and #3002 designs.
+The index redirect sentence covers those notes and the historical notes.
 
 ## Acceptance checks
 
