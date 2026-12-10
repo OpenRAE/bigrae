@@ -46,3 +46,15 @@ class RangeAuthorityChange(RecordedAuthorityFields):
                 condition=models.Q(operation__in=["create", "owner", "scope"]), name="range_change_operation"
             ),
         ]
+
+
+class RangeParentPublication(models.Model):
+    """Deliver the exact parent replacement authorized by a scope change."""
+
+    receipt = models.OneToOneField(RangeAuthorityChange, on_delete=models.PROTECT)
+    previous_parent_type = models.CharField(max_length=16)
+    previous_parent_uuid = models.UUIDField()
+    confirmed_at = models.DateTimeField(null=True)
+
+    def __str__(self) -> str:
+        return str(self.receipt_id)

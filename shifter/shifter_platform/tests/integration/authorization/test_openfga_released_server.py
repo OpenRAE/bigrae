@@ -8,12 +8,14 @@ import subprocess
 import threading
 from dataclasses import dataclass
 from datetime import timedelta
+from io import StringIO
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.db import close_old_connections
+from django.core.management import call_command
+from django.db import close_old_connections, connection
 from django.utils import timezone
 from openfga_sdk.client.models import ClientTuple, ClientWriteRequest
 from openfga_sdk.exceptions import ApiException
@@ -29,13 +31,18 @@ from shared.authorization import (
     CredentialCeiling,
     DecisionKind,
     GroupMembershipChange,
+    HierarchyRelationshipChange,
     PolicyEffect,
     PolicyRelationshipChange,
+    RangeParentMove,
     RelationshipSubject,
     RoleAssignmentChange,
     TargetRef,
+    port,
 )
 from shared.identity_scope import PrincipalRef, ResourceScope
+from tests.cms.services.test_principal_range_authority import principal_range as principal_range
+from tests.cms.services.test_principal_range_scope import transferable_range as transferable_range
 from workspaces.models import Account, AuthorizationMutationFence, AuthorizationOperation
 from workspaces.services import (
     AuthorizationMutationConflict,
@@ -448,6 +455,111 @@ def test_released_model_accepts_event_only_range_ancestry_and_denies_conflicting
     _write_fixture_tuple(provider, ClientTuple(f"workspace:{uuid4()}", "workspace", f"range:{range_uuid}"))
     assert not provider.check(request).allowed
     assert not provider.batch_check((request,))[0].allowed
+
+
+@pytest.mark.parametrize("lost_ack", [False, True])
+def test_native_scope_move_recovers_with_the_released_openfga_server(
+    provider, transferable_range, monkeypatch, lost_ack
+) -> None:
+    from cms.exceptions import CMSError, RangeScopeAdminError
+    from cms.services import policy_rebind_range_workspace, require_range_action
+    from engine.models import RangeParentPublication
+
+    fixture = transferable_range
+    destination = fixture.destination
+    range_uuid = fixture.instance.uuid
+    principal = fixture.credential.principal
+    old_edge = HierarchyRelationshipChange(f"account:{fixture.account.uuid}", "account", f"range:{range_uuid}")
+    for edge in (
+        HierarchyRelationshipChange("installation:root", "installation", f"account:{fixture.account.uuid}"),
+        HierarchyRelationshipChange("installation:root", "installation", f"account:{destination.account.uuid}"),
+        HierarchyRelationshipChange(
+            f"account:{destination.account.uuid}", "account", f"organization:{destination.organization.uuid}"
+        ),
+        HierarchyRelationshipChange(
+            f"organization:{destination.organization.uuid}", "organization", f"workspace:{destination.workspace.uuid}"
+        ),
+        old_edge,
+    ):
+        provider.write_relationships(edge)
+    for action, target in (
+        ("account.manage_range_scope", TargetRef("account", fixture.account.uuid)),
+        ("workspace.manage_range_scope", TargetRef("workspace", destination.workspace.uuid)),
+        ("range.read", TargetRef("range", range_uuid)),
+    ):
+        provider.write_relationships(
+            PolicyRelationshipChange(
+                RelationshipSubject("principal", principal.uuid), action, target, PolicyEffect.GRANT
+            )
+        )
+
+    def read_at(scope):
+        return provider.check(
+            AuthorizationRequest(principal, "range.read", TargetRef("range", range_uuid), scope, _all_actions())
+        )
+
+    before = ResourceScope("account", fixture.account.uuid)
+    after = ResourceScope(
+        "account", destination.account.uuid, destination.organization.uuid, destination.workspace.uuid
+    )
+    assert read_at(before).allowed
+    assert not read_at(after).allowed
+    monkeypatch.setattr(port, "_provider_factory", lambda: provider)
+    assert require_range_action(fixture.credential, range_uuid, "range.read").uuid == range_uuid
+    write = provider.write_range_parent_move
+
+    def fail_write(move):
+        assert not connection.in_atomic_block
+        if lost_ack:
+            write(move)
+        raise AuthorizationProviderError("synthetic delivery error")
+
+    def transfer():
+        return policy_rebind_range_workspace(
+            fixture.credential,
+            provider,
+            request_id=fixture.request.request_id,
+            target_workspace_uuid=destination.workspace.uuid,
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(provider, "write_range_parent_move", fail_write)
+        if lost_ack:
+            assert transfer().changed
+        else:
+            with pytest.raises(RangeScopeAdminError) as pending:
+                transfer()
+            assert pending.value.kind is RangeScopeAdminError.Kind.PUBLICATION_PENDING
+            assert RangeParentPublication.objects.get().confirmed_at is None
+            assert not read_at(after).allowed
+            with pytest.raises(CMSError):
+                require_range_action(fixture.credential, range_uuid, "range.read")
+    fixture.instance.refresh_from_db()
+    assert fixture.instance.workspace_id == destination.workspace.id
+    output = StringIO()
+    call_command("reconcile_range_authorization", request_id=fixture.request.request_id, stdout=output)
+    assert "confirmed" in output.getvalue()
+    assert RangeParentPublication.objects.get().confirmed_at is not None
+    assert read_at(after).allowed
+    assert not read_at(before).allowed
+    assert require_range_action(fixture.credential, range_uuid, "range.read").uuid == range_uuid
+    assert not transfer().changed
+
+
+def test_stale_range_parent_writes_cannot_reapply_after_ancestry_cycles(provider) -> None:
+    obj = f"range:{uuid4()}"
+    first, second = [HierarchyRelationshipChange(f"workspace:{uuid4()}", "workspace", obj) for _ in range(2)]
+    # Seed without a creation marker to cover ranges published before this change.
+    _write_fixture_tuple(provider, ClientTuple(first.user, first.relation, obj))
+    move = RangeParentMove(uuid4(), first, second)
+    provider.write_range_parent_move(move)
+    provider.write_relationships(first)
+    assert provider.range_parent_move_confirmed(move)
+    move_back = RangeParentMove(uuid4(), second, first)
+    provider.write_range_parent_move(move_back)
+    with pytest.raises(AuthorizationProviderError):
+        provider.write_range_parent_move(move)
+    assert provider.range_parent_move_confirmed(move_back)
 
 
 def test_released_model_allows_human_and_service_admin_on_account_event_and_rejects_extra_parent(provider) -> None:

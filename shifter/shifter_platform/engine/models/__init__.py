@@ -55,7 +55,7 @@ from ._raes import (
     RaesParticipantAccessBinding,
 )
 from ._range import Range
-from ._range_authority_change import RangeAuthorityChange
+from ._range_authority_change import RangeAuthorityChange, RangeParentPublication
 from ._receipt import ReceiptVerifierRegistration
 from ._request import App, Instance, Instantiation, Request
 from ._retry_binding import PublicOperationRetryBinding, RetryBindingStatus
@@ -108,6 +108,7 @@ __all__ = [
     "RangeCancellationAuthority",
     "RangeCleanupVerification",
     "RangeEventOutbox",
+    "RangeParentPublication",
     "ReceiptVerifierRegistration",
     "Request",
     "RetryBindingStatus",

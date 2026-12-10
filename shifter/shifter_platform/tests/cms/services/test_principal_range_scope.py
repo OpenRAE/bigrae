@@ -58,7 +58,20 @@ def transferable_range(principal_range, monkeypatch):
         fixture.seen.append(request)
         return AuthorizationDecision(DecisionKind.ALLOWED, "policy_allowed")
 
-    monkeypatch.setattr(port, "_provider_factory", lambda: SimpleNamespace(check=check))
+    confirmed_moves = set()
+
+    def publish(move):
+        confirmed_moves.add(move.receipt_uuid)
+
+    monkeypatch.setattr(
+        port,
+        "_provider_factory",
+        lambda: SimpleNamespace(
+            check=check,
+            write_range_parent_move=publish,
+            range_parent_move_confirmed=lambda move: move.receipt_uuid in confirmed_moves,
+        ),
+    )
     return fixture
 
 
@@ -95,6 +108,22 @@ def test_service_administrator_moves_all_projections_after_both_parent_decisions
             fixture.credential, configured_authorization_provider(), workspace_uuid=fixture.destination.workspace.uuid
         )
     ) == [fixture.instance]
+
+
+def test_listing_uses_custody_and_nullable_owner_for_native_ranges(transferable_range):
+    from cms.api.policy_range_scope import RangeScopeBindingSerializer
+    from cms.services import principal_range_scope_move_candidates
+
+    fixture = transferable_range
+    request_id = fixture.request.request_id
+    assert principal_range_scope_move_candidates([request_id]) == {request_id}
+    fixture.realized.status = "provisioning"
+    fixture.realized.save(update_fields=["status"])
+    candidates = principal_range_scope_move_candidates([request_id])
+    assert not candidates
+    binding = RangeScopeBindingSerializer(fixture.instance, context={"principal_move_candidates": candidates}).data
+    assert binding["owner_id"] is None
+    assert binding["is_reassignable"] is False
 
 
 def test_destination_denial_cannot_partially_move_source_range(transferable_range, monkeypatch):
@@ -277,6 +306,8 @@ def test_concurrent_launch_quota_admission_and_scope_move_use_account_before_wor
     )
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.postgres
 def test_moving_back_to_a_previous_workspace_rechecks_quota(transferable_range):
     from cms.services import policy_rebind_range_workspace
     from shared.audit import RequestAudit
@@ -675,6 +706,8 @@ def test_expiry_cleanup_retains_custody_after_authorized_owner_change(transferab
     authorize_provisioner_payload(cleanup.payload, expected_operation_id=cleanup.operation_id)
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.postgres
 def test_principal_range_can_leave_an_archived_workspace_but_not_enter_one(transferable_range):
     from django.utils import timezone
 

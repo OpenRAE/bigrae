@@ -53,6 +53,7 @@ from ._principal import prepare_range_lifecycle as prepare_range_lifecycle
 from ._principal import prepare_range_owner_move as prepare_range_owner_move
 from ._principal import prepare_range_scope_move as prepare_range_scope_move
 from ._principal import prepare_system_range_cleanup as prepare_system_range_cleanup
+from ._principal import principal_range_scope_move_candidates as principal_range_scope_move_candidates
 from ._principal import verified_range_status_projection as verified_range_status_projection
 from ._public_api import PUBLIC_API as _DECLARED_PUBLIC_API
 from ._range import RangeAuthorityProjection as RangeAuthorityProjection

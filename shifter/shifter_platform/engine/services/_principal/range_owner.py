@@ -16,6 +16,8 @@ from shared.principal_port import resolve_principal
 
 from .._range.authority import RangeAuthorityProjection, project_range_authority
 
+MOVE_SUPPORTED_STATUSES = frozenset({"ready", "paused", "failed"})
+
 if TYPE_CHECKING:
     from engine.models import Range
 
@@ -26,7 +28,7 @@ def _assert_move_supported(row: Range, *, allow_event: bool = False, allow_princ
 
     if DisposableWorker.objects.filter(range_id=row.pk).exists():
         raise ValueError("Worker custody cannot move")
-    if row.status not in {"ready", "paused", "failed"} or (row.event_uuid is not None and not allow_event):
+    if row.status not in MOVE_SUPPORTED_STATUSES or (row.event_uuid is not None and not allow_event):
         raise ValueError("Range scope move unavailable")
     if row.gcp_project_uses.filter(released_at__isnull=True).exists():
         raise ValueError("Range project custody must be retired first")

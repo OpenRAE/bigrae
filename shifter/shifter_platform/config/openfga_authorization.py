@@ -38,7 +38,9 @@ from shared.authorization import (
     AuthorizationRequest,
     CutoverRelationshipChange,
     DecisionKind,
+    HierarchyRelationshipChange,
     PolicyEffect,
+    RangeParentMove,
     RelationshipChangePage,
     RelationshipObjectType,
     RelationshipState,
@@ -54,6 +56,7 @@ _INSTALLATION_ROOT = "installation:root"
 
 _CONSISTENCY_OPTIONS = {"consistency": "HIGHER_CONSISTENCY"}
 _MAX_SECRET_BYTES = 16_384
+_RANGE_PARENT_RELATIONS = ("account", "organization", "workspace", "event")
 type _SdkOptions = dict[str, int | str | dict[str, int | str]]
 
 
@@ -277,12 +280,15 @@ class OpenFgaAuthorizationProvider:
             selected, expected = _event_customer_parent(request.scope)
         else:
             selected, expected = request.parent.type, f"{request.parent.type}:{request.parent.uuid}"
-        if not all(
-            self._parents(_provider_object(request), relation) == ((expected,) if relation == selected else ())
-            for relation in ("account", "organization", "workspace", "event")
-        ):
+        if not self._exact_range_parent(_provider_object(request), selected, expected):
             return False
         return selected != "event" or self._event_parent_matches(expected, request.scope)
+
+    def _exact_range_parent(self, object_id: str, selected: str, expected: str) -> bool:
+        return all(
+            self._parents(object_id, relation) == ((expected,) if relation == selected else ())
+            for relation in _RANGE_PARENT_RELATIONS
+        )
 
     def check(self, request: AuthorizationRequest) -> AuthorizationDecision:
         try:
@@ -342,21 +348,59 @@ class OpenFgaAuthorizationProvider:
         self,
         change: AuthorizationRelationshipChange | VersionedRelationshipChange,
     ) -> None:
+        if isinstance(change, HierarchyRelationshipChange) and change.object.startswith("range:"):
+            self._write_range_creation(change)
+            return
+        self._write_tuples(change.writes, change.deletes, ignore_conflicts=True)
+
+    def _write_tuples(
+        self, writes: tuple[RelationshipTuple, ...], deletes: tuple[RelationshipTuple, ...], *, ignore_conflicts: bool
+    ) -> None:
         body = ClientWriteRequest(
-            writes=[ClientTuple(item.user, item.relation, item.object) for item in change.writes],
-            deletes=[ClientTuple(item.user, item.relation, item.object) for item in change.deletes],
+            writes=[ClientTuple(item.user, item.relation, item.object) for item in writes],
+            deletes=[ClientTuple(item.user, item.relation, item.object) for item in deletes],
         )
-        options: dict[str, Any] = {
-            "authorization_model_id": self._settings.model_id,
-            "conflict": ConflictOptions(
+        options: dict[str, Any] = {"authorization_model_id": self._settings.model_id}
+        if ignore_conflicts:
+            options["conflict"] = ConflictOptions(
                 on_duplicate_writes=ClientWriteRequestOnDuplicateWrites.IGNORE,
                 on_missing_deletes=ClientWriteRequestOnMissingDeletes.IGNORE,
-            ),
-        }
+            )
         try:
             self._client.write(body, options)
         except Exception as exc:
             raise AuthorizationProviderError("OpenFGA relationship write failed") from exc
+
+    @staticmethod
+    def _range_parent_marker(object_id: str, name: str) -> RelationshipTuple:
+        """Use an unreferenced binding object as a permanent, non-granting write marker."""
+        _, range_uuid = object_id.split(":", 1)
+        return RelationshipTuple(f"principal:{range_uuid}", "candidate", f"authorization_binding:range-parent-{name}")
+
+    def _write_range_creation(self, edge: HierarchyRelationshipChange) -> None:
+        marker = self._range_parent_marker(edge.object, f"creation-{edge.object.removeprefix('range:')}")
+        if not self._relationship_present(marker):
+            writes = (marker,) if self._relationship_present(edge.grant_tuple) else (marker, edge.grant_tuple)
+            self._write_tuples(writes, (), ignore_conflicts=False)
+
+    def write_range_parent_move(self, move: RangeParentMove) -> None:
+        """Atomically replace the parent. A duplicate receipt cannot replay a stale move."""
+        source, destination = move.source, move.destination
+        if not self._exact_range_parent(source.object, source.relation, source.user):
+            raise AuthorizationProviderError("OpenFGA range parent does not match the recorded source")
+        marker = self._range_parent_marker(source.object, f"move-{move.receipt_uuid}")
+        creation_marker = self._range_parent_marker(source.object, f"creation-{source.object.removeprefix('range:')}")
+        writes: tuple[RelationshipTuple, ...] = (marker, destination.grant_tuple)
+        if not self._relationship_present(creation_marker):
+            writes = (*writes, creation_marker)
+        self._write_tuples(writes, source.writes, ignore_conflicts=False)
+
+    def range_parent_move_confirmed(self, move: RangeParentMove) -> bool:
+        """Read the exact destination and its durable write marker from the primary."""
+        edge = move.destination
+        return self._relationship_present(self._range_parent_marker(edge.object, f"move-{move.receipt_uuid}")) and (
+            self._exact_range_parent(edge.object, edge.relation, edge.user)
+        )
 
     def _relationship_present(self, tuple_key: RelationshipTuple) -> bool:
         body = ReadRequestTupleKey(user=tuple_key.user, relation=tuple_key.relation, object=tuple_key.object)

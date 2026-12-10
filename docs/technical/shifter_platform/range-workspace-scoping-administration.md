@@ -54,6 +54,10 @@ That move authorizes the source and destination parents with `manage_range_scope
 It moves the Engine range with `engine.services.prepare_range_scope_move` and `commit_range_scope_move`.
 The commit records the custody change, and the CMS projections and quota reservation move in the same transaction.
 
+The transaction also records the exact old and new parent edges for OpenFGA.
+After commit, OpenFGA replaces the old edge with the new edge in one write.
+The command confirms the new edge before it reports success.
+
 Under the locks, the owner must be a member of the exact destination workspace.
 The source may be an archived workspace, so ranges can leave it.
 The destination must be live.
@@ -63,6 +67,12 @@ The Engine compare-and-set below refuses a principal-owned range, so no other pa
 
 Moving to the current consistent binding is an authorized idempotent no-op that
 writes no mutation audit. Missing, duplicate, or disagreeing projections return a bounded conflict. Concurrent moves and unexpected Engine bindings also conflict. The command does not silently repair or overwrite them.
+
+If publication fails after commit, the API returns `publication_pending`.
+Retry the same move to confirm the recorded parent.
+Operators can also run `python manage.py reconcile_range_authorization --request-id <uuid>`.
+The range fails authorization while its SQL and OpenFGA ancestry differ.
+Further moves wait until OpenFGA confirms the recorded parent.
 
 ## Engine compare-and-set
 
@@ -86,7 +96,7 @@ Both routes live under the CMS API at `/api/v1/cms/`:
 
 - `GET workspaces/<uuid:workspace_uuid>/range-scoping/` lists the ranges scoped to
   a workspace, paginated. An unknown or unauthorized workspace returns one opaque
-  404.
+  404. The response uses `owner_id: null` for owners without a Django user ID.
 - `POST ranges/<uuid:request_id>/scope/` reassigns a range's scope. The body
   is a closed `{ "target_workspace_uuid": "<uuid>" }`. The classified
   `RangeScopeAdminError` maps to a bounded status: 404 when the range is absent or its source cannot be administered. Target-ineligible, conflict, and not-reassignable outcomes return an opaque 409. A malformed target
@@ -99,10 +109,13 @@ types (`frontend/src/api/schema.d.ts`) are regenerated with `npm run gen:api`.
 
 `WorkspaceAdministrationPanel.tsx` includes `RangeScopePanel.tsx` under
 `frontend/src/features/administer/accounts/`. The panel lists the ranges and
-offers the workspaces available to the caller as move destinations.
+accepts the UUID of the destination workspace.
 It uses server-derived action hints and public UUIDs.
 The server reauthorizes each command and checks target state and owner eligibility.
 
 ## Cloud neutrality
 
-Reassignment is a database control-plane action. It reads and writes no secret and dispatches no provider work. The move does not re-evaluate pinned egress or provider placement. Destination workspace quota is checked.
+Reassignment changes SQL custody and the OpenFGA parent.
+It dispatches no cloud infrastructure work.
+The move preserves pinned egress and provider placement.
+Destination workspace quota still applies.

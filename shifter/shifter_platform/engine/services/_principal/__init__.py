@@ -20,6 +20,7 @@ from .range_owner import prepare_event_range_owner_move as prepare_event_range_o
 from .range_owner import prepare_range_owner_move as prepare_range_owner_move
 from .range_scope import commit_range_scope_move as commit_range_scope_move
 from .range_scope import prepare_range_scope_move as prepare_range_scope_move
+from .range_scope import principal_range_scope_move_candidates as principal_range_scope_move_candidates
 from .warm_claim import PreparedWarmRangeClaim as PreparedWarmRangeClaim
 from .warm_claim import commit_warm_range_claim as commit_warm_range_claim
 from .warm_claim import prepare_warm_range_claim as prepare_warm_range_claim
@@ -41,5 +42,6 @@ __all__ = [
     "prepare_range_scope_move",
     "prepare_system_range_cleanup",
     "prepare_warm_range_claim",
+    "principal_range_scope_move_candidates",
     "verified_range_status_projection",
 ]

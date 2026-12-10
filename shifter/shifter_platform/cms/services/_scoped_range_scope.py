@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -9,7 +10,7 @@ from django.db import transaction
 
 from cms.exceptions import RangeScopeAdminError
 from cms.models import RangeInstance, Request
-from engine.services import commit_range_scope_move, prepare_range_scope_move
+from engine.services import commit_range_scope_move, prepare_range_scope_move, publish_range_relationships
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log, principal_actor_fields
 from shared.authorization import AuthorizationProvider
 from shared.credentials import CredentialContext
@@ -35,6 +36,12 @@ if TYPE_CHECKING:
     from ._policy_range_scope import RangeRebindResult
 
 
+def _resolve_range_owner(instance: RangeInstance) -> PrincipalRef:
+    if instance.owner_principal_uuid is None:
+        raise ValueError("Range owner unavailable")
+    return resolve_principal_uuid(instance.owner_principal_uuid)
+
+
 def _assert_locked_destination_membership(target: ResourceScope, owner: PrincipalRef) -> None:
     """Lock the account before checking the owner's exact workspace membership."""
     assert_scope_principal_member(target, owner, for_update=True)
@@ -53,6 +60,29 @@ def _admit_source_range(
     except (RangeInstance.DoesNotExist, RangeInstance.MultipleObjectsReturned, ContentAuthorityError, ValueError):
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, "Range scope unavailable") from None
     return instance, scope
+
+
+def _publish_committed_scope(request_id: UUID, provider: AuthorizationProvider) -> None:
+    """Confirm the committed move or return a bounded, retryable outcome."""
+    try:
+        publish_range_relationships(request_id, provider=provider, moves_only=True)
+    except ValueError:
+        raise RangeScopeAdminError(
+            RangeScopeAdminError.Kind.PUBLICATION_PENDING, "Range authorization update pending"
+        ) from None
+
+
+def _lock_current_source(
+    instance: RangeInstance, request_id: UUID, source: ResourceScope
+) -> tuple[RangeInstance, Request]:
+    """Lock the CMS projections and reject a stale or aggregate-owned source."""
+    row = RangeInstance.objects.select_for_update().get(pk=instance.pk)
+    request = Request.objects.select_for_update().get(pk=instance.request_id)
+    if row.status != instance.status or range_authorization_binding(row.uuid, allow_archived=True)[1] != source:
+        raise ValueError("Range scope changed")
+    if range_in_domain_aggregate(request_id, row.pk):
+        raise ValueError("Range aggregate changed")
+    return row, request
 
 
 def rebind_scoped_range_workspace(
@@ -81,7 +111,7 @@ def rebind_scoped_range_workspace(
             source_ip=audit.source_ip,
             user_agent=audit.user_agent,
         )
-        owner = resolve_principal_uuid(instance.owner_principal_uuid)
+        owner = _resolve_range_owner(instance)
         if source != target:
             assert_scope_principal_member(target, owner)
         prepared = prepare_range_scope_move(current, request_id, target, provider=provider)
@@ -90,20 +120,16 @@ def rebind_scoped_range_workspace(
                 (source, prepared.source.scope, target),
                 archived_sources={source, prepared.source.scope} - {target},
             )
-            row = RangeInstance.objects.select_for_update().get(pk=instance.pk)
-            request = Request.objects.select_for_update().get(pk=instance.request_id)
-            if row.status != instance.status or range_authorization_binding(row.uuid, allow_archived=True)[1] != source:
-                raise ValueError("Range scope changed")
-            if range_in_domain_aggregate(request_id, row.pk):
-                raise ValueError("Range aggregate changed")
+            row, request = _lock_current_source(instance, request_id, source)
             destination = resolve_resource_scope(target)
             if source != target:
-                _assert_locked_destination_membership(target, resolve_principal_uuid(row.owner_principal_uuid))
+                _assert_locked_destination_membership(target, _resolve_range_owner(row))
                 if row.status != "failed":
                     move_workspace_range_reservation(
                         instance.workspace_id, destination.workspace_id, request_id, quota_audit
                     )
             changed = commit_range_scope_move(prepared)
+            transaction.on_commit(partial(_publish_committed_scope, request_id, provider))
             if not changed:
                 return RangeRebindResult(False)
             for projection in (row, request):
@@ -129,6 +155,8 @@ def rebind_scoped_range_workspace(
                 strict=True,
             )
             return RangeRebindResult(True)
+    except RangeScopeAdminError:
+        raise
     except WorkspaceQuotaRejected as rejected:
         record_workspace_quota_rejection(
             rejected.workspace_id, rejected.verdict, quota_audit, correlation_key=str(request_id)

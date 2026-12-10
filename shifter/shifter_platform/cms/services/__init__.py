@@ -28,6 +28,7 @@ from engine.services import get_openvpn_profile as engine_get_openvpn_profile
 from engine.services import get_range_pause_resume_capability as engine_get_range_pause_resume_capability
 from engine.services import has_openvpn_profile as engine_has_openvpn_profile
 from engine.services import pause_range as engine_pause_range
+from engine.services import principal_range_scope_move_candidates as principal_range_scope_move_candidates
 from engine.services import project_range_cleanup_outcome as project_range_cleanup_outcome
 from engine.services import project_receipt_verifier_binding as engine_project_receipt_verifier_binding
 from engine.services import (
@@ -381,6 +382,7 @@ __all__ = (
     "policy_reassign_range_owner",
     "policy_rebind_range_workspace",
     "policy_transfer_user_ownership",
+    "principal_range_scope_move_candidates",
     "project_ctf_receipt_binding",
     "project_range_cleanup_outcome",
     "project_scenario_images",

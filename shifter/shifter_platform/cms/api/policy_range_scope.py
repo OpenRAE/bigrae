@@ -39,6 +39,7 @@ _SCOPE_ERROR_STATUS = {
     RangeScopeAdminError.Kind.NOT_FOUND: 404,
     RangeScopeAdminError.Kind.TARGET_DENIED: 409,
     RangeScopeAdminError.Kind.CONFLICT: 409,
+    RangeScopeAdminError.Kind.PUBLICATION_PENDING: 409,
     RangeScopeAdminError.Kind.NOT_REASSIGNABLE: 409,
 }
 
@@ -49,6 +50,7 @@ _SCOPE_ERROR_MESSAGES = {
     RangeScopeAdminError.Kind.NOT_FOUND: "Range not found",
     RangeScopeAdminError.Kind.TARGET_DENIED: "Target workspace is not eligible for this move",
     RangeScopeAdminError.Kind.CONFLICT: "The range's workspace scope changed; refresh and try again",
+    RangeScopeAdminError.Kind.PUBLICATION_PENDING: "Authorization update pending; retry the same move",
     RangeScopeAdminError.Kind.NOT_REASSIGNABLE: "This range's workspace scope cannot be reassigned",
 }
 
@@ -62,7 +64,7 @@ class RangeScopeBindingSerializer(serializers.Serializer):
     """
 
     request_id = serializers.SerializerMethodField()
-    owner_id = serializers.IntegerField(source="user_id")
+    owner_id = serializers.IntegerField(source="user_id", allow_null=True)
     range_source = serializers.CharField()
     status = serializers.CharField()
     scenario_id = serializers.CharField()
@@ -78,14 +80,15 @@ class RangeScopeBindingSerializer(serializers.Serializer):
     def get_is_reassignable(self, obj: RangeInstance) -> bool:
         """Whether this range's scope may be reassigned here.
 
-        Authoritative, never provenance-based: a range is reassignable when it is
-        addressable by a request correlation and not owned by a domain aggregate
-        (the set of aggregate-bound ids is resolved once per page and passed in
-        via ``aggregate_bound_ids``). Advisory only; the server reauthorizes.
+        This listing hint excludes known aggregate and runtime restrictions.
+        The move command rechecks custody, scope and authorization.
         """
         if obj.request is None:
             return False
         bound: set[int] = self.context.get("aggregate_bound_ids", set())
+        if obj.owner_principal_uuid is not None:
+            eligible: set[UUID] = self.context["principal_move_candidates"]
+            return obj.pk not in bound and obj.request.request_id in eligible
         return obj.pk not in bound
 
 
@@ -137,8 +140,17 @@ class PolicyWorkspaceRangeScopeListView(ListAPIView):
         bound = range_instance_ids_in_domain_aggregates(
             [(row.request.request_id, row.pk) for row in rows if row.request is not None]
         )
+        candidates = services.principal_range_scope_move_candidates(
+            [row.request.request_id for row in rows if row.request is not None and row.owner_principal_uuid is not None]
+        )
         serializer = self.get_serializer(
-            rows, many=True, context={**self.get_serializer_context(), "aggregate_bound_ids": bound}
+            rows,
+            many=True,
+            context={
+                **self.get_serializer_context(),
+                "aggregate_bound_ids": bound,
+                "principal_move_candidates": candidates,
+            },
         )
         if page is not None:
             return self.get_paginated_response(serializer.data)
