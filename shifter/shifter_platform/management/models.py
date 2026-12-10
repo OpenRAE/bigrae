@@ -14,8 +14,6 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
     from management.session_backend import SessionStore
 
 
@@ -147,20 +145,6 @@ class UserProfile(models.Model):
     def is_deleted(self) -> bool:
         return self.deleted_at is not None
 
-    @property
-    def is_ctf_organizer(self) -> bool:
-        """Deprecated: use shared.auth.is_ctf_organizer(user) instead."""
-        return self.user.groups.filter(name="CTF Organizer").exists()
-
-    @property
-    def is_ctf_participant(self) -> bool:
-        """Deprecated: use shared.auth.is_ctf_participant(user) instead."""
-        return self.user.groups.filter(name="CTF Participant").exists()
-
-    @property
-    def is_standard_user(self) -> bool:
-        return not self.is_ctf_organizer and not self.is_ctf_participant
-
 
 class ActivityLog(models.Model):
     """Generic activity/event log for analytics and auditing."""
@@ -187,11 +171,6 @@ class ActivityLog(models.Model):
     def __str__(self) -> str:
         user_str = self.user.email if self.user else "anonymous"
         return f"{self.action} by {user_str} at {self.timestamp}"
-
-    @classmethod
-    def log(cls, action: str, user: User | None = None, **metadata: Any) -> ActivityLog:
-        """Convenience method to log an activity."""
-        return cls.objects.create(user=user, action=action, metadata=metadata)
 
 
 class Principal(models.Model):

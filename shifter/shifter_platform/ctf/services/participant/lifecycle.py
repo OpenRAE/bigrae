@@ -4,27 +4,19 @@ from __future__ import annotations
 
 import logging
 from contextlib import suppress
-from typing import TYPE_CHECKING
 from uuid import UUID
 
-from django.contrib.auth.models import Group
 from django.db import transaction
 
 from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationError
 from ctf.models import CTFEvent, CTFParticipant, CTFTeam
-from ctf.models.participant_eligibility import eligible_participant_q
 from ctf.services.communication.lifecycle import on_participant_removed
 from ctf.services.participant.accounts import anonymize_participant_account, provision_participant_seat
 from ctf.services.participant.credentials import reset_participant_credentials
 from ctf.services.participant.moderation import refresh_participant_standing
 from ctf.services.range.tasks import request_event_provisioning
 from ctf.services.webhook import emit_webhook
-from management.services import get_user_profile, set_active_ctf_event
-from shared.auth import CTF_PARTICIPANT_GROUP
 from shared.log_sanitize import safe_log_value
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
 
 logger = logging.getLogger(__name__)
 
@@ -187,66 +179,3 @@ def delete_participant(participant_id: UUID) -> bool:
 def resend_login_info(participant_id: UUID) -> CTFParticipant:
     """Compatibility facade for resending non-secret login information."""
     return reset_participant_credentials(participant_id)
-
-
-def _set_ctf_participant_profile(user: User, event: CTFEvent) -> None:
-    """Set CTF Participant group and active_ctf_event for a user.
-
-    Adds the user to the CTF Participant group (additive — never removes
-    other groups) and sets active_ctf_event on the profile. ``set_active_ctf_event``
-    already ensures the profile row exists, so nothing is returned (the single
-    caller ignores the value, and ctf must not surface a ``management`` model type
-    across the layer boundary — ADR-001).
-    """
-    participant_group, _ = Group.objects.get_or_create(name=CTF_PARTICIPANT_GROUP)
-    user.groups.add(participant_group)
-
-    set_active_ctf_event(user, event.pk)
-    logger.info(
-        "Set CTF participant profile for user_id=%s (event %s)",
-        user.pk,
-        event.pk,
-    )
-
-
-def _clear_ctf_participant_profile(user: User, event: CTFEvent) -> None:
-    """Re-point or clear the user's CTF profile when removed from ``event``.
-
-    Only acts when the profile's ``active_ctf_event`` is the given event. The
-    CTF Participant group is platform-wide, so it must only be removed when the
-    user has no other eligible participation left; otherwise removing it (and
-    nulling ``active_ctf_event``) would lock the user out of unrelated events
-    they still belong to (#1142). When another eligible participation exists,
-    re-point ``active_ctf_event`` to it and keep the group.
-    """
-    profile = get_user_profile(user)
-    if profile.active_ctf_event_id != event.pk:
-        return
-
-    other = (
-        CTFParticipant.objects.filter(eligible_participant_q(), user=user)
-        .exclude(event=event)
-        .order_by("-event__event_start")
-        .first()
-    )
-    if other is not None:
-        # Still an eligible participant elsewhere: keep CTF access, just move the
-        # active event so role-scoped views resolve the remaining participation.
-        set_active_ctf_event(user, other.event_id)
-        logger.info(
-            "Re-pointed CTF active event for user_id=%s from %s to %s",
-            user.pk,
-            event.pk,
-            other.event_id,
-        )
-        return
-
-    participant_group = Group.objects.filter(name=CTF_PARTICIPANT_GROUP).first()
-    if participant_group:
-        user.groups.remove(participant_group)
-    set_active_ctf_event(user, None)
-    logger.info(
-        "Cleared CTF participant profile for user_id=%s (event %s)",
-        user.pk,
-        event.pk,
-    )

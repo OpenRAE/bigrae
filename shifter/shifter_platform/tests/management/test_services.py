@@ -1,25 +1,19 @@
 """Behavior tests for the management service interface.
 
-Drives the real services against real ``UserProfile`` / ``ActivityLog`` /
-``AuditLog`` rows instead of patching ``ActivityLog.log`` /
-``UserProfile.objects`` / ``audit_log`` / ``get_user_profile``. Note: a
-``post_save`` signal (management.apps) auto-creates a ``UserProfile`` for every
-new user, so tests that need the "no profile yet" path delete it first.
-
-Generic fault-injection tests (mock a dependency to raise ``IntegrityError`` then
-assert it propagates / is logged) are dropped per the boundary-mock-policy intent;
-the one real constraint (duplicate ``UserProfile``) is exercised directly.
+Tests run the services against real ``UserProfile`` and ``AuditLog`` rows. The
+``management.apps`` signal auto-creates a profile for each new user. Tests for
+missing profiles delete it first.
 """
 
 import logging
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.utils import timezone
 
 from management import services
-from management.models import ActivityLog, UserProfile
+from management.models import UserProfile
 from shared.audit import (
     AuditAction,
     AuditEntityType,
@@ -62,49 +56,6 @@ def test_platform_operator_is_active_superuser_and_never_temporary():
     profile.save()
     operator.refresh_from_db()
     assert services.is_platform_operator(operator) is False
-
-
-# ---------------------------------------------------------------------------
-# log_activity
-# ---------------------------------------------------------------------------
-
-
-class TestLogActivity:
-    def test_creates_activity_log_row(self):
-        user = _user("log")
-        services.log_activity("range_launched", user, key1="v1", nested={"a": 1})
-
-        row = ActivityLog.objects.get(action="range_launched")
-        assert row.user_id == user.id
-        assert row.metadata == {"key1": "v1", "nested": {"a": 1}}
-
-    def test_anonymous_action_has_no_user(self):
-        services.log_activity("system_action", user=None)
-        row = ActivityLog.objects.get(action="system_action")
-        assert row.user is None
-
-    @pytest.mark.parametrize("action", [None, 123])
-    def test_rejects_non_string_action(self, action):
-        user_2 = _user("badaction")
-        with pytest.raises(TypeError, match="action must be a string"):
-            services.log_activity(action, user_2)
-
-    @pytest.mark.parametrize("action", ["", "   "])
-    def test_rejects_empty_action(self, action):
-        user_2 = _user("emptyaction")
-        with pytest.raises(ValueError, match="action cannot be empty"):
-            services.log_activity(action, user_2)
-
-    def test_rejects_unsaved_user(self):
-        unsaved_user = _unsaved_user()
-        with pytest.raises(ValueError, match="user must have a primary key"):
-            services.log_activity("a", unsaved_user)
-
-    def test_logs_debug_on_success(self, caplog):
-        user = _user("logdbg")
-        with caplog.at_level(logging.DEBUG, logger="management.services"):
-            services.log_activity("audited_action", user)
-        assert "audited_action" in caplog.text
 
 
 # ---------------------------------------------------------------------------
@@ -185,34 +136,6 @@ class TestMarkUserDeleted:
         unsaved_user = _unsaved_user()
         with pytest.raises(ValueError, match="user must have a primary key"):
             services.mark_user_deleted(unsaved_user)
-
-
-# ---------------------------------------------------------------------------
-# create_user_profile
-# ---------------------------------------------------------------------------
-
-
-class TestCreateUserProfile:
-    def test_creates_profile(self):
-        user = _user("createprof")
-        UserProfile.objects.filter(user=user).delete()  # remove the auto-created one
-
-        services.create_user_profile(user)
-        assert UserProfile.objects.filter(user=user).exists()
-
-    def test_duplicate_profile_raises_integrity_error(self):
-        user = _user("createdup")  # already has an auto-created profile
-        with pytest.raises(IntegrityError), transaction.atomic():
-            services.create_user_profile(user)
-
-    def test_raises_typeerror_for_none_user(self):
-        with pytest.raises(TypeError, match=USER_CANNOT_BE_NONE):
-            services.create_user_profile(None)
-
-    def test_raises_valueerror_for_unsaved_user(self):
-        unsaved_user = _unsaved_user()
-        with pytest.raises(ValueError, match="user must have a primary key"):
-            services.create_user_profile(unsaved_user)
 
 
 # ---------------------------------------------------------------------------

@@ -24,10 +24,8 @@ from django.conf import settings
 # model).
 from engine._range_state import (
     attacker_instance,
-    attacker_private_ip,
     find_instance_by_role,
     find_instance_by_uuid,
-    first_victim_private_ip,
     victim_instances,
 )
 from engine.secrets import SecretsError
@@ -41,10 +39,8 @@ __all__ = [
     "EngineError",
     "SecretsError",
     "attacker_instance",
-    "attacker_private_ip",
     "find_instance_by_role",
     "find_instance_by_uuid",
-    "first_victim_private_ip",
     "victim_instances",
 ]
 

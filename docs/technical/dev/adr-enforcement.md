@@ -75,6 +75,9 @@ There is also agent-specific wiring:
 
 Review controls:
 
+Ground Control schema version 1 accepts `workflow.codex_review` for the review limits.
+It rejects the retired `workflow.review_disposition` key during bootstrap.
+
 The #2555 quality repair uses the existing path contract and workflow model.
 Ruff enables security rules for the guard, ownership tooling and smoke helpers.
 The integration branch's Bandit jobs also cover these tools and the three

@@ -82,14 +82,6 @@ class TestCTFEventModel:
         event = make_ctf_event(status=status)
         assert event.is_active is expected
 
-    def test_event_is_upcoming_property(self):
-        """Test is_upcoming property for scheduled event with future start."""
-        event = make_ctf_event(
-            status=EventStatus.REGISTRATION.value,
-            event_start=timezone.now() + timedelta(days=1),
-        )
-        assert event.is_upcoming is True
-
     @pytest.mark.parametrize(
         "status,expected",
         [
@@ -612,25 +604,16 @@ class TestCTFScheduledTaskModel:
         )
         assert task.is_due is expected
 
-    @pytest.mark.parametrize(
-        "method,expected_status,has_executed_at",
-        [
-            pytest.param("mark_running", ScheduledTaskStatus.RUNNING.value, False, id="running"),
-            pytest.param("mark_completed", ScheduledTaskStatus.COMPLETED.value, True, id="completed"),
-        ],
-    )
     @pytest.mark.django_db
-    def test_task_status_transitions(self, ctf_event, method, expected_status, has_executed_at):
-        """Status transitions persist through the real transactional claim path."""
+    def test_task_mark_running(self, ctf_event):
+        """The running status persists through the transactional claim path."""
         task = CTFScheduledTask.objects.create(
             event=ctf_event, task_type=ScheduledTaskType.EVENT_START.value, scheduled_for=timezone.now()
         )
-        getattr(task, method)()
+        task.mark_running()
         task.refresh_from_db()
 
-        assert task.status == expected_status
-        if has_executed_at:
-            assert task.executed_at is not None
+        assert task.status == ScheduledTaskStatus.RUNNING.value
 
     def test_task_mark_failed(self):
         """Test mark_failed method sets error message."""

@@ -12,18 +12,18 @@ Covers:
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
+from django.db import connection
 
 from cms.credential_encryption import (
     ENCRYPTED_VALUE_PREFIX,
     EncryptedCredentialDataField,
     EncryptedInstanceDataField,
-    _decrypt_value,
-    _encrypt_value,
-    _transform_sensitive,
 )
+from shared.field_encryption import decrypt_value, encrypt_value
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -46,14 +46,15 @@ class TestSelectiveEncryption:
             "scm_pin_value": "super-secret-value",
             "sls_region": "americas",
         }
-        encrypted = _transform_sensitive(plain, EncryptedCredentialDataField.sensitive_keys, encrypt=True)
+        field = EncryptedCredentialDataField()
+        encrypted = field.get_prep_value(plain)
         assert encrypted["scm_pin_value"].startswith(ENCRYPTED_VALUE_PREFIX)
         # Non-sensitive fields untouched
         assert encrypted["scm_folder_name"] == "lab"
         assert encrypted["scm_pin_id"] == "pin-123"
         assert encrypted["sls_region"] == "americas"
         # Decrypt round-trip restores the original
-        decrypted = _transform_sensitive(encrypted, EncryptedCredentialDataField.sensitive_keys, encrypt=False)
+        decrypted = field.from_db_value(json.dumps(encrypted), None, connection)
         assert decrypted == plain
 
     def test_instance_data_field_encrypts_otp_value(self):
@@ -64,21 +65,18 @@ class TestSelectiveEncryption:
             "otp_value": "one-time-secret",
             "otp_folder": "ops/folder",
         }
-        encrypted = _transform_sensitive(plain, EncryptedInstanceDataField.sensitive_keys, encrypt=True)
+        field = EncryptedInstanceDataField()
+        encrypted = field.get_prep_value(plain)
         assert encrypted["otp_value"].startswith(ENCRYPTED_VALUE_PREFIX)
         # otp_folder is operational metadata — must stay plaintext.
         assert encrypted["otp_folder"] == "ops/folder"
-        decrypted = _transform_sensitive(encrypted, EncryptedInstanceDataField.sensitive_keys, encrypt=False)
+        decrypted = field.from_db_value(json.dumps(encrypted), None, connection)
         assert decrypted == plain
 
     def test_non_sensitive_keys_never_encrypted_by_either_field(self):
         plain = {"name": "n", "role": "r", "os_type": "o", "uuid": "u"}
-        for keys in (
-            EncryptedCredentialDataField.sensitive_keys,
-            EncryptedInstanceDataField.sensitive_keys,
-        ):
-            encrypted = _transform_sensitive(plain, keys, encrypt=True)
-            assert encrypted == plain
+        for field in (EncryptedCredentialDataField(), EncryptedInstanceDataField()):
+            assert field.get_prep_value(plain) == plain
 
 
 # ---------------------------------------------------------------------------
@@ -91,28 +89,26 @@ class TestEncryptionIdempotency:
 
     def test_encrypt_then_encrypt_is_noop(self):
         value = "secret"
-        once = _encrypt_value(value)
-        twice = _encrypt_value(once)
+        once = encrypt_value(value)
+        twice = encrypt_value(once)
         assert once == twice
 
     def test_decrypt_plaintext_passes_through(self):
         # Tolerance for partially-migrated tables — a row without the prefix
         # is returned verbatim rather than raising InvalidToken.
-        assert _decrypt_value("plain-string") == "plain-string"
+        assert decrypt_value("plain-string") == "plain-string"
 
     def test_decrypt_invalid_token_raises_valueerror(self):
         with pytest.raises(ValueError, match="invalid encrypted value"):
-            _decrypt_value(f"{ENCRYPTED_VALUE_PREFIX}garbage")
+            decrypt_value(f"{ENCRYPTED_VALUE_PREFIX}garbage")
 
     def test_empty_value_left_alone(self):
         plain = {"authcode": "", "scm_pin_value": ""}
-        encrypted = _transform_sensitive(plain, EncryptedCredentialDataField.sensitive_keys, encrypt=True)
-        assert encrypted == plain
+        assert EncryptedCredentialDataField().get_prep_value(plain) == plain
 
     def test_non_string_value_left_alone(self):
         plain = {"authcode": 42, "scm_pin_value": None}
-        encrypted = _transform_sensitive(plain, EncryptedCredentialDataField.sensitive_keys, encrypt=True)
-        assert encrypted == plain
+        assert EncryptedCredentialDataField().get_prep_value(plain) == plain
 
 
 # ---------------------------------------------------------------------------
@@ -254,15 +250,11 @@ class TestCredentialDataORMRoundTrip:
         assert reloaded.data["authcode"] == "AUTH-XYZ"
 
         # Read raw row: ciphertext.
-        from django.db import connection
-
         with connection.cursor() as c:
             c.execute("SELECT data FROM cms_credential WHERE id = %s", [cred.pk])
             raw = c.fetchone()[0]
         if isinstance(raw, str):
-            import json as _json
-
-            raw = _json.loads(raw)
+            raw = json.loads(raw)
         assert raw["authcode"].startswith(ENCRYPTED_VALUE_PREFIX)
         assert raw["authcode"] != "AUTH-XYZ"
 
@@ -336,8 +328,6 @@ class TestInstanceDataORMRoundTrip:
         # unmodified.
         from uuid import UUID
 
-        from django.db import connection
-
         with connection.cursor() as c:
             c.execute("SELECT id, data FROM cms_instance")
             row = next(
@@ -347,9 +337,7 @@ class TestInstanceDataORMRoundTrip:
         assert row is not None, f"Row for inst.pk={inst.pk!r} not found in cms_instance"
         raw = row[1]
         if isinstance(raw, str):
-            import json as _json
-
-            raw = _json.loads(raw)
+            raw = json.loads(raw)
         assert raw["otp_value"].startswith(ENCRYPTED_VALUE_PREFIX)
         assert raw["authcode"].startswith(ENCRYPTED_VALUE_PREFIX)
         assert raw["otp_folder"] == "ops/folder"

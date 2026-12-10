@@ -10,11 +10,9 @@ from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 
-from shared.constants import USER_CANNOT_BE_NONE, USER_MUST_BE_SAVED
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -115,34 +113,6 @@ def can_edit_cms_authoring(user: User) -> bool:
     if user.is_staff:
         return True
     return THREAT_RESEARCH_GROUP in get_user_group_names(user)
-
-
-def validate_cms_authoring_user(user: User | None, func_name: str) -> None:
-    """Validate user shape and CMS authoring authorization in one step.
-
-    Combines the structural user-presence checks (None / instance / saved)
-    used across CMS service modules with the canonical authorization
-    predicate so experiment- and scenario-editor service entrypoints share a
-    single validator. The wrapper exists so every CMS authoring service
-    module collapses to a one-line delegation, eliminating the historical
-    near-duplicate ``_validate_user`` bodies.
-    """
-    if user is None:
-        logger.error("%s called with None user", func_name)
-        raise TypeError(USER_CANNOT_BE_NONE)
-    if not hasattr(user, "id"):
-        logger.error(
-            "%s called with invalid user type: %s",
-            func_name,
-            type(user).__name__,
-        )
-        raise TypeError(f"user must be a User instance, got {type(user).__name__}")
-    if user.id is None:
-        logger.error("%s called with unsaved user (id=None)", func_name)
-        raise ValueError(USER_MUST_BE_SAVED)
-    if not can_edit_cms_authoring(user):
-        logger.warning("%s denied: user_id=%s not staff or Threat Research", func_name, user.id)
-        raise PermissionDenied("Active staff or Threat Research group membership is required")
 
 
 # Range lifecycle verbs a CTF participant-only account MAY invoke directly on

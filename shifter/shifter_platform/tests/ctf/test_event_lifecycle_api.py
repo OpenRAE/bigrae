@@ -271,8 +271,10 @@ class TestTaskControls:
 
     def test_run_now_rejects_completed_task(self, scheduled):
         event, client = scheduled
-        task = CTFScheduledTask.objects.filter(event=event).first()
-        task.mark_completed()
+        task = CTFScheduledTask.objects.get(event=event, task_type=ScheduledTaskType.EVENT_END.value)
+        task.status = ScheduledTaskStatus.COMPLETED.value
+        task.executed_at = timezone.now()
+        task.save(update_fields=["status", "executed_at"])
         resp = call_json(client, "post", "api_event_task_run", kwargs={"event_id": event.id, "task_id": task.id})
         assert resp.status_code == 409
 

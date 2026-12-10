@@ -13,19 +13,12 @@ from typing import TYPE_CHECKING, Any
 
 from cms.models import AgentConfig
 from shared.constants import USER_CANNOT_BE_NONE, USER_MUST_BE_SAVED
-from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
     from shared.schemas.cms_projections import AgentListItem
     from shared.schemas.range import InstanceContextBase
 
 logger = logging.getLogger(__name__)
-
-# Shared log format for "%(fn)s called with None %(arg)s for user_id=%(uid)s" so
-# the validation helpers stay in sync (Sonar python:S1192).
-_LOG_FMT_NONE_PARAM = "%s called with None %s for user_id=%s"
 
 
 def _validate_caller_user(user: object, fn_name: str) -> None:
@@ -45,87 +38,6 @@ def _validate_caller_user(user: object, fn_name: str) -> None:
     if user.id is None:
         logger.error("%s called with unsaved user (id=None)", fn_name)
         raise ValueError(USER_MUST_BE_SAVED)
-
-
-def _validate_nonneg_int_id(value: object, name: str, fn_name: str, user_id: object) -> None:
-    """Reject None/wrong-type/negative int IDs; raise canonical TypeError/ValueError."""
-    if value is None:
-        logger.error(_LOG_FMT_NONE_PARAM, fn_name, name, user_id)
-        raise TypeError(f"{name} cannot be None")
-    if not isinstance(value, int):
-        logger.error(
-            "%s called with invalid %s type: %s",
-            fn_name,
-            name,
-            type(value).__name__,
-        )
-        msg = f"{name} must be an int, got {type(value).__name__}"
-        raise TypeError(msg)
-    if value < 0:
-        logger.error(
-            "%s called with negative %s=%s for user_id=%s",
-            fn_name,
-            name,
-            value,
-            user_id,
-        )
-        raise ValueError(f"{name} must be non-negative")
-
-
-def _validate_listing_user(user: User, fn_name: str) -> None:
-    """Validate `user` is suitable for a list-style query; raise on failure."""
-    if user is None:
-        logger.error("%s called with None user", fn_name)
-        raise TypeError(USER_CANNOT_BE_NONE)
-    if not hasattr(user, "id"):
-        logger.error("%s called with invalid user type: %s", fn_name, type(user).__name__)
-        msg = f"user must be a User instance, got {type(user).__name__}"
-        raise TypeError(msg)
-    if user.id is None:
-        logger.error("%s called with unsaved user (id=None)", fn_name)
-        raise ValueError(USER_MUST_BE_SAVED)
-
-
-def _validate_nonempty_str(value: object, name: str, fn_name: str, user_id: object) -> str:
-    """Strip and validate a required non-empty string parameter."""
-    if value is None:
-        logger.error(_LOG_FMT_NONE_PARAM, fn_name, name, user_id)
-        raise ValueError(f"{name} cannot be None")
-    if not isinstance(value, str):
-        logger.error(
-            "%s called with non-string %s (type=%s) for user_id=%s",
-            fn_name,
-            name,
-            type(value).__name__,
-            user_id,
-        )
-        raise TypeError(f"{name} must be a string, got {type(value).__name__}")
-    stripped: str = value.strip()
-    if not stripped:
-        logger.error("%s called with empty %s for user_id=%s", fn_name, name, user_id)
-        raise ValueError(f"{name} cannot be empty")
-    return stripped
-
-
-def _validate_positive_int(value: object, name: str, fn_name: str, user_id: object) -> None:
-    """Validate a required positive int (> 0); raise canonical TypeError/ValueError."""
-    if value is None:
-        logger.error(_LOG_FMT_NONE_PARAM, fn_name, name, user_id)
-        raise TypeError(f"{name} cannot be None")
-    # ``bool`` is a subclass of ``int`` in Python, so ``isinstance(True, int)``
-    # is True; reject it explicitly so ``True`` is never admitted as one byte.
-    if isinstance(value, bool) or not isinstance(value, int):
-        logger.error(
-            "%s called with invalid %s type: %s",
-            fn_name,
-            name,
-            type(value).__name__,
-        )
-        msg = f"{name} must be an int, got {type(value).__name__}"
-        raise TypeError(msg)
-    if value <= 0:
-        logger.error("%s called with invalid %s=%s for user_id=%s", fn_name, name, safe_log_value(value), user_id)
-        raise ValueError(f"{name} must be positive")
 
 
 _AGENT_PROJECTION_SHAPE: tuple[tuple[str, type | tuple[type, ...], bool, str], ...] = (

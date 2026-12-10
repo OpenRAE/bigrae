@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
@@ -19,7 +19,7 @@ from shared.audit import (
     audit_log,
 )
 from shared.constants import USER_CANNOT_BE_NONE
-from shared.log_sanitize import safe_log_fingerprint, safe_log_value
+from shared.log_sanitize import safe_log_fingerprint
 
 from . import identity_cutover as _identity_cutover
 from . import personal_credentials as _personal_credentials
@@ -29,7 +29,7 @@ from . import session_backend as _session_backend
 from . import temporary_accounts as _temporary_accounts
 from . import worker_validation as _worker_validation
 from .audit_context import AuditContext
-from .models import ActivityLog, Principal, ProviderBinding, UserProfile
+from .models import Principal, ProviderBinding, UserProfile
 
 apply_identity_provider_bindings = _identity_cutover.apply_identity_provider_bindings
 bootstrap_principal_uuid = _identity_cutover.bootstrap_principal_uuid
@@ -85,29 +85,6 @@ def policy_admin_registrations() -> tuple[tuple[type[Model], type[ModelAdmin]], 
         (get_user_model(), PolicyUserAdmin),
         (UserProfile, PolicyUserProfileAdmin),
     )
-
-
-def log_activity(action: str, user: User | None, **metadata: Any) -> None:
-    """Retain legacy activity metadata; new events use shared.audit.audit_log.
-
-    Reject non-string or empty actions and unsaved users. A null user denotes
-    system activity, with any additional context supplied as metadata.
-    """
-    if not isinstance(action, str):
-        raise TypeError("action must be a string")
-    if not action.strip():
-        raise ValueError("action cannot be empty")
-    if user is not None and user.pk is None:
-        raise ValueError(USER_PK_REQUIRED_MSG)
-
-    user_id = user.pk if user else None
-
-    try:
-        ActivityLog.log(action, user=user, **metadata)
-        logger.debug("Logged activity: action=%s user_id=%s", safe_log_value(action), user_id)
-    except Exception:
-        logger.exception("Failed to log activity: action=%s user_id=%s", safe_log_value(action), user_id)
-        raise
 
 
 def get_user_profile(user: User) -> UserProfile:
@@ -244,29 +221,6 @@ def get_admin_user(pk: int) -> User | None:
     """
     user_model = get_user_model()
     return user_model.objects.select_related("profile").filter(pk=pk).first()
-
-
-def create_user_profile(user: User) -> None:
-    """Create a UserProfile for a user.
-
-    Args:
-        user: The user to create profile for
-
-    Raises:
-        TypeError: If user is None
-        ValueError: If user has no primary key (unsaved)
-    """
-    if user is None:
-        raise TypeError(USER_CANNOT_BE_NONE)
-    if user.pk is None:
-        raise ValueError(USER_PK_REQUIRED_MSG)
-
-    try:
-        UserProfile.objects.create(user=user)
-        logger.debug("Created profile: user_id=%s", user.pk)
-    except Exception:
-        logger.exception("Failed to create profile: user_id=%s", user.pk)
-        raise
 
 
 def save_user_profile(user: User) -> None:

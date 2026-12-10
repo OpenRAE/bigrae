@@ -13,30 +13,10 @@ re-saves each row.
 
 from __future__ import annotations
 
-from typing import Any
-
 from shared import field_encryption as _shared_encryption
 
 ENCRYPTED_VALUE_PREFIX = _shared_encryption.ENCRYPTED_VALUE_PREFIX
 EncryptedJSONField = _shared_encryption.EncryptedJSONField
-
-
-def _encrypt_value(value: str) -> str:
-    """Compatibility wrapper for legacy callers and migrations."""
-    return _shared_encryption.encrypt_value(value)
-
-
-def _decrypt_value(value: str) -> str:
-    """Compatibility wrapper for legacy callers and migrations."""
-    return _shared_encryption.decrypt_value(value)
-
-
-def _transform_sensitive(data: dict[str, Any], keys: frozenset[str], *, encrypt: bool) -> dict[str, Any]:
-    """Compatibility wrapper for legacy tests and migrations."""
-    transformed = _shared_encryption._transform_sensitive(data, keys, encrypt=encrypt)
-    if not isinstance(transformed, dict):
-        raise TypeError("Credential data must remain an object")
-    return transformed
 
 
 class EncryptedCredentialDataField(EncryptedJSONField):

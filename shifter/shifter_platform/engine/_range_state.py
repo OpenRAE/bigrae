@@ -87,19 +87,3 @@ def victim_instances(instances: list[dict[str, Any]] | None) -> list[dict[str, A
     if not instances:
         return []
     return [instance for instance in instances if instance.get("role") == "victim"]
-
-
-def attacker_private_ip(instances: list[dict[str, Any]] | None) -> str | None:
-    """Return the attacker instance private IP, or ``None``."""
-    attacker = attacker_instance(instances)
-    if not attacker:
-        return None
-    return attacker.get("private_ip")
-
-
-def first_victim_private_ip(instances: list[dict[str, Any]] | None) -> str | None:
-    """Return the first victim instance private IP, or ``None``."""
-    victims = victim_instances(instances)
-    if not victims:
-        return None
-    return victims[0].get("private_ip")

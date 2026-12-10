@@ -7,13 +7,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
-LEGACY_DOTTED_PATH_TO_SLUG: dict[str, str] = {
-    "shared.schemas.SCMCredentialSpec": "credential.scm",
-    "shared.schemas.DeploymentProfileSpec": "credential.deployment_profile",
-    "shared.schemas.range.InstanceSpec": "instance.panw-ngfw",
-    "shared.schemas.app.NGFWAppSpec": "app.panw-ngfw",
-}
-
 
 class UnknownSpecSlugError(LookupError):
     """Raised when a slug is not registered."""
@@ -55,11 +48,3 @@ def get_model_for_slug(slug: str) -> type[BaseModel]:
         return _registry()[slug]
     except KeyError as exc:
         raise UnknownSpecSlugError(f"Unknown schema slug: {slug}") from exc
-
-
-def resolve_catalog_slug(dotted_path: str) -> str:
-    """Map a legacy catalog ``spec_class`` dotted path to its slug."""
-    try:
-        return LEGACY_DOTTED_PATH_TO_SLUG[dotted_path]
-    except KeyError as exc:
-        raise UnknownSpecSlugError(f"Unknown legacy spec_class path: {dotted_path}") from exc

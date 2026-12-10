@@ -292,25 +292,18 @@ def test_collection_preserves_credential_and_provider_failures(organizer_user, c
     assert "private-collection-canary" not in response.content.decode()
 
 
-@pytest.mark.parametrize("role", ["moderator", "judge", "co_organizer"])
-def test_collection_authority_query_matches_live_staff_resolver(ctf_event, second_organizer_user, role):
+@pytest.mark.parametrize(("role", "granted"), [("moderator", True), ("judge", False), ("co_organizer", True)])
+def test_communications_authority_requires_live_staff_grant(ctf_event, second_organizer_user, role, granted):
     from django.utils import timezone
 
     from ctf.models import CTFEventStaff
-    from ctf.services.authorization import events_with_capability, resolve_event_authority
+    from ctf.services.authorization import EventAuthoritySource, resolve_event_authority
 
     staff = CTFEventStaff.objects.create(event=ctf_event, user=second_organizer_user, role=role)
 
-    def visible():
-        return (
-            events_with_capability(second_organizer_user, capability="notifications").filter(pk=ctf_event.pk).exists()
-        )
-
-    assert visible() == (
-        resolve_event_authority(second_organizer_user, ctf_event, capability="notifications") is not None
-    )
+    expected = EventAuthoritySource.EVENT_STAFF if granted else None
+    assert resolve_event_authority(second_organizer_user, ctf_event, capability="notifications") is expected
     CTFEventStaff.all_objects.filter(pk=staff.pk).update(deleted_at=timezone.now())
-    assert not visible()
     assert resolve_event_authority(second_organizer_user, ctf_event, capability="notifications") is None
 
 

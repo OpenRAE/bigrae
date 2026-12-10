@@ -12,10 +12,8 @@ import pytest
 
 from engine.services._common import (
     attacker_instance,
-    attacker_private_ip,
     find_instance_by_role,
     find_instance_by_uuid,
-    first_victim_private_ip,
     victim_instances,
 )
 
@@ -80,20 +78,3 @@ class TestVictimInstances:
 
     def test_returns_empty_for_empty(self):
         assert victim_instances(None) == []
-
-
-class TestPrivateIpProjections:
-    def test_attacker_private_ip(self):
-        assert attacker_private_ip(INSTANCES) == "10.1.0.10"
-
-    def test_attacker_private_ip_none_when_no_attacker(self):
-        assert attacker_private_ip([VICTIM_1]) is None
-
-    def test_attacker_private_ip_none_when_missing_field(self):
-        assert attacker_private_ip([{"role": "attacker"}]) is None
-
-    def test_first_victim_private_ip(self):
-        assert first_victim_private_ip(INSTANCES) == "10.1.0.20"
-
-    def test_first_victim_private_ip_none_when_no_victims(self):
-        assert first_victim_private_ip([ATTACKER]) is None

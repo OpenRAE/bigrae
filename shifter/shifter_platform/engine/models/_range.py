@@ -1,7 +1,6 @@
 """Range model - user's cyber range instance with lifecycle management."""
 
 import uuid
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
@@ -280,17 +279,6 @@ class Range(RangeAllocationMixin, models.Model):
 
         return is_range_terminal(self.status)
 
-    @property
-    def standup_duration(self) -> timedelta | None:
-        """Total time from creation to ready.
-
-        Returns:
-            timedelta if both created_at and ready_at are set, None otherwise
-        """
-        if self.ready_at and self.created_at:
-            return self.ready_at - self.created_at
-        return None
-
     @classmethod
     def get_active_for_user(cls, user: "User") -> "Range | None":
         """Return the user's active range, or None.
@@ -306,21 +294,6 @@ class Range(RangeAllocationMixin, models.Model):
                 cls.Status.READY,
                 cls.Status.PAUSED,
                 cls.Status.RESUMING,
-            ],
-        ).first()
-
-    @classmethod
-    def get_destroyable_for_user(cls, user: "User") -> "Range | None":
-        """Return a range that can be destroyed (active or failed), or None."""
-        return cls.objects.filter(
-            user=user,
-            status__in=[
-                cls.Status.PENDING,
-                cls.Status.PROVISIONING,
-                cls.Status.READY,
-                cls.Status.PAUSED,
-                cls.Status.RESUMING,
-                cls.Status.FAILED,
             ],
         ).first()
 
@@ -368,19 +341,6 @@ class Range(RangeAllocationMixin, models.Model):
     # layer (which already depends on the model). These thin methods remain as
     # a compatibility surface for existing callers/tests.
 
-    def get_instance_by_role(self, role: str) -> dict | None:
-        """Get instance details by role.
-
-        Args:
-            role: Instance role ("attacker" or "victim")
-
-        Returns:
-            Dictionary with instance details or None if not found
-        """
-        from engine._range_state import find_instance_by_role
-
-        return find_instance_by_role(self.provisioned_instances, role)
-
     def get_instance_by_uuid(self, uuid: str) -> dict | None:
         """Get instance details by UUID.
 
@@ -410,25 +370,3 @@ class Range(RangeAllocationMixin, models.Model):
         from engine._range_state import victim_instances
 
         return victim_instances(self.provisioned_instances)
-
-    @property
-    def kali_private_ip(self) -> str | None:
-        """Get the Kali (attacker) instance private IP address.
-
-        Returns:
-            The private IP address string or None if not available
-        """
-        from engine._range_state import attacker_private_ip
-
-        return attacker_private_ip(self.provisioned_instances)
-
-    @property
-    def victim_private_ip(self) -> str | None:
-        """Get the first victim instance private IP address.
-
-        Returns:
-            The private IP address string or None if not available
-        """
-        from engine._range_state import first_victim_private_ip
-
-        return first_victim_private_ip(self.provisioned_instances)

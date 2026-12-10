@@ -123,11 +123,6 @@ def normalize_asset_key(cloud_provider: object, asset_type: object) -> tuple[str
     return provider, asset
 
 
-def is_lossless_pausable(cloud_provider: object, asset_type: object) -> bool:
-    """Return True when one asset preserves state across pause/resume."""
-    return normalize_asset_key(cloud_provider, asset_type) in _LOSSLESS_PAUSABLE
-
-
 def range_pause_resume_capability(
     backend: object,
     assets: Iterable[tuple[object, object]],
