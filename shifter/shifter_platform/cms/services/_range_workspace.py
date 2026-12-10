@@ -219,11 +219,7 @@ def admit_workspace_launch(
     )
 
 
-def authorize_range_workspace(
-    user: User,
-    workspace_id: int | None,
-    operation: WorkspaceOperation,
-) -> None:
+def authorize_range_workspace(user: User, workspace_id: int | None, operation: WorkspaceOperation) -> None:
     """Authorize an interactive operation against a persisted range binding."""
 
     try:

@@ -54,6 +54,7 @@ from ._principal import prepare_range_owner_move as prepare_range_owner_move
 from ._principal import prepare_range_scope_move as prepare_range_scope_move
 from ._principal import prepare_system_range_cleanup as prepare_system_range_cleanup
 from ._principal import verified_range_status_projection as verified_range_status_projection
+from ._principal import verify_retained_range_status as verify_retained_range_status
 from ._public_api import PUBLIC_API as _DECLARED_PUBLIC_API
 from ._range import RangeAuthorityProjection as RangeAuthorityProjection
 from ._range import has_range_runtime as has_range_runtime
@@ -181,10 +182,7 @@ StorageTarget = _api_feature_artifacts.StorageTarget
 await_ready = _api_feature_artifacts.await_ready
 request_acquisition = _api_feature_artifacts.request_acquisition
 
-dispatch_prepared_range_resume = _api_lifecycle.dispatch_prepared_range_resume
-pause_legacy_range = _api_lifecycle.pause_legacy_range
 pause_range = _api_lifecycle.pause_range
-resume_legacy_range = _api_lifecycle.resume_legacy_range
 resume_range = _api_lifecycle.resume_range
 
 

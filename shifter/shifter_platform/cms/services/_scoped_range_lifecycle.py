@@ -1,4 +1,4 @@
-"""Principal branch of CMS's incumbent pause/resume lifecycle entry points."""
+"""Authorize range mutations and commit their exact Engine operations."""
 
 from uuid import UUID
 
@@ -55,6 +55,9 @@ def run_scoped_range_lifecycle(
     authority_target: TargetRef | None = None,
 ) -> None:
     """Authorize before locking; neither historical owner nor user ID vetoes policy."""
+
+    if not isinstance(credential, CredentialContext):
+        raise CMSError(_RANGE_OPERATION_UNAVAILABLE)
 
     try:
         candidate = _scoped_lifecycle_candidate(instance_pk, request_id)

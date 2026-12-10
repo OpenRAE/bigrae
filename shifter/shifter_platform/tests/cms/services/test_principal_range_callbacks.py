@@ -24,9 +24,9 @@ def event_for(fixture):
 
 
 def test_legacy_null_user_callback_cannot_mutate_principal_runtime(principal_range):
-    from engine.handlers._range import _handle_status_updated
+    from engine.handlers import process_range_event
 
-    _handle_status_updated(event_for(principal_range))
+    process_range_event(event_for(principal_range))
     principal_range.realized.refresh_from_db()
     assert principal_range.realized.status == "ready"
 
@@ -58,7 +58,7 @@ def test_native_recorded_status_mirrors_accepted_state_and_remains_idempotent(pr
     assert fixture.instance.status == "failed"
 
 
-@pytest.mark.parametrize("change", ["payload", "generation", "operation", "owner"])
+@pytest.mark.parametrize("change", ["payload", "status", "generation", "operation", "owner"])
 def test_stale_or_rewritten_callback_cannot_project_principal_state(principal_range, change):
     from cms.handlers.range_events import process_range_event
     from engine.models import RangeEventOutbox
@@ -71,6 +71,9 @@ def test_stale_or_rewritten_callback_cannot_project_principal_state(principal_ra
     event = RangeEventOutbox.objects.get().payload
     if change == "payload":
         event["new_status"] = "destroyed"
+    elif change == "status":
+        fixture.realized.status = "destroying"
+        fixture.realized.save(update_fields=["status"])
     elif change == "generation":
         fixture.realized.resource_generation = uuid4()
         fixture.realized.save(update_fields=["resource_generation"])

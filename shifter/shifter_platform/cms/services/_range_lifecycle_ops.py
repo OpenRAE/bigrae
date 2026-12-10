@@ -3,18 +3,15 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass
-from uuid import UUID
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
 from engine.services import get_range_pause_resume_capability as engine_get_range_pause_resume_capability
-from engine.services import pause_legacy_range, resume_legacy_range
 from shared.audit import AuditAction
 from shared.enums import ResourceStatus
 
-logger = logging.getLogger("cms.services._range_lifecycle")
+logger = logging.getLogger(__name__)
 
 
 def _assert_lifecycle_supported(instance: RangeInstance, op: _LifecycleOp) -> None:
@@ -38,33 +35,20 @@ def _assert_lifecycle_supported(instance: RangeInstance, op: _LifecycleOp) -> No
 
 @dataclass(frozen=True)
 class _LifecycleOp:
-    """Operation-specific facts that distinguish pause from resume.
-
-    ``name`` is the log-message prefix (e.g. ``"pause_range"``); ``verb`` is the
-    short verb used in the "cannot <verb>" log (e.g. ``"pause"``).
-    """
+    """Operation-specific facts that distinguish pause from resume."""
 
     name: str
-    verb: str
-    engine_call: Callable[[UUID], str | None]
     target_status: str
     audit_action: AuditAction
-    failure_message: str
 
 
 PAUSE_OP = _LifecycleOp(
     name="pause_range",
-    verb="pause",
-    engine_call=pause_legacy_range,
     target_status=ResourceStatus.PAUSING.value,
     audit_action=AuditAction.PAUSE,
-    failure_message="Range cannot be paused in current state",
 )
 RESUME_OP = _LifecycleOp(
     name="resume_range",
-    verb="resume",
-    engine_call=resume_legacy_range,
     target_status=ResourceStatus.RESUMING.value,
     audit_action=AuditAction.RESUME,
-    failure_message="Range cannot be resumed in current state",
 )

@@ -19,7 +19,11 @@ from django.utils import timezone
 from cms.handlers import parse_sns_message, process_event, process_range_event
 from cms.models import App, AppType, Instance, InstanceType, RangeInstance, Request
 from cms.signals import range_status_changed
-from shared.enums import RangeSource, RequestType, ResourceStatus
+from engine.models import Range as EngineRange
+from engine.models import RangeEventOutbox
+from engine.models import Request as EngineRequest
+from engine.services._operation_apply.effects import _enqueue_range_status_event
+from shared.enums import RequestType, ResourceStatus
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -72,6 +76,18 @@ def _request(user) -> Request:
     )
 
 
+def _recorded_range_event(user, instance, status):
+    request = EngineRequest.objects.create(
+        request_id=instance.request.request_id, request_type=RequestType.RANGE.value, user=user
+    )
+    fields = {"pk": instance.range_id} if instance.range_id is not None else {}
+    runtime = EngineRange.objects.create(
+        request=request, user=user, workspace_id=instance.workspace_id, status=status, **fields
+    )
+    _enqueue_range_status_event(runtime, status, "")
+    return _sns(RangeEventOutbox.objects.get(payload__range_id=runtime.pk).payload), runtime
+
+
 @pytest.fixture
 def ctf_signal():
     """Record ``range_status_changed`` deliveries (the real CTF bridge signal)."""
@@ -94,8 +110,9 @@ def ctf_signal():
 
 class TestProcessEventRouting:
     def test_routes_range_events_to_range_handler(self, user):
-        ri = _range_instance(user, range_id=1)
-        process_event(_range_event(range_id=1, new_status=ResourceStatus.PROVISIONING.value, user_id=user.id))
+        ri = _range_instance(user, range_id=1, request=_request(user))
+        event, _ = _recorded_range_event(user, ri, ResourceStatus.PROVISIONING.value)
+        process_event(event)
         ri.refresh_from_db()
         assert ri.status == ResourceStatus.PROVISIONING.value
 
@@ -160,38 +177,42 @@ class TestParseSnsMessage:
 
 class TestProcessRangeEventStatusUpdates:
     def test_updates_range_instance_status(self, user, ctf_signal, django_capture_on_commit_callbacks):
-        ri = _range_instance(user, range_id=1, status=ResourceStatus.PENDING.value)
+        ri = _range_instance(user, range_id=1, request=_request(user))
+        event, _ = _recorded_range_event(user, ri, ResourceStatus.PROVISIONING.value)
         with django_capture_on_commit_callbacks(execute=True):
-            process_range_event(_range_event(range_id=1, new_status=ResourceStatus.PROVISIONING.value, user_id=user.id))
+            process_range_event(event)
+            process_range_event(event)
         ri.refresh_from_db()
         assert ri.status == ResourceStatus.PROVISIONING.value
-        # CTF bridge fired once with the real before/after statuses.
         assert len(ctf_signal) == 1
         assert ctf_signal[0]["range_instance_id"] == ri.pk
         assert ctf_signal[0]["new_status"] == ResourceStatus.PROVISIONING.value
         assert ctf_signal[0]["previous_status"] == ResourceStatus.PENDING.value
 
-    def test_handles_ready_status(self, user):
-        ri = _range_instance(user, range_id=2, status=ResourceStatus.PROVISIONING.value)
-        process_range_event(_range_event(range_id=2, new_status=ResourceStatus.READY.value, user_id=user.id))
+    def test_delayed_observation_cannot_restore_an_old_status(self, user, ctf_signal):
+        ri = _range_instance(user, range_id=2, request=_request(user), status=ResourceStatus.DESTROYING.value)
+        event, runtime = _recorded_range_event(user, ri, ResourceStatus.READY.value)
+        runtime.status = ResourceStatus.DESTROYING.value
+        runtime.save(update_fields=["status"])
+
+        process_range_event(event)
+
         ri.refresh_from_db()
-        assert ri.status == ResourceStatus.READY.value
+        assert ri.status == ResourceStatus.DESTROYING.value
+        assert ctf_signal == []
 
-    def test_terminal_status_soft_deletes_instance(self, user):
-        """DESTROYED is terminal: status persists and the row is soft-deleted."""
-        ri = _range_instance(user, range_id=3, status=ResourceStatus.DESTROYING.value)
-        process_range_event(_range_event(range_id=3, new_status=ResourceStatus.DESTROYED.value, user_id=user.id))
+    def test_unrecorded_notification_cannot_change_status(self, user):
+        ri = _range_instance(user, range_id=3, request=_request(user))
+        event = _range_event(
+            range_id=ri.range_id,
+            request_id=ri.request.request_id,
+            new_status=ResourceStatus.READY.value,
+            user_id=user.id,
+            event_id=str(uuid4()),
+        )
+        process_range_event(event)
         ri.refresh_from_db()
-        assert ri.status == ResourceStatus.DESTROYED.value
-        assert ri.deleted_at is not None
-        # Soft-deleted: the active manager no longer surfaces it.
-        assert not RangeInstance.objects.filter(pk=ri.pk).exists()
-        assert RangeInstance.all_objects.filter(pk=ri.pk).exists()
-
-
-# -----------------------------------------------------------------------------
-# process_range_event — ignored / invalid inputs
-# -----------------------------------------------------------------------------
+        assert ri.status == ResourceStatus.PENDING.value
 
 
 class TestProcessRangeEventInvalidInputs:
@@ -237,78 +258,35 @@ class TestProcessRangeEventInvalidInputs:
 
 class TestProcessRangeEventRequestLookup:
     def test_lookup_by_request_id_when_range_id_is_none(self, user):
-        """Resolves via Request.request_id and persists the event's range_id."""
-        req = _request(user)
-        ri = _range_instance(user, request=req, range_id=None, status=ResourceStatus.PENDING.value)
-        process_range_event(
-            _range_event(
-                request_id=req.request_id, range_id=57, new_status=ResourceStatus.FAILED.value, user_id=user.id
-            )
-        )
+        ri = _range_instance(user, request=_request(user))
+        event, runtime = _recorded_range_event(user, ri, ResourceStatus.FAILED.value)
+        process_range_event(event)
         ri.refresh_from_db()
         assert ri.status == ResourceStatus.FAILED.value
-        assert ri.range_id == 57  # was None, now set from the event
+        assert ri.range_id == runtime.pk
 
-    def test_range_id_not_overwritten_if_already_set(self, user):
-        req = _request(user)
-        ri = _range_instance(user, request=req, range_id=10, status=ResourceStatus.PENDING.value)
-        process_range_event(
-            _range_event(
-                request_id=req.request_id, range_id=99, new_status=ResourceStatus.PROVISIONING.value, user_id=user.id
-            )
-        )
+    def test_conflicting_projection_binding_rejects_even_a_recorded_event(self, user):
+        ri = _range_instance(user, range_id=10, request=_request(user))
+        event, _ = _recorded_range_event(user, ri, ResourceStatus.PROVISIONING.value)
+        ri.range_id = 99
+        ri.save(update_fields=["range_id"])
+        process_range_event(event)
         ri.refresh_from_db()
-        assert ri.status == ResourceStatus.PROVISIONING.value
-        assert ri.range_id == 10  # existing value preserved
+        assert ri.status == ResourceStatus.PENDING.value
+        assert ri.range_id == 99
 
-    def test_request_id_lookup_preferred_over_range_id(self, user):
-        """When both ids are present, the row correlated by request_id wins.
-
-        The event's ``range_id`` points at a decoy row; only the request-linked
-        target is updated, proving the lookup is by request_id.
-        """
-        req = _request(user)
-        target = _range_instance(user, request=req, range_id=77, status=ResourceStatus.PENDING.value)
-        # Decoy is a different source so it coexists with the target under the
-        # one-active-range-per-source constraint (#307); range_id is globally
-        # unique, so it is still the range_id=55 match the lookup must not prefer.
-        decoy = _range_instance(
-            user, range_id=55, status=ResourceStatus.PENDING.value, range_source=RangeSource.CTF.value
-        )
-        process_range_event(
-            _range_event(request_id=req.request_id, range_id=55, new_status=ResourceStatus.READY.value, user_id=user.id)
-        )
-        target.refresh_from_db()
-        decoy.refresh_from_db()
-        assert target.status == ResourceStatus.READY.value
-        assert decoy.status == ResourceStatus.PENDING.value
-
-    def test_destroyed_event_can_update_soft_deleted_request_range(self, user):
-        """Destroy hides the CMS row early; the final DESTROYED event still lands.
-
-        The row is soft-deleted at ``destroying`` time, so the active manager
-        cannot see it. The destroyed event resolves it through the unfiltered
-        manager and marks it destroyed.
-        """
-        req = _request(user)
-        ri = _range_instance(user, request=req, range_id=14, status=ResourceStatus.DESTROYING.value)
+    def test_destroyed_event_updates_soft_deleted_request_range(self, user):
+        ri = _range_instance(user, range_id=14, request=_request(user), status=ResourceStatus.DESTROYING.value)
         ri.deleted_at = timezone.now()
         ri.save(update_fields=["deleted_at"])
-        assert not RangeInstance.objects.filter(pk=ri.pk).exists()  # hidden from active manager
+        assert not RangeInstance.objects.filter(pk=ri.pk).exists()
 
-        process_range_event(
-            _range_event(
-                request_id=req.request_id, range_id=14, new_status=ResourceStatus.DESTROYED.value, user_id=user.id
-            )
-        )
+        event, _ = _recorded_range_event(user, ri, ResourceStatus.DESTROYED.value)
+        process_range_event(event)
 
         ri.refresh_from_db()
         assert ri.status == ResourceStatus.DESTROYED.value
-
-
-# -----------------------------------------------------------------------------
-# Shared builders for the ngfw routing test
-# -----------------------------------------------------------------------------
+        assert ri.deleted_at is not None
 
 
 def _make_instance_and_app(user, *, status=ResourceStatus.PROVISIONING.value):

@@ -12,6 +12,7 @@ admission, and reservation seams patched so no cloud work or launch intent is em
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -116,17 +117,27 @@ class TestReconcilePass:
     def test_bucket_failure_is_isolated(self, monkeypatch):
         from django.conf import settings
 
-        monkeypatch.setattr(settings, "WARM_POOL_POLICY", _ENABLED, raising=False)
+        from engine.services import WarmRecoveryProgress
 
-        def _boom(bucket, policy, moment, summary):
-            raise RuntimeError("bucket blew up")
+        first = _ENABLED.buckets[0]
+        second = replace(first, id="gce-second")
+        monkeypatch.setattr(settings, "WARM_POOL_POLICY", replace(_ENABLED, buckets=(first, second)), raising=False)
+        reconciled = []
 
-        monkeypatch.setattr(wpr, "_reconcile_bucket", _boom)
-        monkeypatch.setattr("engine.services.retire_removed_bucket_generations", lambda ids: 0)
+        def reconcile(bucket, policy, moment, summary):
+            reconciled.append(bucket.id)
+            if bucket.id == first.id:
+                raise RuntimeError("bucket blew up")
+
+        monkeypatch.setattr(wpr, "_reconcile_bucket", reconcile)
+        monkeypatch.setattr(
+            wpr, "reconcile_retained_warm_generations", lambda *args, **kwargs: WarmRecoveryProgress(0, 0, 0)
+        )
         monkeypatch.setattr(wpr, "_emit_pool_gauges", lambda policy: None)
         # A single bucket's exception must not abort the pass.
         summary = reconcile_warm_pool()
-        assert summary["buckets"] == 1
+        assert reconciled == [first.id, second.id]
+        assert summary["buckets"] == 2
 
 
 class TestReconcileBucketHelpers:

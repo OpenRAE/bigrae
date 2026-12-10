@@ -49,8 +49,8 @@ Paths are relative to `shifter/shifter_platform` unless stated otherwise.
 Migration `0065` has one local import of the shared encryption helper.
 Keep the historical app registry lookup, database alias, and encryption call in the migration function.
 Importing the helper can occur earlier because it reads the key only when called.
-Migration `0073` already loads a numbered migration at module level.
-Its numeric module name requires that syntax.
+Migrations `0060` and `0073` share a module for the historical upload custody SQL guards.
+Both use static imports so the cycle check sees the dependencies.
 
 ## Enforcement and verification
 

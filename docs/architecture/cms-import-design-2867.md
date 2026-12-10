@@ -23,7 +23,7 @@ Paths are relative to `shifter/shifter_platform/` unless marked as repository-ro
    No product code used the root exports.
    The maintainer authorized their removal on 2026-11-29.
 4. The import refactor preserves product behavior.
-   The approved legacy pause and resume fix changes status handling for rejected and repeated operations.
+   Interactive range commands use the existing principal-authorized lifecycle service.
 
 ## Architecture
 
@@ -109,7 +109,7 @@ New lower modules hold helpers that two callers share:
 | `cms.scenario_editor._publication` | Publication realizability gate | `_metadata`, `_scoped_metadata` |
 | `cms.services._file_asset_records` | Named file records, storage accounting, and installation | `_file_assets`, `_scoped_uploads`, `_scoped_agents` |
 | `cms.services._ngfw_context` | NGFW projection and name validation | `_ngfws`, `_scoped_devices`, `_scoped_device_create` |
-| `cms.services._range_lifecycle_ops` | Pause and resume facts and the capability check | `_range_lifecycle`, `_scoped_range_lifecycle`, `_range_pause`, `_range_resume` |
+| `cms.services._range_lifecycle_ops` | Pause and resume facts and the capability check | `_scoped_range_lifecycle` |
 | `cms.services._range_scope_records` | Rebind records and the locked range lookup | `_range_workspace_admin`, `_scoped_range_scope`, `_policy_range_scope` |
 
 Moved functions retain their logger names, levels, and messages.
@@ -146,11 +146,12 @@ Processes, stores, external entities, and named flows stay the same.
 The launch, dispatch, upload, and pack registration flows keep their order and transactions.
 The existing CMS feature designs remain the data flow references.
 
-The approved legacy pause and resume fix commits the Engine status, launch intent, and CMS status together.
-Engine returns the current status for an operation that is complete or in progress.
-CMS projects that status, so a retry leaves a settled range settled.
-A refusal or an exception before commit preserves both prior statuses and creates no launch intent.
-The launcher still dispatches the committed intent outside the transaction.
+Interactive pause, resume, cancel, and destroy require a live principal credential.
+The portal and CTF use the existing scoped service to commit Engine status, a launch intent, and CMS status together.
+The Engine result applier owns runtime status.
+CMS locks the projection and verifies the current Engine status against the exact committed notification before it writes the mirror.
+The validation commands and lease worker retain a cleanup path for ranges without principal custody.
+Removing it requires migrating the validation commands and draining the older ranges.
 
 ## Policy and architecture as code
 

@@ -129,6 +129,7 @@ from ._range_destroy import (
     cancel_range_by_request_id,
     destroy_range,
     destroy_range_by_request_id,
+    destroy_validation_range,
 )
 from ._range_lease import (
     RangeLeaseConflict,
@@ -316,6 +317,7 @@ __all__ = (
     "destroy_ngfw",
     "destroy_range",
     "destroy_range_by_request_id",
+    "destroy_validation_range",
     "dispatch_bound_event_range",
     "engine_admit_range_capacity",
     "engine_assess_declared_event_capacity",
