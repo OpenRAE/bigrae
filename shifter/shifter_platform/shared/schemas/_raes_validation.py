@@ -17,8 +17,9 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime
-from hashlib import sha256
 from uuid import UUID
+
+from shared.operation_envelope import canonical_payload_digest
 
 Scalar = str | int | float | bool | None
 JsonValue = Scalar | list["JsonValue"] | dict[str, "JsonValue"]
@@ -27,7 +28,6 @@ JsonObject = dict[str, JsonValue]
 _DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _MAX_REF_LEN = 512
 _MAX_SCALAR_LEN = 2048
-_MAX_JSON_BYTES = 65536
 _FORBIDDEN_CHARS = ("\n", "\r", "\x00")
 _SECRET_KEY_FRAGMENTS = (
     "access_key",
@@ -71,10 +71,9 @@ class RaesRecordError(ValueError):
 def canonical_raes_payload_digest(payload: object, *, error_cls: type[Exception] = RaesRecordError) -> str:
     """Return the deterministic digest used for stored sidecar payloads."""
     try:
-        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return canonical_payload_digest(payload)
     except (TypeError, ValueError) as exc:
         raise error_cls("payload must be JSON-serializable") from exc
-    return "sha256:" + sha256(encoded).hexdigest()
 
 
 def _reject_secret_key(path: str, key: str, *, error_cls: type[Exception] = RaesRecordError) -> None:
@@ -95,16 +94,9 @@ def _require_single_line_ref(
     value: object,
     *,
     required: bool,
-    max_len: int = _MAX_REF_LEN,
     error_cls: type[Exception] = RaesRecordError,
 ) -> str:
-    """Normalize bounded reference strings and reject embedded content.
-
-    ``max_len`` defaults to the generic sidecar reference cap but callers pass a
-    tighter bound when the persisted column is narrower (for example a 128-char
-    ``idempotency_key``), so validation and the storage contract agree instead
-    of deferring an over-length value to a database error.
-    """
+    """Normalize bounded reference strings and reject embedded content."""
     if value is None:
         value = ""
     if not isinstance(value, str):
@@ -113,8 +105,8 @@ def _require_single_line_ref(
         if required:
             raise error_cls(f"{name} is required")
         return ""
-    if len(value) > max_len:
-        raise error_cls(f"{name} exceeds {max_len} characters")
+    if len(value) > _MAX_REF_LEN:
+        raise error_cls(f"{name} exceeds {_MAX_REF_LEN} characters")
     if any(ch in value for ch in _FORBIDDEN_CHARS):
         raise error_cls(f"{name} must be single-line, not embedded content")
     _reject_secret_value(name, value, error_cls=error_cls)
@@ -229,14 +221,11 @@ _MAX_DIAGNOSTIC_LIST_LEN = 32
 def validate_diagnostic_refs(
     diagnostic_refs: object,
     *,
-    allowed_keys: frozenset[str] = DIAGNOSTIC_REF_KEYS,
-    max_bytes: int = _MAX_DIAGNOSTIC_BYTES,
-    max_list_len: int = _MAX_DIAGNOSTIC_LIST_LEN,
     error_cls: type[Exception] = RaesRecordError,
 ) -> JsonObject:
     """Validate a bounded, allowlisted diagnostic-reference map.
 
-    Diagnostic refs are reference-only: keys must be in ``allowed_keys`` and
+    Diagnostic refs are reference-only: keys must be in ``DIAGNOSTIC_REF_KEYS`` and
     values are bounded single-line refs (or a bounded list of them). This is the
     single implementation shared by every RAES sidecar family so the
     reference-only contract cannot drift between record types.
@@ -245,16 +234,16 @@ def validate_diagnostic_refs(
         return {}
     if not isinstance(diagnostic_refs, dict):
         raise error_cls("diagnostic_refs must be a JSON object")
-    _require_json_size("diagnostic_refs", diagnostic_refs, max_bytes=max_bytes, error_cls=error_cls)
+    _require_json_size("diagnostic_refs", diagnostic_refs, max_bytes=_MAX_DIAGNOSTIC_BYTES, error_cls=error_cls)
     validated: JsonObject = {}
     for key, value in diagnostic_refs.items():
         if not isinstance(key, str):
             raise error_cls("diagnostic_refs keys must be strings")
-        if key not in allowed_keys:
+        if key not in DIAGNOSTIC_REF_KEYS:
             raise error_cls(f"diagnostic_refs key '{key}' is not an allowed reference key")
         if isinstance(value, list):
-            if len(value) > max_list_len:
-                raise error_cls(f"diagnostic_refs '{key}' list exceeds {max_list_len} items")
+            if len(value) > _MAX_DIAGNOSTIC_LIST_LEN:
+                raise error_cls(f"diagnostic_refs '{key}' list exceeds {_MAX_DIAGNOSTIC_LIST_LEN} items")
             validated[key] = [
                 _require_single_line_ref(f"diagnostic_refs.{key}", item, required=False, error_cls=error_cls)
                 for item in value

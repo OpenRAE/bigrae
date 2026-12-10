@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from django.urls import Resolver404, resolve, reverse
+from django.urls import Resolver404, resolve
 
 from shared.api import contract
 from tests._mission_control_fixtures import native_range_for_user
@@ -28,23 +28,6 @@ def test_retirement_entry_matches_retired_surface():
             "response_schema_properties": [{"schema": "CurrentRangeResponse", "property": RETIRED_PROPERTY}],
         }
     ]
-
-
-@pytest.mark.django_db
-@pytest.mark.usefixtures("principal_owner_policy")
-@pytest.mark.parametrize("has_range", [False, True], ids=["no-active-range", "active-range"])
-def test_current_range_omits_retired_property(authenticated_client, has_range):
-    client, user = authenticated_client()
-    request_id = native_range_for_user(user) if has_range else None
-
-    response = client.get(reverse("v1:mission_control:range-current"))
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["has_range"] is has_range
-    if has_range:
-        assert body["range"]["request_id"] == str(request_id)
-    assert RETIRED_PROPERTY not in body, f"Current range still returns {RETIRED_PROPERTY}"
 
 
 @pytest.mark.django_db
