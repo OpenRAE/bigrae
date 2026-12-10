@@ -1,7 +1,7 @@
 """Range model - user's cyber range instance with lifecycle management."""
 
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import models
@@ -253,32 +253,6 @@ class Range(RangeAllocationMixin, models.Model):
         scenario = config.get("scenario_id", "unknown")
         return f"Range {self.id} ({scenario}) - {self.status}"
 
-    @property
-    def is_usable(self) -> bool:
-        """Return True if range is in a usable state (operational and connectable).
-
-        Delegates to ``engine._range_state.is_range_usable`` (#685); the
-        status vocabulary is canonical ``shared.enums.ResourceStatus``. That
-        module is dependency-neutral (no import of ``engine.models`` or
-        ``engine.services``), so this stays a downward-only dependency even
-        though ``engine.services._lifecycle`` re-exports the same function.
-        """
-        from engine._range_state import is_range_usable
-
-        return is_range_usable(self.status)
-
-    @property
-    def is_terminal(self) -> bool:
-        """Return True if range has reached a final state.
-
-        Delegates to ``engine._range_state.is_range_terminal`` (#685); see
-        ``is_usable`` for why the model imports the neutral module directly
-        rather than ``engine.services._lifecycle``.
-        """
-        from engine._range_state import is_range_terminal
-
-        return is_range_terminal(self.status)
-
     @classmethod
     def get_active_for_user(cls, user: "User") -> "Range | None":
         """Return the user's active range, or None.
@@ -333,14 +307,6 @@ class Range(RangeAllocationMixin, models.Model):
                 return range_obj
         return None
 
-    # The ``provisioned_instances`` traversal below delegates to the pure,
-    # dependency-neutral projection helpers in ``engine._range_state`` (#685).
-    # ``engine.services._common`` re-exports the same functions for its own
-    # callers; the model imports the neutral module directly rather than that
-    # private service submodule so it does not depend upward on the service
-    # layer (which already depends on the model). These thin methods remain as
-    # a compatibility surface for existing callers/tests.
-
     def get_instance_by_uuid(self, uuid: str) -> dict | None:
         """Get instance details by UUID.
 
@@ -356,17 +322,3 @@ class Range(RangeAllocationMixin, models.Model):
         from engine._range_state import find_instance_by_uuid
 
         return find_instance_by_uuid(self.provisioned_instances, uuid)
-
-    @property
-    def attacker_instance(self) -> dict | None:
-        """Get the attacker instance details."""
-        from engine._range_state import attacker_instance
-
-        return attacker_instance(self.provisioned_instances)
-
-    @property
-    def victim_instances(self) -> list[dict[str, Any]]:
-        """Get all victim instance details."""
-        from engine._range_state import victim_instances
-
-        return victim_instances(self.provisioned_instances)

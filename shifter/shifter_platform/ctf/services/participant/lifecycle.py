@@ -12,7 +12,6 @@ from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationEr
 from ctf.models import CTFEvent, CTFParticipant, CTFTeam
 from ctf.services.communication.lifecycle import on_participant_removed
 from ctf.services.participant.accounts import anonymize_participant_account, provision_participant_seat
-from ctf.services.participant.credentials import reset_participant_credentials
 from ctf.services.participant.moderation import refresh_participant_standing
 from ctf.services.range.tasks import request_event_provisioning
 from ctf.services.webhook import emit_webhook
@@ -174,8 +173,3 @@ def delete_participant(participant_id: UUID) -> bool:
     logger.info("Deleted participant %s", safe_log_value(participant_id))
 
     return True
-
-
-def resend_login_info(participant_id: UUID) -> CTFParticipant:
-    """Compatibility facade for resending non-secret login information."""
-    return reset_participant_credentials(participant_id)

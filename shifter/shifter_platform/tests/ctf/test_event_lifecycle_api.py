@@ -267,7 +267,7 @@ class TestTaskControls:
         assert resp.status_code == 200
         task.refresh_from_db()
         assert task.scheduled_for <= timezone.now()
-        assert task.is_due
+        assert task.status == ScheduledTaskStatus.PENDING.value
 
     def test_run_now_rejects_completed_task(self, scheduled):
         event, client = scheduled

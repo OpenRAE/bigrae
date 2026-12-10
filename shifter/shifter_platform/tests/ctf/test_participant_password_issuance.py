@@ -376,13 +376,12 @@ def test_legacy_resend_no_longer_mutates_or_emails_password(
     authenticated_organizer_client,
     ctf_event,
     organizer_credential,
-    monkeypatch,
+    mailoutbox,
 ):
     participant = _create_participant(ctf_event, organizer_credential)
     participant.user.set_password(_SUPPLIED_PASSWORD)
     participant.user.save(update_fields=["password"])
-    sent: list[dict[str, str]] = []
-    monkeypatch.setattr("ctf.services.participant.credentials._send_email", lambda **kwargs: sent.append(kwargs))
+    messages_before = list(mailoutbox)
 
     response = authenticated_organizer_client.post(
         reverse("v1:ctf:api_participant_resend_invite", kwargs={"participant_id": participant.id})
@@ -391,5 +390,4 @@ def test_legacy_resend_no_longer_mutates_or_emails_password(
     participant.user.refresh_from_db()
     assert response.status_code == 410
     assert participant.user.check_password(_SUPPLIED_PASSWORD)
-    assert all(_SUPPLIED_PASSWORD not in message.get("text_content", "") for message in sent)
-    assert all(_SUPPLIED_PASSWORD not in message.get("html_content", "") for message in sent)
+    assert mailoutbox == messages_before

@@ -589,21 +589,6 @@ class TestCTFScheduledTaskModel:
         task = make_scheduled_task()
         assert task.status == ScheduledTaskStatus.PENDING.value
 
-    @pytest.mark.parametrize(
-        "scheduled_offset,expected",
-        [
-            pytest.param(timedelta(hours=1), False, id="future"),
-            pytest.param(timedelta(minutes=-1), True, id="past"),
-        ],
-    )
-    def test_task_is_due(self, scheduled_offset, expected):
-        """Test is_due for various schedule times."""
-        task = make_scheduled_task(
-            scheduled_for=timezone.now() + scheduled_offset,
-            status=ScheduledTaskStatus.PENDING.value,
-        )
-        assert task.is_due is expected
-
     @pytest.mark.django_db
     def test_task_mark_running(self, ctf_event):
         """The running status persists through the transactional claim path."""

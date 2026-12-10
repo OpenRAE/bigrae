@@ -65,26 +65,6 @@ class TestRangeUserLookups:
         assert Range.get_active_for_user(user) is None
 
 
-class TestRangeProperties:
-    def test_is_usable_ready(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.READY).is_usable is True
-
-    def test_is_usable_paused(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.PAUSED).is_usable is True
-
-    def test_is_usable_failed(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.FAILED).is_usable is False
-
-    def test_is_terminal_destroyed(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.DESTROYED).is_terminal is True
-
-    def test_is_terminal_failed(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.FAILED).is_terminal is True
-
-    def test_is_terminal_ready(self):
-        assert Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.READY).is_terminal is False
-
-
 class TestRangeGetInstanceByUUID:
     def _range(self, instances):
         return Range(workspace_id=_WORKSPACE_ID, user_id=1, status=Range.Status.READY, provisioned_instances=instances)

@@ -22,7 +22,7 @@ Paths for Python code and platform tests are relative to `shifter/shifter_platfo
 
 | Candidate | Reason to keep it | Evidence to preserve |
 | --- | --- | --- |
-| `cms/scenarios/run_capability.py` | [#1579](https://github.com/OpenRAE/bigrae/issues/1579) requires parameterized runs to be representable in the catalog and realizability model. This internal Python function provides the catalog model's bounded declaration projection. ADR-034-R2 allows packs without images and parameterized experiments. | Keep `tests/cms/test_image_optional_packs.py` and `tests/shared/raes/test_runs.py`. Catalog list, HTTP detail, and launch continue through their existing paths. |
+| `cms/scenarios/run_capability.py` | The [approved #1579 plan](https://github.com/OpenRAE/bigrae/issues/1579#issuecomment-4964517514) specifies `get_run_capability` as an internal catalog-model projection. Its acceptance criteria require the bounded Python representation. ADR-034-R2 allows packs without images and parameterized experiments. | Keep `tests/cms/test_image_optional_packs.py` and `tests/shared/raes/test_runs.py`. Catalog list, HTTP detail, and launch continue through their existing paths. |
 | `ctf/services/communication/cutover.py::resume_migrated_schedule` | [ADR-065](../adr/065-retire-legacy-ctf-notification-writes.md) requires explicit recovery with the mapped campaign and occurrence key. The [operator reference](../technical/shifter_platform/ctf-communications.md) names this function as the recovery entry point. The legacy notification UUID is also the primary key of its mapping. | Keep the activation, email and occurrence checks in `tests/ctf/test_communication_cutover.py` and replay checks in `tests/ctf/test_communication_occurrence.py`. The recovery service passes the original actor, due time, and occurrence key to `schedule_declaration`. |
 | `shared/cloud/__init__.py::get_queue_publisher` | The [cloud adapter reference](../technical/dev/cloud-adapters.md#platform-adapters) documents the factory for the provider-neutral `QueuePublisher` contract. The installation bundle declares `QUEUE_PUBLISHER` in `shifter/installation/_bundle_common.py`. This factory makes that capability available under the adapter selection rules of [PLAT-2005](../requirements/PLAT-2005/requirement.md). | Keep the AWS and GCP cases in `tests/shared/cloud/test_factory.py`. Keep provider selection and capability refusal at the factory. |
 
@@ -75,11 +75,14 @@ A newly found runtime caller, migration reference, or supported contract stops r
 | `cms.scenario_editor._common.validate_user` | Remove `shared.auth.validate_cms_authoring_user` and its dedicated tests. Keep `can_edit_cms_authoring`, the mounted CMS permissions, and native service authorization. |
 | `OperatingSystem.get_for_extension` | Remove `OperatingSystemQuerySet.for_extension` and `normalize_file_extension`. Use Django's automatic default manager after confirming equivalent queries and no migration drift. |
 | CMS credential encryption wrappers | Import the shared field base directly. The encryption tests use the shared prefix constant. |
-| `Range.kali_private_ip` and `Range.victim_private_ip` | Remove `attacker_private_ip` and `first_victim_private_ip` from `engine/_range_state.py`. The model, terminal service, and projection tests import the surviving helpers from their owner. |
+| Range model projections | Remove unused role, IP, and status projections and their private Engine re-exports. Keep the instance UUID lookup used by the model and terminal service. Keep the status fields on the separate API `RangeContext` contract. |
 | `UserProfile.is_standard_user` | Remove the deprecated `UserProfile.is_ctf_organizer` and `UserProfile.is_ctf_participant` properties. Keep the active predicates in `shared.auth`, event authority in `ctf/bridges.py`, and the corresponding public response fields. |
 | `management.services.log_activity` | Remove `ActivityLog.log`. Keep the `ActivityLog` model, table, historical records, and read behavior. Keep the profile and principal reconciliation signal in `management/apps.py`. |
 | `_authenticated_user_id` | Remove its private exception `_BootstrapViewError`. Keep credential resolution and error responses through the mounted bootstrap views. |
 | `resolve_catalog_slug` | Remove the unused runtime `LEGACY_DOTTED_PATH_TO_SLUG` map. Preserve the independent mapping used by CMS migration 0030 in both directions. |
+| CTF scheduled task helpers | The scheduler selects due work by status and time. Remove the unused `is_due` property and keep the API test on the stored status and due time. |
+| Participant lifecycle | Remove the retired resend facade and service. Keep the mounted route's 410 response and the live password issuance service. |
+| Shared authoring and lifecycle guards | Remove the unused HTML decorators. Keep `can_edit_cms_authoring`, the participant predicate, and the lifecycle verb policy used by the API. |
 
 ## Test and reference boundaries
 
@@ -102,7 +105,7 @@ Keep catalog and persisted slug lookup tests. Exercise migration 0030 through da
 
 Remove extension lookup and legacy activity writer cases in the CMS and Mission Control model tests.
 Keep the activity log data and string representation assertions with direct model fixtures.
-Keep the role and UUID tests in `tests/engine/services/test_range_projection.py`.
+Keep the UUID tests in `tests/engine/services/test_range_projection.py`.
 Keep asset-key normalization and upload signature offset tests.
 
 Keep the governing requirement statements.

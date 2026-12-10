@@ -110,11 +110,6 @@ class CTFScheduledTask(RecordedAuthorityFields, CTFBaseModel):
         """Return task description."""
         return f"[{self.task_type}] {self.event.name} @ {self.scheduled_for}"
 
-    @property
-    def is_due(self) -> bool:
-        """Return True if task is ready to execute."""
-        return self.status == ScheduledTaskStatus.PENDING.value and timezone.now() >= self.scheduled_for
-
     def mark_running(self, claim_token: UUID | None = None) -> None:
         """Mark task as running and record the claiming worker's fence token (#2099).
 

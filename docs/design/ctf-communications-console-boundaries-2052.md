@@ -41,12 +41,13 @@ another role table. Organizer group membership, workspace membership, `is_staff`
 token scope, selected UI context and participation are separate facts. Removed,
 demoted, inactive and temporary accounts must not retain organizer authority.
 
-Use `events_with_capability` for discovery and
-`communication/selection.py:visible_campaigns` before counts/pagination, then
-recheck live authority before disclosure. An event filter cannot expose part of
-an unauthorized campaign. All persisted targets, including deleted targets,
-determine scope. Missing, wrong-workspace and unauthorized targets produce the
-same opaque denial, without a per-target failure list or recipient-count oracle.
+Use `communication/targets.py:list_target_options` for event discovery.
+Campaign collections use `communication/read_admission.py:authorized_campaign`
+before pagination. Recheck live authority before disclosure.
+
+An event filter cannot expose part of an unauthorized campaign. All persisted targets, including
+deleted targets, determine scope. Missing, wrong-workspace, and unauthorized targets
+produce the same opaque denial. The denial omits per-target failures and recipient counts.
 
 Preview reads an existing immutable `MessageRevision` and the campaign's validated
 target/audience/channel/trigger policy. Return revision identity and the existing
