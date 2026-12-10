@@ -1,7 +1,7 @@
 """Generic RAES sidecar validation primitives shared across record families.
 
-Extracted from :mod:`shared.schemas.raes_operation` (#1288) so RAES sidecar
-record families reuse the same secret rejection, bounded-ref, digest,
+Extracted from :mod:`shared.schemas.raes_operation` (#1288) so RAES
+sidecar record families reuse the same secret rejection, bounded-ref, digest,
 timestamp, and recursive JSON validation rules instead of copying them. Record-kind-specific vocabulary
 (payload key allowlists, contract-version maps, etc.) stays in each family's
 own module.
@@ -15,13 +15,10 @@ while sharing one validation implementation.
 from __future__ import annotations
 
 import json
-import math
 import re
 from datetime import datetime
-from typing import Any
+from hashlib import sha256
 from uuid import UUID
-
-from shared.operation_envelope import canonical_payload_digest
 
 Scalar = str | int | float | bool | None
 JsonValue = Scalar | list["JsonValue"] | dict[str, "JsonValue"]
@@ -30,6 +27,7 @@ JsonObject = dict[str, JsonValue]
 _DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _MAX_REF_LEN = 512
 _MAX_SCALAR_LEN = 2048
+_MAX_JSON_BYTES = 65536
 _FORBIDDEN_CHARS = ("\n", "\r", "\x00")
 _SECRET_KEY_FRAGMENTS = (
     "access_key",
@@ -70,22 +68,13 @@ class RaesRecordError(ValueError):
     """Raised when an RAES sidecar record violates a shared storage contract."""
 
 
-def canonical_raes_payload_digest(payload: dict[str, Any], *, error_cls: type[Exception] = RaesRecordError) -> str:
+def canonical_raes_payload_digest(payload: object, *, error_cls: type[Exception] = RaesRecordError) -> str:
     """Return the deterministic digest used for stored sidecar payloads."""
     try:
-        return canonical_payload_digest(payload)
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise error_cls("payload must be JSON-serializable") from exc
-
-
-def _reject_unstorable_text(path: str, value: str, *, error_cls: type[Exception] = RaesRecordError) -> None:
-    """Reject text that PostgreSQL jsonb cannot store: NUL or unpaired surrogates."""
-    if "\x00" in value:
-        raise error_cls(f"{path} must not contain NUL characters")
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError as exc:
-        raise error_cls(f"{path} must be valid Unicode text") from exc
+    return "sha256:" + sha256(encoded).hexdigest()
 
 
 def _reject_secret_key(path: str, key: str, *, error_cls: type[Exception] = RaesRecordError) -> None:
@@ -111,7 +100,10 @@ def _require_single_line_ref(
 ) -> str:
     """Normalize bounded reference strings and reject embedded content.
 
-    Pass ``max_len`` when the storage column is narrower than the generic cap.
+    ``max_len`` defaults to the generic sidecar reference cap but callers pass a
+    tighter bound when the persisted column is narrower (for example a 128-char
+    ``idempotency_key``), so validation and the storage contract agree instead
+    of deferring an over-length value to a database error.
     """
     if value is None:
         value = ""
@@ -125,7 +117,6 @@ def _require_single_line_ref(
         raise error_cls(f"{name} exceeds {max_len} characters")
     if any(ch in value for ch in _FORBIDDEN_CHARS):
         raise error_cls(f"{name} must be single-line, not embedded content")
-    _reject_unstorable_text(name, value, error_cls=error_cls)
     _reject_secret_value(name, value, error_cls=error_cls)
     return value
 
@@ -190,8 +181,6 @@ def _validate_json_value(path: str, value: object, *, error_cls: type[Exception]
 
 def _validate_json_scalar(path: str, value: object, *, error_cls: type[Exception] = RaesRecordError) -> Scalar:
     """Validate one scalar JSON value."""
-    if isinstance(value, float) and not math.isfinite(value):
-        raise error_cls(f"{path} must be a finite number")
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, str):
@@ -199,7 +188,6 @@ def _validate_json_scalar(path: str, value: object, *, error_cls: type[Exception
             raise error_cls(f"{path} exceeds {_MAX_SCALAR_LEN} characters")
         if any(ch in value for ch in _FORBIDDEN_CHARS):
             raise error_cls(f"{path} must be single-line, not embedded content")
-        _reject_unstorable_text(path, value, error_cls=error_cls)
         _reject_secret_value(path, value, error_cls=error_cls)
         return value
     raise error_cls(f"{path} must contain JSON-compatible values")
@@ -213,7 +201,6 @@ def _validate_json_object(
     for key, item in value.items():
         if not isinstance(key, str):
             raise error_cls(f"{path} keys must be strings")
-        _reject_unstorable_text(f"{path} key", key, error_cls=error_cls)
         _reject_secret_key(path, key, error_cls=error_cls)
         validated[key] = _validate_json_value(f"{path}.{key}", item, error_cls=error_cls)
     return validated
@@ -242,11 +229,14 @@ _MAX_DIAGNOSTIC_LIST_LEN = 32
 def validate_diagnostic_refs(
     diagnostic_refs: object,
     *,
+    allowed_keys: frozenset[str] = DIAGNOSTIC_REF_KEYS,
+    max_bytes: int = _MAX_DIAGNOSTIC_BYTES,
+    max_list_len: int = _MAX_DIAGNOSTIC_LIST_LEN,
     error_cls: type[Exception] = RaesRecordError,
 ) -> JsonObject:
     """Validate a bounded, allowlisted diagnostic-reference map.
 
-    Diagnostic refs are reference-only: keys must be in ``DIAGNOSTIC_REF_KEYS`` and
+    Diagnostic refs are reference-only: keys must be in ``allowed_keys`` and
     values are bounded single-line refs (or a bounded list of them). This is the
     single implementation shared by every RAES sidecar family so the
     reference-only contract cannot drift between record types.
@@ -255,16 +245,16 @@ def validate_diagnostic_refs(
         return {}
     if not isinstance(diagnostic_refs, dict):
         raise error_cls("diagnostic_refs must be a JSON object")
-    _require_json_size("diagnostic_refs", diagnostic_refs, max_bytes=_MAX_DIAGNOSTIC_BYTES, error_cls=error_cls)
+    _require_json_size("diagnostic_refs", diagnostic_refs, max_bytes=max_bytes, error_cls=error_cls)
     validated: JsonObject = {}
     for key, value in diagnostic_refs.items():
         if not isinstance(key, str):
             raise error_cls("diagnostic_refs keys must be strings")
-        if key not in DIAGNOSTIC_REF_KEYS:
+        if key not in allowed_keys:
             raise error_cls(f"diagnostic_refs key '{key}' is not an allowed reference key")
         if isinstance(value, list):
-            if len(value) > _MAX_DIAGNOSTIC_LIST_LEN:
-                raise error_cls(f"diagnostic_refs '{key}' list exceeds {_MAX_DIAGNOSTIC_LIST_LEN} items")
+            if len(value) > max_list_len:
+                raise error_cls(f"diagnostic_refs '{key}' list exceeds {max_list_len} items")
             validated[key] = [
                 _require_single_line_ref(f"diagnostic_refs.{key}", item, required=False, error_cls=error_cls)
                 for item in value

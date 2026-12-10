@@ -35,7 +35,7 @@ RESPONSE_PAYLOAD_KEYS_BY_RECORD_KIND: dict[str, frozenset[str]] = {
         {"operation_id", "status", "accepted", "source_timestamp", "receipt_digest", "receipt_ref"}
     ),
     RaesOperationRecord.RecordKind.OPERATION_STATUS: frozenset(
-        {"operation_id", "status", "source_timestamp", "updated_at"}
+        {"operation_id", "status", "status_reason", "source_timestamp", "updated_at"}
     ),
     RaesOperationRecord.RecordKind.RUNTIME_SNAPSHOT: frozenset(
         {"operation_id", "status", "captured_at", "resources", "snapshot_digest", "snapshot_ref"}

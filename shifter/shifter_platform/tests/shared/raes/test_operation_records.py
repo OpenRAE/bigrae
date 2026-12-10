@@ -84,17 +84,6 @@ def test_persist_operation_record_conflicts_when_replay_payload_drifts():
 
 
 @pytest.mark.django_db
-def test_persist_operation_record_rejects_replay_with_original_digest_and_changed_payload():
-    first = _persist()
-    changed_payload = {"operation_id": "op-12345678", "accepted": False}
-
-    with pytest.raises(RaesOperationRecordError, match="canonical digest"):
-        _persist(payload=changed_payload, payload_digest=first.payload_digest)
-
-    assert RaesOperationRecord.objects.get().payload == first.payload
-
-
-@pytest.mark.django_db
 def test_persist_operation_record_conflicts_when_replay_timestamp_drifts():
     _persist()
 

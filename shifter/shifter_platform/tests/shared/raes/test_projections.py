@@ -55,9 +55,8 @@ def _status_payload(status="running", **extra):
 class TestListOperationRecords:
     def test_redacts_persisted_but_non_response_keys(self):
         request_id = uuid4()
-        # ``request_id`` and free-text ``status_reason`` are valid persisted
-        # operation_status payload keys, but they are NOT in the API response
-        # allowlist, so they must be stripped on read.
+        # ``request_id`` is a valid persisted operation_status payload key, but it
+        # is NOT in the API response allowlist, so it must be stripped on read.
         _record(
             request_id,
             record_kind=RaesOperationRecord.RecordKind.OPERATION_STATUS,
@@ -65,7 +64,7 @@ class TestListOperationRecords:
             payload=_status_payload(status_reason="provisioning subnet", request_id=str(request_id)),
         )
         [proj] = list_operation_records(request_id, RaesOperationRecord.RecordKind.OPERATION_STATUS)
-        assert set(proj.payload) == {"operation_id", "status"}
+        assert set(proj.payload) == {"operation_id", "status", "status_reason"}
         assert "request_id" not in proj.payload
 
     def test_runtime_snapshot_response_allowlist_strips_non_returned_keys(self):

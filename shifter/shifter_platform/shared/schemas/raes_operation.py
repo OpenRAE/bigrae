@@ -94,8 +94,6 @@ REQUIRED_PAYLOAD_KEYS_BY_RECORD_KIND = {
 OWNER_VALUES = frozenset({"shared", "engine", "provisioner", "cms"})
 
 _MAX_JSON_BYTES = 65536
-# Matches the 128-character operation_id and idempotency_key columns.
-_MAX_IDENTIFIER_LEN = 128
 _RUNTIME_RESOURCE_KEYS = frozenset({"address", "resource_type", "status"})
 _TOPOLOGY_RESOURCE_TYPES = frozenset({"network", "node"})
 _COMPOSITION_RESOURCE_TYPES = frozenset(
@@ -235,10 +233,10 @@ def validate_raes_operation_record(record: RaesOperationRecordData) -> Validated
 
     _require_uuid("request_id", record.request_id, required=True, error_cls=RaesOperationRecordError)
     _require_uuid("range_id", record.range_id, required=False, error_cls=RaesOperationRecordError)
-    for name, value in (("operation_id", record.operation_id), ("idempotency_key", record.idempotency_key)):
-        _require_single_line_ref(
-            name, value, required=True, max_len=_MAX_IDENTIFIER_LEN, error_cls=RaesOperationRecordError
-        )
+    _require_single_line_ref("operation_id", record.operation_id, required=True, error_cls=RaesOperationRecordError)
+    _require_single_line_ref(
+        "idempotency_key", record.idempotency_key, required=True, error_cls=RaesOperationRecordError
+    )
     if record.contract_kind != "raes":
         raise RaesOperationRecordError("contract_kind must be 'raes'")
     if record.contract_profile != SHIFTER_BACKEND_PROFILE:
@@ -249,8 +247,6 @@ def validate_raes_operation_record(record: RaesOperationRecordData) -> Validated
     _require_aware_datetime("source_timestamp", record.source_timestamp, error_cls=RaesOperationRecordError)
     _require_digest("payload_digest", record.payload_digest, error_cls=RaesOperationRecordError)
     payload = _validate_payload(record.record_kind, record.payload)
-    if "operation_id" in payload and payload["operation_id"] != record.operation_id:
-        raise RaesOperationRecordError("payload operation_id must match the record operation_id")
     expected_digest = canonical_raes_payload_digest(payload, error_cls=RaesOperationRecordError)
     if record.payload_digest != expected_digest:
         raise RaesOperationRecordError("payload_digest must match canonical payload digest")

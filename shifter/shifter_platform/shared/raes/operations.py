@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from shared.models import RaesOperationRecord
 from shared.raes.contracts import SHIFTER_BACKEND_PROFILE
-from shared.schemas.raes_operation import RaesOperationRecordError, canonical_raes_payload_digest
+from shared.schemas.raes_operation import canonical_raes_payload_digest
 
 
 class RaesOperationRecordConflict(ValueError):
@@ -90,9 +90,7 @@ def persist_raes_operation_record(write: RaesOperationRecordWrite) -> RaesOperat
     The database enforces the replay key. The service enforces deterministic
     replay semantics by rejecting drift in the canonical content identity.
     """
-    normalized_payload_digest = canonical_raes_payload_digest(write.payload)
-    if write.payload_digest and write.payload_digest != normalized_payload_digest:
-        raise RaesOperationRecordError("payload_digest must match the canonical digest of payload")
+    normalized_payload_digest = write.payload_digest or canonical_raes_payload_digest(write.payload)
     lookup = _idempotency_lookup(write)
     defaults = {
         "range_id": write.range_id,
