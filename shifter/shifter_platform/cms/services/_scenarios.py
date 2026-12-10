@@ -7,6 +7,14 @@ from typing import TYPE_CHECKING
 
 from cms.exceptions import CMSError
 from cms.models import AgentConfig, RaesPackageSource
+from cms.scenarios.registry import (
+    ScenarioWorkflow,
+    check_scenario_access,
+    get_scenario_detail,
+    is_scenario_launchable,
+    list_all_scenarios,
+)
+from cms.scenarios.registry import list_launchable_scenarios as _registry_list_launchable
 from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
 from shared.log_sanitize import safe_log_value
@@ -38,7 +46,6 @@ def list_scenarios(user: User | CredentialContext, *, scope: ResourceScope | Non
         TypeError: If user is None or invalid type
         ValueError: If user is unsaved
     """
-    from cms.scenarios.registry import list_all_scenarios
 
     if isinstance(user, CredentialContext):
         return list_all_scenarios(user=user, scope=scope)
@@ -84,8 +91,6 @@ def list_launchable_scenarios(
         TypeError: If user is None or invalid type.
         ValueError: If user is unsaved.
     """
-    from cms.scenarios.registry import ScenarioWorkflow
-    from cms.scenarios.registry import list_launchable_scenarios as _registry_list_launchable
 
     if isinstance(user, CredentialContext):
         return _registry_list_launchable(user=user, workflow=ScenarioWorkflow(workflow), scope=scope)
@@ -140,7 +145,6 @@ def get_scenario(
     Raises:
         CMSError: If scenario not found
     """
-    from cms.scenarios.registry import check_scenario_access, get_scenario_detail
 
     if credential is not None:
         try:
@@ -177,7 +181,6 @@ def validate_scenario_requirements(scenario_id: str, agent: AgentConfig | None) 
     Raises:
         CMSError: If validation fails (agent missing, wrong OS, etc.)
     """
-    from cms.scenarios.registry import is_scenario_launchable
 
     del agent
 

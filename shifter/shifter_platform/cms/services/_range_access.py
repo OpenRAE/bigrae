@@ -9,21 +9,28 @@ from django.core.exceptions import ValidationError
 
 from cms.exceptions import CMSError
 from cms.models import Instance, RangeInstance, Request
+from engine.services import (
+    connect_terminal,
+    get_owned_instance_request_ref,
+    get_rdp_connection_info,
+    get_ssh_connection_info,
+    lock_range_remote_authority,
+    project_range_authority,
+)
 from shared.credentials import CredentialContext, resolve_current_credential
 from shared.operation_authority import credential_reference_fields
 from shared.operation_envelope import canonical_payload_digest
+from shared.principal_port import principal_for_user
 from shared.remote_access import PrincipalCredentialRequired, TerminalConnection
 from workspaces.services import WorkspaceOperation
 
 from ._range_workspace import authorize_range_workspace
+from ._unified_authorization import _intent_scope_binding, _require_realized_binding, require_range_action
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from django.contrib.auth.models import User
 
     from engine.services import RangeAuthorityProjection
-    from shared.credentials import CredentialContext
     from shared.remote_access import TerminalConnectionFactory
 
 
@@ -37,9 +44,6 @@ def admit_range_remote_authority(
     credential: CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
 ) -> dict[str, object]:
     """Capture non-secret facts only after the owning services authorize the guest."""
-    from engine.services import project_range_authority
-
-    from ._unified_authorization import require_range_action
 
     current = resolve_current_credential(credential)
     request_id = _owned_request_id(current, instance_uuid, range_uuid=range_uuid)
@@ -90,9 +94,6 @@ def _range_remote_authority_fields(projection: RangeAuthorityProjection, instanc
 
 def assert_range_remote_authority_binding(authority: dict[str, object], member: str) -> None:
     """Fence CMS and Engine custody for one previously admitted remote handoff."""
-    from engine.services import lock_range_remote_authority
-
-    from ._unified_authorization import _intent_scope_binding, _require_realized_binding
 
     instance = RangeInstance.objects.select_for_update(of=("self",)).get(
         uuid=authority["authority_target_uuid"], status="ready"
@@ -125,7 +126,6 @@ def _owned_request_id(
     "Instance not found". Consulting only the engine table would break NGFW
     access the same way. Ownership is enforced in both branches.
     """
-    from engine.services import get_owned_instance_request_ref
 
     request_ref = get_owned_instance_request_ref(
         user, instance_uuid, **({"range_uuid": range_uuid} if range_uuid else {})
@@ -167,8 +167,6 @@ def _authorize_instance_access(
     if request_id is None:
         raise ValueError(_INSTANCE_NOT_FOUND)
     if isinstance(user, CredentialContext):
-        from ._unified_authorization import require_range_action
-
         row = RangeInstance.objects.filter(request_id=request_id).first()
         if row is None:
             raise ValueError(_INSTANCE_NOT_FOUND)
@@ -187,7 +185,6 @@ def _terminal_actor(
     """Use the live browser proof on principal resources; preserve legacy admission."""
     if credential is None or isinstance(user, CredentialContext):
         return user
-    from shared.principal_port import principal_for_user
 
     current = resolve_current_credential(credential)
     if principal_for_user(user) != current.principal:
@@ -225,7 +222,6 @@ def connect_range_terminal(
     this workspace authorization layer or Engine's runtime authorization
     (issue #993). Production leaves it ``None`` (a real SSH connection).
     """
-    from engine.services import connect_terminal
 
     user = _terminal_actor(user, instance_uuid, credential)
     _authorize_instance_access(user, instance_uuid, range_uuid=range_uuid)
@@ -238,7 +234,6 @@ def get_range_rdp_connection_info(
     user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
 ) -> dict[str, Any]:
     """Resolve RDP data only after workspace authorization succeeds."""
-    from engine.services import get_rdp_connection_info
 
     _authorize_instance_access(user, instance_uuid, range_uuid=range_uuid)
     return get_rdp_connection_info(user, instance_uuid, **({"range_uuid": range_uuid} if range_uuid else {}))
@@ -248,7 +243,6 @@ def get_range_ssh_connection_info(
     user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
 ) -> dict[str, Any]:
     """Resolve SSH data only after workspace authorization succeeds."""
-    from engine.services import get_ssh_connection_info
 
     _authorize_instance_access(user, instance_uuid, range_uuid=range_uuid)
     return get_ssh_connection_info(user, instance_uuid, **({"range_uuid": range_uuid} if range_uuid else {}))

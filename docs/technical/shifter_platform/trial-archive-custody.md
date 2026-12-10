@@ -186,9 +186,10 @@ contains no configuration bodies and grants no custody receipt. Exports use it
 to report unavailable replacement collections; unknown legacy associations
 require matching verified evidence or an explicit refusal.
 
-Derived file publication lives in `_trial_archive_exports` behind the existing
-custody service entry point. It reuses the same authority, verification, audit
-and retention primitives; record formatting remains in the export record module.
+Derived file publication lives in `_trial_archive_exports`.
+The `cms.services` facade exports `publish_experiment_export` from that module.
+It reuses the same authority, verification, audit and retention primitives.
+Record formatting remains in the export record module.
 
 Scenario source content, including planted credentials and credential-shaped
 identifiers, is retained unchanged. Archive intake does not reject or redact

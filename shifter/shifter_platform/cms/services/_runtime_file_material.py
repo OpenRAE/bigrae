@@ -6,6 +6,7 @@ from uuid import UUID
 from django.conf import settings
 from django.db import transaction
 
+from cms.content_authority import content_scope, fence_content_scope, require_content_scope
 from cms.exceptions import CMSError
 from cms.models import FileAssetUse, NamedFileAsset, RangeInstance
 from shared.authorization.policy import scope_parent
@@ -14,7 +15,6 @@ from shared.operation_authority import credential_reference_from_record
 from shared.runtime_file_inputs import RuntimeFileBinding
 from workspaces.services import resource_scope_from_ids
 
-from ._content_authority import content_scope, fence_content_scope, require_content_scope
 from ._runtime_file_admission import UNAVAILABLE, _binding, _within, file_use_range_digest
 
 

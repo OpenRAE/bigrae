@@ -6,6 +6,8 @@ from cms.models import RangeInstance
 from shared.identity_scope import ResourceScope
 from workspaces.services import resource_scope_from_ids
 
+from ._unified_authorization import range_authorization_binding
+
 
 def range_identity_present(range_uuid: UUID) -> bool:
     """Composition rejects public identities claimed by two owning domains."""
@@ -20,8 +22,6 @@ def range_credential_scope(range_uuid: UUID) -> ResourceScope:
     if instance.is_deleted and instance.status not in {"destroying", "failed"}:
         raise ValueError("Credential scope unavailable")
     if instance.owner_principal_uuid is not None:
-        from ._unified_authorization import range_authorization_binding
-
         return range_authorization_binding(instance.uuid, include_terminal=instance.is_deleted, read_only_intent=True)[
             1
         ]

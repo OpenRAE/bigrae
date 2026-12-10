@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from uuid import UUID
 
-from django.contrib.auth.models import Group
+from django.conf import settings
+from django.contrib.auth.models import Group, User
 from django.db import connection
 from pydantic import ValidationError
 
@@ -18,6 +18,7 @@ from cms.models import (
     MissionControlTenantLeasePolicy,
     MissionControlTenantLeasePolicyRevision,
 )
+from shared.api.principals import human_session_credential
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.auth import CTF_PARTICIPANT_GROUP
 from shared.authorization import AuthorizationRequest, TargetRef, configured_authorization_provider
@@ -25,9 +26,6 @@ from shared.credentials import CredentialContext, resolve_current_credential, re
 from shared.identity_scope import ResourceScope
 from shared.mission_control_lease import MissionControlLeasePolicy
 from shared.principal_port import resolve_principal
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
 
 # A transaction-scoped PostgreSQL mutex closes the absent-singleton race that a
 # SELECT FOR UPDATE cannot cover. SQLite is used for fast behavioral tests and
@@ -122,9 +120,6 @@ def _error(kind: MissionControlLeasePolicyAdminError.Kind, message: str) -> Miss
 
 def _assert_active_superuser(actor: User | CredentialContext) -> User | CredentialContext:
     """Use the same live policy for native proofs and explicit synchronous humans."""
-    from django.contrib.auth.models import User
-
-    from shared.api.principals import human_session_credential
 
     try:
         if isinstance(actor, CredentialContext):
@@ -154,7 +149,6 @@ def _assert_active_superuser(actor: User | CredentialContext) -> User | Credenti
 
 def _fence_lease_actor(actor: User | CredentialContext) -> None:
     """Fence admitted local lifecycle after policy rows have been locked."""
-    from shared.api.principals import human_session_credential
 
     try:
         if isinstance(actor, CredentialContext):
@@ -168,7 +162,6 @@ def _fence_lease_actor(actor: User | CredentialContext) -> None:
 
 def _deployment_policy() -> MissionControlLeasePolicy:
     """Return the validated deployment fallback policy."""
-    from django.conf import settings
 
     # Runtime composition already validates this value. Re-validating the object
     # preserves a fail-closed service boundary for test/alternate callers.

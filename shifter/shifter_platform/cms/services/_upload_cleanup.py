@@ -5,14 +5,15 @@ from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from cms.exceptions import CMSError
 from cms.models import AgentConfig, AgentUpload, AgentUploadBudget, FileAssetUse, NamedFileAsset
-from shared.audit import AuditAction, AuditEvent, audit_log
+from shared.audit import AuditAction, AuditActorType, AuditEvent, audit_log
 from shared.cloud import get_object_storage
 from shared.enums import ResourceStatus
-from shared.operation_authority import authority_resource_scope
+from shared.operation_authority import authority_resource_scope, credential_reference_from_record
 
 from ._upload_scope import _scope_digest, upload_entity
 
@@ -57,7 +58,6 @@ def _cleanup_upload(row: AgentUpload) -> bool:
 
 def _record_upload_cleanup(row: AgentUpload) -> None:
     """Audit first completion; repeated exact-key tombstone sweeps do not repeat it."""
-    from shared.audit import AuditActorType
 
     audit_log(
         AuditEvent(
@@ -77,7 +77,6 @@ def reconcile_upload_cleanup(*, limit: int = 100) -> int:
     if type(limit) is not int or not 1 <= limit <= 1000:
         raise ValueError("Invalid upload cleanup limit")
     now = timezone.now()
-    from django.db.models import Q
 
     # An authorized PUT may finish after URL expiry. Retained rows remain exact
     # cleanup tombstones, including once a prior sweep observed absence.
@@ -149,7 +148,6 @@ def _cleanup_due(row: AgentUpload, now: datetime) -> bool:
 
 def _verify_upload_cleanup_keys(row: AgentUpload) -> None:
     """Cleanup admits only the recorded proof reference and exact native storage namespace."""
-    from shared.operation_authority import credential_reference_from_record
 
     # Explicit expiry cleanup is bound to this admission's namespace and both
     # immutable keys. It neither resolves a revoked initiator nor acquires a grant.

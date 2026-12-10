@@ -57,7 +57,7 @@ def test_raes_launch_binds_cms_rows_and_carries_the_scope_to_engine(user, make_p
         captured["egress_mode"] = egress_mode
         return RaesRangeRef(request_id=request_id, accepted=True, status="accepted", range_id="rng-1")
 
-    monkeypatch.setattr("cms.raes.dispatch.create_raes_range", fake_create_raes_range)
+    monkeypatch.setattr("cms.services._raes_dispatch_port.create_raes_range", fake_create_raes_range)
     _make_source(user, pack_digest(root))
 
     # Opt the launcher's workspace into zero egress so the effective mode CMS

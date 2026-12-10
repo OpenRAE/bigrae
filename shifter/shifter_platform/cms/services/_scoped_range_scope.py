@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from functools import partial
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.db import transaction
 
+from cms.content_authority import ContentAuthorityError, require_content_scope
 from cms.exceptions import RangeScopeAdminError
 from cms.models import RangeInstance, Request
 from engine.services import (
@@ -34,11 +34,8 @@ from workspaces.services import (
     scope_has_principal_member,
 )
 
-from ._content_authority import ContentAuthorityError, require_content_scope
+from ._range_scope_records import RangeRebindResult
 from ._unified_authorization import range_authorization_binding
-
-if TYPE_CHECKING:
-    from ._policy_range_scope import RangeRebindResult
 
 
 def _resolve_range_owner(instance: RangeInstance) -> PrincipalRef:
@@ -114,8 +111,6 @@ def rebind_scoped_range_workspace(
 
     This is the move for a range that a principal owns.
     """
-    from ._policy_range_scope import RangeRebindResult
-
     instance, source = _admit_source_range(credential, provider, request_id)
     if _is_scope_retry(request_id, target_workspace_uuid, source):
         transaction.on_commit(partial(_publish_committed_scope, request_id, provider))

@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from cms.models import RaesPackageSource
     from cms.models.assets import Asset
 
 from typing import Literal, cast
@@ -14,12 +13,13 @@ from uuid import UUID
 from django.db import transaction
 
 from cms.exceptions import CMSError
+from cms.models import RaesPackageSource
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.authorization import AuthorizationProvider, AuthorizationProviderBindingError, AuthorizationRequest
 from shared.authorization.policy import require_authorization, scope_parent
 from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
 from shared.identity_scope import ResourceScope
-from workspaces.services import resolve_resource_scope
+from workspaces.services import resolve_range_scope_binding, resolve_resource_scope
 
 _UNAVAILABLE = "Content unavailable"
 
@@ -59,7 +59,6 @@ def set_catalog_publication(
     credential: CredentialContext, scenario_id: str, *, published: bool, expected_package_digest: str | None = None
 ) -> None:
     """Only an explicitly installation-owned source enters the shared catalog."""
-    from cms.models import RaesPackageSource
 
     if type(published) is not bool:
         raise CMSError(_UNAVAILABLE)
@@ -93,7 +92,6 @@ def _locked_publication_source(
     source: RaesPackageSource, scope: ResourceScope, current: CredentialContext
 ) -> RaesPackageSource:
     """Lock the source and recheck its admitted scope, generation, digest and proof."""
-    from cms.models import RaesPackageSource
 
     row = RaesPackageSource.objects.select_for_update().filter(pk=source.pk).first()
     if (
@@ -121,7 +119,6 @@ def content_scope_fields(scope: ResourceScope) -> dict[str, object]:
 
 def fence_content_scope(credential: CredentialContext, scope: ResourceScope) -> None:
     """Recheck admitted local proof and exact current ancestry inside its SQL write."""
-    from workspaces.services import resolve_range_scope_binding
 
     try:
         if not transaction.get_connection().in_atomic_block:

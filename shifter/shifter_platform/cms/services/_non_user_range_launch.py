@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 from cms.exceptions import CMSError
 from cms.services._raes_range_dispatch import dispatch_range_launch
 from cms.services._range_launch_common import LaunchOptions
+from shared.enums import RangeSource
 from shared.range_instantiation_policy import POLICY_DENIAL_CODE, InstantiationPurpose
 
 if TYPE_CHECKING:
@@ -118,7 +119,6 @@ def create_non_user_range(
     not a declared one, or the closed policy denies the resulting
     (backend, purpose) pair.
     """
-    from shared.enums import RangeSource
 
     del agents_by_os
     _assert_operator_authority(user)

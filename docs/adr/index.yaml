@@ -36,7 +36,7 @@
       },
       {
         "id": "ADR-001-R6",
-        "description": "Every CTF Python module imports its dependencies at module level, migrations included. CTF has no runtime import cycle. A runtime import of `a.b.c` also runs every ancestor package `__init__` that the importer is not inside, so the cycle check counts those implicit imports and excludes `TYPE_CHECKING` imports. Package facades (`ctf.services`, `ctf.models`, `ctf.validators`) serve callers outside the package; modules inside a package import the module that defines a name. The `ctf.services.<package>` sub-packages re-export nothing. CI runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf` in the platform lint job and the `acyclic_runtime_imports` Import Linter contract in `scripts/import_contracts.py` (#2866).",
+        "description": "Every CTF and CMS Python module imports its dependencies at module level, migrations included. Neither package has a runtime import cycle. A runtime import of `a.b.c` also runs every ancestor package `__init__` that the importer is not inside, so the cycle check counts those implicit imports and excludes `TYPE_CHECKING` imports. Package facades (`ctf.services`, `ctf.models`, `ctf.validators`) serve callers outside the package; modules inside a package import the module that defines a name. The `ctf.services.<package>` sub-packages re-export nothing. The CMS root package exports nothing. CMS modules use the defining module for dependencies inside their own package. CI runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf cms` and the shared `acyclic_runtime_imports` Import Linter contract in `scripts/import_contracts.py` (#2866, #2867).",
         "checks": [
           "ctf-import-placement",
           "ctf-acyclic-runtime-imports"
@@ -51,6 +51,9 @@
       "agent-policy"
     ],
     "evidence": [
+      ".github/workflows/_quality.yml",
+      "shifter/shifter_platform/pyproject.toml",
+      "docs/architecture/cms-import-design-2867.md",
       "scripts/check_layer_imports/layer_imports.yaml",
       "scripts/check_layer_imports/check_layer_imports.py",
       "scripts/adr_guard/adr_guard.py",

@@ -10,6 +10,8 @@ if TYPE_CHECKING:
 from dataclasses import dataclass
 from uuid import UUID
 
+from django.db import OperationalError
+
 from shared.authorization import TargetRef, resolve_authorization_event_scope
 from shared.authorization.policy import require_authorization, scope_parent
 from shared.authorization.port import AuthorizationProviderBindingError, AuthorizationUnavailable
@@ -103,6 +105,8 @@ def project_range_authority(request_uuid: UUID, *, allow_archived: bool = False)
             parent,
             row.resource_generation,
         )
+    except OperationalError:
+        raise
     except Exception:  # noqa: BLE001  # fail-closed range authority; only bounded denial escapes
         raise EngineError(_RANGE_UNAVAILABLE) from None
 

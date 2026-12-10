@@ -15,6 +15,7 @@ from .ngfw import prepare_ngfw_lifecycle as prepare_ngfw_lifecycle
 from .range_create import PreparedRaesRangeCreation as PreparedRaesRangeCreation
 from .range_create import prepare_raes_range_creation as prepare_raes_range_creation
 from .range_events import verified_range_status_projection as verified_range_status_projection
+from .range_events import verify_retained_range_status as verify_retained_range_status
 from .range_owner import commit_range_owner_move as commit_range_owner_move
 from .range_owner import prepare_event_range_owner_move as prepare_event_range_owner_move
 from .range_owner import prepare_range_owner_move as prepare_range_owner_move
@@ -46,4 +47,5 @@ __all__ = [
     "prepare_warm_range_claim",
     "principal_range_scope_move_candidates",
     "verified_range_status_projection",
+    "verify_retained_range_status",
 ]

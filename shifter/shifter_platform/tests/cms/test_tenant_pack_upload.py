@@ -250,7 +250,7 @@ def test_rejected_launch_logs_bounded_diagnostics(upload, tenant, monkeypatch, c
     diagnostic = "shifter-provisioner.dispatch-failed @ plan: allocation unavailable"
 
     monkeypatch.setattr(
-        "shared.raes.package_loader.launch_raes_package",
+        "cms.services._raes_dispatch.launch_raes_package",
         lambda **_kwargs: ShifterLaunchResult(
             accepted=False,
             status="rejected",

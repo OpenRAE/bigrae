@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from cms.content_authority import content_scope, require_content_scope
 from cms.exceptions import CMSError
-from cms.models import RaesPackageSource
-from shared.authorization import TargetRef
-from shared.credentials import CredentialContext
+from cms.models import RaesPackageSource, ScenarioMetadata
+from cms.scenarios.registry import check_scenario_access
+from cms.scenarios.source_entries import _raes_launchable, _raes_source_to_dict
+from shared.authorization import AuthorizationRequest, TargetRef
+from shared.authorization.policy import require_authorization
+from shared.credentials import CredentialContext, resolve_current_credential
 from shared.identity_scope import ResourceScope
 from shared.schemas.cms_projections import ScenarioProjection
-from workspaces.services import resolve_range_scope_binding
-
-from ._content_authority import require_content_scope
+from workspaces.services import resolve_range_scope_binding, resolve_resource_scope
 
 _SOURCE_UNAVAILABLE = "Range source unavailable"
 
@@ -46,7 +48,6 @@ def source_launch_binding(source: RaesPackageSource) -> dict[str, object]:
 
 def source_launch_metadata(scenario_id: str) -> tuple[bool, bool]:
     """Pin the effective availability overlay, including an absent default row."""
-    from cms.models import ScenarioMetadata
 
     metadata = ScenarioMetadata.objects.filter(scenario_id=scenario_id).values_list("enabled", "staff_only").first()
     return metadata if metadata is not None else (True, False)
@@ -61,7 +62,6 @@ def revalidate_scoped_launch(
     authority_target: TargetRef | None = None,
 ) -> CredentialContext:
     """Repeat original authority and source eligibility before irreversible effects."""
-    from cms.scenarios.registry import check_scenario_access
 
     if (authority_action is None) != (authority_target is None):
         raise CMSError("Range authority unavailable")
@@ -69,11 +69,6 @@ def revalidate_scoped_launch(
         current = require_content_scope(credential, scope, "launch_range")
         entry = check_scenario_access(source.scenario_id, current, scope=scope)
     else:
-        from shared.authorization import AuthorizationRequest
-        from shared.authorization.policy import require_authorization
-        from shared.credentials import resolve_current_credential
-        from workspaces.services import resolve_resource_scope
-
         if authority_target is None:
             raise CMSError("Range authority unavailable")
         current = resolve_current_credential(credential)
@@ -104,14 +99,11 @@ def revalidate_scoped_launch(
 
 def _event_source_entry(source: RaesPackageSource, scope: ResourceScope) -> ScenarioProjection:
     """Recheck exact event-configured source custody without unrelated content grants."""
-    from ._content_authority import content_scope
 
     source_scope = content_scope(source)
     shared = source_scope.kind == "installation" and source.is_operator_published
     if not shared and source_scope != scope:
         raise CMSError(_SOURCE_UNAVAILABLE)
-    from cms.models import ScenarioMetadata
-    from cms.scenarios.registry import _raes_launchable, _raes_source_to_dict
 
     metadata_row = ScenarioMetadata.objects.filter(scenario_id=source.scenario_id).first()
     metadata = (

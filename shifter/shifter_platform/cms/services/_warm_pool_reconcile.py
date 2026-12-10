@@ -38,18 +38,39 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from cms.models import RaesPackageSource, RangeInstance, Request
+from cms.services._pack_fence import fence_pack_reference
+from cms.services._raes_dispatch import RaesDispatchOptions, dispatch_object_raes_package, dispatch_repo_raes_package
+from cms.services._raes_range_create import _load_raes_source_or_raise
+from cms.services._range_backend_admission import assert_backend_admitted
+from cms.services._scoped_launch_source import revalidate_scoped_launch, source_launch_binding
 from cms.services._warm_pool_claim import ISOLATION_ACCOUNT
-from shared.credentials import CredentialContext
+from engine.services import (
+    WarmGenerationDraft,
+    abandon_warm_preparation,
+    active_generation_count,
+    bucket_state_counts,
+    ready_generations,
+    reconcile_retained_warm_generations,
+    reserve_warm_generation,
+    retire_generation,
+    total_active_generation_count,
+    warm_capacity_scope_ref,
+)
+from management.services import resolve_service_credential_reference
+from shared.credentials import CredentialContext, resolve_local_credential
 from shared.enums import RangeSource, ResourceStatus
 from shared.identity_scope import ResourceScope
+from shared.operation_authority import credential_reference_fields
 from shared.operation_envelope import canonical_payload_digest
 from shared.raes.contracts import provisioning_plan_producer
 from shared.range_instantiation_policy import InstantiationPurpose, backend_supports_warm_activation
+from shared.service_proof import service_proof_profile
 from shared.warm_pool.compatibility import CompatibilityKey, compatibility_digest
+from shared.warm_pool.metrics import WarmPoolBucketSnapshot, emit_gauges
 from shared.warm_pool.policy import WarmPoolBucketPolicy, WarmPoolRuntimePolicy
 
 if TYPE_CHECKING:
-    from cms.models import RaesPackageSource
     from shared.range_instantiation_policy import BackendAdmission
 
 logger = logging.getLogger(__name__)
@@ -102,8 +123,6 @@ def _bucket_compatibility_digest(bucket: WarmPoolBucketPolicy, *, package_digest
 
 def _warm_pool_credential() -> CredentialContext:
     """Resolve the configured service credential's current lifecycle state."""
-    from management.services import resolve_service_credential_reference
-    from shared.service_proof import service_proof_profile
 
     reference = settings.WARM_POOL_SERVICE_CREDENTIAL_UUID
     if reference is None:
@@ -116,7 +135,6 @@ def reconcile_warm_pool(*, now: datetime | None = None, cleanup_cursor: int = 0)
     moment = now or timezone.now()
     policy: WarmPoolRuntimePolicy = settings.WARM_POOL_POLICY
     summary = {"provisioned": 0, "retired": 0, "finalized": 0, "buckets": 0}
-    from engine.services import reconcile_retained_warm_generations
 
     active_buckets = policy.buckets if policy.is_active() else ()
     progress = reconcile_retained_warm_generations(
@@ -143,8 +161,6 @@ def reconcile_warm_pool(*, now: datetime | None = None, cleanup_cursor: int = 0)
 
 def _emit_pool_gauges(policy: WarmPoolRuntimePolicy) -> None:
     """Publish per-bucket pool-depth gauges to the WarmPool metrics namespace (#28)."""
-    from engine.services import bucket_state_counts
-    from shared.warm_pool.metrics import WarmPoolBucketSnapshot, emit_gauges
 
     snapshots = []
     for bucket in policy.buckets:
@@ -167,9 +183,6 @@ def _reconcile_bucket(
     bucket: WarmPoolBucketPolicy, policy: WarmPoolRuntimePolicy, moment: datetime, summary: dict[str, int]
 ) -> None:
     """Converge one bucket: finalize, recover stalled, retire stale/excess, replenish."""
-    from engine.services import (
-        active_generation_count,
-    )
 
     identity = _resolve_bucket_identity(bucket)
     if identity is None:
@@ -190,7 +203,6 @@ def _reconcile_bucket(
 
 def _retire_all_ready(bucket: WarmPoolBucketPolicy) -> int:
     """Retire every unclaimed generation in a bucket (its scenario no longer resolves)."""
-    from engine.services import ready_generations, retire_generation
 
     retired = 0
     for gen in ready_generations(bucket.id):
@@ -205,7 +217,6 @@ def _retire_stale_ready(bucket: WarmPoolBucketPolicy, current_digest: str, momen
     Returns ``(survivors, retired_count)`` -- the still-live ready generations plus
     how many were retired.
     """
-    from engine.services import ready_generations, retire_generation
 
     live_ready: list[Any] = []
     retired = 0
@@ -227,7 +238,6 @@ def _scale_down_excess(
 
     Returns ``(active, retired_count)`` with ``active`` decremented for each retirement.
     """
-    from engine.services import retire_generation
 
     retired = 0
     if active > bucket.target:
@@ -247,7 +257,6 @@ def _replenish_shortfall(
 
     Returns the number of generations dispatched this pass.
     """
-    from engine.services import total_active_generation_count
 
     ceiling = policy.max_total_ready or sum(b.maximum for b in policy.buckets)
     ceiling_headroom = max(0, ceiling - total_active_generation_count())
@@ -266,7 +275,6 @@ def _replenish_shortfall(
 
 def _resolve_bucket_identity(bucket: WarmPoolBucketPolicy) -> tuple[str, str] | None:
     """Return the (package_digest, lock_digest) for the bucket's scenario, or None."""
-    from cms.models import RaesPackageSource
 
     source = RaesPackageSource.objects.filter(scenario_id=bucket.scenario).order_by("-pk").first()
     if source is None or not source.package_digest or not source.lock_digest:
@@ -282,7 +290,6 @@ def _provision_warm_generation(bucket: WarmPoolBucketPolicy, policy: WarmPoolRun
     one bad preparation does not abort the pass; capacity drawn for a failed
     dispatch remains tracked until native cleanup or fenced non-creation settles it.
     """
-    from cms.services._range_backend_admission import assert_backend_admitted
 
     # Admission FIRST, before allocating any managed user, so an unsupported or
     # mismatched bucket (explicitly-accepted configuration) does not leak an
@@ -310,13 +317,6 @@ def _warm_prepare_dispatch(
     failure. Never-realized reservations can release their draw; realized work
     retains it until exact-generation provider absence is verified.
     """
-    from cms.services._raes_range_create import _load_raes_source_or_raise
-    from cms.services._scoped_range_launch import revalidate_scoped_launch
-    from engine.services import (
-        WarmGenerationDraft,
-        reserve_warm_generation,
-        warm_capacity_scope_ref,
-    )
 
     draw_key = uuid4()
     scope_ref = warm_capacity_scope_ref(settings.WARM_POOL_DEPLOYMENT_NAME, bucket.id)
@@ -353,12 +353,6 @@ def _warm_prepare_dispatch(
             return False
         credential = _reserve_warm_intent(credential, source, request_id)
 
-        from cms.services._raes_dispatch import (
-            RaesDispatchOptions,
-            dispatch_object_raes_package,
-            dispatch_repo_raes_package,
-        )
-
         dispatch = dispatch_object_raes_package if source.source_kind == "object" else dispatch_repo_raes_package
         dispatch(
             request_id,
@@ -383,11 +377,6 @@ def _reserve_warm_intent(
     credential: CredentialContext, source: RaesPackageSource, request_id: UUID
 ) -> CredentialContext:
     """Persist one installation-scoped service-owned intent before provider work."""
-    from cms.models import RaesPackageSource, RangeInstance, Request
-    from cms.services._pack_fence import fence_pack_reference
-    from cms.services._scoped_range_launch import revalidate_scoped_launch, source_launch_binding
-    from shared.credentials import resolve_local_credential
-    from shared.operation_authority import credential_reference_fields
 
     scope = ResourceScope("installation")
     current = revalidate_scoped_launch(credential, scope, source)
@@ -432,8 +421,6 @@ def _abandon_preparation(request_id: UUID | None, draw_key: UUID) -> None:
     keeps counting toward the pool ceiling. Every step is best-effort and
     idempotent so cleanup never raises out of the pass.
     """
-    from cms.models import RangeInstance
-    from engine.services import abandon_warm_preparation
 
     try:
         abandoned = abandon_warm_preparation(request_id, draw_key)

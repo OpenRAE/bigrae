@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-import engine.services
+from cms.range_escape import resolve
 from cms.range_escape.resolve import (
     RangeResolutionError,
     _pick_participant_instance,
@@ -66,7 +66,7 @@ class TestPickParticipant:
 
 class TestResolveRangeUnderTest:
     def _install_membership(self, monkeypatch: pytest.MonkeyPatch, membership: RangeMembership | None) -> None:
-        monkeypatch.setattr(engine.services, "get_range_membership", lambda request_id: membership)
+        monkeypatch.setattr(resolve, "get_range_membership", lambda request_id: membership)
 
     def test_native_selects_attacker_and_derives_dns(self, monkeypatch: pytest.MonkeyPatch) -> None:
         membership = RangeMembership(range_id=7, instances=(_dc(), _attacker()), subnet_cidrs=("10.50.1.0/28",))

@@ -56,6 +56,7 @@ from ._principal import prepare_range_scope_move as prepare_range_scope_move
 from ._principal import prepare_system_range_cleanup as prepare_system_range_cleanup
 from ._principal import principal_range_scope_move_candidates as principal_range_scope_move_candidates
 from ._principal import verified_range_status_projection as verified_range_status_projection
+from ._principal import verify_retained_range_status as verify_retained_range_status
 from ._public_api import PUBLIC_API as _DECLARED_PUBLIC_API
 from ._range import RangeAuthorityProjection as RangeAuthorityProjection
 from ._range import has_range_runtime as has_range_runtime
@@ -183,7 +184,6 @@ StorageTarget = _api_feature_artifacts.StorageTarget
 await_ready = _api_feature_artifacts.await_ready
 request_acquisition = _api_feature_artifacts.request_acquisition
 
-dispatch_prepared_range_resume = _api_lifecycle.dispatch_prepared_range_resume
 pause_range = _api_lifecycle.pause_range
 resume_range = _api_lifecycle.resume_range
 
@@ -242,6 +242,7 @@ operation_id_for_request = _api_public_operations.operation_id_for_request
 prune_expired_retry_bindings = _api_public_operations.prune_expired_retry_bindings
 
 get_authoritative_range_status = _api_queries.get_authoritative_range_status
+lock_range_status_projection = _api_queries.lock_range_status_projection
 get_principal_ready_range_instances = _api_queries.get_principal_ready_range_instances
 get_ranges_for_ngfw = _api_queries.get_ranges_for_ngfw
 get_user_ready_range_instances = _api_queries.get_user_ready_range_instances

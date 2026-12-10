@@ -13,6 +13,7 @@ from functools import partial
 
 from django.conf import settings
 from drf_spectacular.utils import extend_schema
+from google.auth.transport.requests import Request as GoogleTransport
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import BasePermission
@@ -26,8 +27,10 @@ from engine.services import (
     VpnSessionDenied,
     authorize_vpn_session,
     end_vpn_session,
+    get_vpn_crl,
     renew_vpn_sessions,
 )
+from shared.control_identity import ControlAssertionError, verify_google_control_assertion
 
 _AUTHENTICATION_FAILED = "VPN controller authentication failed"
 _MAX_ASSERTION_BYTES = 16_384
@@ -49,9 +52,6 @@ class VpnControllerCredential:
 
 def _verify(assertion: str) -> None:
     """Verify the Google identity token against the configured pool identity, or raise."""
-    from google.auth.transport.requests import Request as GoogleTransport
-
-    from shared.control_identity import verify_google_control_assertion
 
     audience = str(getattr(settings, "VPN_CONTROL_AUDIENCE", "") or "")
     email = str(getattr(settings, "VPN_CONTROLLER_SERVICE_ACCOUNT_EMAIL", "") or "")
@@ -71,7 +71,6 @@ class VpnControllerAuthentication(BaseAuthentication):
     """Admit only the configured pool service account."""
 
     def authenticate(self, request: Request) -> tuple[VpnControllerPrincipal, VpnControllerCredential]:
-        from shared.control_identity import ControlAssertionError
 
         header = get_authorization_header(request)
         if not header or len(header) > _MAX_ASSERTION_BYTES:
@@ -149,7 +148,6 @@ class VpnCrlView(_VpnControlView):
 
     @extend_schema(exclude=True)
     def post(self, request: Request) -> Response:
-        from engine.services import get_vpn_crl
 
         try:
             return Response({"crl": get_vpn_crl()})

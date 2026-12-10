@@ -24,6 +24,7 @@ from cms.range_escape.model import (
     PlatformInventory,
     RangeUnderTest,
 )
+from engine.services import get_range_membership
 
 _ATTACKER_ROLES = frozenset({"attacker", "kali"})
 
@@ -34,7 +35,6 @@ class RangeResolutionError(Exception):
 
 def resolve_range_under_test(*, request_id: str, adapter: str = "native", container: str = "") -> RangeUnderTest:
     """Resolve a provisioned range into a :class:`RangeUnderTest` (operator context)."""
-    from engine.services import get_range_membership
 
     membership = get_range_membership(request_id)
     if membership is None:

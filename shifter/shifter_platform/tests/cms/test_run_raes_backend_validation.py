@@ -47,7 +47,7 @@ def _mock_launch_ready(monkeypatch, request_id, torn):
     )
     monkeypatch.setattr("cms.services.find_range_instance_id_by_request", lambda r: 5)
     monkeypatch.setattr("cms.services.get_range_status_by_id", lambda pk: ResourceStatus.READY.value)
-    monkeypatch.setattr("cms.services.destroy_range_by_request_id", lambda user, r: torn.setdefault("rid", r))
+    monkeypatch.setattr("cms.services.destroy_validation_range", lambda user, r: torn.setdefault("rid", r))
 
 
 @pytest.mark.django_db
@@ -65,7 +65,7 @@ def test_happy_path_launches_validates_and_tears_down(smoke_env, monkeypatch):
     monkeypatch.setattr(f"{_MOD}.validate_evidence", lambda s: [])
 
     call_command(_CMD, "--scenario", "raes-x", "--poll-interval", "0")
-    assert torn["rid"] == str(request_id)
+    assert torn["rid"] == request_id
 
 
 @pytest.mark.django_db
@@ -80,7 +80,7 @@ def test_incomplete_evidence_fails_but_still_tears_down(smoke_env, monkeypatch):
 
     with pytest.raises(CommandError):
         call_command(_CMD, "--scenario", "raes-x", "--poll-interval", "0")
-    assert torn["rid"] == str(request_id)
+    assert torn["rid"] == request_id
 
 
 @pytest.mark.django_db
