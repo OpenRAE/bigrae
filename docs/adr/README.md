@@ -340,10 +340,10 @@ Current mechanisms:
   makes an unrecognized key fail closed. The retired
   `workflow.test_quality_review` block was removed in #2122 because the
   current Ground Control schema no longer accepts the separate reviewer.
-  The current schema also rejects `workflow.review_disposition`. Issue #3041
-  removed this disabled block.
-  The configured pre-push review, pre-commit, CI, and SonarCloud gates
-  remain in force.
+  Issue #3041 removed the disabled `workflow.review_disposition` block and
+  the unsupported `pre_push_cap` and `max_diff_bytes` review settings.
+  The current Ground Control workflow requires a maintainer decision after
+  pre-push review. Pre-commit, CI, and SonarCloud still apply.
 
 - `.mcp.json`: the repository MCP launch contract runs the released `grndctl`
   package (`grndctl mcp`) instead of a mutable source checkout. This keeps the

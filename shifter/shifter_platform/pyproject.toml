@@ -299,7 +299,7 @@ constraint-dependencies = [
     "ujson>=5.13.0",
     "cbor2>=5.9.0",
     "urllib3>=2.6.3",
-    "filelock>=4.2.1",
+    "filelock>=4.3.0",
     "opentelemetry-api>=1.45.2",
     # Twisted 26.4.0 is affected by multiple HTTP request-processing issues.
     # 26.10.0rc1 is the first upstream release carrying the fixes; keep this
