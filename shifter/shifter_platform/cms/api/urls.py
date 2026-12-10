@@ -11,7 +11,6 @@ from cms.api import (
     preparation_adapters,
     preparation_workers,
     raes_image_registry,
-    range_scope,
     runtime_plugin_packs,
     runtime_plugins,
     tenant_packs,
@@ -105,14 +104,6 @@ urlpatterns = [
     ),
     path("catalog/", views.CatalogListView.as_view(), name="catalog-list"),
     path("content-scopes/", content_scopes.ContentScopeOptionsView.as_view(), name="content-scopes"),
-    # Range-to-workspace scope administration (PLAT-237, #1944): list ranges
-    # scoped to a workspace, and reassign a range's workspace scope. Staff-session
-    # + workspace owner/admin authority; public UUIDs only.
-    path(
-        "workspaces/<uuid:workspace_uuid>/range-scoping/",
-        range_scope.WorkspaceRangeScopeListView.as_view(),
-        name="workspace-range-scope-list",
-    ),
     # Must precede the ``catalog/<slug:scenario_id>/`` detail route: "packs" is a
     # valid slug and the detail route would otherwise shadow this collection.
     path("catalog/packs/", views.PackRegisterView.as_view(), name="catalog-pack-register"),

@@ -19,12 +19,6 @@ workflow:
   codex_review:
     pre_push_cap: 1
     max_diff_bytes: 524288
-  review_disposition:
-    enabled: false
-    mode: shadow
-    max_auto_overrides: 0
-    judge:
-      enabled: false
 sonarcloud:
   project_key: Brad-Edwards_shifter
   organization: brad-edwards

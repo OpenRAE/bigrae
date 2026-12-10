@@ -102,10 +102,12 @@ def test_remote_handoff_and_range_transfer_serialize_on_real_ancestry_lock(remot
 
     from django.db import close_old_connections, connections
 
-    from cms.services import RangeScopeAuditContext, reassign_range_owner, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace, reassign_range_owner
     from management.services import create_service_principal
     from mission_control.guacamole_bootstrap import consume_ready_url
     from mission_control.models import GuacamoleBootstrapRequest
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
     from workspaces.services import add_account_member
 
     fixture = transferable_range
@@ -170,11 +172,12 @@ def test_remote_handoff_and_range_transfer_serialize_on_real_ancestry_lock(remot
                 if operation == "owner":
                     reassign_range_owner(fixture.instance.pk, replacement, credential=fixture.credential)
                 else:
-                    result = rebind_range_workspace(
+                    result = policy_rebind_range_workspace(
                         fixture.credential,
+                        configured_authorization_provider(),
                         request_id=fixture.request.request_id,
                         target_workspace_uuid=fixture.destination.workspace.uuid,
-                        audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+                        audit=RequestAudit(),
                     )
                     assert result.changed
         finally:

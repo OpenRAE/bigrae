@@ -98,8 +98,13 @@ from ._non_user_range_launch import NonUserWorkflow, create_non_user_range
 # --- Public service functions ------------------------------------------------
 from ._pack_conformance import validate_registered_pack_conformance
 from ._pack_fence import fence_pack_reference
-from ._policy_offboarding import policy_reassign_range_owner, policy_transfer_user_ownership
-from ._policy_range_scope import policy_list_range_scope_bindings, policy_rebind_range_workspace
+from ._policy_offboarding import (
+    TRANSFERABLE_RESOURCE_KINDS,
+    OwnershipTransferSummary,
+    policy_reassign_range_owner,
+    policy_transfer_user_ownership,
+)
+from ._policy_range_scope import RangeRebindResult, policy_list_range_scope_bindings, policy_rebind_range_workspace
 from ._principal_scopes import AccountScopeError as AccountScopeError
 from ._principal_scopes import mission_control_launch_workspaces as mission_control_launch_workspaces
 from ._principal_scopes import mission_control_range_scope as mission_control_range_scope
@@ -181,12 +186,6 @@ from ._range_vpn import (
     has_mission_control_openvpn_profile,
 )
 from ._range_vpn import OpenVpnProfilePending as OpenVpnProfilePending
-from ._range_workspace_admin import (
-    RangeRebindResult,
-    RangeScopeAuditContext,
-    list_range_scope_bindings,
-    rebind_range_workspace,
-)
 from ._receipt import ReceiptRangeBindingUnavailable, confirm_ctf_receipt_binding, project_ctf_receipt_binding
 from ._remote_authority import assert_remote_authority_binding as assert_remote_authority_binding
 from ._retry_safe_launch import RetrySafeLaunchOutcome, bind_first_use_launch, resolve_retry_recovery
@@ -227,12 +226,6 @@ from ._trial_archives import (
 from ._unified_authorization import range_authorization_binding as range_authorization_binding
 from ._unified_authorization import require_range_action as require_range_action
 from ._uploads import cancel_upload, complete_upload, get_storage_used, initiate_upload
-from ._user_offboarding import (
-    TRANSFERABLE_RESOURCE_KINDS,
-    OffboardingAuditContext,
-    OwnershipTransferSummary,
-    transfer_user_ownership,
-)
 from ._vpn_authority import admit_range_vpn_authority as admit_range_vpn_authority
 from ._warm_pool_claim import attempt_warm_claim
 from ._warm_pool_reconcile import reconcile_warm_pool
@@ -265,7 +258,6 @@ __all__ = (
     "MissionControlLeasePolicyAdminError",
     "MissionControlLeasePolicySettings",
     "NonUserWorkflow",
-    "OffboardingAuditContext",
     "OpenVpnProfileConflict",
     "OpenVpnProfileNotFound",
     "OpenVpnProfileUnavailable",
@@ -279,7 +271,6 @@ __all__ = (
     "RangeLeaseNotFound",
     "RangeRebindResult",
     "RangeScopeAdminError",
-    "RangeScopeAuditContext",
     "ReceiptRangeBindingUnavailable",
     "RegisteredPack",
     "RetainedExperimentBatch",
@@ -377,7 +368,6 @@ __all__ = (
     "list_launchable_scenarios",
     "list_mission_control_range_history",
     "list_ngfws",
-    "list_range_scope_bindings",
     "list_ranges",
     "list_scenarios",
     "list_trial_archives",
@@ -405,7 +395,6 @@ __all__ = (
     "range_status_changed",
     "reassign_event_range_owner",
     "reassign_range_owner",
-    "rebind_range_workspace",
     "reconcile_ctf_range_leases",
     "reconcile_experiment_dispatch",
     "reconcile_tenant_pack_removal",
@@ -432,7 +421,6 @@ __all__ = (
     "set_catalog_publication",
     "start_experiment_dispatch",
     "stop_experiment_dispatch",
-    "transfer_user_ownership",
     "validate_registered_pack_conformance",
     "validate_scenario_requirements",
 )

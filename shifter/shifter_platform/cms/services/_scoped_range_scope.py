@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from cms.services._range_workspace_admin import RangeRebindResult, RangeScopeAuditContext
-
 from uuid import UUID
 
 from django.db import transaction
@@ -14,7 +10,7 @@ from django.db import transaction
 from cms.exceptions import RangeScopeAdminError
 from cms.models import RangeInstance, Request
 from engine.services import commit_range_scope_move, prepare_range_scope_move
-from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
+from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log, principal_actor_fields
 from shared.credentials import CredentialContext
 from shared.principal_port import resolve_principal_uuid
 from shared.range_workspace_aggregate import range_in_domain_aggregate
@@ -27,24 +23,33 @@ from workspaces.services import (
     move_workspace_range_reservation,
     record_workspace_quota_rejection,
     resolve_resource_scope,
+    scope_has_principal_member,
 )
 
 from ._content_authority import require_content_scope
 from ._unified_authorization import range_authorization_binding
 
+if TYPE_CHECKING:
+    from ._policy_range_scope import RangeRebindResult
+
 
 def rebind_scoped_range_workspace(
-    credential: CredentialContext, *, request_id: UUID, target_workspace_uuid: UUID | str, audit: RangeScopeAuditContext
+    credential: CredentialContext, *, request_id: UUID, target_workspace_uuid: UUID | str, audit: RequestAudit
 ) -> RangeRebindResult:
-    """Authorize both parents before atomically moving runtime and quota custody."""
-    from ._range_workspace_admin import RangeRebindResult
+    """Authorize both parents before atomically moving runtime and quota custody.
+
+    This is the move for a range that a principal owns. Its authority checks use
+    the configured authorization provider through the shared policy port.
+    """
+    from ._policy_range_scope import RangeRebindResult
 
     try:
         instance = RangeInstance.objects.select_related("request").get(request__request_id=request_id)
-        _, source = range_authorization_binding(instance.uuid)
+        # The source may be an archived workspace so that ranges can leave it.
+        _, source = range_authorization_binding(instance.uuid, allow_archived=True)
         if range_in_domain_aggregate(request_id, instance.pk):
             raise ValueError("Range belongs to an immutable aggregate")
-        require_content_scope(credential, source, "manage_range_scope")
+        require_content_scope(credential, source, "manage_range_scope", allow_archived=True)
         target = hierarchy_target_scope("workspace", UUID(str(target_workspace_uuid)))
         current = require_content_scope(credential, target, "manage_range_scope")
         quota_audit = WorkspaceQuotaAuditContext(
@@ -58,10 +63,13 @@ def rebind_scoped_range_workspace(
             assert_scope_principal_member(target, owner)
         prepared = prepare_range_scope_move(current, request_id, target)
         with transaction.atomic():
-            lock_resource_scope_bindings((source, prepared.source.scope, target))
+            lock_resource_scope_bindings(
+                (source, prepared.source.scope, target),
+                archived_sources={source, prepared.source.scope} - {target},
+            )
             row = RangeInstance.objects.select_for_update().get(pk=instance.pk)
             request = Request.objects.select_for_update().get(pk=instance.request_id)
-            if row.status != instance.status or range_authorization_binding(row.uuid)[1] != source:
+            if row.status != instance.status or range_authorization_binding(row.uuid, allow_archived=True)[1] != source:
                 raise ValueError("Range scope changed")
             if range_in_domain_aggregate(request_id, row.pk):
                 raise ValueError("Range aggregate changed")
@@ -69,6 +77,9 @@ def rebind_scoped_range_workspace(
             if source != target:
                 # Launch admission takes the account mutex before quota workspaces.
                 assert_scope_principal_member(target, owner, for_update=True)
+                # The owner must also be a member of the exact destination workspace.
+                if not scope_has_principal_member(target, owner, lock=True):
+                    raise ValueError("Range owner is not a destination workspace member")
                 if row.status != "failed":
                     move_workspace_range_reservation(
                         instance.workspace_id, destination.workspace_id, request_id, quota_audit

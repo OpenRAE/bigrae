@@ -120,20 +120,6 @@ def admin_get_account(
     return AccountAdminView(account.uuid, account.name, account.kind)
 
 
-def admin_get_organization(
-    actor: CredentialContext, provider: AuthorizationProvider, account_uuid: UUID, organization_uuid: UUID
-) -> OrganizationAdminView:
-    """Read one organization only beneath its persisted account parent."""
-    scope = hierarchy_target_scope("organization", organization_uuid)
-    if scope.account_uuid != account_uuid:
-        raise AccountScopeError(_DENIED)
-    actor = _require_action(actor, provider, _READ_ORGANIZATION, TargetRef("organization", organization_uuid), scope)
-    organization = Organization.objects.filter(uuid=organization_uuid).first()
-    if organization is None:
-        raise AccountScopeError(_DENIED)
-    return OrganizationAdminView(organization.uuid, organization.name, organization.is_default)
-
-
 def admin_get_workspace(
     actor: CredentialContext,
     provider: AuthorizationProvider,

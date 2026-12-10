@@ -3047,8 +3047,7 @@
       "shifter/shifter_platform/workspaces/roles.py",
       "shifter/shifter_platform/workspaces/services/_memberships.py",
       "shifter/shifter_platform/workspaces/api",
-      "shifter/shifter_platform/tests/workspaces/test_memberships.py",
-      "shifter/shifter_platform/tests/workspaces/test_api.py",
+      "shifter/shifter_platform/tests/workspaces/test_policy_memberships.py",
       "docs/features/workspaces.md",
       "docs/technical/shifter_platform/workspaces.md"
     ]
@@ -3179,13 +3178,11 @@
       "shifter/shifter_platform/workspaces/services/_organization.py",
       "shifter/shifter_platform/workspaces/services/_personal.py",
       "shifter/shifter_platform/workspaces/migrations/0005_backfill_organization_admins.py",
-      "shifter/shifter_platform/workspaces/api/views.py",
+      "shifter/shifter_platform/workspaces/api/policy_profile_views.py",
       "shifter/shifter_platform/workspaces/api/serializers.py",
       "shifter/shifter_platform/shared/api/permissions.py",
       "shifter/shifter_platform/shared/audit/vocabulary.py",
-      "shifter/shifter_platform/frontend/src/features/administer/organization/OrganizationSettingsPage.tsx",
-      "shifter/shifter_platform/tests/workspaces/test_organization.py",
-      "shifter/shifter_platform/tests/workspaces/test_organization_api.py",
+      "shifter/shifter_platform/tests/workspaces/test_policy_profiles.py",
       "shifter/shifter_platform/tests/workspaces/test_organization_admin_backfill.py"
     ]
   },

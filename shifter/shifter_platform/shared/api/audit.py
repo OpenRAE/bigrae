@@ -1,4 +1,4 @@
-"""Native policy audit reads and the retained legacy controller implementation."""
+"""Native policy audit reads for the administration API."""
 
 from __future__ import annotations
 
@@ -7,14 +7,12 @@ from datetime import datetime
 
 from django.db.models import QuerySet
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import permissions, serializers, viewsets
+from rest_framework import serializers, viewsets
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import APIException, PermissionDenied
-from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
-from shared.api.permissions import IsAuthenticatedSessionOrApiToken, IsStaffSession
+from shared.api.permissions import IsAuthenticatedSessionOrApiToken
 from shared.api.principals import authenticated_credential
 from shared.api_tokens.authentication import ApiTokenAuthentication
 from shared.audit import (
@@ -29,13 +27,6 @@ from shared.authorization import AuthorizationProviderBindingError, configured_a
 from shared.models import AuditLog
 
 logger = logging.getLogger(__name__)
-
-# Bearer-first, fail-closed authentication chain (matches the Administer surface).
-# ApiTokenAuthentication runs first so an invalid or revoked ``shf_`` bearer
-# credential is rejected outright and never falls through to the session; a valid
-# platform token authenticates as an ApiToken principal, which the session-only
-# permission then rejects. The audit read is deliberately not token-capable.
-_AUDIT_AUTHENTICATION = [ApiTokenAuthentication, SessionAuthentication]
 
 # Validated query parameter -> AuditLog queryset lookup. Exact scalar filters over
 # indexed fields; the time bounds map to the timestamp range.
@@ -115,82 +106,6 @@ class AuditLogQuerySerializer(serializers.Serializer):
         return attrs
 
 
-class IsStaffAuditSession(permissions.BasePermission):
-    """Admit staff browser sessions and audit every denial.
-
-    The staff/superuser session-only authority decision is the canonical
-    :class:`IsStaffSession` rule (no second staff-authority rule); this class only
-    adds denied-read auditing on top so a rejected audit-read is itself recorded.
-    """
-
-    message = IsStaffSession.message
-
-    def has_permission(self, request: Request, view: APIView) -> bool:
-        allowed = IsStaffSession().has_permission(request, view)
-        if not allowed:
-            try:
-                audit_log_from_request(
-                    request,
-                    AuditTarget(AuditEntityType.CONFIG, 0, type(view).__name__),
-                    action=AuditAction.ACCESS_DENIED,
-                    context=f"Permission denied: {type(view).__name__} - audit read requires staff session",
-                )
-            except Exception:
-                logger.exception("Failed to record denied audit-read request")
-        return allowed
-
-
-# The published contract advertises only the credential the endpoint accepts.
-# The runtime authenticates bearer-first purely to fail closed (see
-# ``_AUDIT_AUTHENTICATION``), but ``IsStaffAuditSession`` rejects every token
-# principal, so the OpenAPI security requirement is session-cookie only rather
-# than listing ApiTokenAuth as an accepted alternative. ``extend_schema(auth=...)``
-# is passed through verbatim as the operation's ``security`` list (drf-spectacular
-# openapi.py), so it must be security-requirement objects; the stub types the
-# parameter narrowly as ``Sequence[str]``, hence the argument-type ignores below.
-_AUDIT_SCHEMA_AUTH: list[dict[str, list[str]]] = [{"cookieAuth": []}]
-
-
-@extend_schema_view(
-    list=extend_schema(parameters=[AuditLogQuerySerializer], auth=_AUDIT_SCHEMA_AUTH),  # type: ignore[arg-type]
-    retrieve=extend_schema(auth=_AUDIT_SCHEMA_AUTH),  # type: ignore[arg-type]
-)
-class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
-    """List and retrieve audit events with the existing filter surface."""
-
-    authentication_classes = _AUDIT_AUTHENTICATION
-    permission_classes = [IsStaffAuditSession]
-    serializer_class = AuditLogSerializer
-    # Opt out of the global SearchFilter/OrderingFilter: this endpoint defines no
-    # truthful search or ordering fields, so the generated contract must not
-    # advertise inert ``search``/``ordering`` parameters. The structured
-    # actor/entity/time/action filters below are the authoritative search surface.
-    filter_backends: list[object] = []
-
-    def _base_queryset(self) -> QuerySet[AuditLog]:
-        """Legacy deployment-wide read gate; S8 overrides the authority seam."""
-        return AuditLog.objects.all()
-
-    def get_queryset(self) -> QuerySet[AuditLog]:
-        query = AuditLogQuerySerializer(data=self.request.query_params)
-        query.is_valid(raise_exception=True)
-        data = query.validated_data
-
-        queryset = self._base_queryset()
-        for parameter, field in _AUDIT_FILTERS.items():
-            if parameter not in data:
-                continue
-            value = data[parameter]
-            # A blank exact-match string means "no filter", matching the prior
-            # behavior; validated integer ids (including the sentinel 0) apply.
-            if isinstance(value, str) and value == "":
-                continue
-            queryset = queryset.filter(**{field: value})
-        # Deterministic ordering: newest first, tie-broken by id so pages are
-        # stable when rows share a timestamp.
-        return queryset.order_by("-timestamp", "-id")
-
-
 _POLICY_AUDIT_SCHEMA_AUTH: list[dict[str, list[str]]] = [{"ApiTokenAuth": []}, {"cookieAuth": []}]
 
 
@@ -198,14 +113,20 @@ _POLICY_AUDIT_SCHEMA_AUTH: list[dict[str, list[str]]] = [{"ApiTokenAuth": []}, {
     list=extend_schema(parameters=[AuditLogQuerySerializer], auth=_POLICY_AUDIT_SCHEMA_AUTH),  # type: ignore[arg-type]
     retrieve=extend_schema(auth=_POLICY_AUDIT_SCHEMA_AUTH),  # type: ignore[arg-type]
 )
-class PolicyAuditLogViewSet(AuditLogViewSet):
+class PolicyAuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     """List and retrieve audit events under current native policy."""
 
     authentication_classes = [ApiTokenAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticatedSessionOrApiToken]
+    serializer_class = AuditLogSerializer
+    # Opt out of the global SearchFilter/OrderingFilter: this endpoint defines no
+    # truthful search or ordering fields, so the generated contract must not
+    # advertise inert ``search``/``ordering`` parameters. The structured
+    # actor/entity/time/action filters below are the authoritative search surface.
+    filter_backends: list[object] = []
 
     def handle_exception(self, exc: Exception) -> Response:
-        """Keep denied-read evidence when the S8 policy view is activated."""
+        """Record denied-read evidence before the shared error envelope."""
         if isinstance(exc, PermissionDenied):
             try:
                 audit_log_from_request(
@@ -225,6 +146,26 @@ class PolicyAuditLogViewSet(AuditLogViewSet):
             raise _AuditUnavailable() from None
         except (AuditReadDenied, ValueError):
             raise PermissionDenied("Audit read denied") from None
+
+    def get_queryset(self) -> QuerySet[AuditLog]:
+        """Validate filters and apply them to the principal's authorized events."""
+        query = AuditLogQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        data = query.validated_data
+
+        queryset = self._base_queryset()
+        for parameter, field in _AUDIT_FILTERS.items():
+            if parameter not in data:
+                continue
+            value = data[parameter]
+            # A blank exact-match string means "no filter", matching the prior
+            # behavior; validated integer ids (including the sentinel 0) apply.
+            if isinstance(value, str) and value == "":
+                continue
+            queryset = queryset.filter(**{field: value})
+        # Deterministic ordering: newest first, tie-broken by id so pages are
+        # stable when rows share a timestamp.
+        return queryset.order_by("-timestamp", "-id")
 
 
 class _AuditUnavailable(APIException):

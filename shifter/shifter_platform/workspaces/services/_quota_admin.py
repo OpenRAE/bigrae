@@ -25,9 +25,7 @@ from workspaces.models import (
     WorkspaceQuotaDecision,
     WorkspaceQuotaPolicy,
 )
-from workspaces.roles import WorkspaceOperation
 
-from ._authorization import authorize_workspace
 from ._quota import (
     WorkspaceQuotaAuditContext,
     WorkspaceQuotaError,
@@ -239,21 +237,6 @@ def _set_quota_policy_unchecked(
         return _usage_for(workspace.pk, resource_value, policy)
 
 
-def workspace_quota_usage(actor: User, workspace_uuid: str | UUID) -> WorkspaceQuotaProjection:
-    """Return the read-only quota surface for a workspace (owner/admin authorized).
-
-    Authorized by the existing ``READ_WORKSPACE`` role operation. Returns usage
-    against the configured limit for every resource (an unconfigured resource
-    reports ``limit=None`` — unlimited) plus a bounded list of recent decisions so
-    an administrator can see when and why a cap applied. Strictly read-only.
-
-    Raises:
-        WorkspaceAuthorizationError: The actor may not read the workspace.
-    """
-    authorization = authorize_workspace(actor, workspace_uuid, WorkspaceOperation.READ_WORKSPACE)
-    return _workspace_quota_projection(authorization.workspace_id, authorization.workspace_uuid)
-
-
 def _workspace_quota_projection(workspace_id: int, workspace_uuid: UUID) -> WorkspaceQuotaProjection:
     """Canonical immutable usage projection shared by legacy and prepared reads."""
     policies = {p.resource: p for p in WorkspaceQuotaPolicy.objects.filter(workspace_id=workspace_id)}
@@ -289,5 +272,4 @@ __all__ = [
     "WorkspaceQuotaProjection",
     "WorkspaceResourceUsage",
     "set_workspace_quota_policy",
-    "workspace_quota_usage",
 ]

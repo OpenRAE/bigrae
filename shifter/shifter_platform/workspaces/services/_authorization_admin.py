@@ -17,7 +17,7 @@ from shared.authorization import (
 )
 from shared.identity_scope import PrincipalRef, ResourceScope
 from shared.principal_port import resolve_principal
-from workspaces.models import AuthorizationGroup, AuthorizationOperation, AuthorizationPolicy, Workspace
+from workspaces.models import AuthorizationGroup, AuthorizationOperation, AuthorizationPolicy
 
 from ._account import resolve_resource_scope
 
@@ -55,23 +55,6 @@ class AuthorizationOperationView:
     effect: str
     state: str
     outcome_reason: str
-
-
-def workspace_authorization_scope(workspace_uuid: UUID) -> ResourceScope:
-    """Resolve an unarchived workspace's complete account ancestry from SQL."""
-    workspace = (
-        Workspace.objects.select_related("organization__account")
-        .filter(uuid=workspace_uuid, archived_at__isnull=True, organization__account__isnull=False)
-        .first()
-    )
-    if workspace is None or workspace.organization.account is None:
-        raise AuthorizationAdminError("authorization scope unavailable")
-    return ResourceScope(
-        kind="account",
-        account_uuid=workspace.organization.account.uuid,
-        organization_uuid=workspace.organization.uuid,
-        workspace_uuid=workspace.uuid,
-    )
 
 
 def _authorize(

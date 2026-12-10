@@ -102,9 +102,6 @@ allowed:
     - management.services
     - mission_control.routing
     - mission_control.terminal_sessions
-    # ADR-046-R8: composition mounts the workspace domain's public membership
-    # routing surface; business logic remains behind workspaces.services.
-    - workspaces.api.urls
     # ADR-066: prepared cross-domain adapters consume only these public types.
     - management.api.policy_views
     - workspaces.api.serializers
@@ -122,7 +119,6 @@ allowed_symbols:
   engine:
     workspaces.services:
       - OrganizationAuthorizationError
-      - get_organization_profile
       # ADR-066-R8: read-only validation of Engine's scalar range ancestry.
       - resource_scope_from_ids
       # ADR-066-R8: exact scalar ancestry/owner facts for a CMS-orchestrated
@@ -144,7 +140,6 @@ allowed_symbols:
       - identity_cutover_resource_disposition
       - pending_identity_cutover_work
     workspaces.services:
-      - list_administrable_organizations
       # Credential issuance resolves SQL-owned target ancestry (ADR-066, S3).
       - hierarchy_target_scope
       - AccountScopeError

@@ -7,6 +7,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from shared.audit import AuditAction, RequestAudit
@@ -113,12 +114,15 @@ def admin_issue_workspace_invitation(
         workspace = _locked_scope("workspace", scope)
         _fence_actor(actor)
         _require_workspace_eligible(workspace)
-        if WorkspaceInvitation.objects.filter(
+        attribution = _attribution(actor, audit)
+        current = WorkspaceInvitation.objects.select_for_update().filter(
             workspace=workspace,
             email__iexact=email,
             accepted_at__isnull=True,
             revoked_at__isnull=True,
-        ).exists():
+        )
+        _supersede_role_invitations(current, attribution)
+        if current.exists():
             raise WorkspaceInvitationError("invitation_exists", "A current invitation already exists")
         invitation = WorkspaceInvitation.objects.create(
             workspace=workspace,
@@ -127,9 +131,24 @@ def admin_issue_workspace_invitation(
             created_by_principal_uuid=actor.principal.uuid,
             expires_at=timezone.now() + timedelta(seconds=WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS),
         )
-        _write_audit(invitation, AuditAction.CREATE, _attribution(actor, audit), new_state=_audit_state(invitation))
+        _write_audit(invitation, AuditAction.CREATE, attribution, new_state=_audit_state(invitation))
         _schedule_delivery(invitation)
     return _committed_projection(invitation.pk)
+
+
+def _supersede_role_invitations(current: QuerySet[WorkspaceInvitation], attribution: MembershipAuditContext) -> None:
+    """Revoke current role-bearing invitations from before the identity cutover.
+
+    Login refuses these rows, so they can only block a new invitation to the same
+    address. Revocation removes a grant; it never adds one.
+    """
+    for invitation in current.exclude(role="", created_by_principal_uuid__isnull=False):
+        previous = _audit_state(invitation)
+        invitation.revoked_at = timezone.now()
+        invitation.save(update_fields=["revoked_at", "updated_at"])
+        _write_audit(
+            invitation, AuditAction.CANCEL, attribution, previous_state=previous, new_state=_audit_state(invitation)
+        )
 
 
 def _manage(

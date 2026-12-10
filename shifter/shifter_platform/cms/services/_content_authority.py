@@ -134,14 +134,17 @@ def fence_content_scope(credential: CredentialContext, scope: ResourceScope) -> 
 
 
 def require_content_scope(
-    credential: CredentialContext, scope: ResourceScope | None, operation: str
+    credential: CredentialContext, scope: ResourceScope | None, operation: str, *, allow_archived: bool = False
 ) -> CredentialContext:
-    """Authorize the real parent before a query, mutation or storage effect."""
+    """Authorize the real parent before a query, mutation or storage effect.
+
+    ``allow_archived`` admits an archived source workspace for a range evacuation.
+    """
     try:
         if scope is None:
             raise ValueError(_UNAVAILABLE)
         current = resolve_current_credential(credential)
-        resolve_resource_scope(scope)
+        resolve_resource_scope(scope, allow_archived=allow_archived)
         parent = scope_parent(scope)
         require_authorization(
             AuthorizationRequest(current.principal, f"{parent.type}.{operation}", parent, scope, current.ceiling)

@@ -1,9 +1,11 @@
 # Workspace member invitations
 
-This reference describes the currently bound workspace invitation adapter.
+This reference describes workspace invitation administration and acceptance.
 The [original PLAT-235 boundary](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/workspace-member-invitations-preflight-1942.md) records the design for issue #1942.
-Prepared principal-policy invitation services also exist in the source.
-Their acceptance callback is not the adapter currently registered at app startup.
+Principal-policy services issue, resend, and revoke invitations.
+The adapter registered at app startup sends each staged invitation to the policy acceptor.
+The policy acceptor adds a principal membership.
+It refuses a role-bearing invitation that a user created before the identity cutover.
 
 ## Stored fields
 
@@ -13,11 +15,11 @@ The `workspaces` domain owns it.
 | Field or constraint | Contract |
 | --- | --- |
 | Recipient | Normalized email address |
-| Role | Closed workspace role for the currently bound service; prepared principal-policy rows use an empty role |
+| Role | Empty on principal-policy rows; a closed workspace role on rows that a user created before the identity cutover |
 | Lifetime | Expiry, acceptance, and revocation fields |
 | Generation | Rotating UUID that invalidates earlier credentials |
 | Uniqueness | One current invitation per workspace and email, with a conditional case-insensitive constraint |
-| Membership creation | Canonical locked membership insertion service |
+| Membership creation | Locked principal membership writer with seat admission |
 
 ## Token and login boundary
 
@@ -38,10 +40,10 @@ An existing membership is never altered by invitation acceptance.
 
 ## Administration boundary
 
-The currently bound administration API accepts browser sessions only.
-It requires both `is_staff` and the relevant live workspace operation.
-Owner and admin roles can manage member and admin invitations.
-An owner grant requires owner authority.
+The mounted administration API accepts a browser session or a platform API token.
+Each command requires the `workspace.manage_invitations` policy action on the exact workspace.
+List, resend, and revoke operate on policy-issued invitations only.
+Issue revokes a current role-bearing invitation for the same address in the same transaction and audits the revocation.
 Issue and resend use the shared credential-delivery limiter and email adapter.
 Every lifecycle mutation writes strict invitation audit records without recipient PII or signed credentials.
 
@@ -70,8 +72,9 @@ See the [email delivery design](https://github.com/OpenRAE/bigrae/blob/dev/docs/
 ## Source interfaces
 
 - `workspaces/models/_invitation.py`: fields and database constraints.
-- `workspaces/invitation_adapter.py`: the registered adapter and the separate prepared policy callback.
+- `workspaces/invitation_adapter.py`: the registered adapter that calls the policy acceptor.
 - `config/workspace_invitation_auth.py`: authentication composition and transaction handoff.
-- `workspaces/api/invitation_views.py`: accepted administration credentials.
-- `workspaces/services/_invitations.py`: role-based lifecycle operations.
+- `workspaces/api/policy_membership_views.py`: accepted administration credentials.
+- `workspaces/services/_policy_invitations.py`: principal-policy issue, resend, revoke, and list operations.
+- `workspaces/services/_invitations.py`: token signing, staging, delivery rendering, and shared recipient checks.
 - `workspaces/services/_invitation_delivery.py`: bounded transport attempt and generation checks.

@@ -70,7 +70,7 @@ Do not silently close either issue or treat a historical PR numbered 403 as its 
 
 Application paths in this table are relative to `shifter/shifter_platform/`.
 Examples describe supported interfaces; they do not create alternative validators or permission rules.
-`config/api_urls.py` mounts the native account-administration composition before retained legacy routes.
+`config/api_urls.py` mounts the native account-administration composition first.
 Check the mounted handler; an old view, staff flag, or role table alone does not establish current authority.
 
 | Layer and canonical incumbent | Required treatment |

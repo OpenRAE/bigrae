@@ -48,6 +48,19 @@ The operation:
    compare-and-set semantics; and
 5. moves CMS projections and quota reservation to the target. It writes a strict request-attributed `shared.audit` event with internal IDs and old/new scope. Any failure rolls back the transaction.
 
+A range that a principal owns has no Django owner and can have account-only ancestry.
+`policy_rebind_range_workspace` sends that range to `rebind_scoped_range_workspace` in `cms/services/_scoped_range_scope.py`.
+That move authorizes the source and destination parents with `manage_range_scope` through the configured provider.
+It moves the Engine range with `engine.services.prepare_range_scope_move` and `commit_range_scope_move`.
+The commit records the custody change, and the CMS projections and quota reservation move in the same transaction.
+
+Under the locks, the owner must be a member of the exact destination workspace.
+The source may be an archived workspace, so ranges can leave it.
+The destination must be live.
+The scope resolvers admit an archived workspace only when the source side of this move asks for it.
+The commit requires exactly one Engine range for the request and fails closed on a duplicate.
+The Engine compare-and-set below refuses a principal-owned range, so no other path can move one.
+
 Moving to the current consistent binding is an authorized idempotent no-op that
 writes no mutation audit. Missing, duplicate, or disagreeing projections return a bounded conflict. Concurrent moves and unexpected Engine bindings also conflict. The command does not silently repair or overwrite them.
 

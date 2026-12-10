@@ -135,52 +135,24 @@ def test_offboarding_does_not_fabricate_destination_membership(owned_resources):
     assert workspace.ownerships.get().principal_uuid == identities.principal_for_user(source).uuid
 
 
-@pytest.mark.parametrize("policy", [True, False])
-def test_offboarding_does_not_adopt_an_intervening_owner(owned_resources, monkeypatch, policy):
-    from cms.services import _policy_offboarding, _user_offboarding
-    from workspaces.models import WorkspaceMembership
+def test_offboarding_does_not_adopt_an_intervening_owner(owned_resources, monkeypatch):
+    from cms.services import _policy_offboarding
 
-    actor, source, destination, workspace, cms_request, engine_range, engine_request, instance = owned_resources
+    actor, source, destination, _workspace, cms_request, engine_range, engine_request, instance = owned_resources
     intervening = get_user_model().objects.create_user(username=f"intervening-{uuid4()}")
-    if not policy:
-        WorkspaceMembership.objects.create(workspace=workspace, user=destination, role="member")
-    module = _policy_offboarding if policy else _user_offboarding
-    name = "policy_reassign_range_owner" if policy else "reassign_range_owner"
-    original = getattr(module, name)
+    original = _policy_offboarding.policy_reassign_range_owner
 
-    def change_owner():
+    def race(*args, **kwargs):
         for row in (instance, cms_request, engine_request):
             row.user_id = intervening.pk
             row.save(update_fields=["user_id"])
         engine_range.user_id = engine_range.cms_user_id = intervening.pk
         engine_range.save(update_fields=["user_id", "cms_user_id"])
+        return original(*args, **kwargs)
 
-    if policy:
-
-        def race(*args, **kwargs):
-            change_owner()
-            return original(*args, **kwargs)
-
-        monkeypatch.setattr(module, name, race)
-    else:
-        from types import SimpleNamespace
-
-        original_filter = RangeInstance.objects.filter
-
-        def enumerate_then_race(*args, **kwargs):
-            rows = original_filter(*args, **kwargs)
-            if kwargs.get("user_id") != source.pk:
-                return rows
-            ids = list(rows.values_list("pk", flat=True))
-            change_owner()
-            return SimpleNamespace(values_list=lambda *_args, **_kwargs: ids)
-
-        monkeypatch.setattr(RangeInstance.objects, "filter", enumerate_then_race)
-    if policy:
-        result = services.policy_transfer_user_ownership(actor, Provider(), source, destination, kinds=("ranges",))
-        assert result.ranges_blocked == 1 and result.ranges_reassigned == 0
-    else:
-        assert module._transfer_ranges(source, destination, module.OffboardingAuditContext("user", source.pk)) == (0, 1)
+    monkeypatch.setattr(_policy_offboarding, "policy_reassign_range_owner", race)
+    result = services.policy_transfer_user_ownership(actor, Provider(), source, destination, kinds=("ranges",))
+    assert result.ranges_blocked == 1 and result.ranges_reassigned == 0
     for row in (instance, cms_request, engine_range, engine_request):
         row.refresh_from_db()
         assert row.user_id == intervening.pk
@@ -375,24 +347,6 @@ def test_later_range_rejection_retains_committed_offboarding_results(owned_resou
     monkeypatch.setattr(_policy_offboarding, "policy_reassign_range_owner", transfer)
     result = services.policy_transfer_user_ownership(actor, Provider(), source, destination, kinds=("ranges",))
     assert result.ranges_reassigned == 1 and result.ranges_blocked == 1
-    first.refresh_from_db()
-    later.refresh_from_db()
-    assert first.user_id == destination.pk and later.user_id == source.pk
-
-
-def test_legacy_offboarding_retains_prior_success_after_engine_projection_drift(owned_resources):
-    from cms.services import _user_offboarding
-    from workspaces.models import WorkspaceMembership
-
-    _, source, destination, workspace, _, _, _, first = owned_resources
-    WorkspaceMembership.objects.create(workspace=workspace, user=destination, role="member")
-    later, runtime = _later_range(owned_resources)
-    runtime.cms_user_id = destination.pk
-    runtime.save(update_fields=["cms_user_id"])
-    result = _user_offboarding._transfer_ranges(
-        source, destination, _user_offboarding.OffboardingAuditContext("user", source.pk)
-    )
-    assert result == (1, 1)
     first.refresh_from_db()
     later.refresh_from_db()
     assert first.user_id == destination.pk and later.user_id == source.pk

@@ -1,4 +1,4 @@
-"""S8 policy-aware identity API, prepared without replacing legacy routes."""
+"""Policy-aware identity administration API mounted by the S8 composition."""
 
 from __future__ import annotations
 

@@ -96,3 +96,79 @@ def test_workspace_search_filters_before_authorized_count_and_page():
         filters=services.WorkspaceAdminFilters(search="Matching"),
     )
     assert page.count == 1 and page.results[0].uuid == visible.uuid
+
+
+def _organization_profile_target():
+    actor = _actor("service", actions=frozenset({"organization.update"}))
+    account = services.create_account(kind="team", name="Team")
+    organization = Organization.objects.get(account_id=account.id)
+    organization.description = "original"
+    organization.save(update_fields=["description"])
+    return actor, account, organization
+
+
+def test_organization_profile_audit_records_changed_field_names_only():
+    from shared.audit import AuditAction, AuditEntityType
+    from shared.models import AuditLog
+
+    actor, account, organization = _organization_profile_target()
+    before = AuditLog.objects.count()
+
+    services.admin_update_organization_profile(
+        actor,
+        Provider(),
+        account.uuid,
+        organization.uuid,
+        {"description": "secret detail", "support_email": "h@e.com"},
+    )
+
+    assert AuditLog.objects.count() == before + 1
+    event = AuditLog.objects.latest("id")
+    assert event.entity_type == AuditEntityType.ORGANIZATION
+    assert event.entity_id == organization.pk
+    assert event.action == AuditAction.UPDATE
+    assert event.actor_principal_uuid == actor.principal.uuid
+    assert event.new_state == {
+        "changed_fields": ["description", "support_email"],
+        "organization_id": organization.pk,
+        "superuser_override": False,
+    }
+
+
+def test_organization_profile_no_op_update_records_no_audit():
+    from shared.models import AuditLog
+
+    actor, account, organization = _organization_profile_target()
+    before = AuditLog.objects.count()
+
+    profile = services.admin_update_organization_profile(
+        actor, Provider(), account.uuid, organization.uuid, {"description": "original"}
+    )
+
+    assert profile.description == "original"
+    assert AuditLog.objects.count() == before
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"support_email": "not-an-email"}, id="bad-email"),
+        pytest.param({"support_url": "not a url"}, id="bad-url"),
+        pytest.param({"name": ""}, id="blank-name"),
+        pytest.param({"name": "   "}, id="whitespace-name"),
+        pytest.param({"description": "x" * 2001}, id="over-length-description"),
+        pytest.param({"unknown_field": "x"}, id="unknown-field"),
+    ],
+)
+def test_organization_profile_update_validates_field_invariants(changes):
+    from shared.models import AuditLog
+
+    actor, account, organization = _organization_profile_target()
+    before = AuditLog.objects.count()
+
+    with pytest.raises(services.OrganizationValidationError):
+        services.admin_update_organization_profile(actor, Provider(), account.uuid, organization.uuid, changes)
+
+    organization.refresh_from_db()
+    assert organization.description == "original"
+    assert AuditLog.objects.count() == before

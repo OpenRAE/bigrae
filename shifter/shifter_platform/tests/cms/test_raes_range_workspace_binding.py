@@ -64,12 +64,7 @@ def test_raes_launch_binds_cms_rows_and_carries_the_scope_to_engine(user, make_p
     # resolves under the workspace lock is a non-default value that must be
     # forwarded to the engine seam (PLAT-238), not silently dropped.
     expected = workspace_services.resolve_personal_workspace(user).workspace_id
-    workspace_services.set_workspace_egress_policy(
-        user,
-        Workspace.objects.get(pk=expected).uuid,
-        "none",
-        audit=workspace_services.WorkspaceAuditContext(actor_type="user", actor_id=user.pk),
-    )
+    Workspace.objects.filter(pk=expected).update(egress_policy="none")
 
     ctx = create_raes_native_range(user, "raes-ws")
 

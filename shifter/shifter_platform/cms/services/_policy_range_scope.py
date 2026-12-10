@@ -1,5 +1,6 @@
-"""Prepared source/destination scope moves reuse locks, quotas and Engine CAS."""
+"""Policy source/destination scope moves reuse locks, quotas and Engine CAS."""
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from django.db import transaction
@@ -31,10 +32,43 @@ from workspaces.services import (
     resolve_resource_scope,
 )
 
-from ._range_workspace_admin import RangeRebindResult, _resolve_locked_range
-
 _SCOPE_UNAVAILABLE = "Range scope unavailable"
 _SCOPE_PROJECTIONS_DISAGREE = "Range scope projections disagree"
+_RANGE_NOT_FOUND = "Range not found"
+_PROJECTION_INCONSISTENT = "Range projection is inconsistent"
+
+
+@dataclass(frozen=True, slots=True)
+class RangeRebindResult:
+    """Bounded, secret-free result of a range workspace scope reassignment."""
+
+    changed: bool
+
+
+def _resolve_locked_range(request_id: UUID) -> tuple[RangeInstance, Request, int]:
+    """Lock and uniquely resolve the CMS range projection + request for ``request_id``.
+
+    Returns ``(range_instance, request, source_workspace_id)`` with both rows
+    locked ``FOR UPDATE`` and the source scope confirmed consistent between them.
+    Missing, duplicate, or disagreeing projections fail closed rather than let the
+    move guess which row to touch.
+    """
+    instances = list(RangeInstance.objects.select_for_update().filter(request__request_id=request_id))
+    if not instances:
+        raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _RANGE_NOT_FOUND)
+    if len(instances) > 1:
+        raise RangeScopeAdminError(RangeScopeAdminError.Kind.CONFLICT, _PROJECTION_INCONSISTENT)
+    instance = instances[0]
+
+    request = Request.objects.select_for_update().filter(request_id=request_id).first()
+    if request is None or instance.request_id != request.id:
+        raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _RANGE_NOT_FOUND)
+
+    source_workspace_id = instance.workspace_id
+    if request.workspace_id != source_workspace_id:
+        raise RangeScopeAdminError(RangeScopeAdminError.Kind.CONFLICT, _SCOPE_PROJECTIONS_DISAGREE)
+
+    return instance, request, source_workspace_id
 
 
 def policy_list_range_scope_bindings(
@@ -58,9 +92,23 @@ def policy_rebind_range_workspace(
     target_workspace_uuid: UUID,
     audit: RequestAudit | None = None,
 ) -> RangeRebindResult:
-    """Authorize both scopes, then move every ancestry and reservation atomically."""
+    """Authorize both scopes, then move every ancestry and reservation atomically.
+
+    A range that a principal owns has no Django owner and may have only account
+    ancestry, so it takes the native principal move. That move authorizes both
+    parents through the configured provider, which is the provider the mounted
+    view passes here.
+    """
     hint = RangeInstance.objects.select_related("request__user").filter(request__request_id=request_id).first()
-    if hint is None or hint.request is None or hint.workspace_id is None:
+    if hint is None or hint.request is None:
+        raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _SCOPE_UNAVAILABLE)
+    if hint.owner_principal_uuid is not None:
+        from ._scoped_range_scope import rebind_scoped_range_workspace
+
+        return rebind_scoped_range_workspace(
+            actor, request_id=request_id, target_workspace_uuid=target_workspace_uuid, audit=audit or RequestAudit()
+        )
+    if hint.workspace_id is None:
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _SCOPE_UNAVAILABLE)
     try:
         proof = authorize_policy_range_rebind(

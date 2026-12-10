@@ -51,7 +51,7 @@ External adapters use the independent SDK rather than this application facade.
 | `hierarchy_target_scope` | Resolve exact persisted ancestry |
 | `admin_create_account`, `admin_create_organization`, `admin_create_workspace` | Create an authorized hierarchy |
 | `admin_list_accounts`, `admin_list_organizations`, `admin_list_workspaces` | Filter by current policy before counts and pagination |
-| `admin_get_account`, `admin_get_organization`, `admin_get_workspace` | Read one authorized scope |
+| `admin_get_account`, `admin_get_workspace` | Read one authorized scope |
 | `admin_rename_workspace`, `admin_archive_workspace`, `admin_restore_workspace` | Apply locked lifecycle commands |
 | `policy_transfer_workspace_ownership` | Transfer ownership through native policy and invariant checks |
 | `admin_set_workspace_quota_policy`, `admin_set_workspace_egress_policy` | Set policy through current registered actions |

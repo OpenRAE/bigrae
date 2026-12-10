@@ -61,26 +61,3 @@ class IsAuthenticatedSession(permissions.BasePermission):
             return False
         user = getattr(request, "user", None)
         return bool(user and user.is_authenticated and user.is_active)
-
-
-class RequireModelPermission(permissions.BasePermission):
-    """Require specific Django model permission codenames on the request user.
-
-    ``is_staff`` alone is never authorization; each endpoint declares the exact
-    codenames it needs (e.g. ``auth.view_user`` / ``auth.change_user``).
-    Superusers implicitly pass Django's ``has_perm``; a staff user lacking the
-    codename is denied. Build concrete classes with :func:`require_model_permission`.
-    """
-
-    required_perms: tuple[str, ...] = ()
-
-    def has_permission(self, request: Request, view: APIView) -> bool:
-        user = getattr(request, "user", None)
-        if not (user and user.is_authenticated):
-            return False
-        return all(user.has_perm(perm) for perm in self.required_perms)
-
-
-def require_model_permission(*perms: str) -> type[permissions.BasePermission]:
-    """Return a :class:`RequireModelPermission` subclass requiring all of ``perms``."""
-    return type("RequireModelPermission", (RequireModelPermission,), {"required_perms": tuple(perms)})

@@ -15,9 +15,10 @@ from shared.identity_scope import ResourceScope
 from shared.principal_port import resolve_principal_uuid
 
 from .._range.authority import RangeAuthorityProjection, project_range_authority
+from .range_owner import _assert_move_supported
 
 if TYPE_CHECKING:
-    from engine.models import Range
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,41 +34,32 @@ class PreparedRangeScopeMove:
 def prepare_range_scope_move(
     credential: CredentialContext, request_id: UUID, target: ResourceScope
 ) -> PreparedRangeScopeMove:
-    """Admit both parents and destination ownership before moving runtime custody."""
+    """Admit both parents and destination ownership before moving runtime custody.
+
+    The source may be an archived workspace so that ranges can leave it. The
+    destination must be live.
+    """
     from engine.models import Range
     from workspaces.services import resolve_range_scope_binding
 
-    source = project_range_authority(request_id)
+    source = project_range_authority(request_id, allow_archived=True)
     current = resolve_current_credential(credential)
-    for scope in (source.scope, target):
-        resolve_range_scope_binding(scope)
+    for scope, allow_archived in ((source.scope, True), (target, False)):
+        resolve_range_scope_binding(scope, allow_archived=allow_archived)
         parent = scope_parent(scope)
         require_authorization(
             AuthorizationRequest(current.principal, f"{parent.type}.manage_range_scope", parent, scope, current.ceiling)
         )
-    if resolve_current_credential(current) != current or project_range_authority(request_id) != source:
+    if (
+        resolve_current_credential(current) != current
+        or project_range_authority(request_id, allow_archived=True) != source
+    ):
         raise ValueError("Range scope changed")
     row = Range.objects.get(pk=source.native_id)
     _assert_move_supported(row)
     if source.scope != target:
         resolve_range_scope_binding(target, member=resolve_principal_uuid(source.owner_principal_uuid))
     return PreparedRangeScopeMove(source, target, row.status, current)
-
-
-def _assert_move_supported(row: Range, *, allow_event: bool = False, allow_principal_vpn: bool = False) -> None:
-    """Reject scope changes for runtime states that cannot safely move."""
-    from engine.models import DisposableWorker
-
-    if DisposableWorker.objects.filter(range_id=row.pk).exists():
-        raise ValueError("Worker custody cannot move")
-    if row.status not in {"ready", "paused", "failed"} or (row.event_uuid is not None and not allow_event):
-        raise ValueError("Range scope move unavailable")
-    if row.gcp_project_uses.filter(released_at__isnull=True).exists():
-        raise ValueError("Range project custody must be retired first")
-    if not allow_principal_vpn and (
-        row.vpn_access_binding is not None or row.vpn_profiles.filter(secret_removed_at__isnull=True).exists()
-    ):
-        raise ValueError("Range VPN custody must be retired first")
 
 
 def commit_range_scope_move(prepared: PreparedRangeScopeMove) -> bool:
@@ -88,15 +80,28 @@ def commit_range_scope_move(prepared: PreparedRangeScopeMove) -> bool:
                 for value in (scope.kind, scope.account_uuid, scope.organization_uuid, scope.workspace_uuid)
             ),
         )
-        locked = {scope: resolve_range_scope_binding(scope, for_update=True) for scope in scopes}
+        # Only the source may be archived; the destination always resolves live.
+        locked = {
+            scope: resolve_range_scope_binding(scope, for_update=True, allow_archived=scope != prepared.target)
+            for scope in scopes
+        }
         if prepared.source.scope != prepared.target:
             resolve_range_scope_binding(
                 prepared.target, member=resolve_principal_uuid(prepared.source.owner_principal_uuid), for_update=True
             )
-        row = Range.objects.select_for_update(of=("self",)).select_related("request").get(pk=prepared.source.native_id)
+        rows = list(
+            Range.objects.select_for_update(of=("self",))
+            .select_related("request")
+            .filter(request__request_id=prepared.source.request_uuid)
+        )
+        # One request owns exactly one Engine range; a duplicate would stay at the source.
+        if len(rows) != 1 or rows[0].pk != prepared.source.native_id:
+            raise ValueError("Range scope projections disagree")
+        row = rows[0]
         if resolve_local_credential(prepared.credential) != prepared.credential:
             raise ValueError("Range scope authority changed")
-        if project_range_authority(prepared.source.request_uuid) != prepared.source or row.status != prepared.status:
+        current = project_range_authority(prepared.source.request_uuid, allow_archived=True)
+        if current != prepared.source or row.status != prepared.status:
             raise ValueError("Range scope changed")
         _assert_move_supported(row)
         destination = locked[prepared.target]

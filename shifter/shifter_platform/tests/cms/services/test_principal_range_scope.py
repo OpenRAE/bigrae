@@ -1,5 +1,6 @@
 """Scope moves authorize both persisted parents and fence all range projections."""
 
+from datetime import timedelta
 from importlib import import_module
 from types import SimpleNamespace
 from uuid import uuid4
@@ -9,6 +10,7 @@ import pytest
 from cms.exceptions import CMSError
 from shared.authorization import AuthorizationDecision, DecisionKind, port
 from tests.cms.services.test_principal_range_authority import principal_range
+from workspaces.models import WorkspaceMembership
 
 __all__ = ["principal_range"]
 pytestmark = [pytest.mark.django_db]
@@ -48,6 +50,7 @@ def transferable_range(principal_range, monkeypatch):
     organization = create_account_organization(account.uuid, "Synthetic organization")
     workspace = create_account_workspace(account.uuid, organization.uuid, "Synthetic workspace")
     add_account_member(account.uuid, fixture.owner)
+    WorkspaceMembership.objects.create(workspace_id=workspace.id, principal_uuid=fixture.owner.uuid, role="")
     fixture.destination = SimpleNamespace(account=account, organization=organization, workspace=workspace)
     fixture.seen.clear()
 
@@ -60,15 +63,18 @@ def transferable_range(principal_range, monkeypatch):
 
 
 def test_service_administrator_moves_all_projections_after_both_parent_decisions(transferable_range):
-    from cms.services import RangeScopeAuditContext, list_range_scope_bindings, rebind_range_workspace
+    from cms.services import policy_list_range_scope_bindings, policy_rebind_range_workspace
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
     from shared.models import AuditLog
 
     fixture = transferable_range
-    result = rebind_range_workspace(
+    result = policy_rebind_range_workspace(
         fixture.credential,
+        configured_authorization_provider(),
         request_id=fixture.request.request_id,
         target_workspace_uuid=fixture.destination.workspace.uuid,
-        audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+        audit=RequestAudit(),
     )
     assert result.changed
     fixture.instance.refresh_from_db()
@@ -84,13 +90,17 @@ def test_service_administrator_moves_all_projections_after_both_parent_decisions
         fixture.destination.account.uuid,
     }
     assert AuditLog.objects.filter(actor_principal_uuid=fixture.credential.principal.uuid, action="update").exists()
-    assert list(list_range_scope_bindings(fixture.credential, workspace_uuid=fixture.destination.workspace.uuid)) == [
-        fixture.instance
-    ]
+    assert list(
+        policy_list_range_scope_bindings(
+            fixture.credential, configured_authorization_provider(), workspace_uuid=fixture.destination.workspace.uuid
+        )
+    ) == [fixture.instance]
 
 
 def test_destination_denial_cannot_partially_move_source_range(transferable_range, monkeypatch):
-    from cms.services import RangeScopeAuditContext, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
 
     fixture = transferable_range
 
@@ -102,11 +112,12 @@ def test_destination_denial_cannot_partially_move_source_range(transferable_rang
 
     monkeypatch.setattr(port, "_provider_factory", lambda: SimpleNamespace(check=check))
     with pytest.raises(CMSError):
-        rebind_range_workspace(
+        policy_rebind_range_workspace(
             fixture.credential,
+            configured_authorization_provider(),
             request_id=fixture.request.request_id,
             target_workspace_uuid=fixture.destination.workspace.uuid,
-            audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+            audit=RequestAudit(),
         )
     fixture.instance.refresh_from_db()
     fixture.realized.refresh_from_db()
@@ -115,7 +126,9 @@ def test_destination_denial_cannot_partially_move_source_range(transferable_rang
 
 
 def test_scope_move_cannot_bypass_destination_concurrent_range_quota(transferable_range):
-    from cms.services import RangeScopeAuditContext, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
     from workspaces.models import WorkspaceQuotaDecision, WorkspaceQuotaPolicy
 
     fixture = transferable_range
@@ -123,11 +136,12 @@ def test_scope_move_cannot_bypass_destination_concurrent_range_quota(transferabl
         workspace_id=fixture.destination.workspace.id, resource="concurrent_ranges", limit=0, mode="enforcing"
     )
     with pytest.raises(CMSError):
-        rebind_range_workspace(
+        policy_rebind_range_workspace(
             fixture.credential,
+            configured_authorization_provider(),
             request_id=fixture.request.request_id,
             target_workspace_uuid=fixture.destination.workspace.uuid,
-            audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+            audit=RequestAudit(),
         )
     fixture.instance.refresh_from_db()
     assert fixture.instance.account_id == fixture.account.id
@@ -142,7 +156,9 @@ def test_concurrent_launch_quota_admission_and_scope_move_use_account_before_wor
 
     from django.db import close_old_connections, connection, connections, transaction
 
-    from cms.services import RangeScopeAuditContext, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
     from workspaces.models import WorkspaceQuotaReservation
     from workspaces.services import (
         WorkspaceQuotaAuditContext,
@@ -185,11 +201,12 @@ def test_concurrent_launch_quota_admission_and_scope_move_use_account_before_wor
 
         try:
             with connection.execute_wrapper(observe_account):
-                return rebind_range_workspace(
+                return policy_rebind_range_workspace(
                     fixture.credential,
+                    configured_authorization_provider(),
                     request_id=fixture.request.request_id,
                     target_workspace_uuid=fixture.destination.workspace.uuid,
-                    audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+                    audit=RequestAudit(),
                 )
         finally:
             connections.close_all()
@@ -215,7 +232,9 @@ def test_concurrent_launch_quota_admission_and_scope_move_use_account_before_wor
 
 
 def test_moving_back_to_a_previous_workspace_rechecks_quota(transferable_range):
-    from cms.services import RangeScopeAuditContext, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
     from workspaces.models import WorkspaceQuotaPolicy
     from workspaces.services import create_account_workspace
 
@@ -223,10 +242,12 @@ def test_moving_back_to_a_previous_workspace_rechecks_quota(transferable_range):
     second = create_account_workspace(
         fixture.destination.account.uuid, fixture.destination.organization.uuid, "Synthetic second workspace"
     )
-    audit = RangeScopeAuditContext(actor_type="service", actor_id=None)
+    WorkspaceMembership.objects.create(workspace_id=second.id, principal_uuid=fixture.owner.uuid, role="")
+    audit = RequestAudit()
     for workspace in (fixture.destination.workspace, second):
-        rebind_range_workspace(
+        policy_rebind_range_workspace(
             fixture.credential,
+            configured_authorization_provider(),
             request_id=fixture.request.request_id,
             target_workspace_uuid=workspace.uuid,
             audit=audit,
@@ -235,8 +256,9 @@ def test_moving_back_to_a_previous_workspace_rechecks_quota(transferable_range):
         workspace_id=fixture.destination.workspace.id, resource="concurrent_ranges", limit=0, mode="enforcing"
     )
     with pytest.raises(CMSError):
-        rebind_range_workspace(
+        policy_rebind_range_workspace(
             fixture.credential,
+            configured_authorization_provider(),
             request_id=fixture.request.request_id,
             target_workspace_uuid=fixture.destination.workspace.uuid,
             audit=audit,
@@ -246,7 +268,9 @@ def test_moving_back_to_a_previous_workspace_rechecks_quota(transferable_range):
 
 
 def test_scope_move_audit_failure_rolls_back_all_projections(transferable_range, monkeypatch):
-    from cms.services import RangeScopeAuditContext, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
 
     fixture = transferable_range
 
@@ -255,11 +279,12 @@ def test_scope_move_audit_failure_rolls_back_all_projections(transferable_range,
 
     monkeypatch.setattr("cms.services._scoped_range_scope.audit_log", unavailable)
     with pytest.raises(CMSError):
-        rebind_range_workspace(
+        policy_rebind_range_workspace(
             fixture.credential,
+            configured_authorization_provider(),
             request_id=fixture.request.request_id,
             target_workspace_uuid=fixture.destination.workspace.uuid,
-            audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+            audit=RequestAudit(),
         )
     fixture.instance.refresh_from_db()
     fixture.request.refresh_from_db()
@@ -268,7 +293,9 @@ def test_scope_move_audit_failure_rolls_back_all_projections(transferable_range,
 
 
 def test_scope_move_cannot_strand_an_owner_outside_destination(transferable_range):
-    from cms.services import RangeScopeAuditContext, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
     from workspaces.models import AccountMembership
 
     fixture = transferable_range
@@ -276,14 +303,50 @@ def test_scope_move_cannot_strand_an_owner_outside_destination(transferable_rang
         account_id=fixture.destination.account.id, principal_uuid=fixture.owner.uuid
     ).delete()
     with pytest.raises(CMSError):
-        rebind_range_workspace(
+        policy_rebind_range_workspace(
             fixture.credential,
+            configured_authorization_provider(),
             request_id=fixture.request.request_id,
             target_workspace_uuid=fixture.destination.workspace.uuid,
-            audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+            audit=RequestAudit(),
         )
     fixture.instance.refresh_from_db()
     assert fixture.instance.account_id == fixture.account.id
+
+
+@pytest.mark.parametrize("membership", ["workspace", "engine_duplicate"])
+def test_scope_move_requires_workspace_membership_and_one_engine_projection(transferable_range, membership):
+    from cms.services import policy_rebind_range_workspace
+    from engine.models import Range
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
+
+    fixture = transferable_range
+    if membership == "workspace":
+        # Account membership alone is not destination workspace membership.
+        WorkspaceMembership.objects.filter(
+            workspace_id=fixture.destination.workspace.id, principal_uuid=fixture.owner.uuid
+        ).delete()
+    else:
+        # An older duplicate behind the newest, matching projection.
+        duplicate = Range.objects.get(pk=fixture.realized.pk)
+        duplicate.pk = None
+        duplicate.uuid = uuid4()
+        duplicate.cms_range_uuid = None
+        duplicate.save()
+        Range.objects.filter(pk=duplicate.pk).update(created_at=fixture.realized.created_at - timedelta(days=1))
+    with pytest.raises(CMSError):
+        policy_rebind_range_workspace(
+            fixture.credential,
+            configured_authorization_provider(),
+            request_id=fixture.request.request_id,
+            target_workspace_uuid=fixture.destination.workspace.uuid,
+            audit=RequestAudit(),
+        )
+    fixture.instance.refresh_from_db()
+    fixture.realized.refresh_from_db()
+    assert fixture.instance.workspace_id is None and fixture.realized.workspace_id is None
+    assert fixture.instance.account_id == fixture.realized.account_id == fixture.account.id
 
 
 def test_native_scope_admission_independently_requires_destination_owner_membership(transferable_range):
@@ -366,9 +429,11 @@ def test_prepared_native_move_rejects_revoked_initiator(transferable_range, oper
 def test_cms_move_rolls_back_every_projection_if_credential_revoked_after_admission(
     transferable_range, operation, monkeypatch
 ):
-    from cms.services import RangeScopeAuditContext, reassign_range_owner, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace, reassign_range_owner
     from management.models import ServiceCredentialAdmission
     from management.services import create_service_principal
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
     from workspaces.models import WorkspaceQuotaReservation
     from workspaces.services import add_account_member
 
@@ -390,11 +455,12 @@ def test_cms_move_rolls_back_every_projection_if_credential_revoked_after_admiss
             add_account_member(fixture.account.uuid, owner)
             reassign_range_owner(fixture.instance.pk, owner, credential=fixture.credential)
         else:
-            rebind_range_workspace(
+            policy_rebind_range_workspace(
                 fixture.credential,
+                configured_authorization_provider(),
                 request_id=fixture.request.request_id,
                 target_workspace_uuid=fixture.destination.workspace.uuid,
-                audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+                audit=RequestAudit(),
             )
     fixture.instance.refresh_from_db()
     fixture.request.refresh_from_db()
@@ -444,16 +510,19 @@ def test_anonymous_native_owner_reassignment_cannot_mutate_principal_range(princ
 
 
 def test_ambient_native_workspace_rebind_cannot_rehome_principal_range(transferable_range):
-    from cms.services import RangeScopeAuditContext, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace
     from engine.services import rebind_range_workspace_by_request
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
     from workspaces.services import create_account_workspace
 
     fixture = transferable_range
-    rebind_range_workspace(
+    policy_rebind_range_workspace(
         fixture.credential,
+        configured_authorization_provider(),
         request_id=fixture.request.request_id,
         target_workspace_uuid=fixture.destination.workspace.uuid,
-        audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+        audit=RequestAudit(),
     )
     other = create_account_workspace(
         fixture.destination.account.uuid, fixture.destination.organization.uuid, "Synthetic second workspace"
@@ -474,21 +543,24 @@ def test_expiry_cleanup_retains_custody_after_authorized_scope_move(transferable
 
     from django.utils import timezone
 
-    from cms.services import RangeScopeAuditContext, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace
     from cms.services._range_destroy import destroy_expired_range
     from engine.launch_intents import authorize_provisioner_payload
     from engine.models import ProvisionerLaunchIntent
     from management.models import ServiceCredentialAdmission
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
 
     settings.LOCAL_PROVISIONER = None
     settings.ENGINE_TASK_CLUSTER = "synthetic-namespace"
     settings.ENGINE_TASK_DEFINITION = "example.test/synthetic@sha256:" + "1" * 64
     fixture = transferable_range
-    rebind_range_workspace(
+    policy_rebind_range_workspace(
         fixture.credential,
+        configured_authorization_provider(),
         request_id=fixture.request.request_id,
         target_workspace_uuid=fixture.destination.workspace.uuid,
-        audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+        audit=RequestAudit(),
     )
     fixture.instance.refresh_from_db()
     fixture.instance.expires_at = timezone.now() - timedelta(seconds=1)
@@ -507,15 +579,18 @@ def test_expiry_cleanup_retains_custody_after_authorized_scope_move(transferable
 def test_transfer_cleanup_proof_cannot_be_retargeted(transferable_range):
     from django.db import IntegrityError, transaction
 
-    from cms.services import RangeScopeAuditContext, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace
     from engine.models import RangeAuthorityChange
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
 
     fixture = transferable_range
-    rebind_range_workspace(
+    policy_rebind_range_workspace(
         fixture.credential,
+        configured_authorization_provider(),
         request_id=fixture.request.request_id,
         target_workspace_uuid=fixture.destination.workspace.uuid,
-        audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+        audit=RequestAudit(),
     )
     with pytest.raises(IntegrityError), transaction.atomic():
         RangeAuthorityChange.objects.update(authority_owner_uuid=uuid4())
@@ -552,3 +627,42 @@ def test_expiry_cleanup_retains_custody_after_authorized_owner_change(transferab
     assert cleanup.authority_kind == "cleanup"
     assert cleanup.authority_owner_uuid == owner.uuid
     authorize_provisioner_payload(cleanup.payload, expected_operation_id=cleanup.operation_id)
+
+
+def test_principal_range_can_leave_an_archived_workspace_but_not_enter_one(transferable_range):
+    from django.utils import timezone
+
+    from cms.services import policy_rebind_range_workspace
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
+    from workspaces.models import Workspace
+    from workspaces.services import create_account_workspace
+
+    fixture = transferable_range
+
+    def move(workspace_uuid):
+        return policy_rebind_range_workspace(
+            fixture.credential,
+            configured_authorization_provider(),
+            request_id=fixture.request.request_id,
+            target_workspace_uuid=workspace_uuid,
+            audit=RequestAudit(),
+        )
+
+    archived = fixture.destination.workspace
+    assert move(archived.uuid).changed
+    Workspace.objects.filter(pk=archived.id).update(archived_at=timezone.now())
+    live = create_account_workspace(
+        fixture.destination.account.uuid, fixture.destination.organization.uuid, "Synthetic live workspace"
+    )
+    WorkspaceMembership.objects.create(workspace_id=live.id, principal_uuid=fixture.owner.uuid, role="")
+
+    assert move(live.uuid).changed
+
+    for row in (fixture.instance, fixture.request, fixture.realized):
+        row.refresh_from_db()
+        assert row.workspace_id == live.id
+    with pytest.raises(CMSError):
+        move(archived.uuid)
+    fixture.instance.refresh_from_db()
+    assert fixture.instance.workspace_id == live.id

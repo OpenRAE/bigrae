@@ -55,7 +55,6 @@ __all__ = [
     "AccountMemberPageSerializer",
     "AccountMemberViewSerializer",
     "AccountOrganizationCollectionView",
-    "AccountOrganizationDetailView",
     "AccountPageQuerySerializer",
     "AccountPageSerializer",
     "AccountSearchQuerySerializer",
@@ -309,18 +308,6 @@ class AccountWorkspaceCollectionView(_AccountAPIView):
             ).data,
             status=201,
         )
-
-
-class AccountOrganizationDetailView(_AccountAPIView):
-    """Read an exact organization beneath its persisted account."""
-
-    @extend_schema(responses=OrganizationViewSerializer)
-    def get(self, request: Request, account_uuid: UUID, organization_uuid: UUID) -> Response:
-        """Read an organization only beneath its persisted account ancestry."""
-        item = services.admin_get_organization(
-            authenticated_credential(request), configured_authorization_provider(), account_uuid, organization_uuid
-        )
-        return Response(OrganizationViewSerializer(item).data)
 
 
 class AccountWorkspaceDetailView(_AccountAPIView):

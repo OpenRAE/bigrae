@@ -547,6 +547,9 @@ Delivered profiles enforce a conservative tunnel MSS for private range paths,
 including profiles stored before that setting was added.
 
 The versioned application API is `/api/v1/`, composed by `config/api_urls.py`.
+It mounts `config/account_admin_urls.py` first. That configuration gives each
+administration route one handler.
+
 Authenticated `/api/v1/schema/` and `/api/v1/docs/` expose OpenAPI and Swagger;
 the [published contract](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/openapi/v1.json)
 is generated. Schema filtering means it is not a complete inventory of mounted

@@ -172,10 +172,8 @@ installation addendum below introduces a separate isolated runtime protocol.
 Tenant organization administrators may install their own runtime plugins through
 the tenant UI, without an operator-curated catalog, executable allowlist, cloud
 grant, or shell access. Organization membership is authoritative; staff status
-alone is insufficient. The Engine installation service uses only the tenancy
-facade's `get_organization_profile` and `OrganizationAuthorizationError`. The
-composition root uses `list_administrable_organizations` for an advisory UI flag.
-These imports are explicitly restricted by the layer checker's symbol allowlists.
+alone is insufficient. The layer checker's symbol allowlists restrict Engine
+and composition-root imports from the tenancy facade.
 
 The independently versioned `shifter-adapter-sdk` distribution owns both the
 existing `verification` ABI and the distinct `shifter.runtime-plugin/v1` wire

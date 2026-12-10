@@ -55,8 +55,11 @@ def has_range_runtime(request_uuid: UUID, public_uuid: UUID) -> bool:
     return Range.objects.filter(Q(request__request_id=request_uuid) | Q(cms_range_uuid=public_uuid)).exists()
 
 
-def project_range_authority(request_uuid: UUID) -> RangeAuthorityProjection:
-    """Resolve only Engine's SQL facts, preserving existing runtime/public IDs."""
+def project_range_authority(request_uuid: UUID, *, allow_archived: bool = False) -> RangeAuthorityProjection:
+    """Resolve only Engine's SQL facts, preserving existing runtime/public IDs.
+
+    ``allow_archived`` admits an archived source workspace for a range evacuation.
+    """
     from engine.models import Range
     from workspaces.services import resource_scope_from_ids
 
@@ -75,6 +78,7 @@ def project_range_authority(request_uuid: UUID) -> RangeAuthorityProjection:
             account_id=row.account_id,
             organization_id=row.organization_id,
             workspace_id=row.workspace_id,
+            allow_archived=allow_archived,
         )
         if scope.kind != "account":
             raise ValueError("Missing customer binding")
