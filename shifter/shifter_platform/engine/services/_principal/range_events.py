@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import OperationalError
 
 from shared.log_sanitize import safe_log_value
 from shared.messages.events import EVENT_TYPE_STATUS_UPDATED
@@ -55,6 +56,8 @@ def verified_range_status_projection(event: Mapping[str, object]) -> RangeAuthor
         if event["request_id"] != str(row.request.request_id):
             raise ValueError(_RANGE_CALLBACK_UNAVAILABLE)
         return project_range_authority(row.request.request_id)
+    except OperationalError:
+        raise
     except (KeyError, TypeError, ValueError, ObjectDoesNotExist, EngineError) as exc:
         # The callback does not match accepted native state: fail closed.
         logger.warning(

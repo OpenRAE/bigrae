@@ -6,7 +6,7 @@ import logging
 from typing import cast
 from uuid import UUID
 
-from django.db import transaction
+from django.db import OperationalError, transaction
 
 from cms.handlers.ctf_bridge import notify_ctf_range_status
 from cms.models import RangeInstance
@@ -73,8 +73,8 @@ def apply_range_status(
 ) -> bool:
     """Update a RangeInstance's status and fire downstream CTF bridge.
 
-    Idempotent: if ``instance.status`` already equals ``new_status`` this
-    function is a no-op and returns ``False``.  The caller is responsible for
+    If the status already matches, persist extra projection fields without
+    notifying CTF and return ``False``. The caller is responsible for
     validating ``new_status`` and enforcing any forward-only ordering before
     calling this function.
 
@@ -105,6 +105,8 @@ def apply_range_status(
         with transaction.atomic():
             current = RangeInstance.all_objects.select_for_update().get(pk=instance.pk)
             if current.status == new_status:
+                if extra_update_fields:
+                    instance.save(update_fields=extra_update_fields)
                 instance.status = current.status
                 return False
             previous_status = current.status
@@ -114,7 +116,10 @@ def apply_range_status(
             instance.request_id = current.request_id
             instance.status = new_status
             instance.save(update_fields=save_fields)
-            if new_status in _QUOTA_RELEASING_STATUSES:
+            cleanup_failed = (
+                previous_status == ResourceStatus.DESTROYING.value and new_status == ResourceStatus.FAILED.value
+            )
+            if new_status in _QUOTA_RELEASING_STATUSES and not cleanup_failed:
                 # Release inside the same atomic unit as the status write so a
                 # redelivered terminal event re-runs the whole convergent step.
                 _release_concurrent_range_quota(instance)
@@ -174,15 +179,19 @@ def process_range_event(message: str | dict) -> None:
     except ValueError:
         return
 
-    manager = RangeInstance.all_objects if new_status == ResourceStatus.DESTROYED.value else RangeInstance.objects
+    rows = RangeInstance.objects.all()
+    if new_status in _QUOTA_RELEASING_STATUSES:
+        rows = RangeInstance.all_objects.all()
     with transaction.atomic():
         instance = (
-            manager.select_for_update(of=("self",))
+            rows.select_for_update(of=("self",))
             .select_related("request")
             .filter(request__request_id=request_uuid)
             .first()
         )
         if instance is None or (instance.range_id is not None and instance.range_id != range_id):
+            return
+        if instance.is_deleted and instance.status == ResourceStatus.DESTROYED.value:
             return
         if not _event_owns_instance(instance, payload, request_uuid):
             return
@@ -221,6 +230,8 @@ def _principal_event_owns_instance(instance: RangeInstance, event: RangeStatusUp
                 and (instance.range_id is None or proof.native_id == instance.range_id)
             )
         )
+    except OperationalError:
+        raise
     except Exception:
         # Fail closed: an ownership check that cannot complete rejects the event.
         logger.exception("Principal range callback ownership check failed: instance_pk=%s", instance.pk)

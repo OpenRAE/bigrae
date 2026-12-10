@@ -556,13 +556,21 @@ def test_source_cms_audit_failure_rolls_back_both_projections_and_native_queue(l
     from engine.models import OperationInput, ProvisionerLaunchIntent
     from shared.models import AuditLog
 
+    observed = []
+
     def unavailable(*args, **kwargs):
+        lifecycle_range.instance.refresh_from_db()
+        lifecycle_range.realized.refresh_from_db()
+        intent = ProvisionerLaunchIntent.objects.get(payload__operation="pause")
+        assert OperationInput.objects.filter(operation_id=intent.operation_id).exists()
+        observed.append((lifecycle_range.instance.status, lifecycle_range.realized.status))
         raise RuntimeError("Synthetic audit outage")
 
     before = AuditLog.objects.count()
     monkeypatch.setattr("cms.services._scoped_range_lifecycle.audit_log", unavailable)
     with pytest.raises(CMSError):
         pause_range(lifecycle_range.credential, lifecycle_range.instance.pk)
+    assert observed == [("pausing", "pausing")]
     lifecycle_range.instance.refresh_from_db()
     lifecycle_range.realized.refresh_from_db()
     assert lifecycle_range.instance.status == lifecycle_range.realized.status == "ready"

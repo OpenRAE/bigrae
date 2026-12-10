@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from django.db import transaction
 from django.utils import timezone
 
 from cms.exceptions import CMSError
@@ -36,29 +36,26 @@ def _dispatch_compatibility_cleanup(
     audit_actor_type: AuditActorType = AuditActorType.USER,
     audit_context: str | None = None,
 ) -> None:
-    """Clean up a validation or expired range and restore CMS on Engine rejection."""
-    target_status = ResourceStatus.DESTROYING.value
-    previous_status = instance.status
-    previous_deleted_at = instance.deleted_at
-    status_changed = previous_status != target_status or previous_deleted_at is None
+    """Commit a validation or expired range cleanup and its durable intent together."""
+    with transaction.atomic():
+        current = RangeInstance.all_objects.select_for_update().get(pk=instance.pk)
+        if (
+            current.request_id != instance.request_id
+            or current.user_id != instance.user_id
+            or current.workspace_id != instance.workspace_id
+            or current.owner_principal_uuid is not None
+            or current.status == ResourceStatus.DESTROYED.value
+            or not engine_destroy_range_by_request(request_id)
+        ):
+            logger.warning("Engine rejected compatibility cleanup request_id=%s", request_id)
+            raise CMSError("Range cannot be destroyed in current state")
+        if current.status == ResourceStatus.DESTROYING.value and current.deleted_at is not None:
+            return
 
-    if status_changed:
-        instance.status = target_status
-        instance.deleted_at = timezone.now()
-        instance.save(update_fields=["status", "deleted_at"])
-
-    try:
-        accepted = engine_destroy_range_by_request(request_id)
-    except Exception:
-        _restore_range_instance_status(instance, previous_status, previous_deleted_at)
-        raise
-
-    if not accepted:
-        _restore_range_instance_status(instance, previous_status, previous_deleted_at)
-        logger.warning("Engine rejected compatibility cleanup request_id=%s", request_id)
-        raise CMSError("Range cannot be destroyed in current state")
-
-    if status_changed:
+        previous_status = current.status
+        current.status = ResourceStatus.DESTROYING.value
+        current.deleted_at = current.deleted_at or timezone.now()
+        current.save(update_fields=["status", "deleted_at"])
         audit_log(
             AuditEvent(
                 entity_type=AuditEntityType.RANGE,
@@ -66,23 +63,9 @@ def _dispatch_compatibility_cleanup(
                 action=AuditAction.DEPROVISION,
                 actor_type=audit_actor_type,
                 actor_id=user.id if user is not None and audit_actor_type == AuditActorType.USER else None,
-                previous_state={
-                    "status": previous_status,
-                    "scenario": instance.scenario_id,
-                },
-                new_state={"status": target_status},
+                previous_state={"status": previous_status, "scenario": current.scenario_id},
+                new_state={"status": current.status},
                 request_id=str(request_id),
                 context=audit_context or "",
             )
         )
-
-
-def _restore_range_instance_status(
-    instance: RangeInstance,
-    previous_status: str,
-    previous_deleted_at: datetime | None,
-) -> None:
-    """Restore CMS status/deleted_at after engine cleanup dispatch rejects."""
-    instance.status = previous_status
-    instance.deleted_at = previous_deleted_at
-    instance.save(update_fields=["status", "deleted_at"])

@@ -44,13 +44,17 @@ def cancel_range_by_request_id(credential: CredentialContext, request_id: str) -
 
 def destroy_validation_range(user: User, request_id: UUID) -> None:
     """Clean up the exact unscoped Mission Control request created by a validation command."""
-    instance = RangeInstance.all_objects.filter(
-        Q(deleted_at__isnull=True) | Q(status=ResourceStatus.FAILED.value),
-        request__request_id=request_id,
-        range_source=RangeSource.MISSION_CONTROL.value,
-        owner_principal_uuid__isnull=True,
-        user_id=user.pk,
-    ).first()
+    instance = (
+        RangeInstance.all_objects.filter(
+            Q(deleted_at__isnull=True) | Q(status=ResourceStatus.FAILED.value),
+            request__request_id=request_id,
+            range_source=RangeSource.MISSION_CONTROL.value,
+            owner_principal_uuid__isnull=True,
+            user_id=user.pk,
+        )
+        .exclude(status=ResourceStatus.DESTROYED.value)
+        .first()
+    )
     if instance is None:
         raise CMSError("Range not found")
     authorize_range_workspace(user, instance.workspace_id, WorkspaceOperation.MANAGE_RANGE)

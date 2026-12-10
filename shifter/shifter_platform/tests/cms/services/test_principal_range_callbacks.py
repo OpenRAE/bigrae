@@ -86,3 +86,31 @@ def test_stale_or_rewritten_callback_cannot_project_principal_state(principal_ra
     process_range_event(event)
     fixture.instance.refresh_from_db()
     assert fixture.instance.status == "ready"
+
+
+def test_principal_callback_retries_on_transient_engine_verification_error(principal_range, monkeypatch):
+    from django.db import OperationalError
+
+    from cms.handlers.range_events import process_range_event
+    from engine.models import RangeEventOutbox
+    from engine.services._operation_apply.effects import _enqueue_range_status_event
+
+    fixture = principal_range
+    fixture.realized.status = "failed"
+    fixture.realized.save(update_fields=["status"])
+    _enqueue_range_status_event(fixture.realized, "failed", "")
+    event = RangeEventOutbox.objects.get().payload
+
+    def unavailable(*args, **kwargs):
+        raise OperationalError("temporary database failure")
+
+    with monkeypatch.context() as transient:
+        transient.setattr("engine.services._principal.range_events.project_range_authority", unavailable)
+        with pytest.raises(OperationalError):
+            process_range_event(event)
+        fixture.instance.refresh_from_db()
+        assert fixture.instance.status == "ready"
+
+    process_range_event(event)
+    fixture.instance.refresh_from_db()
+    assert fixture.instance.status == "failed"

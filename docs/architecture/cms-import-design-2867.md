@@ -149,9 +149,14 @@ The existing CMS feature designs remain the data flow references.
 Interactive pause, resume, cancel, and destroy require a live principal credential.
 The portal and CTF use the existing scoped service to commit Engine status, a launch intent, and CMS status together.
 The Engine result applier owns runtime status.
-CMS locks the projection and verifies the current Engine status against the exact committed notification before it writes the mirror.
+CMS locks its range and verifies the current Engine status against the exact committed notification before it updates the CMS record.
+Reconciliation locks the same records before it reads Engine status.
+Both paths recover the Engine range ID and record failed teardown on soft-deleted ranges.
+
 The validation commands and lease worker retain a cleanup path for ranges without principal custody.
-Removing it requires migrating the validation commands and draining the older ranges.
+Their cleanup commits CMS status, Engine status, and a launch intent in one transaction.
+If the provisioner cannot reserve an intent, the range stays eligible for a retry.
+Retirement requires migrating the validation commands and draining the older ranges before rollout.
 
 ## Policy and architecture as code
 

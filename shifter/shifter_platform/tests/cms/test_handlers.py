@@ -275,6 +275,18 @@ class TestProcessRangeEventRequestLookup:
         assert ri.status == ResourceStatus.PENDING.value
         assert ri.range_id == 99
 
+    def test_failed_cleanup_event_updates_soft_deleted_request_range(self, user):
+        ri = _range_instance(user, request=_request(user), status=ResourceStatus.DESTROYING.value)
+        ri.deleted_at = timezone.now()
+        ri.save(update_fields=["deleted_at"])
+
+        event, _ = _recorded_range_event(user, ri, ResourceStatus.FAILED.value)
+        process_range_event(event)
+
+        ri.refresh_from_db()
+        assert ri.status == ResourceStatus.FAILED.value
+        assert ri.deleted_at is not None
+
     def test_destroyed_event_updates_soft_deleted_request_range(self, user):
         ri = _range_instance(user, range_id=14, request=_request(user), status=ResourceStatus.DESTROYING.value)
         ri.deleted_at = timezone.now()

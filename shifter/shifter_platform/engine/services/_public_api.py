@@ -145,6 +145,7 @@ PUBLIC_API = (
     "list_runtime_plugin_bindings",
     "list_runtime_plugins",
     "lock_native_device_access_binding",
+    "lock_range_status_projection",
     "lookup_public_operation",
     "operation_id_for_request",
     "pause_range",
