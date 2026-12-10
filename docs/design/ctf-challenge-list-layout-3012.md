@@ -110,7 +110,7 @@ It carries no principal, tenant, permission, or scoring input.
 ## Policy and architecture as code
 
 - The API schema, `openapi/v1.json`, and `schema.d.ts` do not change.
-- `NON_API_ROUTE_POLICY` does not change, because the page path does not change.
+- The `browser-route` rows in `tests/contracts/identity_authorization_surfaces.json` do not change, because the page path does not change.
 - Import boundaries, deployment configuration, and ADR rules do not change.
 - The ADR-055 surface matrix adds two states of the existing challenge list surface.
 

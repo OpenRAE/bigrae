@@ -57,7 +57,7 @@ comparison that does not exist today.
 | D10. Retire the values of `CTF_EXTERNAL_EFFECT_POLICY`, `EXTERNAL_EFFECT_POLICY`, `DURABLE_EFFECT_POLICY`, and `CHANNEL_POLICY`. Add no JSON rows for them. Prove each authority claim with a behavior test at the owning boundary. | The maintainer decided this. Rows without a check would be a second copy in the one file. The [effect authority tests](#effect-authority-tests) section lists each claim and its test. |
 | D11. Do not add resolver comparisons for CMS callbacks. Do not split the VPN callback row. | No current test compares these callbacks with the URL resolver. That check is new scope. |
 | D12. Keep the scoreboard, recipient list, and scheduler value assertions. | They are existing checks of authority that has security effect. Each reads a row that stays in the JSON. |
-| D13. Edit only the current notes that tell implementers to update an `operation_policy.py` map. Bring each edited note into STE. Add one redirect sentence to the [architecture index][archindex] and the [design index][designindex]. | The maintainer decided this. The [note edits](#note-edits) section lists the notes. |
+| D13. Edit each current note that names a removed map. Bring each edited note into STE. Add one redirect sentence to the [architecture index][archindex] and the [design index][designindex]. | The maintainer decided this. The [note edits](#note-edits) section lists the notes. |
 | D14. Drop the checks that read only map data. | These are the effect map key sets and value pins, the `principal` or `workload` value rule, the `CTF_COMMAND_POLICY` value set, `len(published) >= 114`, and the disjoint CMS and Mission Control keys. D10 and D9 remove their data. The live set check makes the count and the disjoint check redundant. |
 
 ## HTTP checks
@@ -250,21 +250,14 @@ that an inventory row is not admission evidence.
 
 ## Note edits
 
-Edit each note in `docs/architecture` and `docs/design` that tells a reader
-to register, keep, preserve, classify, or update an entry in a removed map.
-Point the instruction to the JSON inventory and the contract test module.
-For a removed effect map, point it to the owning service and its tests.
-Bring each edited note into STE.
+Edit each note in `docs/architecture` and `docs/design` that names a
+removed map. Point the reference to the JSON inventory and the contract test
+module. For a removed effect map, point it to the owning service and its
+tests. Keep the recorded operation, route, and action. Bring each edited note
+into STE.
 
-The redirect applies to these notes:
-
-- Architecture: the 528, 644, 646, 2052 API, 2321, 2577, and 2863 notes.
-- Design notes for issues 539, 576, 582, 647, 701, 2052, and 2053.
-- Design preflights for issues 2968, 2997, 2998, 2999, 3002, 3004, and 3012.
-
-A note that only records the change set of a completed issue stays
-unchanged. Examples are the #522, #537, #580, #2968, and #3002 designs.
-The index redirect sentence covers those notes and the historical notes.
+Notes in `docs/_deprecated` stay unchanged. The index redirect
+sentence covers them.
 
 ## Acceptance checks
 
