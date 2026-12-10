@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from cms.exceptions import CMSError
+from cms.exceptions import CMSError, RangeScopeAdminError
 from shared.authorization import AuthorizationDecision, DecisionKind, port
 from tests.cms.services.test_principal_range_authority import principal_range
 from workspaces.models import WorkspaceMembership
@@ -123,6 +123,52 @@ def test_destination_denial_cannot_partially_move_source_range(transferable_rang
     fixture.realized.refresh_from_db()
     assert fixture.instance.account_id == fixture.realized.account_id == fixture.account.id
     assert fixture.instance.workspace_id is None
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_range_move_hides_an_unavailable_source(transferable_range, existing):
+    from cms.services import policy_rebind_range_workspace
+
+    fixture = transferable_range
+    deny = SimpleNamespace(check=lambda _: AuthorizationDecision(DecisionKind.DENIED, "synthetic_policy"))
+    with pytest.raises(RangeScopeAdminError) as caught:
+        policy_rebind_range_workspace(
+            fixture.credential,
+            deny,
+            request_id=fixture.request.request_id if existing else uuid4(),
+            target_workspace_uuid=fixture.destination.workspace.uuid,
+        )
+    assert caught.value.kind is RangeScopeAdminError.Kind.NOT_FOUND
+
+
+def test_scope_move_checks_the_locked_owner_after_an_intervening_transfer(transferable_range, monkeypatch):
+    from cms.services import _scoped_range_scope, policy_rebind_range_workspace
+    from management.services import create_service_principal
+    from shared.authorization import configured_authorization_provider
+    from workspaces.services import add_account_member
+
+    fixture = transferable_range
+    replacement = create_service_principal("Synthetic replacement owner")
+    add_account_member(fixture.account.uuid, replacement)
+    add_account_member(fixture.destination.account.uuid, replacement)
+    prepare = _scoped_range_scope.prepare_range_scope_move
+
+    def prepare_after_transfer(*args, **kwargs):
+        for projection in (fixture.instance, fixture.request, fixture.realized, fixture.realized.request):
+            type(projection).objects.filter(pk=projection.pk).update(owner_principal_uuid=replacement.uuid)
+        return prepare(*args, **kwargs)
+
+    monkeypatch.setattr(_scoped_range_scope, "prepare_range_scope_move", prepare_after_transfer)
+    with pytest.raises(RangeScopeAdminError):
+        policy_rebind_range_workspace(
+            fixture.credential,
+            configured_authorization_provider(),
+            request_id=fixture.request.request_id,
+            target_workspace_uuid=fixture.destination.workspace.uuid,
+        )
+    fixture.instance.refresh_from_db()
+    fixture.realized.refresh_from_db()
+    assert fixture.instance.account_id == fixture.realized.account_id == fixture.account.id
 
 
 def test_scope_move_cannot_bypass_destination_concurrent_range_quota(transferable_range):

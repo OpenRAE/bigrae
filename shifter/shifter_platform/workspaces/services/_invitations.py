@@ -257,6 +257,8 @@ def stage_workspace_invitation_token(raw_token: object) -> WorkspaceInvitationCl
     invitation = WorkspaceInvitation.objects.filter(
         public_id=claim.invitation_uuid,
         generation=claim.generation,
+        role="",
+        created_by_principal_uuid__isnull=False,
         accepted_at__isnull=True,
         revoked_at__isnull=True,
         expires_at__gt=timezone.now(),

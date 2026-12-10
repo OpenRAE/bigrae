@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from shared.authorization import AuthorizationProvider, TargetRef
@@ -22,12 +21,13 @@ from workspaces.models import Workspace, WorkspaceMembership
 from ._account import AccountScopeError, hierarchy_target_scope
 from ._account_policy_admin import _fence_actor, _require_action
 from ._account_policy_lifecycle import _scope_for_lifecycle
-from ._authorization import _deny
-
-if TYPE_CHECKING:
-    pass
+from ._authorization import WorkspaceAuthorizationError, _deny
 
 logger = logging.getLogger(__name__)
+
+
+class RangeRebindSourceUnavailable(WorkspaceAuthorizationError):
+    """Keep absent and unauthorized range move sources indistinguishable."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,20 +53,25 @@ def authorize_policy_range_rebind(
 ) -> PolicyRangeRebindAuthorization:
     """Check the registered action in both scopes before opening SQL locks."""
     source = Workspace.objects.filter(pk=source_workspace_id).first()
-    destination = Workspace.objects.filter(uuid=target_workspace_uuid, archived_at__isnull=True).first()
-    if source is None or destination is None:
-        raise _deny("unknown_workspace")
+    if source is None or source.organization.account_id is None:
+        raise RangeRebindSourceUnavailable("Range scope unavailable")
     try:
         source_scope = _scope_for_lifecycle(source.uuid, restore=True)
+        actor = _require_action(
+            actor, provider, "workspace.manage_range_scope", TargetRef("workspace", source.uuid), source_scope
+        )
+    except AccountScopeError as exc:
+        raise RangeRebindSourceUnavailable("Range scope unavailable") from exc
+    destination = Workspace.objects.filter(uuid=target_workspace_uuid, archived_at__isnull=True).first()
+    if destination is None:
+        raise _deny("unknown_workspace")
+    try:
         target_scope = hierarchy_target_scope("workspace", destination.uuid)
-        for row, scope in ((source, source_scope), (destination, target_scope)):
-            actor = _require_action(
-                actor, provider, "workspace.manage_range_scope", TargetRef("workspace", row.uuid), scope
-            )
+        actor = _require_action(
+            actor, provider, "workspace.manage_range_scope", TargetRef("workspace", destination.uuid), target_scope
+        )
     except AccountScopeError as exc:
         raise _deny("scope_denied") from exc
-    if source.organization.account_id is None:
-        raise _deny("scope_denied")
     return PolicyRangeRebindAuthorization(
         source.pk,
         destination.pk,

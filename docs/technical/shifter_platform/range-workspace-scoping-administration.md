@@ -76,9 +76,9 @@ The Engine still never resolves or authorizes a workspace (ADR-046-R1). The owne
 ## Domain-owned aggregates fail closed
 
 A range that belongs to an immutable domain-owned workspace aggregate, such as an
-ADR-051 capture-the-flag event, cannot be moved independently. CMS cannot import `ctf` to validate aggregate membership. The scalar `range_source` label is not aggregate membership. The shared aggregate boundary detects retained domain ownership. Following ADR-046-R14, the command
-administers Mission Control ranges only and refuses any other range with a bounded
-outcome. The shared aggregate check does not authorize an independent event-range move.
+ADR-051 capture-the-flag event, cannot be moved independently.
+The shared aggregate boundary detects retained domain ownership.
+The scope command uses this boundary to refuse independent moves.
 
 ## API surface
 
@@ -97,11 +97,11 @@ types (`frontend/src/api/schema.d.ts`) are regenerated with `npm run gen:api`.
 
 ## SPA surface
 
-The `range-scoping` console slot renders
-`frontend/src/features/administer/organization/WorkspaceRangeScopingPage.tsx`. It
-lists the ranges through the `frontend/src/api/rangeScoping.ts` TanStack Query
-hooks and offers a reassignment dialog whose target options are the workspaces the
-caller administers. The SPA uses server-derived action hints and public UUIDs. It does not reconstruct role policy. The server reauthorizes each command and checks target state and owner eligibility.
+`WorkspaceAdministrationPanel.tsx` includes `RangeScopePanel.tsx` under
+`frontend/src/features/administer/accounts/`. The panel lists the ranges and
+offers the workspaces available to the caller as move destinations.
+It uses server-derived action hints and public UUIDs.
+The server reauthorizes each command and checks target state and owner eligibility.
 
 ## Cloud neutrality
 

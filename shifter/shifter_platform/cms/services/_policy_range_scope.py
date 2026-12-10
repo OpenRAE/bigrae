@@ -16,10 +16,11 @@ from engine.services import (
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log
 from shared.authorization import AuthorizationProvider
 from shared.credentials import CredentialContext
-from shared.principal_port import principal_identity_for_user
+from shared.principal_port import PrincipalResolutionError, principal_identity_for_user
 from shared.range_workspace_aggregate import range_in_domain_aggregate
 from workspaces.services import (
     PolicyRangeRebindAuthorization,
+    RangeRebindSourceUnavailable,
     WorkspaceAuthorizationError,
     WorkspaceQuotaAuditContext,
     WorkspaceQuotaError,
@@ -95,9 +96,7 @@ def policy_rebind_range_workspace(
     """Authorize both scopes, then move every ancestry and reservation atomically.
 
     A range that a principal owns has no Django owner and may have only account
-    ancestry, so it takes the native principal move. That move authorizes both
-    parents through the configured provider, which is the provider the mounted
-    view passes here.
+    ancestry, so it takes the native principal move.
     """
     hint = RangeInstance.objects.select_related("request__user").filter(request__request_id=request_id).first()
     if hint is None or hint.request is None:
@@ -106,14 +105,20 @@ def policy_rebind_range_workspace(
         from ._scoped_range_scope import rebind_scoped_range_workspace
 
         return rebind_scoped_range_workspace(
-            actor, request_id=request_id, target_workspace_uuid=target_workspace_uuid, audit=audit or RequestAudit()
+            actor,
+            provider,
+            request_id=request_id,
+            target_workspace_uuid=target_workspace_uuid,
+            audit=audit or RequestAudit(),
         )
-    if hint.workspace_id is None:
+    if hint.workspace_id is None or hint.request.user_id is None:
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _SCOPE_UNAVAILABLE)
     try:
         proof = authorize_policy_range_rebind(
             actor, provider, hint.workspace_id, target_workspace_uuid, principal_identity_for_user(hint.request.user)
         )
+    except (PrincipalResolutionError, RangeRebindSourceUnavailable) as exc:
+        raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _SCOPE_UNAVAILABLE) from exc
     except WorkspaceAuthorizationError as exc:
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.TARGET_DENIED, _SCOPE_UNAVAILABLE) from exc
     request = audit or RequestAudit()
@@ -131,7 +136,13 @@ def policy_rebind_range_workspace(
     except WorkspaceQuotaRejected as exc:
         record_workspace_quota_rejection(exc.workspace_id, exc.verdict, quota_audit)
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.TARGET_DENIED, "Destination quota reached") from exc
-    except (WorkspaceQuotaError, WorkspaceAuthorizationError, RangeProjectionIntegrityError) as exc:
+    except (
+        WorkspaceQuotaError,
+        WorkspaceAuthorizationError,
+        RangeProjectionIntegrityError,
+        PermissionError,
+        ValueError,
+    ) as exc:
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.CONFLICT, _SCOPE_UNAVAILABLE) from exc
 
 

@@ -1,5 +1,7 @@
 """Prepared scope moves prove both scopes and reconcile every persisted projection."""
 
+from uuid import uuid4
+
 import pytest
 from django.db import transaction
 
@@ -115,6 +117,19 @@ def test_policy_range_list_and_prepared_http_rebind(owned_resources, monkeypatch
             ).status_code
             == 400
         )
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_legacy_range_move_hides_an_unavailable_source(owned_resources, existing):
+    actor, _, _, workspace, request, _, _, _ = owned_resources
+    with pytest.raises(RangeScopeAdminError) as caught:
+        services.policy_rebind_range_workspace(
+            actor,
+            Provider(allowed_targets=frozenset()),
+            request_id=request.request_id if existing else uuid4(),
+            target_workspace_uuid=workspace.uuid,
+        )
+    assert caught.value.kind is RangeScopeAdminError.Kind.NOT_FOUND
 
 
 def test_archived_source_discovery_and_strict_audit_rollback(owned_resources, monkeypatch):

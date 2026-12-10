@@ -11,7 +11,9 @@ from cms.exceptions import RangeScopeAdminError
 from cms.models import RangeInstance, Request
 from engine.services import commit_range_scope_move, prepare_range_scope_move
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log, principal_actor_fields
+from shared.authorization import AuthorizationProvider
 from shared.credentials import CredentialContext
+from shared.identity_scope import PrincipalRef, ResourceScope
 from shared.principal_port import resolve_principal_uuid
 from shared.range_workspace_aggregate import range_in_domain_aggregate
 from workspaces.services import (
@@ -26,32 +28,53 @@ from workspaces.services import (
     scope_has_principal_member,
 )
 
-from ._content_authority import require_content_scope
+from ._content_authority import ContentAuthorityError, require_content_scope
 from ._unified_authorization import range_authorization_binding
 
 if TYPE_CHECKING:
     from ._policy_range_scope import RangeRebindResult
 
 
+def _assert_locked_destination_membership(target: ResourceScope, owner: PrincipalRef) -> None:
+    """Lock the account before checking the owner's exact workspace membership."""
+    assert_scope_principal_member(target, owner, for_update=True)
+    if not scope_has_principal_member(target, owner, lock=True):
+        raise ValueError("Range owner is not a destination workspace member")
+
+
+def _admit_source_range(
+    credential: CredentialContext, provider: AuthorizationProvider, request_id: UUID
+) -> tuple[RangeInstance, ResourceScope]:
+    """Resolve and authorize a source before exposing move eligibility."""
+    try:
+        instance = RangeInstance.objects.select_related("request").get(request__request_id=request_id)
+        _, scope = range_authorization_binding(instance.uuid, allow_archived=True)
+        require_content_scope(credential, scope, "manage_range_scope", allow_archived=True, provider=provider)
+    except (RangeInstance.DoesNotExist, RangeInstance.MultipleObjectsReturned, ContentAuthorityError, ValueError):
+        raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, "Range scope unavailable") from None
+    return instance, scope
+
+
 def rebind_scoped_range_workspace(
-    credential: CredentialContext, *, request_id: UUID, target_workspace_uuid: UUID | str, audit: RequestAudit
+    credential: CredentialContext,
+    provider: AuthorizationProvider,
+    *,
+    request_id: UUID,
+    target_workspace_uuid: UUID | str,
+    audit: RequestAudit,
 ) -> RangeRebindResult:
     """Authorize both parents before atomically moving runtime and quota custody.
 
-    This is the move for a range that a principal owns. Its authority checks use
-    the configured authorization provider through the shared policy port.
+    This is the move for a range that a principal owns.
     """
     from ._policy_range_scope import RangeRebindResult
 
+    instance, source = _admit_source_range(credential, provider, request_id)
     try:
-        instance = RangeInstance.objects.select_related("request").get(request__request_id=request_id)
-        # The source may be an archived workspace so that ranges can leave it.
-        _, source = range_authorization_binding(instance.uuid, allow_archived=True)
         if range_in_domain_aggregate(request_id, instance.pk):
             raise ValueError("Range belongs to an immutable aggregate")
-        require_content_scope(credential, source, "manage_range_scope", allow_archived=True)
         target = hierarchy_target_scope("workspace", UUID(str(target_workspace_uuid)))
-        current = require_content_scope(credential, target, "manage_range_scope")
+        current = require_content_scope(credential, target, "manage_range_scope", provider=provider)
         quota_audit = WorkspaceQuotaAuditContext(
             **principal_actor_fields(current.principal),
             request_id=audit.request_id,
@@ -61,7 +84,7 @@ def rebind_scoped_range_workspace(
         owner = resolve_principal_uuid(instance.owner_principal_uuid)
         if source != target:
             assert_scope_principal_member(target, owner)
-        prepared = prepare_range_scope_move(current, request_id, target)
+        prepared = prepare_range_scope_move(current, request_id, target, provider=provider)
         with transaction.atomic():
             lock_resource_scope_bindings(
                 (source, prepared.source.scope, target),
@@ -75,11 +98,7 @@ def rebind_scoped_range_workspace(
                 raise ValueError("Range aggregate changed")
             destination = resolve_resource_scope(target)
             if source != target:
-                # Launch admission takes the account mutex before quota workspaces.
-                assert_scope_principal_member(target, owner, for_update=True)
-                # The owner must also be a member of the exact destination workspace.
-                if not scope_has_principal_member(target, owner, lock=True):
-                    raise ValueError("Range owner is not a destination workspace member")
+                _assert_locked_destination_membership(target, resolve_principal_uuid(row.owner_principal_uuid))
                 if row.status != "failed":
                     move_workspace_range_reservation(
                         instance.workspace_id, destination.workspace_id, request_id, quota_audit

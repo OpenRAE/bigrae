@@ -8,7 +8,7 @@ from uuid import UUID
 
 from django.db import transaction
 
-from shared.authorization import AuthorizationRequest
+from shared.authorization import AuthorizationProvider, AuthorizationRequest
 from shared.authorization.policy import require_authorization, scope_parent
 from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
 from shared.identity_scope import ResourceScope
@@ -18,7 +18,7 @@ from .._range.authority import RangeAuthorityProjection, project_range_authority
 from .range_owner import _assert_move_supported
 
 if TYPE_CHECKING:
-    pass
+    from engine.models import Range
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +32,11 @@ class PreparedRangeScopeMove:
 
 
 def prepare_range_scope_move(
-    credential: CredentialContext, request_id: UUID, target: ResourceScope
+    credential: CredentialContext,
+    request_id: UUID,
+    target: ResourceScope,
+    *,
+    provider: AuthorizationProvider | None = None,
 ) -> PreparedRangeScopeMove:
     """Admit both parents and destination ownership before moving runtime custody.
 
@@ -48,7 +52,10 @@ def prepare_range_scope_move(
         resolve_range_scope_binding(scope, allow_archived=allow_archived)
         parent = scope_parent(scope)
         require_authorization(
-            AuthorizationRequest(current.principal, f"{parent.type}.manage_range_scope", parent, scope, current.ceiling)
+            AuthorizationRequest(
+                current.principal, f"{parent.type}.manage_range_scope", parent, scope, current.ceiling
+            ),
+            provider=provider,
         )
     if (
         resolve_current_credential(current) != current
@@ -62,9 +69,22 @@ def prepare_range_scope_move(
     return PreparedRangeScopeMove(source, target, row.status, current)
 
 
+def _lock_range_projection(source: RangeAuthorityProjection) -> Range:
+    """Lock the only Engine range for the request and verify its original identity."""
+    from engine.models import Range
+
+    rows = list(
+        Range.objects.select_for_update(of=("self",))
+        .select_related("request")
+        .filter(request__request_id=source.request_uuid)
+    )
+    if len(rows) != 1 or rows[0].pk != source.native_id:
+        raise ValueError("Range scope projections disagree")
+    return rows[0]
+
+
 def commit_range_scope_move(prepared: PreparedRangeScopeMove) -> bool:
     """Fence original custody and commit the independently admitted scope move."""
-    from engine.models import Range
     from workspaces.services import resolve_range_scope_binding
 
     from .._launch.authority import range_runtime_binding_digest
@@ -89,15 +109,7 @@ def commit_range_scope_move(prepared: PreparedRangeScopeMove) -> bool:
             resolve_range_scope_binding(
                 prepared.target, member=resolve_principal_uuid(prepared.source.owner_principal_uuid), for_update=True
             )
-        rows = list(
-            Range.objects.select_for_update(of=("self",))
-            .select_related("request")
-            .filter(request__request_id=prepared.source.request_uuid)
-        )
-        # One request owns exactly one Engine range; a duplicate would stay at the source.
-        if len(rows) != 1 or rows[0].pk != prepared.source.native_id:
-            raise ValueError("Range scope projections disagree")
-        row = rows[0]
+        row = _lock_range_projection(prepared.source)
         if resolve_local_credential(prepared.credential) != prepared.credential:
             raise ValueError("Range scope authority changed")
         current = project_range_authority(prepared.source.request_uuid, allow_archived=True)

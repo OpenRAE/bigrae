@@ -115,6 +115,7 @@ class PolicyWorkspaceRangeScopeListView(ListAPIView):
     serializer_class = RangeScopeBindingSerializer
 
     def get_queryset(self) -> QuerySet[RangeInstance]:
+        """Return range bindings for a workspace the caller can administer."""
         try:
             return services.policy_list_range_scope_bindings(
                 authenticated_credential(self.request),
@@ -128,7 +129,7 @@ class PolicyWorkspaceRangeScopeListView(ListAPIView):
         """Paginate, resolve aggregate membership once for the page, then serialize.
 
         Computing the aggregate-bound id set for exactly the page's rows keeps the
-        authoritative ``is_reassignable`` flag out of an N+1 per-row query.
+        ``is_reassignable`` calculation out of an N+1 per-row query.
         """
         queryset = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(queryset)

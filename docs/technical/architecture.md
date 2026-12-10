@@ -134,6 +134,9 @@ No module registers on Django's default admin site.
 Workspaces persists each new hierarchy parent edge before policy publication.
 Its bounded recovery command resumes the recorded intent without rebuilding
 objects.
+Range workspace administration checks access to the source before it evaluates
+the destination. A source that the caller cannot access returns the same
+response as a missing source.
 
 Integration discovery uses exact organization or installation actions
 and credential ceilings, independently of parent account-read permission.

@@ -225,6 +225,7 @@ from ._quota_admin import (
 from ._quota_move import move_workspace_range_reservation
 from ._range_scope_admin import (
     PolicyRangeRebindAuthorization,
+    RangeRebindSourceUnavailable,
     authorize_policy_range_rebind,
     authorize_policy_range_scope_listing,
     lock_policy_range_rebind,
@@ -280,6 +281,7 @@ __all__ = [
     "PolicyMutationResult",
     "PolicyRangeRebindAuthorization",
     "QuotaVerdict",
+    "RangeRebindSourceUnavailable",
     "ResolvedResourceScope",
     "RetainedEventAuthorityPolicyMutationRequest",
     "RetainedEventOwnershipTransferMutationRequest",

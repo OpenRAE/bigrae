@@ -15,7 +15,7 @@ from django.db import transaction
 
 from cms.exceptions import CMSError
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
-from shared.authorization import AuthorizationProviderBindingError, AuthorizationRequest
+from shared.authorization import AuthorizationProvider, AuthorizationProviderBindingError, AuthorizationRequest
 from shared.authorization.policy import require_authorization, scope_parent
 from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
 from shared.identity_scope import ResourceScope
@@ -134,7 +134,12 @@ def fence_content_scope(credential: CredentialContext, scope: ResourceScope) -> 
 
 
 def require_content_scope(
-    credential: CredentialContext, scope: ResourceScope | None, operation: str, *, allow_archived: bool = False
+    credential: CredentialContext,
+    scope: ResourceScope | None,
+    operation: str,
+    *,
+    allow_archived: bool = False,
+    provider: AuthorizationProvider | None = None,
 ) -> CredentialContext:
     """Authorize the real parent before a query, mutation or storage effect.
 
@@ -147,7 +152,8 @@ def require_content_scope(
         resolve_resource_scope(scope, allow_archived=allow_archived)
         parent = scope_parent(scope)
         require_authorization(
-            AuthorizationRequest(current.principal, f"{parent.type}.{operation}", parent, scope, current.ceiling)
+            AuthorizationRequest(current.principal, f"{parent.type}.{operation}", parent, scope, current.ceiling),
+            provider=provider,
         )
         if resolve_current_credential(current) != current:
             raise ValueError(_UNAVAILABLE)

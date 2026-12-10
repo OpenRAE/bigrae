@@ -194,7 +194,16 @@ def test_login_handoff_refuses_a_role_bearing_invitation_from_before_cutover(dja
     creator = django_user_model.objects.create_user(username="pre-cutover-creator@example.com")
     WorkspaceInvitation.objects.filter(workspace=workspace).update(revoked_at=timezone.now())
     token = _invitation(workspace, invitee.email, role=WorkspaceRole.MEMBER, created_by=creator)
-    request = _staged_request(invitee, token)
+    with pytest.raises(services.WorkspaceInvitationError, match="Invitation is invalid"):
+        services.stage_workspace_invitation_token(token)
+
+    invitation = WorkspaceInvitation.objects.get(workspace=workspace, created_by=creator)
+    request = _request_with_session()
+    request.user = invitee
+    request.session[STAGED_INVITATION_SESSION_KEY] = {
+        "invitation_uuid": str(invitation.public_id),
+        "generation": str(invitation.generation),
+    }
     attach_fresh_verified_identity(request, _fresh_identity(invitee))
 
     consume_staged_workspace_invitation(object(), request, invitee)
