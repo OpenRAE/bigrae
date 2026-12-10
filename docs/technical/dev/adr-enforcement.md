@@ -77,7 +77,8 @@ Review controls:
 
 The Ground Control schema rejects `workflow.review_disposition`.
 The former setting disabled review disposition and allowed zero automatic overrides.
-The installed workflow continues to require review and finding resolution without that setting.
+Ground Control 1.13.2 also rejects the former `workflow.codex_review` cap and diff size settings.
+Its publish gate requires a review record and maintainer approval for the exact commit.
 
 The #2555 quality repair uses the existing path contract and workflow model.
 Ruff enables security rules for the guard, ownership tooling and smoke helpers.
