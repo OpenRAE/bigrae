@@ -202,7 +202,7 @@ def event_with_scenario(ctf_event, organizer_user, monkeypatch, settings, transa
 
     ``team_mode=True`` so ``rich_participant`` can validly join a team/bracket.
     """
-    from cms.raes.dispatch import CmsRaesDispatchPort
+    from cms.services._raes_dispatch_port import CmsRaesDispatchPort
     from workspaces.services import resource_scope_from_ids
 
     monkeypatch.setattr("engine.services._raes.range.start_raes_range_provisioning", lambda *_a, **_kw: None)
@@ -225,7 +225,7 @@ def event_with_scenario(ctf_event, organizer_user, monkeypatch, settings, transa
         )
         port.realize({"kind": "raes_provisioning_plan", "raes_version": "2.0", "resources": {}})
 
-    monkeypatch.setattr("cms.services._raes_dispatch.dispatch_repo_raes_package", dispatch)
+    monkeypatch.setattr("cms.services._scoped_range_launch.dispatch_repo_raes_package", dispatch)
     scope = resource_scope_from_ids(
         kind=ctf_event.scope_kind,
         account_id=ctf_event.account_id,

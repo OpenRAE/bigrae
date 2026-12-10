@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from cms.services._range_workspace_admin import RangeRebindResult, RangeScopeAuditContext
-
 from uuid import UUID
 
 from django.db import transaction
 
+from cms.content_authority import require_content_scope
 from cms.exceptions import RangeScopeAdminError
 from cms.models import RangeInstance, Request
 from engine.services import commit_range_scope_move, prepare_range_scope_move
@@ -29,7 +25,7 @@ from workspaces.services import (
     resolve_resource_scope,
 )
 
-from ._content_authority import require_content_scope
+from ._range_scope_records import RangeRebindResult, RangeScopeAuditContext
 from ._unified_authorization import range_authorization_binding
 
 
@@ -37,7 +33,6 @@ def rebind_scoped_range_workspace(
     credential: CredentialContext, *, request_id: UUID, target_workspace_uuid: UUID | str, audit: RangeScopeAuditContext
 ) -> RangeRebindResult:
     """Authorize both parents before atomically moving runtime and quota custody."""
-    from ._range_workspace_admin import RangeRebindResult
 
     try:
         instance = RangeInstance.objects.select_related("request").get(request__request_id=request_id)

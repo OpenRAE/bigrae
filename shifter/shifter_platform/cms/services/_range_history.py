@@ -6,12 +6,14 @@ import logging
 from typing import TYPE_CHECKING
 
 from cms.models import RangeInstance
-from shared.credentials import CredentialContext
+from shared.credentials import CredentialContext, resolve_current_credential
+from shared.enums import RangeSource
 from shared.identity_scope import ResourceScope
 from workspaces.services import WorkspaceOperation
 
 from ._common import _validate_caller_user
 from ._range_workspace import authorized_range_workspace_ids
+from ._scoped_range_queries import authorized_range_rows, list_scoped_ranges
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -49,7 +51,6 @@ def list_mission_control_range_history(
         TypeError: If user is None or an invalid type.
         ValueError: If user is unsaved (id is None).
     """
-    from shared.enums import RangeSource
 
     if isinstance(user, CredentialContext):
         return _principal_range_history(user, scope)
@@ -70,20 +71,13 @@ def list_mission_control_range_history(
 
 def _principal_range_history(user: CredentialContext, scope: ResourceScope | None) -> list[RangeInstance]:
     """Project native personal or explicitly selected history through current leaf policy."""
-    from shared.enums import RangeSource
-
-    from ._scoped_range_queries import list_scoped_ranges
 
     if scope is None:
-        from shared.credentials import resolve_current_credential
-        from shared.enums import RangeSource
-
         current = resolve_current_credential(user)
         candidates = RangeInstance.all_objects.filter(
             owner_principal_uuid=current.principal.uuid,
             range_source=RangeSource.MISSION_CONTROL.value,
         ).order_by("-created_at")
-        from ._scoped_range_queries import authorized_range_rows
 
         return authorized_range_rows(current, candidates, include_terminal=True)
     return list_scoped_ranges(user, scope, include_terminal=True, range_source=RangeSource.MISSION_CONTROL.value)

@@ -19,6 +19,8 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand
 
+from cms.services import reconcile_warm_pool
+
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_FILE = Path(tempfile.gettempdir()) / "worker-warm-pool-reconciler-heartbeat"
@@ -48,7 +50,6 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options) -> None:
-        from cms.services import reconcile_warm_pool
 
         loop: bool = options["loop"]
         interval: int = options["interval"]

@@ -12,6 +12,7 @@ admission, and reservation seams patched so no cloud work or launch intent is em
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -103,7 +104,8 @@ class TestReconcilePass:
         from engine.services import WarmRecoveryProgress
 
         monkeypatch.setattr(
-            "engine.services.reconcile_retained_warm_generations", lambda *a, **k: WarmRecoveryProgress(3, 0, 0)
+            "cms.services._warm_pool_reconcile.reconcile_retained_warm_generations",
+            lambda *a, **k: WarmRecoveryProgress(3, 0, 0),
         )
         monkeypatch.setattr(wpr, "_emit_pool_gauges", lambda policy: None)
 
@@ -115,17 +117,27 @@ class TestReconcilePass:
     def test_bucket_failure_is_isolated(self, monkeypatch):
         from django.conf import settings
 
-        monkeypatch.setattr(settings, "WARM_POOL_POLICY", _ENABLED, raising=False)
+        from engine.services import WarmRecoveryProgress
 
-        def _boom(bucket, policy, moment, summary):
-            raise RuntimeError("bucket blew up")
+        first = _ENABLED.buckets[0]
+        second = replace(first, id="gce-second")
+        monkeypatch.setattr(settings, "WARM_POOL_POLICY", replace(_ENABLED, buckets=(first, second)), raising=False)
+        reconciled = []
 
-        monkeypatch.setattr(wpr, "_reconcile_bucket", _boom)
-        monkeypatch.setattr("engine.services.retire_removed_bucket_generations", lambda ids: 0)
+        def reconcile(bucket, policy, moment, summary):
+            reconciled.append(bucket.id)
+            if bucket.id == first.id:
+                raise RuntimeError("bucket blew up")
+
+        monkeypatch.setattr(wpr, "_reconcile_bucket", reconcile)
+        monkeypatch.setattr(
+            wpr, "reconcile_retained_warm_generations", lambda *args, **kwargs: WarmRecoveryProgress(0, 0, 0)
+        )
         monkeypatch.setattr(wpr, "_emit_pool_gauges", lambda policy: None)
         # A single bucket's exception must not abort the pass.
         summary = reconcile_warm_pool()
-        assert summary["buckets"] == 1
+        assert reconciled == [first.id, second.id]
+        assert summary["buckets"] == 2
 
 
 class TestReconcileBucketHelpers:
@@ -137,15 +149,19 @@ class TestReconcileBucketHelpers:
         expired = SimpleNamespace(idle_deadline=moment, compatibility_digest="d")
         incompatible = SimpleNamespace(idle_deadline=None, compatibility_digest="other")
         live = SimpleNamespace(idle_deadline=None, compatibility_digest="d")
-        monkeypatch.setattr("engine.services.ready_generations", lambda bucket_id: [expired, incompatible, live])
-        monkeypatch.setattr("engine.services.retire_generation", lambda gen: True)
+        monkeypatch.setattr(
+            "cms.services._warm_pool_reconcile.ready_generations", lambda bucket_id: [expired, incompatible, live]
+        )
+        monkeypatch.setattr("cms.services._warm_pool_reconcile.retire_generation", lambda gen: True)
         survivors, retired = wpr._retire_stale_ready(self._bucket(), "d", moment)
         assert survivors == [live]
         assert retired == 2
 
     def test_scale_down_excess_oldest_first(self, monkeypatch):
         retired_gens: list = []
-        monkeypatch.setattr("engine.services.retire_generation", lambda gen: retired_gens.append(gen) or True)
+        monkeypatch.setattr(
+            "cms.services._warm_pool_reconcile.retire_generation", lambda gen: retired_gens.append(gen) or True
+        )
         bucket = SimpleNamespace(target=1)
         policy = SimpleNamespace(scale_down="oldest-first")
         live = [SimpleNamespace(name="a"), SimpleNamespace(name="b"), SimpleNamespace(name="c")]
@@ -156,7 +172,9 @@ class TestReconcileBucketHelpers:
 
     def test_scale_down_excess_newest_first(self, monkeypatch):
         retired_gens: list = []
-        monkeypatch.setattr("engine.services.retire_generation", lambda gen: retired_gens.append(gen) or True)
+        monkeypatch.setattr(
+            "cms.services._warm_pool_reconcile.retire_generation", lambda gen: retired_gens.append(gen) or True
+        )
         bucket = SimpleNamespace(target=1)
         policy = SimpleNamespace(scale_down="newest-first")
         live = [SimpleNamespace(name="a"), SimpleNamespace(name="b"), SimpleNamespace(name="c")]
@@ -165,14 +183,14 @@ class TestReconcileBucketHelpers:
         assert [g.name for g in retired_gens] == ["c", "b"]
 
     def test_scale_down_no_excess_is_noop(self, monkeypatch):
-        monkeypatch.setattr("engine.services.retire_generation", lambda gen: True)
+        monkeypatch.setattr("cms.services._warm_pool_reconcile.retire_generation", lambda gen: True)
         bucket = SimpleNamespace(target=3)
         policy = SimpleNamespace(scale_down="oldest-first")
         active, retired = wpr._scale_down_excess(bucket, policy, [], active=2)
         assert (active, retired) == (2, 0)
 
     def test_replenish_shortfall_bounded_by_budget(self, monkeypatch):
-        monkeypatch.setattr("engine.services.total_active_generation_count", lambda: 0)
+        monkeypatch.setattr("cms.services._warm_pool_reconcile.total_active_generation_count", lambda: 0)
         provisioned_calls: list = []
         monkeypatch.setattr(
             wpr, "_provision_warm_generation", lambda bucket, policy, digest: provisioned_calls.append(digest) or True
@@ -183,12 +201,12 @@ class TestReconcileBucketHelpers:
         assert len(provisioned_calls) == 2
 
     def test_replenish_none_when_at_target(self, monkeypatch):
-        monkeypatch.setattr("engine.services.total_active_generation_count", lambda: 0)
+        monkeypatch.setattr("cms.services._warm_pool_reconcile.total_active_generation_count", lambda: 0)
         monkeypatch.setattr(wpr, "_provision_warm_generation", lambda *a: True)
         assert wpr._replenish_shortfall(self._bucket(), _ENABLED, "digest", active=2) == 0
 
     def test_replenish_capped_by_ceiling_headroom(self, monkeypatch):
-        monkeypatch.setattr("engine.services.total_active_generation_count", lambda: 10)
+        monkeypatch.setattr("cms.services._warm_pool_reconcile.total_active_generation_count", lambda: 10)
         monkeypatch.setattr(wpr, "_provision_warm_generation", lambda *a: True)
         # ceiling 10 already fully drawn -> no headroom -> nothing provisioned.
         assert wpr._replenish_shortfall(self._bucket(), _ENABLED, "digest", active=0) == 0
@@ -201,8 +219,8 @@ class TestReconcileBucket:
         monkeypatch.setattr("engine.services.finalize_retiring_generations", lambda b: 0)
         monkeypatch.setattr("engine.services.recover_stalled_generations", lambda b, **k: 0)
         monkeypatch.setattr(wpr, "_resolve_bucket_identity", lambda bucket: None)
-        monkeypatch.setattr("engine.services.ready_generations", lambda b: [object(), object()])
-        monkeypatch.setattr("engine.services.retire_generation", lambda gen: True)
+        monkeypatch.setattr("cms.services._warm_pool_reconcile.ready_generations", lambda b: [object(), object()])
+        monkeypatch.setattr("cms.services._warm_pool_reconcile.retire_generation", lambda gen: True)
         summary = {"provisioned": 0, "retired": 0, "finalized": 0, "buckets": 0}
         wpr._reconcile_bucket(_ENABLED.buckets[0], _ENABLED, timezone.now(), summary)
         assert summary["retired"] == 2
@@ -216,7 +234,7 @@ class TestReconcileBucket:
         monkeypatch.setattr(wpr, "_resolve_bucket_identity", lambda bucket: ("sha256:p", "sha256:l"))
         monkeypatch.setattr(wpr, "_bucket_compatibility_digest", lambda bucket, **k: "current")
         monkeypatch.setattr(wpr, "_retire_stale_ready", lambda bucket, digest, moment: ([], 1))
-        monkeypatch.setattr("engine.services.active_generation_count", lambda b: 0)
+        monkeypatch.setattr("cms.services._warm_pool_reconcile.active_generation_count", lambda b: 0)
         monkeypatch.setattr(wpr, "_scale_down_excess", lambda bucket, policy, live, active: (active, 0))
         monkeypatch.setattr(wpr, "_replenish_shortfall", lambda bucket, policy, digest, active: 2)
         summary = {"provisioned": 0, "retired": 0, "finalized": 0, "buckets": 0}
@@ -227,11 +245,13 @@ class TestReconcileBucket:
 class TestGauges:
     def test_emit_pool_gauges_maps_counts(self, monkeypatch):
         monkeypatch.setattr(
-            "engine.services.bucket_state_counts",
+            "cms.services._warm_pool_reconcile.bucket_state_counts",
             lambda bucket_id: {"ready": 2, "provisioning": 1, "unhealthy": 0, "claimed": 3},
         )
         published: list = []
-        monkeypatch.setattr("shared.warm_pool.metrics.emit_gauges", lambda snaps: published.append(snaps) or True)
+        monkeypatch.setattr(
+            "cms.services._warm_pool_reconcile.emit_gauges", lambda snaps: published.append(snaps) or True
+        )
         wpr._emit_pool_gauges(_ENABLED)
         assert len(published) == 1
         snap = published[0][0]

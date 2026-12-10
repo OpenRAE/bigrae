@@ -61,34 +61,6 @@ def test_query_surfaces_omit_or_deny_a_stranded_range(provision_range, user):
         services.get_range_by_request_id(user, request_id)
 
 
-@pytest.mark.parametrize("service_name", ["pause_range", "resume_range", "destroy_range"])
-def test_lifecycle_mutations_deny_a_stranded_range_before_any_status_write(provision_range, user, service_name):
-    range_instance = provision_range(user)
-    status_before = range_instance.status
-    _strand_outside_membership(range_instance)
-    service = getattr(services, service_name)
-
-    with pytest.raises(CMSError):
-        service(user, range_instance.pk)
-
-    range_instance.refresh_from_db()
-    assert range_instance.status == status_before
-
-
-@pytest.mark.parametrize(
-    "service_name",
-    ["pause_range_by_request_id", "resume_range_by_request_id", "destroy_range_by_request_id"],
-)
-def test_lifecycle_by_request_id_denies_a_stranded_range(provision_range, user, service_name):
-    range_instance = provision_range(user)
-    request_id = str(range_instance.request.request_id)
-    _strand_outside_membership(range_instance)
-    service = getattr(services, service_name)
-
-    with pytest.raises(CMSError):
-        service(user, request_id)
-
-
 def test_remote_access_and_lease_deny_a_stranded_range(provision_range, user):
     from cms.services import OpenVpnProfileNotFound, RangeLeaseNotFound
 

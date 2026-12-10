@@ -18,7 +18,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from raes_contracts.planning import PlannedResource, ProvisioningPlan, RuntimeDomain
 
-from cms.raes.dispatch import CmsRaesDispatchPort
+from cms.services._raes_dispatch_port import CmsRaesDispatchPort
 from engine.models import RaesParticipantAccessBinding, Range
 from shared.raes.dispatch_port import ShifterDispatchResult, ShifterProvisioningDispatchPort
 from shared.raes.participant_access import ParticipantAccessBinding
@@ -132,8 +132,8 @@ class TestCmsRaesDispatchPort:
     def test_realize_persists_delivery_bindings_for_source_backed_content(self, user, monkeypatch, tmp_path, settings):
         # A plan with source-backed content threads pack_root through the port; the
         # prepared byte-free bindings are persisted beside the plan (#1564).
-        import shared.cloud as cloud_module
         import shared.raes.content_delivery_prep as prep
+        from cms.services import _raes_dispatch_port
         from engine.models import RaesContentDeliveryBinding
         from shared.raes.content_delivery import DeliveryBinding
 
@@ -149,9 +149,9 @@ class TestCmsRaesDispatchPort:
         # proves _prepare_delivery threads through *this specific* storage object
         # rather than merely something with the right shape.
         storage_sentinel = object()
-        monkeypatch.setattr(cloud_module, "get_object_storage", lambda: storage_sentinel)
+        monkeypatch.setattr(_raes_dispatch_port, "get_object_storage", lambda: storage_sentinel)
         mock_prepare = MagicMock(return_value=(binding,))
-        monkeypatch.setattr(prep, "prepare_content_delivery", mock_prepare)
+        monkeypatch.setattr(_raes_dispatch_port, "prepare_content_delivery", mock_prepare)
 
         request_id = uuid4()
         port = CmsRaesDispatchPort(

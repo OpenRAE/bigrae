@@ -7,7 +7,7 @@ The numbered section is a how-to guide for an authorized pack-delivery change.
 default (an in-box bootstrap seed, not a BigRAE-shipped distribution catalog).
 
 Per ADR-053/ADR-034, the in-box seed is **not** loaded through a privileged
-code path. The bootstrap (`cms.scenarios.inbox.register_inbox_packs`, invoked by
+code path. The bootstrap (`cms.services._inbox_catalog.register_inbox_packs`, invoked by
 the `bootstrap_inbox_catalog` management command) registers each manifest entry
 through the same `cms.services.register_pack` service an operator uses via the
 API or the `register_pack` CLI. The seed is dogfooded through the

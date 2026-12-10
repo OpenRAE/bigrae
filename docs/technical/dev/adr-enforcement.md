@@ -78,11 +78,14 @@ Review controls:
 Ground Control schema version 1 accepts the optional `workflow.codex_review.timeout_ms` setting.
 Ground Control rejects the retired `workflow.review_disposition` block and the
 `pre_push_cap` and `max_diff_bytes` keys under `workflow.codex_review`.
+Its publish gate requires a review record and maintainer approval for the exact commit.
 
 The #2555 quality repair uses the existing path contract and workflow model.
 Ruff enables security rules for the guard, ownership tooling and smoke helpers.
 The integration branch's Bandit jobs also cover these tools and the three
 inspection scripts. ShellCheck covers smoke and container scripts.
+
+The commit hook includes the stack smoke helper as an input when it checks changed scripts.
 MCP lint jobs reject security warnings, and the shared package has a test-matrix
 entry. The existing kube-linter job supplies blocking Kubernetes security policy.
 
@@ -354,12 +357,16 @@ The first slice intentionally stays small:
 
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
-  The `acyclic_runtime_imports` contract in `shifter/shifter_platform/scripts/import_contracts.py` fails on a runtime import cycle that includes a CTF module (ADR-001-R6).
-  It counts the ancestor package `__init__` modules that Python runs before a submodule, and it excludes `TYPE_CHECKING` imports.
+  The `acyclic_runtime_imports` contract fails on a runtime import cycle that includes a CTF or CMS module (ADR-001-R6).
+  It rejects direct imports of a module from itself.
+  It counts the ancestor package initializers that Python runs before a submodule and excludes `TYPE_CHECKING` imports.
+  CMS forbidden contracts also reject imports from within the `cms`, `cms.services`, `cms.models`, and `cms.handlers` packages to their own initializers.
+  The [CMS import design (#2867)](../../architecture/cms-import-design-2867.md) describes the layers.
 
-- `ctf-import-placement`
-  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf`.
-  It fails on a function-local import anywhere in `ctf`, migrations included, and ignores `noqa` comments (ADR-001-R6).
+- Ruff `PLC0415`
+  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf cms`.
+  It fails on a function-local import in either package, including migrations (ADR-001-R6).
+  The platform `pyproject.toml` also selects the rule for CMS during general lint.
 
 - `makemigrations --check --dry-run`
   Fails when a model or field-choices change ships without its migration. Runs in the Quality workflow. The old `missing-migrations-shifter-platform` hook is no longer configured. Adding a `TextChoices` member alters the field, so enum

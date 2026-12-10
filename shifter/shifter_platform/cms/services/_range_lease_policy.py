@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import connection, transaction
 
@@ -12,6 +13,7 @@ from cms.models import (
     MissionControlGroupLeasePolicyRevision,
     MissionControlTenantLeasePolicy,
 )
+from management.services import human_principal_user_id, resolve_principal
 from shared.credentials import CredentialContext
 from shared.identity_scope import PrincipalRef
 from shared.mission_control_lease import MissionControlLeasePolicy
@@ -59,10 +61,6 @@ def resolve_mission_control_lease_policy(
     """Resolve fallback -> tenant -> restrictive group policy for an authenticated owner."""
     group_owner: User | None
     if isinstance(user, PrincipalRef):
-        from django.contrib.auth import get_user_model
-
-        from management.services import human_principal_user_id, resolve_principal
-
         owner = resolve_principal(user)
         group_owner = get_user_model().objects.get(pk=human_principal_user_id(owner)) if owner.kind == "human" else None
     else:

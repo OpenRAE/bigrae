@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 from django.db import models
 
+from shared.schemas.registry import get_model_for_slug
+
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
@@ -70,7 +72,6 @@ class CatalogBase(models.Model):
             AttributeError: If subclass doesn't define spec_slug.
             LookupError: If spec_slug is unknown to the registry.
         """
-        from shared.schemas.registry import get_model_for_slug
 
         if not getattr(self, "spec_slug", None):
             raise AttributeError(f"{self.__class__.__name__} does not define spec_slug")

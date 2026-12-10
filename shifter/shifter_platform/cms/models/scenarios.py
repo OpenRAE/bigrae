@@ -7,6 +7,8 @@ from uuid import uuid4
 from django.conf import settings
 from django.db import models
 
+from shared.schemas.raes_package_source import PackageSourceRecord, validate_package_source
+
 
 class ScenarioMetadata(models.Model):
     """Staff-configurable overlay for a RAES catalog scenario.
@@ -192,7 +194,6 @@ class RaesPackageSource(models.Model):
             shared.schemas.raes_package_source.RaesPackageSourceError: if any
                 field or the provenance JSON violates the provenance-only shape.
         """
-        from shared.schemas.raes_package_source import PackageSourceRecord, validate_package_source
 
         self.provenance = validate_package_source(
             PackageSourceRecord(

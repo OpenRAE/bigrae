@@ -11,6 +11,7 @@ materialization; other ranges are unaffected.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable, Mapping
 from datetime import timedelta
 from pathlib import Path
@@ -18,8 +19,20 @@ from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 
+from cms.models import RaesPackageSource
+from cms.scenarios.realizability import _trusted_scenario_path
+from engine.services import (
+    ArtifactRequest,
+    FeatureArtifactUnavailableError,
+    await_ready,
+    default_storage_target,
+    request_acquisition,
+)
+from shared.feature_artifacts.recipes import RecipeError
 from shared.log_sanitize import safe_log_value
 from shared.raes.content_delivery import FEATURE_BINDING_VERSION, ContentDeliveryError, DeliveryBinding
+from shared.raes.content_delivery_prep import pack_projects_feature
+from shared.raes.realizability import assess_scenario_capability
 
 if TYPE_CHECKING:
     from engine.services import StorageTarget
@@ -94,12 +107,6 @@ def feature_artifact_resolver(
 
     def acquire(ref: ContentRef) -> DeliveryBinding:
         """Resolve one unprojected feature to its ready acquired artifact, or fail this range."""
-        from engine.services import (
-            ArtifactRequest,
-            FeatureArtifactUnavailableError,
-            await_ready,
-            default_storage_target,
-        )
 
         if ref.feature_type != "artifact":
             raise ContentDeliveryError(f"feature '{ref.source_name}': only artifact features are acquirable")
@@ -132,7 +139,6 @@ def feature_artifact_resolver(
 
 def acquisition_enabled() -> bool:
     """Whether this deployment runs acquisition Jobs (an image is configured)."""
-    import os
 
     return bool(os.environ.get("FEATURE_ARTIFACT_JOB_IMAGE", ""))
 
@@ -147,7 +153,6 @@ def _pack_root(scenario_path: Path) -> Path | None:
 
 def _projected(pack_root: Path | None, demand: FeatureArtifactDemand) -> bool:
     """Whether the pack itself projects (and therefore carries) this feature."""
-    from shared.raes.content_delivery_prep import pack_projects_feature
 
     return pack_root is not None and pack_projects_feature(
         pack_root, source_name=demand.source_name, source_version=demand.source_version, feature_type="artifact"
@@ -162,8 +167,6 @@ def request_pack_feature_artifacts(scenario_id: str, *, target: StorageTarget | 
     the attempts, and a launch that still finds an artifact unavailable fails
     only that range. Returns the number of acquisitions requested.
     """
-    from cms.models import RaesPackageSource
-    from cms.scenarios.realizability import _trusted_scenario_path
 
     source = RaesPackageSource.objects.filter(scenario_id=scenario_id).first() if acquisition_enabled() else None
     if source is None:
@@ -176,7 +179,6 @@ def request_pack_feature_artifacts(scenario_id: str, *, target: StorageTarget | 
 
 def _unprojected_demands(scenario_path: Path) -> list[tuple[FeatureArtifactDemand, str]]:
     """The scenario's artifact features on acquirable guests that its pack does not carry."""
-    from shared.raes.realizability import assess_scenario_capability
 
     pack_root = _pack_root(scenario_path)
     demands: list[tuple[FeatureArtifactDemand, str]] = []
@@ -189,8 +191,6 @@ def _unprojected_demands(scenario_path: Path) -> list[tuple[FeatureArtifactDeman
 
 def _request(demand: FeatureArtifactDemand, platform: str, target: StorageTarget | None) -> int:
     """Claim one acquisition; 1 if claimed, 0 when no platform recipe covers the source."""
-    from engine.services import ArtifactRequest, default_storage_target, request_acquisition
-    from shared.feature_artifacts.recipes import RecipeError
 
     try:
         request_acquisition(

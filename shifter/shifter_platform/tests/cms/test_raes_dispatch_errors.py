@@ -34,7 +34,7 @@ def test_package_failures_keep_private_material_out_of_errors_and_logs(
         raise CloudStorageError(_PRIVATE)
 
     storage = SimpleNamespace(head_object=unavailable)
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: storage)
+    monkeypatch.setattr("cms.services._raes_dispatch.get_object_storage", lambda: storage)
     if failure == "scenario-parse":
         (tmp_path / "sdl").mkdir()
         (tmp_path / "sdl" / "scenario.sdl.yaml").write_text(f"invalid: [{_PRIVATE}\n")

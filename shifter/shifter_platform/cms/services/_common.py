@@ -12,7 +12,10 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from cms.models import AgentConfig
+from engine.services import get_instance_ips_by_uuid as engine_get_instance_ips_by_uuid
+from engine.services import get_range_pause_resume_capability as engine_get_range_pause_resume_capability
 from shared.constants import USER_CANNOT_BE_NONE, USER_MUST_BE_SAVED
+from shared.schemas.persistence import unwrap_persisted_spec
 
 if TYPE_CHECKING:
     from shared.schemas.cms_projections import AgentListItem
@@ -101,7 +104,6 @@ def _flatten_range_spec_instances(range_spec: dict[str, Any] | None) -> list[dic
     New rows may carry ``spec_schema`` / ``spec_version`` / ``payload`` metadata;
     those are unwrapped before shape detection.
     """
-    from shared.schemas.persistence import unwrap_persisted_spec
 
     if not range_spec:
         return []
@@ -152,17 +154,11 @@ def _resolve_runtime_ips(range_id: int | None) -> dict[str, str]:
     Returns an empty map when ``range_id`` is None (request not yet
     associated with an engine range) or when the engine lookup fails for
     any reason — the projection still renders, just without IPs.
-
-    Calls through the ``cms.services`` package so tests that patch
-    ``cms.services.engine_get_instance_ips_by_uuid`` keep working after
-    the package split.
     """
     if range_id is None:
         return {}
     try:
-        from cms import services as _cs
-
-        return _cs.engine_get_instance_ips_by_uuid(range_id)
+        return engine_get_instance_ips_by_uuid(range_id)
     except Exception:
         logger.exception("Failed to resolve runtime IPs for range_id=%s", range_id)
         return {}
@@ -173,15 +169,12 @@ def _resolve_pause_resume_supported(range_id: int | None) -> bool:
 
     Returns False when ``range_id`` is None or the engine lookup fails, so the SPA
     fails safe (Pause/Resume controls hidden) rather than offering an action the
-    substrate cannot honor (ADR-039, issue #614). Calls through the
-    ``cms.services`` package so tests patching the engine alias keep working.
+    substrate cannot honor (ADR-039, issue #614).
     """
     if range_id is None:
         return False
     try:
-        from cms import services as _cs
-
-        return bool(_cs.engine_get_range_pause_resume_capability(range_id).supported)
+        return bool(engine_get_range_pause_resume_capability(range_id).supported)
     except Exception:
         logger.exception("Failed to resolve pause/resume capability for range_id=%s", range_id)
         return False

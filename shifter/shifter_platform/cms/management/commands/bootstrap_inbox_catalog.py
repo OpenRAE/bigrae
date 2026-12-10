@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import DatabaseError
 
 from cms.exceptions import CMSError
-from cms.scenarios.inbox import register_inbox_packs
+from cms.services import register_inbox_catalog
 from shared.api_tokens.cli import credential_from_file
 from shared.exceptions import ValidationError
 
@@ -22,7 +22,7 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         try:
             actor = credential_from_file(options["credential_file"])
-            registered = register_inbox_packs(actor=actor)
+            registered = register_inbox_catalog(actor=actor)
         except (CMSError, ValidationError, DatabaseError, TypeError, ValueError) as exc:
             raise CommandError(
                 "Catalog initialization incomplete; check native authority and pending pack qualification"

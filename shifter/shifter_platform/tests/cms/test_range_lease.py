@@ -412,13 +412,15 @@ def test_expire_due_ranges_dispatches_only_due_live_rows(monkeypatch):
     assert future.status == ResourceStatus.READY.value
 
 
-def test_expire_due_ranges_uses_canonical_destroy_and_system_audit():
+def test_expire_due_ranges_uses_canonical_destroy_and_system_audit(settings):
     from cms.services._range_lease import expire_due_ranges
     from engine.models import Range as EngineRange
     from engine.models import Request as EngineRequest
     from shared.audit import AuditAction, AuditActorType
     from shared.models import AuditLog
 
+    settings.ENGINE_TASK_CLUSTER = "test-namespace"
+    settings.ENGINE_TASK_DEFINITION = "test-provisioner:latest"
     user = User.objects.create_user(username="lease-cleanup@example.com")
     now = timezone.now()
     instance = _range(

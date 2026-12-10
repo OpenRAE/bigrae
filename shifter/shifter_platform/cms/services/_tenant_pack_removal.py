@@ -19,11 +19,17 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from uuid import UUID, uuid4
 
+from django.conf import settings
 from django.db import OperationalError, transaction
 from django.utils import timezone
 
+from cms.content_authority import content_scope
 from cms.models import RaesPackageSource, ScenarioMetadata, TenantPackArchive, TenantPackRemoval
-from engine.services import RuntimePluginBindingRemovalAdmission
+from engine.services import (
+    RuntimePluginBindingRemovalAdmission,
+    prepare_runtime_plugin_pack_binding_removal,
+    remove_runtime_plugin_pack_binding,
+)
 from shared.audit import (
     AuditAction,
     AuditActorType,
@@ -33,12 +39,15 @@ from shared.audit import (
     audit_log,
     principal_actor_fields,
 )
+from shared.cloud import get_object_storage
 from shared.credentials import CredentialContext
 from shared.exceptions import ValidationError
 from shared.log_sanitize import safe_log_value
 from shared.pack_references import PackReferenceUnavailable
+from shared.runtime_plugin_binding import RuntimePluginScope
 
 from ._pack_references import PackBlocker, find_pack_blockers
+from ._raes_dispatch import _object_package_key
 from ._tenant_pack_authority import TenantPackAdmission, admit_tenant_pack, fence_tenant_pack
 
 logger = logging.getLogger(__name__)
@@ -100,8 +109,6 @@ def request_tenant_pack_removal(
         raise ValidationError(_UNAVAILABLE)
     attribution = audit or RequestAudit()
     admitted = admit_tenant_pack(user, organization_uuid)
-    from engine.services import prepare_runtime_plugin_pack_binding_removal
-    from shared.runtime_plugin_binding import RuntimePluginScope
 
     binding_admission = prepare_runtime_plugin_pack_binding_removal(
         admitted.credential,
@@ -120,9 +127,6 @@ def _commit_removal(
     binding_admission: RuntimePluginBindingRemovalAdmission,
 ) -> UUID:
     """Fence, guard, capture and delete catalog state; return the removal id."""
-    from engine.services import remove_runtime_plugin_pack_binding
-
-    from ._content_authority import content_scope
 
     with transaction.atomic():
         fence_tenant_pack(admitted)
@@ -213,9 +217,6 @@ def _refuse_references(pack_id: str, user: CredentialContext) -> None:
 
 def _capture_archives(source: RaesPackageSource, removal: TenantPackRemoval) -> int:
     """Bind every owned archive of the pack to the removal with an exact location."""
-    from django.conf import settings
-
-    from ._raes_dispatch import _object_package_key
 
     bucket = settings.RAES_PACKAGE_BUCKET
     owned = TenantPackArchive.objects.select_for_update().filter(scenario_id=source.scenario_id, removal__isnull=True)
@@ -307,7 +308,6 @@ def _delete_owned_object(removal: TenantPackRemoval, archive: TenantPackArchive)
     An unverified (backfilled) location must first show the object; otherwise an
     earlier bucket or prefix could hold it while absence here looks like success.
     """
-    from shared.cloud import get_object_storage
 
     _require_owned_location(removal.organization_uuid, archive, archive.bucket, archive.object_key)
     storage = get_object_storage()
