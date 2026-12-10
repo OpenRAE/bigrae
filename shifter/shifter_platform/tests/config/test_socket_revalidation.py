@@ -185,10 +185,11 @@ async def test_pending_authority_check_cannot_forward_after_a_concurrent_close(d
         operation = asyncio.create_task(guard.send({"type": "websocket.send", "text": "range-state"}))
     else:
         operation = asyncio.create_task(guard.receive())
-    await pending.wait()
+    # A bounded wait fails fast when the operation skips the authority check.
+    await asyncio.wait_for(pending.wait(), timeout=5)
     await guard.close_revoked()
     release.set()
-    result = await operation
+    result = await asyncio.wait_for(operation, timeout=5)
 
     assert sent == [{"type": "websocket.close", "code": 4001}]
     if direction == "receive":

@@ -95,10 +95,11 @@ def emit_webhook(event: CTFEvent, event_type: str, data: dict[str, Any]) -> int:
     Never raises: webhook problems must not affect the triggering action.
     """
     try:
+        # A savepoint keeps a failed lookup from aborting the caller's transaction.
+        with transaction.atomic():
+            subscriptions = list(CTFWebhook.objects.filter(event=event, active=True, deleted_at__isnull=True))
         webhooks = [
-            hook
-            for hook in CTFWebhook.objects.filter(event=event, active=True, deleted_at__isnull=True)
-            if not hook.subscribed_events or event_type in hook.subscribed_events
+            hook for hook in subscriptions if not hook.subscribed_events or event_type in hook.subscribed_events
         ]
         if not webhooks:
             return 0

@@ -251,3 +251,29 @@ def test_queue_failure_after_commit_does_not_fail_the_committed_action(
     assert CTFParticipant.objects.filter(email="ada@example.com").exists()
     assert later == ["ran"]
     assert webhook._executor is executor
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_failed_subscription_lookup_does_not_abort_the_approval_transaction(
+    registration_webhook, organizer_user, django_capture_on_commit_callbacks, monkeypatch
+):
+    from django.db import connection
+
+    from ctf.models import CTFParticipant, CTFPublicRegistrationRequest, CTFWebhook
+    from ctf.services.public_registration import approve_public_registration_request
+
+    _hook, executor, request_row = registration_webhook
+
+    def failing_lookup(*_args, **_kwargs):
+        # A statement error aborts the open PostgreSQL transaction unless a savepoint contains it.
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1 / 0")
+
+    monkeypatch.setattr(CTFWebhook.objects, "filter", failing_lookup)
+    with django_capture_on_commit_callbacks(execute=True):
+        approve_public_registration_request(request_row.pk, actor_id=organizer_user.pk)
+
+    assert CTFParticipant.objects.filter(email="ada@example.com").exists()
+    assert CTFPublicRegistrationRequest.objects.get(pk=request_row.pk).disposition == "approved"
+    assert executor.submitted == []

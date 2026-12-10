@@ -54,12 +54,12 @@ comparison that does not exist today.
 | D6. Compare HTTP rows only with `shared.api.contract.generate_openapi_document`. | The deleted tests read the stored `openapi/v1.json`. The CI quality job runs `manage.py api_contract --check`, which compares the stored and generated documents. |
 | D7. Add one `browser-route` row for each named entry in `ctf.urls.urlpatterns`. | `NON_API_ROUTE_POLICY` has a live comparison with `ctf.urls`. The JSON has no browser route rows. |
 | D8. Replace the aggregate `scheduler` row `ctf` with one row for each task type. | `CTF_SCHEDULED_EFFECT_POLICY` has a live comparison with `ScheduledTaskType` and `TASK_HANDLERS`. The aggregate row cannot keep it. |
-| D9. Do not move the `CTF_COMMAND_POLICY` categories. | The existing management command test already compares every command file with the JSON. Each command already has one JSON classification. |
+| D9. Move the `CTF_COMMAND_POLICY` categories into the JSON. Each CTF command row has the decision `system_event` or `system_maintenance`. | The map is removed. The management command test compares every command file with the JSON, and the classification test checks each category. |
 | D10. Retire the values of `CTF_EXTERNAL_EFFECT_POLICY`, `EXTERNAL_EFFECT_POLICY`, `DURABLE_EFFECT_POLICY`, and `CHANNEL_POLICY`. Add no JSON rows for them. Prove each authority claim with a behavior test at the owning boundary. | The maintainer decided this. Rows without a check would be a second copy in the one file. The [effect authority tests](#effect-authority-tests) section lists each claim and its test. |
 | D11. Do not add resolver comparisons for CMS callbacks. Do not split the VPN callback row. | No current test compares these callbacks with the URL resolver. That check is new scope. |
 | D12. Keep the scoreboard, recipient list, and scheduler value assertions. | They are existing checks of authority that has security effect. Each reads a row that stays in the JSON. |
 | D13. Edit each current note that names a removed map. Bring each edited note into STE. Add one redirect sentence to the [architecture index][archindex] and the [design index][designindex]. | The maintainer decided this. The [note edits](#note-edits) section lists the notes. |
-| D14. Drop the checks that read only map data. | These are the effect map key sets and value pins, the `principal` or `workload` value rule, the `CTF_COMMAND_POLICY` value set, `len(published) >= 114`, and the disjoint CMS and Mission Control keys. D10 and D9 remove their data. The live set check makes the count and the disjoint check redundant. |
+| D14. Drop the checks that read only map data. | These are the effect map key sets and value pins, the `principal` or `workload` value rule, `len(published) >= 114`, and the disjoint CMS and Mission Control keys. D10 removes their data. The live set check makes the count and the disjoint check redundant. |
 
 ## HTTP checks
 
@@ -100,11 +100,11 @@ tests for these rules stay.
 
 | Kind | Live source | Check |
 | --- | --- | --- |
-| `management-command` | Command files in `*/management/commands/*.py` | Keep the current test. |
+| `management-command` | Command files in `*/management/commands/*.py` | Keep the current test. The CTF commands use only `system_event` and `system_maintenance`, and both occur. `run_ctf_scheduler` has `system_event`. `prune_ctf_communications` has `system_maintenance`. Each other command has `deployment-command`. |
 | `socket` | `mission_control.routing` and `shared.routing` | Keep the current test and its mutation test. |
 | `django-admin` | `config.policy_admin_site.policy_admin_site._registry` | Keep the current test and its mutation test. |
-| `browser-route` | Named entries in `ctf.urls.urlpatterns` | Surfaces equal `ctf:<name>` for each name. Each decision is in the closed set below. |
-| `scheduler` | `ctf.enums.ScheduledTaskType` and `TASK_HANDLERS` in `ctf/management/commands/run_ctf_scheduler.py` | Surfaces equal `ctf:<task>` for all rows, of all dispositions. The enum values equal the handler keys. The set of decisions equals the closed set below. |
+| `browser-route` | Named entries in `ctf.urls.urlpatterns` | Surfaces equal `ctf:<name>` for each name. Each decision is in the closed set below. The mounted view of each route is the handler of its decision. |
+| `scheduler` | `ctf.enums.ScheduledTaskType` and `TASK_HANDLERS` in `ctf/management/commands/run_ctf_scheduler.py` | Surfaces equal `ctf:<task>` for all rows, of all dispositions. The enum values equal the handler keys. The set of decisions equals the closed set below. The handler of each `retired` row refuses with `CTF_COMMUNICATION_RETIRED`. |
 | All kinds | `ACTION_CATALOG` | If a decision contains `.`, split it on `\|`. Each part is a catalog code. |
 
 The action check on all kinds covers the existing notification socket row.
@@ -117,6 +117,9 @@ Use kind `browser-route`, disposition `retained`, and the decision from
 `public_registration`, `login`, and `temporary_login`.
 The map has no target or scope. These values come from the named handlers.
 No test reads them.
+
+The test checks the handler in the Source column. The
+mounted view of each route must be that handler.
 
 | Decision | Target | Scope | Source |
 | --- | --- | --- | --- |
@@ -134,7 +137,9 @@ come from the removed aggregate row. The decision comes from
 
 `send_notification` has disposition `retired`. The other rows have
 disposition `retained`. The test asserts that `release_communication` has
-`reauthorize_initiator` and `send_notification` has `retired`.
+`reauthorize_initiator` and `send_notification` has `retired`. The test also
+runs the live handler of each `retired` row. The handler must refuse with
+`CTF_COMMUNICATION_RETIRED` before a database or delivery effect.
 
 ## Effect authority tests
 
@@ -188,13 +193,15 @@ listed test before the map goes away. Paths are relative to
 
 ### Runtime changes
 
-The test audit compared each map claim with the code. Two claims needed a
-runtime change, and the change includes both.
+The test audit and the review compared each map claim with the code. The
+change includes these runtime changes.
 
 - Webhook delivery starts after commit. `emit_webhook` in
   `ctf/services/webhook.py` queues each delivery from a robust
   `transaction.on_commit` callback. An action that rolls back sends no
   webhook. A queue failure after commit does not fail the committed action.
+  The subscription lookup runs in a savepoint. A failed lookup does not abort
+  the transaction of the action.
 - Browser status sockets recheck live access. `binds_session_credential` in
   `config/socket_authority.py` gives the range and device status paths the
   session credential. `authorize_range_status` in `cms/services` admits a
@@ -203,6 +210,12 @@ runtime change, and the change includes both.
   credential. The consumer connect and each recheck use this one function.
   `authorize_device_status` rechecks `read_devices` for a device stream.
   Neither check builds a range or device projection.
+- The status checks read only the authority fields. The device check reads
+  the custody keys of the device row. `project_range_authority` in
+  `engine/services/_range/authority.py` reads only the range binding fields.
+- The device status check admits a soft-deleted device. CMS soft-deletes a
+  device when it records a failed or destroyed status. The stream then
+  delivers that last update if `read_devices` still holds.
 - The socket guard in `config/websocket_auth.py` checks its closed state again
   after each pending authority check. A check that ends after a close sends
   no frame and returns no client input.

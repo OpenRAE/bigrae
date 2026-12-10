@@ -159,6 +159,7 @@ def test_owned_service_operations_have_exact_action_target_and_locator() -> None
         for action in actions:
             assert CATALOG[action].target_type in admitted, (operation_id, action)
         assert LOCATOR_SHAPE.fullmatch(locator), f"{operation_id}: malformed locator {locator!r}"
+        assert locator != "none", f"{operation_id}: an owned operation names the locator it authorizes"
         selector = qualifiers.get("selector")
         assert selector is None or selector in OWNED_SELECTORS, f"{operation_id}: unknown selector {selector!r}"
         if not row["path"].startswith(CTF_PREFIX):
@@ -240,12 +241,24 @@ def test_every_repository_management_command_is_an_exact_inventory_surface() -> 
     assert recorded == expected
 
 
-def test_every_named_ctf_browser_route_is_an_inventory_surface() -> None:
+def test_every_named_ctf_browser_route_is_an_inventory_surface_with_its_live_handler_class() -> None:
+    from ctf import public_views, views
     from ctf.urls import urlpatterns
+    from shared.spa_host import platform_spa_host
 
-    rows = [row for row in _non_http_rows() if row["kind"] == "browser-route"]
-    assert {row["surface"] for row in rows} == {f"ctf:{route.name}" for route in urlpatterns if route.name}
-    assert all(row["decision"] in BROWSER_ROUTE_DECISIONS for row in rows)
+    # Each decision names one live handler; a route row must name the class of its mounted view.
+    handlers = {
+        "spa_shell": platform_spa_host,
+        "public_registration": public_views.public_event_registration,
+        "login": views.ctf_login,
+        "temporary_login": views.ctf_change_password,
+    }
+    assert set(handlers) == BROWSER_ROUTE_DECISIONS
+    rows = {row["surface"]: row for row in _non_http_rows() if row["kind"] == "browser-route"}
+    routes = {f"ctf:{route.name}": route for route in urlpatterns if route.name}
+    assert set(rows) == set(routes)
+    for surface, row in rows.items():
+        assert routes[surface].callback is handlers[row["decision"]], f"{surface}: {row['decision']}"
 
 
 def test_every_ctf_scheduled_task_is_classified_at_the_dispatch_boundary() -> None:
@@ -260,6 +273,27 @@ def test_every_ctf_scheduled_task_is_classified_at_the_dispatch_boundary() -> No
     assert all((row["decision"] == "retired") == (row["disposition"] == "retired") for row in rows.values())
     assert rows["ctf:release_communication"]["decision"] == "reauthorize_initiator"
     assert rows["ctf:send_notification"]["decision"] == "retired"
+    for surface, row in rows.items():
+        if row["decision"] == "retired":
+            _assert_handler_fails_closed_as_retired(TASK_HANDLERS[surface.removeprefix("ctf:")], surface)
+
+
+def _assert_handler_fails_closed_as_retired(handler, surface: str) -> None:
+    """Run a retired task's live handler; it must refuse before any database or delivery effect."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from ctf.exceptions import CTFCommunicationError
+
+    task = SimpleNamespace(pk=uuid4(), event_id=uuid4(), metadata={"notification_id": str(uuid4())})
+    try:
+        handler(task)
+    except CTFCommunicationError as exc:
+        assert exc.code == "CTF_COMMUNICATION_RETIRED", surface
+    except Exception as exc:  # any other outcome means the task still runs
+        raise AssertionError(f"{surface} is recorded as retired but its handler runs: {exc!r}") from exc
+    else:
+        raise AssertionError(f"{surface} is recorded as retired but its handler completed")
 
 
 def _assert_production_non_http_inventory(rows) -> None:
