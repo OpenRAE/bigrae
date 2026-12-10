@@ -201,7 +201,8 @@ runtime change, and the change includes both.
   legacy user-owned range through its owner and workspace read check. It
   admits a principal-owned range through `range.read` for the live
   credential. The consumer connect and each recheck use this one function.
-  The check does not build the range projection.
+  `authorize_device_status` rechecks `read_devices` for a device stream.
+  Neither check builds a range or device projection.
 - The socket guard in `config/websocket_auth.py` checks its closed state again
   after each pending authority check. A check that ends after a close sends
   no frame and returns no client input.

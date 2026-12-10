@@ -86,6 +86,16 @@ def get_scoped_device(credential: CredentialContext, identifier: UUID | str) -> 
     """Read one device after checking its persisted customer ancestry."""
     from ._ngfws import _app_to_ngfw_context
 
+    return _app_to_ngfw_context(_admitted_device_row(credential, identifier))
+
+
+def authorize_scoped_device(credential: CredentialContext, identifier: UUID | str) -> None:
+    """Recheck ``read_devices`` on one device without building its projection."""
+    _admitted_device_row(credential, identifier)
+
+
+def _admitted_device_row(credential: CredentialContext, identifier: UUID | str) -> App:
+    """Return the device row after the policy check on its persisted customer ancestry."""
     try:
         snapshot = _device_rows().filter(pk=UUID(str(identifier))).first()
     except (ValueError, TypeError):
@@ -114,7 +124,7 @@ def get_scoped_device(credential: CredentialContext, identifier: UUID | str) -> 
     )
     if row is None:
         raise CMSError(_DEVICE_UNAVAILABLE)
-    return _app_to_ngfw_context(row)
+    return row
 
 
 def destroy_scoped_device(credential: CredentialContext, identifier: UUID | str, confirm_name: str) -> NGFWAppRef:

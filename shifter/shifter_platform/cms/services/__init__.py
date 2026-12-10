@@ -92,7 +92,7 @@ from ._identity_cutover import (
     pending_identity_cutover_work as pending_identity_cutover_work,
 )
 from ._inbox_catalog import register_inbox_catalog
-from ._ngfws import create_ngfw, destroy_ngfw, get_ngfw, list_ngfws
+from ._ngfws import authorize_device_status, create_ngfw, destroy_ngfw, get_ngfw, list_ngfws
 from ._non_user_range_launch import NonUserWorkflow, create_non_user_range
 
 # --- Public service functions ------------------------------------------------
@@ -292,6 +292,7 @@ __all__ = (
     "admit_experiment_batch",
     "attempt_warm_claim",
     "audit_log",
+    "authorize_device_status",
     "authorize_range_status",
     "bind_first_use_launch",
     "cancel_file_upload",

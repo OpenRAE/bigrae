@@ -161,6 +161,8 @@ def test_owned_service_operations_have_exact_action_target_and_locator() -> None
         assert LOCATOR_SHAPE.fullmatch(locator), f"{operation_id}: malformed locator {locator!r}"
         selector = qualifiers.get("selector")
         assert selector is None or selector in OWNED_SELECTORS, f"{operation_id}: unknown selector {selector!r}"
+        if not row["path"].startswith(CTF_PREFIX):
+            assert "exemption" not in qualifiers, f"{operation_id}: CMS and Mission Control rows carry no exemption"
 
 
 def test_ctf_operations_have_valid_target_selector_and_exemption() -> None:
@@ -206,6 +208,7 @@ def test_non_http_effect_categories_have_explicit_decision_target_scope_and_disp
     assert all(set(row) == {"kind", "surface", "disposition", "decision", "target", "scope"} for row in rows)
     assert all(row["disposition"] in {"retained", "retired"} for row in rows)
     assert all(row["disposition"] == "retained" for row in rows if row["kind"] in LIVE_KINDS)
+    assert all(row["target"].strip() and row["scope"].strip() for row in rows), "Each row names a target and scope"
 
 
 def test_non_http_decisions_are_closed_categories_or_registered_actions() -> None:
@@ -311,18 +314,36 @@ def _assert_production_non_http_inventory(rows) -> None:
     assert _mounted_socket_patterns() == {regex for _path, regex in expected_sockets}
 
 
-def _mounted_socket_patterns() -> set[str]:
-    """Return the WebSocket patterns that the production ASGI application mounts."""
+def _production_socket_layers() -> list[object]:
+    """Return the production WebSocket middleware layers, ending with the URL router."""
     from channels.routing import URLRouter
 
     from config.asgi import application
 
-    layer = application.application_mapping["websocket"]
-    for _depth in range(12):
-        if isinstance(layer, URLRouter):
-            return {str(route.pattern) for route in layer.routes}
-        layer = next(getattr(layer, name) for name in ("application", "inner") if hasattr(layer, name))
-    raise AssertionError("The production WebSocket application has no URL router")
+    layers = [application.application_mapping["websocket"]]
+    while not isinstance(layers[-1], URLRouter):
+        assert len(layers) < 12, "The production WebSocket application has no URL router"
+        layer = layers[-1]
+        layers.append(next(getattr(layer, name) for name in ("application", "inner") if hasattr(layer, name)))
+    return layers
+
+
+def _mounted_socket_patterns() -> set[str]:
+    """Return the WebSocket patterns that the production ASGI application mounts."""
+    return {str(route.pattern) for route in _production_socket_layers()[-1].routes}
+
+
+def test_production_sockets_pass_through_the_session_and_ctf_account_boundaries() -> None:
+    """Each mounted route keeps its continuing credential and resource rechecks."""
+    from config.websocket_auth import CredentialSessionWebSocketBoundary, CTFAccountWebSocketBoundary
+
+    kinds = [type(layer) for layer in _production_socket_layers()]
+    assert CredentialSessionWebSocketBoundary in kinds, "Production sockets lost the session boundary"
+    assert CTFAccountWebSocketBoundary in kinds, "Production sockets lost the CTF account boundary"
+    session = kinds.index(CredentialSessionWebSocketBoundary)
+    assert session < kinds.index(CTFAccountWebSocketBoundary) < len(kinds) - 1
+    production = _production_socket_layers()[session]
+    assert production.resource_authorizer is None, "Production rechecks use the owning service composition"
 
 
 def test_policy_admin_and_websocket_inventory_is_resolver_source_derived() -> None:

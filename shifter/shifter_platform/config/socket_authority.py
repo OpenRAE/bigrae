@@ -87,9 +87,9 @@ def _authorize_resource_status(browser: User | None, credential: CredentialConte
     actor = credential if credential is not None else browser
     if ngfw is None or actor is None:
         return False
-    from cms.services import get_ngfw
+    from cms.services import authorize_device_status
 
-    get_ngfw(actor, ngfw.group("app_id"))
+    authorize_device_status(actor, ngfw.group("app_id"))
     return True
 
 
