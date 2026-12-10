@@ -1,17 +1,15 @@
 """Generic RAES sidecar validation primitives shared across record families.
 
-Extracted from :mod:`shared.schemas.raes_operation` (#1288) so new RAES
-sidecar record families (participant-runtime, and future ones) reuse the same
-secret rejection, bounded-ref, digest, timestamp, and recursive JSON
-validation rules instead of copying them. Record-kind-specific vocabulary
+Extracted from :mod:`shared.schemas.raes_operation` (#1288) so RAES sidecar
+record families reuse the same secret rejection, bounded-ref, digest,
+timestamp, and recursive JSON validation rules instead of copying them. Record-kind-specific vocabulary
 (payload key allowlists, contract-version maps, etc.) stays in each family's
 own module.
 
 Every raising primitive accepts an ``error_cls`` keyword (default
 :class:`RaesRecordError`) so each domain module can raise its own
-domain-specific error subclass (for example ``RaesOperationRecordError`` or
-``RaesParticipantRuntimeRecordError``) while sharing one validation
-implementation.
+domain-specific error subclass (for example ``RaesOperationRecordError``)
+while sharing one validation implementation.
 """
 
 from __future__ import annotations

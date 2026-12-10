@@ -47,8 +47,6 @@ API_OPERATION_POLICY: dict[str, OperationPolicy] = {
     "api_v1_mission_control_range_cleanup_outcome": OperationPolicy(_READ, "range", "range_request"),
     "api_v1_mission_control_raes_operation_receipts_list": OperationPolicy(_READ, "range", "range_request"),
     "api_v1_mission_control_raes_operation_status_list": OperationPolicy(_READ, "range", "range_request"),
-    "api_v1_mission_control_raes_participant_implementations_list": OperationPolicy(_READ, "range", "range_request"),
-    "api_v1_mission_control_raes_participant_runtimes_list": OperationPolicy(_READ, "range", "range_request"),
     "api_v1_mission_control_raes_runtime_snapshots_list": OperationPolicy(_READ, "range", "range_request"),
     "api_v1_mission_control_range_cancel": OperationPolicy(_MANAGE, "range", "current_range"),
     "api_v1_mission_control_range_destroy": OperationPolicy(_MANAGE, "range", "current_range"),

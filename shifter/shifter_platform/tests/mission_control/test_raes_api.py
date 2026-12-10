@@ -17,12 +17,9 @@ from rest_framework.test import APIClient
 
 from shared.api_tokens import scopes
 from shared.api_tokens.models import ApiToken
-from shared.models import RaesOperationRecord, RaesParticipantRuntimeRecord
+from shared.models import RaesOperationRecord
 from shared.raes.contracts import SHIFTER_BACKEND_PROFILE
 from shared.schemas.raes_operation import canonical_raes_payload_digest
-from shared.schemas.raes_participant_runtime import (
-    canonical_raes_payload_digest as canonical_participant_payload_digest,
-)
 from tests._mission_control_fixtures import native_range_for_user as _owned_range
 from tests._mission_control_fixtures import native_scopes
 
@@ -35,11 +32,6 @@ _CONTRACT_VERSION = {
     RaesOperationRecord.RecordKind.OPERATION_RECEIPT: "operation-receipt-v1",
     RaesOperationRecord.RecordKind.OPERATION_STATUS: "operation-status-v1",
     RaesOperationRecord.RecordKind.RUNTIME_SNAPSHOT: "runtime-snapshot-v1",
-}
-
-_PARTICIPANT_CONTRACT_VERSION = {
-    RaesParticipantRuntimeRecord.RecordKind.PARTICIPANT_IMPLEMENTATION: "participant-implementation-v1",
-    RaesParticipantRuntimeRecord.RecordKind.PARTICIPANT_RUNTIME: "participant-runtime-v1",
 }
 
 
@@ -90,23 +82,6 @@ def _seed_record(request_id, *, record_kind, payload, source_timestamp=None):
         record_kind=record_kind,
         source_timestamp=source_timestamp or timezone.now(),
         payload_digest=canonical_raes_payload_digest(payload),
-        payload=payload,
-    )
-
-
-def _seed_participant_record(request_id, *, participant_ref, record_kind, payload, source_timestamp=None):
-    ts = source_timestamp or timezone.now()
-    return RaesParticipantRuntimeRecord.objects.create(
-        request_id=request_id,
-        participant_ref=participant_ref,
-        idempotency_key=f"{record_kind}:{participant_ref}:{ts.isoformat()}",
-        contract_kind=RaesParticipantRuntimeRecord.ContractKind.RAES,
-        contract_version=_PARTICIPANT_CONTRACT_VERSION[record_kind],
-        contract_profile=SHIFTER_BACKEND_PROFILE,
-        participant_runtime_profile="shifter-provisioning",
-        record_kind=record_kind,
-        source_timestamp=ts,
-        payload_digest=canonical_participant_payload_digest(payload),
         payload=payload,
     )
 
@@ -305,47 +280,3 @@ class TestCurrentRangeRaesProjection:
 
         assert body["has_range"] is False
         assert body["raes_projection"] is None
-
-
-class TestCurrentRangeRaesParticipantRuntime:
-    """The canonical current-range read carries an optional participant/runtime
-    projection (#1290), sibling to ``raes_projection`` (#1276)."""
-
-    def test_participant_runtime_present_when_records_exist(self, client, user):
-        request_id = _owned_range(user)
-        _seed_participant_record(
-            request_id,
-            participant_ref="ctf-participant-1",
-            record_kind=RaesParticipantRuntimeRecord.RecordKind.PARTICIPANT_RUNTIME,
-            payload={"participant_ref": "ctf-participant-1", "status": "running"},
-        )
-        client.force_authenticate(user=user)
-        body = client.get(_CURRENT_RANGE_URL).json()
-
-        assert body["has_range"] is True
-        participant_runtime = body["raes_participant_runtime"]
-        assert participant_runtime is not None
-        assert participant_runtime["participants"][0]["participant_ref"] == "ctf-participant-1"
-        assert participant_runtime["participants"][0]["runtime"]["status"] == "running"
-        # Exactly one range-level backend_command channel, keyed by request_id.
-        backend_commands = [c for c in participant_runtime["access_channels"] if c["channel"] == "backend_command"]
-        assert len(backend_commands) == 1
-        assert backend_commands[0]["target_ref"] == str(request_id)
-        # Existing keys and the sibling raes_projection are unaffected.
-        assert body["raes_projection"] is None
-        assert body["range"]["status"] == "ready"
-
-    def test_participant_runtime_null_for_legacy_range(self, client, user):
-        _owned_range(user)  # no participant-runtime sidecar rows
-        client.force_authenticate(user=user)
-        body = client.get(_CURRENT_RANGE_URL).json()
-
-        assert body["has_range"] is True
-        assert body["raes_participant_runtime"] is None
-
-    def test_participant_runtime_absent_when_no_range(self, client, user):
-        client.force_authenticate(user=user)
-        body = client.get(_CURRENT_RANGE_URL).json()
-
-        assert body["has_range"] is False
-        assert body["raes_participant_runtime"] is None

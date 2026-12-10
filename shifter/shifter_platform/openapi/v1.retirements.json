@@ -314,6 +314,20 @@
           ]
         }
       ]
+    },
+    {
+      "adr": "ADR-073",
+      "issue": 3044,
+      "paths": [
+        "/api/v1/mission-control/range/{request_id}/raes/participant-implementations/",
+        "/api/v1/mission-control/range/{request_id}/raes/participant-runtimes/"
+      ],
+      "response_schema_properties": [
+        {
+          "schema": "CurrentRangeResponse",
+          "property": "raes_participant_runtime"
+        }
+      ]
     }
   ]
 }

@@ -4834,5 +4834,32 @@
       "platform/terraform/modules/portal/eks/portal_channels.tf",
       "scripts/bootstrap/aws_eks.py"
     ]
+  },
+  {
+    "id": "ADR-073",
+    "title": "Retire RAES participant-runtime records",
+    "status": "accepted",
+    "scope": "shifter_platform",
+    "decision": "Under ADR-040-R2, issue #3044 retires the complete RAES participant-runtime record surface: the Shared model and table, the write helpers, validators, and projections, the two Mission Control list routes, and the current-range response property. The participant-runtime capability declarations do not change.",
+    "rules": [
+      {
+        "id": "ADR-073-R1",
+        "description": "No code, route, serializer, schema, or frontend type restores the retired participant-runtime record surface. openapi/v1.retirements.json records the retired paths and property for issue #3044.",
+        "checks": []
+      }
+    ],
+    "exceptions": [],
+    "enforcement": [
+      "ci",
+      "agent-policy"
+    ],
+    "evidence": [
+      "https://github.com/OpenRAE/bigrae/issues/3044",
+      "docs/adr/073-retire-raes-participant-runtime-records.md",
+      "docs/architecture/raes-participant-control-realization-envelope-1967.md",
+      "shifter/shifter_platform/openapi/v1.retirements.json",
+      "shifter/shifter_platform/tests/contracts/test_identity_authorization_surfaces.py",
+      "shifter/shifter_platform/tests/shared/test_api_contract.py"
+    ]
   }
 ]
