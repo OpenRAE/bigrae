@@ -457,7 +457,7 @@ def test_released_model_accepts_event_only_range_ancestry_and_denies_conflicting
     assert not provider.batch_check((request,))[0].allowed
 
 
-@pytest.mark.parametrize("delivery", ["command", "retry_archived", "lost_ack"])
+@pytest.mark.parametrize("delivery", ["command", "retry_archived", "lost_ack", "never_published"])
 def test_native_scope_move_recovers_with_the_released_openfga_server(
     provider, transferable_range, monkeypatch, delivery
 ) -> None:
@@ -480,9 +480,10 @@ def test_native_scope_move_recovers_with_the_released_openfga_server(
         HierarchyRelationshipChange(
             f"organization:{destination.organization.uuid}", "organization", f"workspace:{destination.workspace.uuid}"
         ),
-        old_edge,
     ):
         provider.write_relationships(edge)
+    if delivery != "never_published":
+        provider.write_relationships(old_edge)
     for action, target in (
         ("account.manage_range_scope", TargetRef("account", fixture.account.uuid)),
         ("workspace.manage_range_scope", TargetRef("workspace", destination.workspace.uuid)),
@@ -503,10 +504,11 @@ def test_native_scope_move_recovers_with_the_released_openfga_server(
     after = ResourceScope(
         "account", destination.account.uuid, destination.organization.uuid, destination.workspace.uuid
     )
-    assert read_at(before).allowed
+    assert read_at(before).allowed == (delivery != "never_published")
     assert not read_at(after).allowed
     monkeypatch.setattr(port, "_provider_factory", lambda: provider)
-    assert require_range_action(fixture.credential, range_uuid, "range.read").uuid == range_uuid
+    if delivery != "never_published":
+        assert require_range_action(fixture.credential, range_uuid, "range.read").uuid == range_uuid
     write = provider.write_range_parent_move
 
     def fail_write(move):
@@ -547,6 +549,8 @@ def test_native_scope_move_recovers_with_the_released_openfga_server(
     call_command("reconcile_range_authorization", request_id=fixture.request.request_id, stdout=output)
     assert "confirmed" in output.getvalue()
     assert RangeParentPublication.objects.get().confirmed_at is not None
+    if delivery == "never_published":
+        provider.write_relationships(old_edge)
     assert read_at(after).allowed
     assert not read_at(before).allowed
     assert require_range_action(fixture.credential, range_uuid, "range.read").uuid == range_uuid

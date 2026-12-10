@@ -386,14 +386,22 @@ class OpenFgaAuthorizationProvider:
     def write_range_parent_move(self, move: RangeParentMove) -> None:
         """Atomically replace the parent. A duplicate receipt cannot replay a stale move."""
         source, destination = move.source, move.destination
-        if not self._exact_range_parent(source.object, source.relation, source.user):
-            raise AuthorizationProviderError("OpenFGA range parent does not match the recorded source")
+        parents = tuple(
+            (relation, parent)
+            for relation in _RANGE_PARENT_RELATIONS
+            for parent in self._parents(source.object, relation)
+        )
         marker = self._range_parent_marker(source.object, f"move-{move.receipt_uuid}")
         creation_marker = self._range_parent_marker(source.object, f"creation-{source.object.removeprefix('range:')}")
+        creation_published = self._relationship_present(creation_marker)
+        if parents != ((source.relation, source.user),) and (parents or creation_published):
+            raise AuthorizationProviderError("OpenFGA range parent does not match the recorded source")
         writes: tuple[RelationshipTuple, ...] = (marker, destination.grant_tuple)
-        if not self._relationship_present(creation_marker):
+        if not creation_published:
+            # A move can publish before creation. Both writes use the same
+            # strict marker, so a delayed creation cannot add the old parent.
             writes = (*writes, creation_marker)
-        self._write_tuples(writes, source.writes, ignore_conflicts=False)
+        self._write_tuples(writes, source.writes if parents else (), ignore_conflicts=False)
 
     def range_parent_move_confirmed(self, move: RangeParentMove) -> bool:
         """Read the exact destination and its durable write marker from the primary."""

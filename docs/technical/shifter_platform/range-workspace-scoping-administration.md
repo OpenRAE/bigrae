@@ -57,6 +57,8 @@ The commit records the custody change, and the CMS projections and quota reserva
 The transaction also records the exact old and new parent edges for OpenFGA.
 After commit, OpenFGA replaces the old edge with the new edge in one write.
 The command confirms the new edge before it reports success.
+If the range's first parent is still unpublished, the move writes the new edge directly.
+A delayed creation write cannot restore the old edge.
 
 Under the locks, the owner must be a member of the exact destination workspace.
 The source may be an archived workspace, so ranges can leave it.
