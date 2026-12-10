@@ -206,7 +206,7 @@ def test_team_bracket_series_count_only_bracket_members(started_team_event):
     assert rows[0]["score"] == 100
 
 
-def test_deleted_member_points_leave_team_history_and_boards(started_team_event):
+def test_deleted_member_points_leave_team_history_and_boards(started_team_event, organizer_credential):
     from ctf.services.participant.lifecycle import delete_participant
 
     start = started_team_event.event_start
@@ -218,7 +218,7 @@ def test_deleted_member_points_leave_team_history_and_boards(started_team_event)
     _solve(removed, _challenge(started_team_event, 200), start + timedelta(minutes=20))
     _award(removed, 30, start + timedelta(minutes=25))
 
-    delete_participant(removed.id)
+    delete_participant(removed.id, actor=organizer_credential)
 
     live = get_team_scoreboard(started_team_event.id)
     frozen = get_team_scoreboard(started_team_event.id, freeze_at=freeze_at)

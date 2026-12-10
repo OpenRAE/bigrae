@@ -23,7 +23,6 @@ from ctf.services.participant.accounts import (
     rename_participant_username,
 )
 from ctf.services.participant.bulk_import import bulk_import_participants
-from ctf.services.participant.credentials import reset_participant_credentials
 from ctf.services.participant.lifecycle import add_participant
 from ctf.services.participant.moderation import disqualify_participant
 from management.services import get_user_profile
@@ -546,38 +545,6 @@ def test_delivery_email_unique_per_event_not_global(ctf_event, ctf_event_active,
     other_event = add_participant(ctf_event_active.id, "shared@example.test", "Elsewhere", actor=organizer_credential)
 
     assert first.user_id != other_event.user_id
-
-
-def test_legacy_resend_is_retired_without_mutating_password(ctf_event, organizer_credential, monkeypatch):
-    from ctf.exceptions import CTFCommunicationError
-    from ctf.models import CommunicationIntent, MessageRevision
-
-    monkeypatch.setattr("ctf.services.participant.accounts.request_event_provisioning", lambda *_a, **_kw: None)
-    participant = create_participant_accounts(
-        ctf_event.id,
-        count=1,
-        email="delivery@example.test",
-        actor=organizer_credential,
-    )[0]
-    participant.user.set_password("PrivateChangedPassword-42")
-    participant.user.save(update_fields=["password"])
-    profile = get_user_profile(participant.user)
-    profile.must_change_password = False
-    profile.save(update_fields=["must_change_password"])
-    # Seat creation declares the registration confirmation (ADR-065-R5).
-    intents_before = set(CommunicationIntent.objects.values_list("pk", flat=True))
-    revisions_before = set(MessageRevision.objects.values_list("pk", flat=True))
-
-    with pytest.raises(CTFCommunicationError) as exc:
-        reset_participant_credentials(participant.id)
-    assert exc.value.code == "CTF_COMMUNICATION_RETIRED"
-
-    participant.user.refresh_from_db()
-    profile.refresh_from_db()
-    assert participant.user.check_password("PrivateChangedPassword-42")
-    assert profile.must_change_password is False
-    assert set(CommunicationIntent.objects.values_list("pk", flat=True)) == intents_before
-    assert set(MessageRevision.objects.values_list("pk", flat=True)) == revisions_before
 
 
 def test_disqualification_keeps_account_live_for_view_access(ctf_event, organizer_credential, monkeypatch):

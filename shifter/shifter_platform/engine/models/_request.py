@@ -115,11 +115,6 @@ class Instantiation(models.Model):
         """Return True if removal has been requested."""
         return self.deleted_at is not None
 
-    @property
-    def is_destroyed(self) -> bool:
-        """Return True if infrastructure has been torn down."""
-        return self.destroyed_at is not None
-
 
 class Instance(Instantiation):
     """Materialized InstanceSpec - compute resource.

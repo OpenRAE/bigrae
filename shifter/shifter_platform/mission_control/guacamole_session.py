@@ -49,7 +49,7 @@ from mission_control.guacamole_bootstrap import BootstrapFailure, BootstrapQueue
 from mission_control.models import GuacamoleBootstrapRequest
 from shared.credentials import CredentialContext
 from shared.exceptions import CMSError
-from shared.log_sanitize import safe_log_fingerprint, safe_log_value
+from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
     from mission_control.guacamole import GuacamoleClient
@@ -219,8 +219,3 @@ def launch_guacamole_session(
         )
         raise
     return GuacamoleSessionLaunch(bootstrap_id=bootstrap.id, status=bootstrap.status)
-
-
-def _bootstrap_actor_fingerprint(user: CredentialContext) -> str:
-    """Keep session diagnostics bound to a nonsecret actor fingerprint."""
-    return safe_log_fingerprint(str(user.principal.uuid))

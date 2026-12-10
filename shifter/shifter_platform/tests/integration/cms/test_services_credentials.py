@@ -9,10 +9,10 @@ from django.db import connection
 from django.utils import timezone
 
 from cms import services
-from cms.credential_encryption import ENCRYPTED_VALUE_PREFIX
 from cms.exceptions import CMSError
 from cms.models import Credential, CredentialType
 from shared.authorization import AuthorizationDecision, DecisionKind, port
+from shared.field_encryption import ENCRYPTED_VALUE_PREFIX
 from shared.identity_scope import ResourceScope
 from shared.schemas import CredentialRef, DeploymentProfileContext, SCMCredentialContext
 

@@ -21,13 +21,11 @@ from shared.log_sanitize import safe_log_value
 if TYPE_CHECKING:
     from uuid import UUID
 
-    from django.contrib.auth.models import AnonymousUser, User
     from django.db.models import QuerySet
 
     from ctf.services.actors import EventActor
 
 from ctf.services.audit import audit_event_staff_change
-from ctf.services.authorization import resolve_event_authority
 from ctf.services.communication.lifecycle import on_organizer_removed
 from management.services import human_principal_identity_user_id, principal_identity_for_uuid
 
@@ -48,7 +46,6 @@ from ._staff_transitions import (
 from .authority_plan import prepare_plan, publish_plan
 
 __all__ = [
-    "actor_has_event_capability",
     "assign_event_staff",
     "list_event_staff",
     "revoke_event_staff",
@@ -59,26 +56,6 @@ _EVENT_OWNERSHIP_CHANGED_CONCURRENTLY = "Event ownership changed concurrently"
 _EVENT_STAFF_CHANGED_CONCURRENTLY = "Event staff changed concurrently"
 
 logger = logging.getLogger(__name__)
-
-# Fail-closed role -> capability map. Co-organizers receive the full operational
-# set as an explicit, enumerated grant (never a wildcard), so a newly added
-# capability is authorized only when intentionally added here.
-
-
-# Closed set of delegable capability nouns, sorted for deterministic projections.
-# Owner and platform-admin authority cover all of them; a staff role covers a
-# subset (a full co-organizer covers all). Advisory only — the server re-checks
-# per operation (ADR-052-R2).
-
-
-def actor_has_event_capability(actor: User | AnonymousUser, event: CTFEvent, capability: str) -> bool:
-    """Return whether ``actor`` may exercise ``capability`` on ``event``.
-
-    Admits the owning organizer, a live staff row whose role grants the
-    capability, or the platform-admin override (ADR-052). Delegates to the
-    service-owned authority resolver so callers share one least-authority policy.
-    """
-    return resolve_event_authority(actor, event, capability=capability) is not None
 
 
 def assign_event_staff(event_id: UUID, actor: EventActor, principal_uuid: UUID, role: str) -> CTFEventStaff:

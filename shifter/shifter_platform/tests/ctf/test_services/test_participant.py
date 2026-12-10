@@ -7,9 +7,24 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
-from ctf.exceptions import CTFValidationError
+from ctf.exceptions import CTFPermissionError, CTFValidationError
 from ctf.services.participant.bulk_import import bulk_import_participants
-from ctf.services.participant.lifecycle import add_participant
+from ctf.services.participant.lifecycle import add_participant, delete_participant
+
+
+def test_participant_management_rejects_an_unrelated_organizer(ctf_event, ctf_participant, second_organizer_user):
+    original_participants = set(ctf_event.participants.values_list("pk", flat=True))
+    original_tasks = set(ctf_event.scheduled_tasks.values_list("pk", flat=True))
+
+    with pytest.raises(CTFPermissionError):
+        add_participant(ctf_event.pk, "new@example.test", "New", actor=second_organizer_user)
+    with pytest.raises(CTFPermissionError):
+        bulk_import_participants(ctf_event.pk, "New,new@example.test", actor=second_organizer_user)
+    with pytest.raises(CTFPermissionError):
+        delete_participant(ctf_participant.pk, actor=second_organizer_user)
+
+    assert set(ctf_event.participants.values_list("pk", flat=True)) == original_participants
+    assert set(ctf_event.scheduled_tasks.values_list("pk", flat=True)) == original_tasks
 
 
 class TestRegistrationDeadlineSemantics:

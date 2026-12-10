@@ -28,25 +28,24 @@ boundaries. Application paths below are relative to `shifter/shifter_platform/`.
 
 Every discovery, preview, detail, revision, release, schedule, cancel and report
 must authorize the complete selected or persisted target set. Reuse
-`communication/admission.py:reauthorize`, `lock_authorized_campaign`,
-`ctf.services.authorization.resolve_event_authority`, and `workspaces.services`
-with `USE_CTF_COMMUNICATIONS`. One current campaign has one immutable workspace
+`communication/admission.py:reauthorize` and `lock_authorized_campaign` for campaign
+admission. Use `workspaces.services` for `USE_CTF_COMMUNICATIONS`.
+One current campaign has one immutable workspace
 binding. A platform administrator cannot cross workspaces in one campaign or
 bypass workspace admission. Do not fabricate membership to make a request pass.
 
-The current event decision is owner, applicable live staff capability, then
-audited platform-admin override. Moderators have notification capability;
-judges do not. Use the existing role map, including co-organizers, rather than
-another role table. Organizer group membership, workspace membership, `is_staff`,
-token scope, selected UI context and participation are separate facts. Removed,
-demoted, inactive and temporary accounts must not retain organizer authority.
+`ctf.services.authorization.admit_event_actions` checks the current credential
+and requires `event.manage_communications` through `require_event_action`.
+This check uses the live policy for event owners, delegated staff, and platform
+operators. Workspace admission and communication token scopes also apply.
 
-Use `events_with_capability` for discovery and
-`communication/selection.py:visible_campaigns` before counts/pagination, then
-recheck live authority before disclosure. An event filter cannot expose part of
-an unauthorized campaign. All persisted targets, including deleted targets,
-determine scope. Missing, wrong-workspace and unauthorized targets produce the
-same opaque denial, without a per-target failure list or recipient-count oracle.
+Use `communication/targets.py:list_target_options` for event discovery.
+Campaign collections use `communication/read_admission.py:authorized_campaign`
+before pagination. Recheck live authority before disclosure.
+
+An event filter cannot expose part of an unauthorized campaign. All persisted targets, including
+deleted targets, determine scope. Missing, wrong-workspace, and unauthorized targets
+produce the same opaque denial. The denial omits per-target failures and recipient counts.
 
 Preview reads an existing immutable `MessageRevision` and the campaign's validated
 target/audience/channel/trigger policy. Return revision identity and the existing

@@ -267,12 +267,14 @@ class TestTaskControls:
         assert resp.status_code == 200
         task.refresh_from_db()
         assert task.scheduled_for <= timezone.now()
-        assert task.is_due
+        assert task.status == ScheduledTaskStatus.PENDING.value
 
     def test_run_now_rejects_completed_task(self, scheduled):
         event, client = scheduled
-        task = CTFScheduledTask.objects.filter(event=event).first()
-        task.mark_completed()
+        task = CTFScheduledTask.objects.get(event=event, task_type=ScheduledTaskType.EVENT_END.value)
+        task.status = ScheduledTaskStatus.COMPLETED.value
+        task.executed_at = timezone.now()
+        task.save(update_fields=["status", "executed_at"])
         resp = call_json(client, "post", "api_event_task_run", kwargs={"event_id": event.id, "task_id": task.id})
         assert resp.status_code == 409
 

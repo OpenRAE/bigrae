@@ -133,7 +133,7 @@ def test_delete_participant_erases_coordinate_and_stops_unclaimed_communications
     intent = release_campaign(campaign, occurrence_key="rel", actor_user_id=organizer_user.id)
     snapshot = RecipientSnapshot.objects.get(intent=intent)
 
-    assert delete_participant(participant.pk) is True
+    assert delete_participant(participant.pk, actor=organizer_user) is True
 
     snapshot.refresh_from_db()
     assert snapshot.delivery_coordinate == ""  # coordinate erased, identity retained as evidence

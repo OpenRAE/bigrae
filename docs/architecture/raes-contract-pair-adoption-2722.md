@@ -48,12 +48,12 @@ These are incumbents to reuse, not new validation layers to build.
 | Authentication, scope and custody: `shared.credentials`, `shared.authorization`, `cms.content_authority`, `_tenant_pack_authority`, `_pack_registration_custody`, `_pack_registration_fences`; launch through `_raes_range_create`, `_scoped_range_launch`, `_raes_dispatch` and public `engine.services` | Preserve native credential ceilings, explicit resource/workspace/organization scope, reference custody, admission and reauthorization fences. Pack declarations and upstream audit scopes cannot grant native authority; staff status is not a substitute. No new upload or execution route. |
 | Pack identity and foreign input: `cms.services._content_ingestion`, `cms.scenarios.pack_validation`, `shared.schemas.raes_package_source`, `cms.models.RaesPackageSource` | Delegate schema validation, inventory and canonical content digest to the released env-packs API. Keep reference-only bounded provenance and model validation. A Python dependency lock, a pack content digest and an SDL module lock are different identities. Revalidate bytes before planning; do not regenerate a digest merely to bless changed content. |
 | Storage, filesystem and module imports: `shared.raes.object_source`, `package_loader`, `cms.scenarios.realizability`, `_raes_dispatch` | Retain object-version preconditions, private temporary staging, archive entry/size bounds, traversal/link/special-file rejection, contained pack roots and the one direct SDL entry rule. Preserve upstream local-import digest and `raes.lock.json` validation. Registry/network imports remain denied; parser support must not trigger dependency downloads or executable pack installation. |
-| Semantic and capability admission: `shared.raes.sdl_validation`, `package_loader`, `realizability`, `pack_conformance`, `runtime_target`, `_runtime_target_envelope`, `composition_envelope`, `domain_topology`, `artifact_planning` | Reuse upstream compile/plan diagnostics and the common `ShifterProvisioner.validate`/interpret path. Assessment and conformance use the existing ports that refuse dispatch. Preserve `INDETERMINATE` versus proven non-realizability and the narrow deferred artifact-code set; never defer IAM/secret/audit capability failures as inventory questions. Launch reruns admission with actual supply. |
+| Semantic and capability admission: `shared.raes.package_loader`, `realizability`, `pack_conformance`, `runtime_target`, `_runtime_target_envelope`, `composition_envelope`, `domain_topology`, `artifact_planning` | Reuse upstream compile/plan diagnostics and the common `ShifterProvisioner.validate`/interpret path. Assessment and conformance use the existing ports that refuse dispatch. Preserve `INDETERMINATE` versus proven non-realizability and the narrow deferred artifact-code set; never defer IAM/secret/audit capability failures as inventory questions. Launch reruns admission with actual supply. |
 | Honest support publication: `shared.raes.manifest`, `realization`, `_runtime_target_envelope`, `completion`; `backend-manifest.json` and `backend-realization-envelope.json` | Preserve provisioning-only support and independent realization evidence. Validate regenerated artifacts through upstream models and existing publication/conformance checks. New upstream fields or enum members cannot imply supported effects. Do not expand declared capabilities or the scope of accepted evidence to make conformance checks pass. |
 | Immutable persistence and transport: `shared.operation_envelope`, `shared.raes.operation_input` and its identity/candidate/binding parsers, `engine.launch_intents`, `engine.services._raes_range`; provisioner `provisioner_db_operation_input` | Keep one persisted plan in `Range.range_config` and one immutable operation input for the exact generation. Preserve exact keys, UUIDs, resource/operation/request equality, canonical digest, finite JSON and size/collection bounds. The outer envelope is bounded to 262144 bytes even when upstream accepts larger constraints. No latest-row lookup, mutable domain-table fallback, new plan store or second DTO. |
-| Standalone wire and provider backstops: provisioner `raes_plan`, `raes_plan_contract`, `raes_plan_resources`, `raes_plan_domain`, `raes_plan_values`, existing composition/ACL/service parsers; `raes_gcp_plan`, `raes_ec2_apply`, range-cell config/admission and cloud adapters | Select exact transport/producer compatibility before payload access. Reject malformed present values, unknown resource types, divergent operations, broken authority/envelope identities and dangling references before mutation. Adapt wire checks only to reviewed released shapes; do not copy RAES semantic validators into the reader or bypass provider config, IPv4, network, image, authority and guest gates. |
+| Standalone wire and provider backstops: provisioner `raes_plan`, `raes_plan_contract`, `raes_plan_resources`, `raes_plan_domain`, `raes_plan_values`, existing composition/ACL/service parsers; `raes_gcp_plan`, `raes_ec2_apply`, range-cell config/admission and cloud adapters | Select exact transport/producer compatibility before payload access. Reject malformed present values, unknown resource types, divergent operations, broken authority/envelope identities and dangling references before mutation. Adapt wire checks only to reviewed release shapes. Keep semantic validation in RAES. Apply the provider configuration, IPv4, network, image, authority, and guest checks. |
 | Secret bindings, environment and OS exposure: `shared.raes.operation_input`, `artifact_binding`, `content_delivery`, `participant_access`; `engine.launch_intents.validate_provisioner_command` / `command_from_payload`; `shared.cloud.sensitive_env`, `shared.cloud.kubernetes._job_manifest` | Keep sidecars closed, bounded and byte-free. Native secret values, signed URLs and generated commands must not enter the plan, bindings, argv or launch-intent payload. Commands retain canonical identifiers only. Sensitive task environment values use the incumbent Secret-reference path, never literal Pod env values. Keep non-root/read-only/seccomp Job hardening and private temporary-file cleanup. This adoption needs no new runtime environment variable. |
-| Configuration and packaging: `config._raes_settings`, `config._env_manifest` / `config/env-manifest.json`, installation schemas/registry, existing task profiles and provider config loaders | Provider qualifiers in SDL cannot become settings, arbitrary env names, plugin bindings or provider overrides. Reuse typed config loaders; do not add a config parser or compatibility switch. If a released API actually requires a new native setting, its existing schema, environment manifest, deployment binding and sensitive-env classification must agree; that is a separately justified need, not an assumed part of the pin bump. |
+| Configuration and packaging: `config._raes_settings`, `config._env_manifest` / `config/env-manifest.json`, installation schemas/registry, existing task profiles and provider config loaders | Provider qualifiers in SDL cannot become settings, arbitrary env names, plugin bindings or provider overrides. Reuse typed config loaders; do not add a config parser or compatibility switch. If a released API requires a new native setting, justify the setting separately from the dependency update. Align the existing schema, environment manifest, deployment binding, and sensitive-env classification for that setting. |
 | Exceptions, public errors and observability: `PackValidationError` / `PackDigestError`, `RaesPackageError`, `CMSError`, shared `ValidationError`, `RaesOperationInputError`, provisioner `RaesPlanError` / `OperationInputError`, `raes_range_contract._classify_failure`; `shared.api.errors`, `shared.errors`, `shared.log_sanitize`, provisioner `log_redact` | Translate changed upstream exceptions at the existing owning adapter. Keep stable codes, bounded safe authored messages and request/operation correlation; no duplicate exception family or broad catch that reports success. Parser exceptions can echo paths, SDL and secrets. Truncation and `safe_log_value` prevent size/log injection, not confidential-data leakage: use class-only failures or safe classifications and fingerprint sensitive identifiers. Never expose raw errors in API details, logs or result diagnostics. |
 | Durable results, audit and readiness: `shared.raes.operations`, `shared.schemas.raes_operation`, `shared.audit`; Engine operation input/result inbox/applier, `_operation_apply_raes`, `_raes_evidence` and `shared.raes.completion` | Preserve transactions, idempotency/conflict handling, append-only result ownership, generation fences, reference-only sidecars and strict security audit where already required. Queue acceptance and conformance are not READY. Completion must bind independent observations to the immutable plan, operation, generation and realization/configuration digests. No new repository, audit sink or workflow state machine. |
 
@@ -74,9 +74,8 @@ CI currently consumes these project manifests through
 found no independent RAES version literal in workflows. Reuse the existing
 platform, provisioner and Packer lanes and `.github/quality-path-filters.yaml`,
 not a second upgrade workflow. Preserve action pinning and required checks.
-Affected build/tooling pins and fixtures must agree with the pair, without
-blindly replacing IP addresses, unrelated software versions or historical
-records containing the same numbers.
+Align affected build and tool pins and fixtures with the pair.
+Preserve IP addresses, unrelated software versions, and historical records with the same numbers.
 
 There are three independent version axes: dependency release, serialized plan
 transport and native operation envelope. Keep `raes-provisioning-plan-v2` if its
@@ -88,11 +87,9 @@ use in warm-pool compatibility so old prepared inventory cannot bypass admission
 
 Cleanup must still accept persisted `v2 / 10.2.0` plans, in addition to the
 existing `v2 / 3.5.0` and isolated `v1 / 2.0.0` cleanup paths. Retain original
-bytes, resource addresses and deterministic secret identities. The existing
-`raes_plan_contract.prepare_envelope(cleanup_only=...)` is the seam: represent
-reviewed cleanup compatibility as explicit exact pairs there, rather than
-replacing a single previous-version constant and losing older obligations, or
-allowing a semver range. This narrow extension is not a second runtime.
+bytes, resource addresses and deterministic secret identities. List the exact
+reviewed cleanup pairs in `raes_plan_contract.prepare_envelope(cleanup_only=...)`.
+Keep each older required pair in the same runtime.
 
 Queued/in-flight 10.2.0 provision/activate work and already-realized ranges are
 different upgrade obligations. Drain old realization work and settle its pending
@@ -155,11 +152,11 @@ realization despite the code's 10.2.0 gate; correct that stale claim as part of
 this reconciliation. Do not prematurely relabel current pins in this preflight
 or rewrite dated migration/preflight records as current compatibility evidence.
 
-No cloud IAM/Secret Manager/audit-log realization, new credentials or IAM grants,
-schema migration, public API/DTO, scenario-specific branch, executable adapter
-installation, pack publication, private pack fixture/evidence, deployment or live
-qualification is authorized by #2722. The change adopts consumed contracts and
-preserves existing supported effects and fail-closed boundaries.
+Issue #2722 authorizes adoption of the consumed contracts with existing supported effects and fail-closed boundaries.
+Cloud IAM, Secret Manager, and audit-log realization require separate approval.
+New credentials and IAM grants also require approval.
+Separate approval applies to schema migrations, public APIs and DTOs, scenario-specific branches, and executable adapter installation.
+Pack publication, private pack fixtures and evidence, deployment, and live qualification also require separate approval.
 
 ## Data flow and trust boundaries
 
@@ -178,6 +175,7 @@ The pack-to-platform edge crosses the untrusted-content boundary. Existing
 archive limits, upstream validation, source custody and capability checks protect
 it. The storage-to-reader edge crosses a process boundary. Exact producer
 selection and closed wire checks prevent version confusion and stale replay.
+
 The wheel-to-lock edge crosses the software supply boundary. Exact published
 pins and generated hashes protect package identity. These controls are exercised
 by ingestion, plan-reader, publication and conformance tests.

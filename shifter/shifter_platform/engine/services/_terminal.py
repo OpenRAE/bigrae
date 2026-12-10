@@ -8,6 +8,7 @@ from uuid import UUID
 
 from django.conf import settings
 
+from engine._range_state import find_instance_by_uuid
 from engine.secrets import SecretsError
 from shared.credentials import CredentialContext
 from shared.enums import ResourceStatus
@@ -24,7 +25,6 @@ from ._common import (
     _resolve_ngfw_management_ip,
     _resolve_ngfw_ssh_key_secret_ref,
     _resolve_rdp_credentials,
-    find_instance_by_uuid,
 )
 from ._queries import _owned_legacy_instance_request_ref
 

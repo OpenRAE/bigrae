@@ -7,6 +7,7 @@ from uuid import UUID
 from uuid import UUID as _UUID
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_post_parameters
 from drf_spectacular.utils import extend_schema
@@ -24,6 +25,7 @@ from ctf.api.organizer._audit import (
 )
 from ctf.api.organizer._base import (
     _BRACKET_NOT_FOUND,
+    _EVENT_NOT_FOUND,
     _EVENT_READ,
     _EVENT_WRITE,
     _INVALID_PARTICIPANT_REQUEST,
@@ -31,6 +33,7 @@ from ctf.api.organizer._base import (
     _credential,
     _pagination_window,
     _participant_detail_payload,
+    _participant_management_errors,
     _raise_bad_request,
     _raise_forbidden,
     _raise_not_found,
@@ -113,7 +116,10 @@ class ParticipantListView(APIView):
             username = serializer.validated_data.get("username") or None
             try:
                 # Non-rollbackable invite (may trigger provisioning): intent then outcome.
-                with admin_external_audit(request, "participant.add", action=AuditAction.CREATE):
+                with (
+                    _participant_management_errors(_EVENT_NOT_FOUND),
+                    admin_external_audit(request, "participant.add", action=AuditAction.CREATE),
+                ):
                     participant = add_participant(event_id, email, name, username=username, actor=_credential(request))
             except CTFValidationError:
                 _raise_bad_request(_INVALID_PARTICIPANT_REQUEST)
@@ -141,14 +147,18 @@ class ParticipantImportView(APIView):
         """Validate the import body and invite each row, collecting per-row errors."""
         try:
             _resolve_owned_event(request, event_id, capability="participants")
+            serializer = ParticipantImportSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            with (
+                _participant_management_errors(_EVENT_NOT_FOUND),
+                admin_external_audit(request, "participant.import", action=AuditAction.CREATE),
+            ):
+                return self._import(event_id, serializer.validated_data["participants"], actor=_credential(request))
         except _CtfApiError as exc:
             return exc.to_response(request)
-        serializer = ParticipantImportSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        with admin_external_audit(request, "participant.import", action=AuditAction.CREATE):
-            return self._import(event_id, serializer.validated_data["participants"], actor=_credential(request))
 
     @staticmethod
+    @transaction.atomic
     def _import(event_id: UUID, participants_data: list[object], *, actor: object) -> Response:
         """Invite each row, mirroring the legacy per-item validation and error shapes."""
         imported: list[dict[str, str]] = []
@@ -204,12 +214,12 @@ class ParticipantDetailView(APIView):
         """Soft-delete an owned participant."""
         try:
             _resolve_owned_participant(request, participant_id, capability="participants")
-            try:
-                # Non-rollbackable delete (range teardown): intent then outcome.
-                with admin_external_audit(request, "participant.delete", action=AuditAction.DELETE):
-                    delete_participant(participant_id)
-            except CTFNotFoundError:
-                _raise_not_found(_PARTICIPANT_NOT_FOUND)
+            # Non-rollbackable delete (range teardown): intent then outcome.
+            with (
+                _participant_management_errors(_PARTICIPANT_NOT_FOUND),
+                admin_external_audit(request, "participant.delete", action=AuditAction.DELETE),
+            ):
+                delete_participant(participant_id, actor=_credential(request))
             return Response(status=204)
         except _CtfApiError as exc:
             return exc.to_response(request)

@@ -544,12 +544,3 @@ def validate_openvpn_profile_for_endpoint(profile: str, endpoint: str, port: int
 def validate_openvpn_profile(profile: str, binding: OpenVpnBinding) -> bytes:
     """Return validated UTF-8 profile bytes for the exact current binding."""
     return validate_openvpn_profile_for_endpoint(profile, binding.endpoint, binding.port)
-
-
-def openvpn_binding_available(value: object, owner_user_id: int) -> bool:
-    """Return whether a binding is ready and belongs to the current range owner."""
-    try:
-        binding = parse_openvpn_binding(value)
-    except OpenVpnBindingError:
-        return False
-    return binding.ready and binding.owner_user_id == owner_user_id

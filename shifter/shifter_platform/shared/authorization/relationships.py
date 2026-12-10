@@ -6,7 +6,7 @@ import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Literal
 from uuid import UUID
 
 from .catalog import (
@@ -223,24 +223,6 @@ class PolicyEffect(StrEnum):
 
     GRANT = "grant"
     REVOKE = "revoke"
-
-
-class RelationshipChange(Protocol):
-    """Closed tuple mutation shape accepted by the provider adapter."""
-
-    effect: PolicyEffect
-
-    @property
-    def grant_tuple(self) -> RelationshipTuple: ...
-
-    @property
-    def deny_tuple(self) -> RelationshipTuple: ...
-
-    @property
-    def writes(self) -> tuple[RelationshipTuple, ...]: ...
-
-    @property
-    def deletes(self) -> tuple[RelationshipTuple, ...]: ...
 
 
 class _MonotonicChange(ABC):

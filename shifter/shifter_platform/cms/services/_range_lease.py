@@ -192,13 +192,6 @@ def _projection(instance: RangeInstance, *, extensions_enabled: bool | None = No
     )
 
 
-def get_range_lease_projection(instance: RangeInstance) -> RangeLeaseProjection | None:
-    """Return the safe lease projection, or None for a legacy unleased row."""
-    if instance.expires_at is None or instance.maximum_expires_at is None:
-        return None
-    return _projection(instance)
-
-
 def get_mission_control_range_lease(user: User | CredentialContext) -> RangeLeaseProjection | None:
     """Return the caller's active Mission Control lease projection."""
     if isinstance(user, CredentialContext):
