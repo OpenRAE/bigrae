@@ -27,9 +27,11 @@ let it deploy to both dev and prod.
     the runner's AWS API resolution.
   - Single AZ: the managed network is single-AZ with one NAT gateway, so a NAT
     or AZ failure stops the fleet until a re-apply.
-- IAM instance profile with inline SSM Session Manager and ECR push/pull
-  policies. Inline policies avoid `iam:AttachRolePolicy`, which may be
-  denied by AWS Organizations SCPs in fresh managed accounts.
+- IAM instance profile with inline policies for Systems Manager and ECR image
+  transfers. The Systems Manager policy supports Session Manager and Run Command.
+  Workflows that read Parameter Store use their own AWS role.
+  Inline policies avoid `iam:AttachRolePolicy`, which AWS Organizations SCPs
+  can deny in fresh managed accounts.
 - Launch user data installs Docker, the build chain, the .NET runtime libs
   the Actions binary needs, and downloads the latest runner tarball.
   Registration is **automated** by the bootstrap `runners` path (see below);
