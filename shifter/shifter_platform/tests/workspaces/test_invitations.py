@@ -58,7 +58,7 @@ def test_issue_uses_django_timestamp_signing_and_post_commit_email(invitation_ad
         "generation": str(invitation.generation),
     }
     assert projection.email == "new.person@example.com"
-    assert projection.role == ""
+    assert invitation.role == ""
     assert projection.status == "pending"
     assert AuditLog.objects.filter(
         entity_type=AuditEntityType.WORKSPACE_INVITATION,

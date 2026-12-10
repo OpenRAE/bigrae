@@ -21,6 +21,7 @@ from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.credential_delivery import credential_delivery_allowed
 from shared.email import render_template
 from shared.site_url import SiteUrlUnavailable, validated_site_url
+from shared.workspace_invitation_handoff import WorkspaceInvitationClaim
 from workspaces.models import Workspace, WorkspaceInvitation
 
 from ._invitation_delivery import deliver_invitation
@@ -43,21 +44,12 @@ class WorkspaceInvitationError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class WorkspaceInvitationClaim:
-    """Non-secret staged reference retained after raw-token verification."""
-
-    invitation_uuid: uuid.UUID
-    generation: uuid.UUID
-
-
-@dataclass(frozen=True, slots=True)
 class WorkspaceInvitationProjection:
     """Immutable invitation data returned across the domain boundary."""
 
     invitation_uuid: uuid.UUID
     workspace_uuid: uuid.UUID
     email: str
-    role: str
     status: str
     delivery_status: str
     expires_at: datetime
@@ -100,7 +92,6 @@ def _projection(invitation: WorkspaceInvitation) -> WorkspaceInvitationProjectio
         invitation_uuid=invitation.public_id,
         workspace_uuid=invitation.workspace.uuid,
         email=invitation.email,
-        role=invitation.role,
         status=_status(invitation),
         delivery_status=invitation.delivery_status,
         expires_at=invitation.expires_at,

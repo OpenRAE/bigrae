@@ -221,6 +221,7 @@ def test_production_http_retained_workspace_commands_use_principal_facts(monkeyp
     )
     invitation = client.post(account_base + "invitations/", {"email": "recipient@example.test"}, format="json")
     assert invitation.status_code == 201
+    assert "role" not in invitation.data
     invitation_uuid = invitation.data["invitation_uuid"]
     assert client.get(account_base + "invitations/").data["count"] == 1
     for operation in ("resend", "revoke"):

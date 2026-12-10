@@ -24,6 +24,7 @@ from shared.principal_port import (
     resolve_verified_principal,
 )
 from shared.verified_identity import VerifiedIdentity
+from shared.workspace_invitation_handoff import WorkspaceInvitationClaim
 from workspaces.models import WorkspaceInvitation, WorkspaceMembership
 
 from ._account import AccountScopeError, hierarchy_target_scope
@@ -31,7 +32,6 @@ from ._account_policy_admin import _fence_actor, _require_action, _valid_account
 from ._invitation_delivery import reset_delivery
 from ._invitations import (
     WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS,
-    WorkspaceInvitationClaim,
     WorkspaceInvitationError,
     WorkspaceInvitationProjection,
     _audit_state,

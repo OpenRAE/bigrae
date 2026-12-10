@@ -119,15 +119,16 @@ The login receiver uses the shared handoff for workspace acceptance.
 `policy_accept_workspace_invitation_command` in `workspaces/invitation_adapter.py`.
 The callback uses `configured_authorization_provider` from `shared/authorization/port.py`.
 
-The shared command carries the login user, `VerifiedIdentity`, the two UUIDs,
-and the existing request audit fields. Workspaces derives the audit actor.
+The shared command carries the login user, `VerifiedIdentity`, the typed
+invitation claim, and the `RequestAudit` from authentication composition.
+Workspaces derives the audit actor from the verified recipient.
 The handoff returns a workspace UUID or a bounded error.
 
 | Owner | Contract and reuse |
 | --- | --- |
 | Authentication composition | `config/apps.py` registers one `user_logged_in` receiver with a stable dispatch UID. `config/oidc.py` and `config/identity_platform.py` attach `shared/verified_identity.py::VerifiedIdentity` after successful provider authentication and principal binding. Local and test logins can authenticate without evidence and cannot redeem an invitation through that path. |
 | Shared handoff | `shared/workspace_invitation_handoff.py` owns the command, session keys, callback protocol, and boundary error. Binding the same callable again is safe. A different callable or dispatch before binding raises a composition error. The port has no domain import. |
-| Workspace composition | `workspaces/invitation_adapter.py` translates the UUID pair into the existing `WorkspaceInvitationClaim`. It injects the configured provider and `RequestAudit`, and maps invitation and membership errors to the handoff error. The request correlation fields supply audit context only. |
+| Workspace composition | `workspaces/invitation_adapter.py` passes the shared `WorkspaceInvitationClaim` and `RequestAudit` to the policy service. It supplies the configured provider and maps invitation and membership errors to the handoff error. The request audit fields supply request context. |
 | Directory and policy | `management/apps.py` binds the SQL directory via `shared/principal_port.py`. `config/apps.py` binds the factory from `config/openfga_authorization.py` via `shared/authorization/port.py`. Reuse the registered action in `shared/authorization/catalog.py`; acceptance issues a read-only check. |
 | Staging and delivery | `workspaces/public_views.py` uses `shared/rate_limit.py::consume_fixed_window` and calls `stage_workspace_invitation_token`. `_invitations.py` owns signing, claim validation, normalization, and strict invitation audit. `_invitation_delivery.py` owns generation-fenced email delivery. |
 
@@ -145,8 +146,9 @@ Retire the role-based list, issue, resend, and revoke services and their
 unmounted invitation routes. Policy administration creates links that the
 single acceptance service can redeem.
 
-In `config/workspace_invitation_auth.py`, check that both staged UUID values
-are strings before parsing them. Pop the staged claim before dispatch. Record
+The shared `WorkspaceInvitationClaim` reads and writes the staged session value.
+Forced logout preserves only a valid claim. The login receiver pops the staged
+value before parsing and dispatch. Record
 `membership_exists` only for an eligible recipient of a valid invitation with
 an existing membership.
 Map other failures to `invitation_invalid` and keep the allowed continuation.

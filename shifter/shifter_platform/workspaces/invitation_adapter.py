@@ -2,7 +2,6 @@
 
 import uuid
 
-from shared.audit import RequestAudit
 from shared.authorization import configured_authorization_provider
 from shared.workspace_invitation_handoff import (
     WorkspaceInvitationAcceptance,
@@ -18,11 +17,9 @@ def policy_accept_workspace_invitation_command(command: WorkspaceInvitationAccep
         return services.policy_accept_workspace_invitation(
             command.user,
             command.identity,
-            services.WorkspaceInvitationClaim(command.invitation_uuid, command.generation),
+            command.claim,
             configured_authorization_provider(),
-            audit=RequestAudit(
-                source_ip=command.source_ip, user_agent=command.user_agent, request_id=command.request_id
-            ),
+            audit=command.audit,
         )
     except (services.WorkspaceInvitationError, services.WorkspaceMembershipError) as exc:
         raise WorkspaceInvitationAcceptanceError(exc.code) from exc

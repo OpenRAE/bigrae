@@ -105,13 +105,12 @@ class ChangeWorkspaceMemberRoleSerializer(serializers.Serializer):
     role = serializers.ChoiceField(choices=WorkspaceRole.choices)
 
 
-class WorkspaceInvitationSerializer(serializers.Serializer):
-    """Public invitation projection; bearer credentials never cross this API."""
+class PolicyWorkspaceInvitationSerializer(serializers.Serializer):
+    """A membership invitation exposes no legacy role or implicit authority grant."""
 
     invitation_uuid = serializers.UUIDField(read_only=True)
     workspace_uuid = serializers.UUIDField(read_only=True)
     email = serializers.EmailField(read_only=True)
-    role = serializers.ChoiceField(read_only=True, choices=WorkspaceRole.choices)
     status = serializers.ChoiceField(read_only=True, choices=("pending", "expired", "accepted", "revoked"))
     delivery_status = serializers.ChoiceField(
         read_only=True,

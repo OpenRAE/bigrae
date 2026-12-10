@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import logging
-import uuid
 from typing import TYPE_CHECKING
 
 from django.contrib.auth.signals import user_logged_in
 from django.urls import reverse
 
-from shared.audit import get_client_ip, get_request_id
+from shared.audit import request_audit
 from shared.verified_identity import VerifiedIdentity
 from shared.workspace_invitation_handoff import (
     INVITATION_OUTCOME_SESSION_KEY,
@@ -17,6 +16,7 @@ from shared.workspace_invitation_handoff import (
     STAGED_INVITATION_SESSION_KEY,
     WorkspaceInvitationAcceptance,
     WorkspaceInvitationAcceptanceError,
+    WorkspaceInvitationClaim,
     accept_workspace_invitation,
 )
 
@@ -36,14 +36,8 @@ def attach_fresh_verified_identity(request: HttpRequest | None, identity: Verifi
 
 def preserve_staged_invitation_across_logout(request: HttpRequest) -> dict[str, str] | None:
     """Copy only the nonsecret staged claim across forced reauthentication."""
-    value = request.session.get(STAGED_INVITATION_SESSION_KEY)
-    if not isinstance(value, dict):
-        return None
-    invitation_uuid = value.get("invitation_uuid")
-    generation = value.get("generation")
-    if not isinstance(invitation_uuid, str) or not isinstance(generation, str):
-        return None
-    return {"invitation_uuid": invitation_uuid, "generation": generation}
+    claim = WorkspaceInvitationClaim.from_session(request.session.get(STAGED_INVITATION_SESSION_KEY))
+    return claim.as_session_value() if claim is not None else None
 
 
 def pop_post_login_continuation(request: HttpRequest) -> str | None:
@@ -56,19 +50,6 @@ def pop_post_login_continuation(request: HttpRequest) -> str | None:
     return expected if value == expected else None
 
 
-def _claim_from_session(value: object) -> tuple[uuid.UUID, uuid.UUID] | None:
-    """Parse the exact nonsecret staged-claim session shape."""
-    if not isinstance(value, dict) or set(value) != {"invitation_uuid", "generation"}:
-        return None
-    invitation_uuid, generation = value["invitation_uuid"], value["generation"]
-    if not isinstance(invitation_uuid, str) or not isinstance(generation, str):
-        return None
-    try:
-        return uuid.UUID(invitation_uuid), uuid.UUID(generation)
-    except ValueError:
-        return None
-
-
 def consume_staged_workspace_invitation(sender: object, request: HttpRequest, user: User, **kwargs: object) -> None:
     """Consume a grant only during login carrying fresh provider evidence."""
     del sender, kwargs
@@ -76,26 +57,23 @@ def consume_staged_workspace_invitation(sender: object, request: HttpRequest, us
         return
     staged = request.session.pop(STAGED_INVITATION_SESSION_KEY)
     outcome: dict[str, str] = {"status": "failed", "code": "invitation_invalid"}
-    claim = _claim_from_session(staged)
+    claim = WorkspaceInvitationClaim.from_session(staged)
     identity = getattr(request, _VERIFIED_IDENTITY_REQUEST_ATTRIBUTE, None)
     if claim is not None and isinstance(identity, VerifiedIdentity):
-        request_id = get_request_id(request)
+        audit = request_audit(request)
         try:
             workspace_uuid = accept_workspace_invitation(
                 WorkspaceInvitationAcceptance(
                     user=user,
                     identity=identity,
-                    invitation_uuid=claim[0],
-                    generation=claim[1],
-                    source_ip=get_client_ip(request),
-                    user_agent=request.META.get("HTTP_USER_AGENT", "")[:500],
-                    request_id=request_id,
+                    claim=claim,
+                    audit=audit,
                 )
             )
         except WorkspaceInvitationAcceptanceError as exc:
             outcome["code"] = exc.code if exc.code == "membership_exists" else "invitation_invalid"
         except Exception:  # noqa: BLE001  # Keep the authenticated login usable if invitation processing fails.
-            logger.warning("Workspace invitation acceptance failed request_id=%s", request_id)
+            logger.warning("Workspace invitation acceptance failed request_id=%s", audit.request_id)
         else:
             outcome = {"status": "accepted", "workspace_uuid": str(workspace_uuid)}
     request.session[INVITATION_OUTCOME_SESSION_KEY] = outcome

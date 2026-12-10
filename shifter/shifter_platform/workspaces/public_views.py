@@ -65,9 +65,6 @@ def invitation_stage(request: HttpRequest) -> JsonResponse:
         logger.exception("Workspace invitation staging failed")
         response = JsonResponse({"error": "invitation_unavailable"}, status=503)
     else:
-        request.session[STAGED_INVITATION_SESSION_KEY] = {
-            "invitation_uuid": str(claim.invitation_uuid),
-            "generation": str(claim.generation),
-        }
+        request.session[STAGED_INVITATION_SESSION_KEY] = claim.as_session_value()
         response = JsonResponse({"redirect_url": reverse("platform_login")})
     return _private_response(response)

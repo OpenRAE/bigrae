@@ -37,7 +37,7 @@ Successful staging stores only the invitation UUID and generation in the session
 | `POST /workspace-invitations/stage/` | Accepts JSON with a `token` string. Success returns `redirect_url` for platform login. Invalid input returns `400 invitation_invalid`. The staging limit returns `429 invitation_throttled`. An unexpected staging failure returns `503 invitation_unavailable`. |
 | Signed payload | Django signing with salt `shifter.workspaces.invitation.v1`. The version-1 payload carries exactly `v`, `invitation`, and `generation`. The token limit is 4,096 characters and the signature age limit is seven days. The invitation must also be unexpired in the database. |
 | Staged session claim | Exactly `invitation_uuid` and `generation` as UUID strings. The receiver parses both and removes the claim before dispatch. |
-| Shared acceptance port | `WorkspaceInvitationAcceptance` carries the login user, fresh `VerifiedIdentity`, the two parsed UUIDs, and optional request audit data. The callback returns a workspace UUID or raises `WorkspaceInvitationAcceptanceError` for a domain failure. |
+| Shared acceptance port | `WorkspaceInvitationAcceptance` carries the login user, fresh `VerifiedIdentity`, a typed `WorkspaceInvitationClaim`, and `RequestAudit`. Staging and login use the same claim format. The callback returns a workspace UUID or raises `WorkspaceInvitationAcceptanceError` for a domain failure. |
 
 The raw token stays in the invitation link and the staging exchange. It stays
 out of logs, the application database, the session, and administration responses.

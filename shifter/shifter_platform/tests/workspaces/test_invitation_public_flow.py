@@ -124,6 +124,22 @@ def test_authenticated_landing_forces_fresh_login_while_preserving_staged_claim(
     assert client.session[STAGED_INVITATION_SESSION_KEY] == staged
 
 
+def test_authenticated_login_does_not_preserve_a_malformed_staged_claim(django_user_model, settings):
+    settings.AUTH_PROVIDER = "oidc"
+    user = django_user_model.objects.create_user(username="invalid-staged-invitation")
+    client = Client()
+    client.force_login(user)
+    session = client.session
+    session[STAGED_INVITATION_SESSION_KEY] = {"invitation_uuid": "invalid", "generation": "invalid"}
+    session.save()
+
+    response = client.get(reverse("platform_login"))
+
+    assert response.status_code == 302
+    assert response.url == reverse("dashboard_router")
+    assert client.session[SESSION_KEY] == str(user.pk)
+
+
 def test_dashboard_consumes_login_signal_continuation_once(issued_invitation):
     invitee, _workspace, token = issued_invitation
     claim = services.stage_workspace_invitation_token(token)

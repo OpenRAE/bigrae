@@ -20,7 +20,7 @@ from workspaces.api.account_admin_views import (
     EmptyAccountCommandSerializer,
     _AccountAPIView,
 )
-from workspaces.api.serializers import WorkspaceInvitationSerializer
+from workspaces.api.serializers import PolicyWorkspaceInvitationSerializer
 
 
 class ScopeMemberCommandSerializer(ClosedSerializer):
@@ -145,12 +145,6 @@ class PolicyInvitationCommandSerializer(ClosedSerializer):
     """Invite a human recipient; explicit policy assignment is a separate operation."""
 
     email = serializers.EmailField(max_length=254)
-
-
-class PolicyWorkspaceInvitationSerializer(WorkspaceInvitationSerializer):
-    """A membership invitation exposes no legacy role or implicit authority grant."""
-
-    role = None
 
 
 class PolicyInvitationPageSerializer(serializers.Serializer):
