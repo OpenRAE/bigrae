@@ -19,11 +19,9 @@ docs/design/README.md
 docs/design/ctf-submission-history-537.md
 docs/design/ctf-submission-history-preflight-539.md
 docs/design/design-system/README.md
-docs/dev/aws-ami-seeding-runbook.md
-docs/dev/aws-runner-provisioning-runbook.md
+docs/dev/aws-deployment.md
 docs/dev/aws-teardown-runbook.md
 docs/dev/aws-tenant-standup-gotchas.md
-docs/dev/aws-terraform-apply-order.md
 docs/dev/ctf-scenario-content.md
 docs/dev/ctf-signed-receipt-validators.md
 docs/dev/deploy-secrets.md
@@ -45,7 +43,6 @@ docs/ops/content-ingestion.md
 docs/ops/disaster-recovery.md
 docs/ops/gcp-event-capacity.md
 docs/ops/gcp-native-identity.md
-docs/ops/github-runner-health-alerts.md
 docs/ops/openfga.md
 docs/ops/portal-eks-operations.md
 docs/ops/range-escape-validation.md
@@ -130,7 +127,6 @@ docs/technical/shifter_platform/user-lifecycle-administration.md
 docs/technical/shifter_platform/workspace-member-invitations.md
 docs/technical/shifter_platform/workspaces.md
 platform/terraform/gcp/README.md
-platform/terraform/global/github-runner/README.md
 scripts/bootstrap/README.md
 scripts/post_deploy_smoke/README.md
 shifter/environment-packs/README.md

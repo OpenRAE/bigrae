@@ -50,5 +50,6 @@ The script reads `terraform show -json` output for the saved plan. `_SD_SUFFIX_T
 step is idempotent: if the snapshot is empty or absent, it exits 0 without
 calling AWS.
 
-The deploy pipeline in `.github/workflows/_shifter-platform.yml` runs both
-phases automatically around the `terraform apply` step.
+No current AWS root declares an `aws_service_discovery_service`, so
+`deploy.py aws-deploy` does not run the script. Run both phases by hand around
+an apply of a root that declares one.

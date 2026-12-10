@@ -1,105 +1,132 @@
-"""Operator-triggered Cognito client-secret rotation Lambda (#159).
+"""Secrets Manager rotation of the Cognito portal client secret (#159, #3032).
 
-Cognito has no API to rotate an app client's secret in place, so rotation is a
-blue/green client replacement: this function creates a *new* user-pool client
-that copies the current client's configuration, writes the new client_id /
-client_secret into the OIDC secret bundle, and refreshes the portal ASG so
-containers rehydrate ``OIDC_RP_CLIENT_ID`` / ``OIDC_RP_CLIENT_SECRET``.
+The function follows the four documented Secrets Manager rotation steps. A
+Cognito app client holds up to two client secrets at a time
+(``AddUserPoolClientSecret``). Each rotation removes the secret that is neither
+current nor new, adds a new secret, and stages it in the OIDC bundle. The
+previous secret stays valid until the next rotation, so pods that started
+before the rotation keep signing in. The client ID does not change.
 
-It is invoked on demand by an operator (``aws lambda invoke``), not on a
-schedule: a scheduled EventBridge reminder (rotation.tf) emails the admin when
-rotation is due. The previous client is left in place so in-flight logins keep
-working; the operator retires it after the new client has drained in (see the
-runbook). Pure boto3 + stdlib.
+The bundle keeps ``client_secret_id`` after the first rotation. Before it, the
+client has one secret, which is the current one.
+
+No secret value is logged. Pure boto3 and the standard library.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
-import time
+from typing import Any
 
 import boto3
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
-# Fields returned by DescribeUserPoolClient that CreateUserPoolClient also
-# accepts. The client secret is generated fresh (GenerateSecret=True), and
-# identity fields (ClientId/ClientSecret/Name/UserPoolId/timestamps) are set
-# explicitly, so they are intentionally excluded from the copy.
-_COPIED_CLIENT_FIELDS = (
-    "RefreshTokenValidity",
-    "AccessTokenValidity",
-    "IdTokenValidity",
-    "TokenValidityUnits",
-    "ReadAttributes",
-    "WriteAttributes",
-    "ExplicitAuthFlows",
-    "SupportedIdentityProviders",
-    "CallbackURLs",
-    "LogoutURLs",
-    "DefaultRedirectURI",
-    "AllowedOAuthFlows",
-    "AllowedOAuthScopes",
-    "AllowedOAuthFlowsUserPoolClient",
-    "PreventUserExistenceErrors",
-    "EnableTokenRevocation",
-    "EnablePropagateAdditionalUserContextData",
-    "AuthSessionValidity",
-)
+_REQUIRED_FIELDS = ("client_id", "client_secret", "user_pool_id", "domain", "issuer_url")
 
 
-def handler(event, context):  # noqa: ARG001 - Lambda signature
-    """Rotate the Cognito app client (blue/green) and return the new client id."""
-    secret_id = os.environ["COGNITO_SECRET_ID"]
-    sm = boto3.client("secretsmanager")
-    bundle = json.loads(sm.get_secret_value(SecretId=secret_id)["SecretString"])
-
-    user_pool_id = bundle["user_pool_id"]
-    old_client_id = bundle["client_id"]
-
-    cognito = boto3.client("cognito-idp")
-    new_client = _create_replacement_client(cognito, user_pool_id, old_client_id)
-
-    # Preserve the non-client fields (pool, domain, issuer); swap the credential.
-    bundle["client_id"] = new_client["ClientId"]
-    bundle["client_secret"] = new_client["ClientSecret"]
-    sm.put_secret_value(SecretId=secret_id, SecretString=json.dumps(bundle))
-    logger.info("Wrote new Cognito client %s to the secret bundle", new_client["ClientId"])
-
-    _trigger_instance_refresh()
-
-    # old_client_id is returned (not deleted) so the operator can retire it after
-    # the new client has drained in. The secret value is never returned/logged.
-    return {"new_client_id": new_client["ClientId"], "previous_client_id": old_client_id}
+class RotationError(RuntimeError):
+    """A rotation step cannot complete."""
 
 
-def _create_replacement_client(cognito, user_pool_id: str, old_client_id: str) -> dict:
-    described = cognito.describe_user_pool_client(UserPoolId=user_pool_id, ClientId=old_client_id)[
-        "UserPoolClient"
+def _bundle(sm: Any, arn: str, stage: str, token: str | None = None) -> dict[str, Any]:
+    """Read and validate one version of the OIDC bundle."""
+    arguments: dict[str, Any] = {"SecretId": arn, "VersionStage": stage}
+    if token is not None:
+        arguments["VersionId"] = token
+    bundle = json.loads(sm.get_secret_value(**arguments)["SecretString"])
+    if not isinstance(bundle, dict) or any(not bundle.get(field) for field in _REQUIRED_FIELDS):
+        raise RotationError("The OIDC bundle has an unexpected structure")
+    return bundle
+
+
+def _retire_unused_secret(cognito: Any, current: dict[str, Any]) -> None:
+    """Delete a client secret that is not the current one, so a new one fits."""
+    secrets = cognito.list_user_pool_client_secrets(UserPoolId=current["user_pool_id"], ClientId=current["client_id"])[
+        "ClientSecrets"
     ]
-    params = {key: described[key] for key in _COPIED_CLIENT_FIELDS if key in described}
-    params["UserPoolId"] = user_pool_id
-    params["GenerateSecret"] = True
-    base_name = described.get("ClientName", "portal-client").split("-rot-")[0]
-    params["ClientName"] = f"{base_name}-rot-{int(time.time())}"
-    return cognito.create_user_pool_client(**params)["UserPoolClient"]
-
-
-def _trigger_instance_refresh() -> None:
-    """Roll the portal ASG so containers hydrate the new client (idempotent)."""
-    asg_name = os.environ.get("ASG_NAME", "").strip()
-    if not asg_name:
-        logger.warning("ASG_NAME unset; restart the portal manually to pick up the new client")
+    if len(secrets) < 2:
         return
-    autoscaling = boto3.client("autoscaling")
+    current_id = current.get("client_secret_id")
+    if not current_id:
+        raise RotationError("Two client secrets exist, but the bundle does not name the current one")
+    for descriptor in secrets:
+        if descriptor["ClientSecretId"] != current_id:
+            cognito.delete_user_pool_client_secret(
+                UserPoolId=current["user_pool_id"],
+                ClientId=current["client_id"],
+                ClientSecretId=descriptor["ClientSecretId"],
+            )
+
+
+def create_secret(sm: Any, cognito: Any, arn: str, token: str) -> None:
+    """Add a new client secret and stage it once for this rotation token."""
     try:
-        autoscaling.start_instance_refresh(
-            AutoScalingGroupName=asg_name,
-            Preferences={"MinHealthyPercentage": 50},
-        )
-        logger.info("Triggered instance refresh on %s", asg_name)
-    except autoscaling.exceptions.InstanceRefreshInProgressException:
-        logger.info("Instance refresh already in progress on %s", asg_name)
+        _bundle(sm, arn, "AWSPENDING", token)
+        return
+    except sm.exceptions.ResourceNotFoundException:
+        pass
+    current = _bundle(sm, arn, "AWSCURRENT")
+    _retire_unused_secret(cognito, current)
+    added = cognito.add_user_pool_client_secret(UserPoolId=current["user_pool_id"], ClientId=current["client_id"])[
+        "ClientSecretDescriptor"
+    ]
+    pending = {
+        **current,
+        "client_secret": added["ClientSecretValue"],
+        "client_secret_id": added["ClientSecretId"],
+    }
+    sm.put_secret_value(
+        SecretId=arn, ClientRequestToken=token, SecretString=json.dumps(pending), VersionStages=["AWSPENDING"]
+    )
+
+
+def check_secret(sm: Any, cognito: Any, arn: str, token: str) -> None:
+    """Confirm that the client holds the staged secret."""
+    pending = _bundle(sm, arn, "AWSPENDING", token)
+    current = _bundle(sm, arn, "AWSCURRENT")
+    if (pending["client_id"], pending["user_pool_id"]) != (current["client_id"], current["user_pool_id"]):
+        raise RotationError("The staged bundle changes the client")
+    secrets = cognito.list_user_pool_client_secrets(UserPoolId=pending["user_pool_id"], ClientId=pending["client_id"])[
+        "ClientSecrets"
+    ]
+    if pending.get("client_secret_id") not in {descriptor["ClientSecretId"] for descriptor in secrets}:
+        raise RotationError("The client does not hold the staged secret")
+
+
+def finish_secret(sm: Any, arn: str, token: str, versions: dict[str, list[str]]) -> None:
+    """Move AWSCURRENT to the staged version."""
+    current_version = next((version for version, stages in versions.items() if "AWSCURRENT" in stages), None)
+    if current_version == token:
+        return
+    sm.update_secret_version_stage(
+        SecretId=arn, VersionStage="AWSCURRENT", MoveToVersionId=token, RemoveFromVersionId=current_version
+    )
+
+
+def handler(event: dict[str, str], context: object) -> None:  # noqa: ARG001 - Lambda signature
+    """Run one Secrets Manager rotation step."""
+    arn, token, step = event["SecretId"], event["ClientRequestToken"], event["Step"]
+    sm = boto3.client("secretsmanager")
+    cognito = boto3.client("cognito-idp")
+    metadata = sm.describe_secret(SecretId=arn)
+    if not metadata.get("RotationEnabled"):
+        raise RotationError("Rotation is not enabled for the secret")
+    versions = metadata.get("VersionIdsToStages", {})
+    if token not in versions:
+        raise RotationError("The rotation token has no secret version")
+    if "AWSCURRENT" in versions[token] and step != "finishSecret":
+        return
+    if step == "createSecret":
+        create_secret(sm, cognito, arn, token)
+    elif step == "setSecret":
+        return
+    elif step == "testSecret":
+        check_secret(sm, cognito, arn, token)
+    elif step == "finishSecret":
+        finish_secret(sm, arn, token, versions)
+    else:
+        raise RotationError("Unknown rotation step")
+    logger.info("Rotation step %s completed", step)

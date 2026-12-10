@@ -1,8 +1,8 @@
 # Bootstrap Scripts
 
-Command reference for contributor bootstrap and release-driven GCP operations.
-For operator installation, use [Install on Google Cloud](../../docs/getting-started/install-gcp.md).
-Published AWS installation support is planned.
+Command reference for contributor bootstrap and release-driven GCP and AWS operations.
+For GCP operator installation, use [Install on Google Cloud](../../docs/getting-started/install-gcp.md).
+The AWS commands follow [ADR-073](../../docs/adr/073-github-less-aws-deployment.md).
 
 Run checkout commands from the repository root with the bootstrap dependency project:
 
@@ -16,23 +16,19 @@ Confirm cloud/repository authority, billing, state selection, and private input 
 
 ## Features
 
-The `deploy.py` CLI provides an interactive walkthrough for bootstrapping a bare AWS or GCP account and deploying infrastructure:
+**AWS (ADR-073):**
 
-**Automated Steps (with confirmation):**
-- GitHub secrets configuration (via `gh` CLI)
-- Per-environment `.s3.tfbackend` file updates
-- Git commit and push
-
-**Manual Steps (external systems):**
-- DNS record creation (ACM validation, ALB pointing)
-
-**AWS Bootstrap Creates:**
-- S3 bucket for Terraform state (with `use_lockfile = true` S3 native locking, no DynamoDB)
-- GitHub OIDC provider for keyless CI/CD
-- IAM role with all required permissions. The role uses an inline
-  AdministratorAccess-equivalent policy so bootstrap works in AWS
-  organizations that deny `iam:AttachRolePolicy` via SCP.
-- Optionally deploys Terraform infrastructure
+- `aws-foundation` creates the private, versioned, encrypted state and
+  deployment config buckets, turns on EBS encryption by default, and applies
+  `platform/terraform/global/iam`. The root creates the
+  `shifter-<environment>-deploy` role. Only the named operator principals can
+  assume it.
+- `aws-config` validates a local deployment input bundle and publishes it to
+  the deployment config bucket.
+- `aws-deploy` installs or updates one deployment from a published release and
+  the bundle. `aws-destroy` tears it down after `--confirm <environment>`.
+- `account-recovery` finds and optionally removes leftovers of an incomplete
+  teardown.
 
 **GCP:**
 
@@ -57,29 +53,15 @@ The `deploy.py` CLI provides an interactive walkthrough for bootstrapping a bare
 - admin workstation helpers for repeatable kubeconfig access
 - the `shifter-gcp-dev-gdc-access` Secret Manager bundle consumed by the provisioner for GDC range-plane access
 
-## Interactive Prompts
+## Non-interactive use
 
-When automated options are available, you will see:
-```
-[y/n/m]:
-  y = yes (run automatically)
-  n = no (abort - all steps are required)
-  m = manual (show instructions and wait)
-```
+`account-recovery` accepts `--yes` for its routine confirmation prompts. `--yes`
+does NOT authorize destructive cleanup: the sweep still requires its own
+explicit `--sweep` flag. `--headless` governs only the preflight prerequisite
+gate.
 
-**Note:** All steps are mandatory for a functioning deployment. Choosing 'n' will abort the script with an explanation of why that step is required.
-
-**Non-interactive (`--yes`).** Off a TTY (CI, an automation wrapper, a container),
-the interactive prompts cannot be answered and the CLI would otherwise abort. Pass
-`--yes` on `bootstrap`, `terraform`, `full`, or `account-recovery` to assume "yes"
-for the routine confirmation prompts, so a fresh tenant can be stood up without a
-terminal (issue #1639). `--yes` covers routine proceed prompts only. It does NOT
-authorize destructive cleanup: the `account-recovery` sweep still requires its own
-explicit `--sweep` flag. `--yes` is distinct from `--headless`, which governs only
-the preflight prerequisite gate.
-
-The CLI also sets `AWS_PAGER=""` for every `aws` call it runs, so the AWS CLI v2
-pager never blocks bootstrap under a non-TTY or PTY.
+The CLI sets `AWS_PAGER=""` for every `aws` call it runs, so the AWS CLI v2
+pager never blocks under a non-TTY or PTY.
 
 ## Commands
 
@@ -92,7 +74,7 @@ identity before it writes. When no default is set, the command stops. The
 `gcp-foundation` command reads the repository from its inputs file instead.
 
 The
-GCP lifecycle commands and `gcp-images` use no GitHub service.
+GCP and AWS lifecycle commands and `gcp-images` use no GitHub service.
 
 ### GCP lifecycle commands (ADR-070)
 
@@ -103,56 +85,45 @@ Run `deploy.py <command> --help` for every flag. Failure handling is in
 
 ## Fresh AWS Account Order
 
-For a new AWS account, run bootstrap-only first. Do not start with `full`.
-The runner root reuses the bootstrap-created S3 backend. AWS deployment workflows require provisioned, registered runners.
-
 On a **re-used** account (one that previously ran Shifter and was torn down), run
-`account-recovery --env <env> --profile <profile>` first to detect orphaned leftovers
-from the prior teardown, and `--sweep` them once the report holds no surprises. A
-brand-new account has no leftovers, so this is a no-op there. See the Account Recovery
-command below.
+`account-recovery --env <environment> --region <region> --profile <profile>`
+first. See the Account Recovery command below.
 
-1. Run `bootstrap --env dev --profile <profile>` to create the shared dev
-   state bucket, GitHub OIDC provider, and deploy role. Let it set the
-   `AWS_ROLE_ARN_DEV` and `TF_INFRA_STATE_BUCKET_DEV` GitHub secrets (the
-   env-suffixed names the dev deploy workflows read; prod uses the unsuffixed
-   `AWS_ROLE_ARN` / `TF_INFRA_STATE_BUCKET`) and update the dev `.s3.tfbackend`
-   files.
-2. Run `runners --env dev --profile <profile>` to provision the runner fleet
-   **and** register it automatically (issue #1433). By default, it provisions the dedicated runner VPC required by ADR-004-R20. It applies `platform/terraform/global/github-runner`, creates one single-use token per runner, and registers over SSM. It verifies every runner online without manual `config.sh`. Use `--use-existing-network` for an existing compliant network (ADR-004-R20, #1437). Put its `vpc_id` and `subnet_id` in gitignored `local.auto.tfvars`. Registration tokens
-   are never written to Terraform state, user data, a secret store, or logs.
-3. Confirm the fleet is online (the `runners` path already verifies this):
-   `REPO="$(gh repo set-default --view)"; gh api "repos/$REPO/actions/runners" --jq '.runners[] | {name, status}'`.
-4. Seed or build the `/shifter/ami/{kali,ubuntu,windows,dc}` SSM
-   parameters required by portal Terraform. The Kali build requires the target
-   account to accept the free AWS Marketplace terms for product code
-   `7lgvy7mt78lgoi4lant0znp5h`.
-5. Configure the deployment tfvars secrets documented in
-   `docs/dev/deploy-secrets.md`, including `TF_VARS_DEV_PORTAL` and
-   `TF_VARS_DEV_RANGE`. Bootstrap configures the AWS role secret and backend files. Portal/range deployment values use GitHub tfvars secrets in CI or gitignored `local.auto.tfvars` for local Terraform.
-6. For the first deploy in the moved account, run the `Deploy` GitHub Actions
-   workflow with `gh workflow run deploy.yml --ref <branch> -f environment=aws-dev`
-   (add `-f aws_first_deploy=true` for the first-ever engine deploy). The
-   dispatch forces the full AWS chain (Core -> Range -> Engine -> Platform).
-   Deployment is always a manual dispatch selecting the `environment`; pushing to
-   a branch runs validation only.
-7. During infrastructure preparation, publish DNS records for ACM and SES
-   validation in the authoritative DNS zone. ACM records come from the root
-   Terraform output `acm_validation_records`. SES records come from
-   `aws ses get-identity-verification-attributes` for the `_amazonses` TXT
-   value and `aws ses get-identity-dkim-attributes` for the three DKIM CNAME
-   tokens. In Cloudflare, keep ACM and DKIM CNAMEs DNS-only.
-8. After `eks-deploy`, use its actual ingress target and verify DNS, ACM, and HTTPS health.
-   The retired EC2 portal `alb_dns_name` routing recipe does not select the EKS ingress.
-   Current portal roots contain no CTFd deployment or `ctfd_elastic_ip` output.
-   Historical CTFd recovery requires its original source and private state.
+1. With administrator credentials in the target account, run
+   `aws-foundation --environment <environment> --region <region> --state-bucket <state-bucket> --config-bucket <config-bucket> --operator-principal-arn <arn>`.
+   Repeat `--operator-principal-arn` for each operator. An IAM user must sign in
+   with MFA.
+2. Build the range guest AMIs with the shipped Packer templates under
+   `shifter/packer` (see its README). The Kali build requires the target account to accept the
+   free AWS Marketplace terms for product code `7lgvy7mt78lgoi4lant0znp5h`.
+3. Write the deployment input bundle in a private local directory:
 
-The portal VPC supplies private endpoints for bootstrap-critical EKS and retained range services. These include ECR, S3, CloudWatch Logs, Secrets Manager, SSM, STS/KMS, ECS/EC2/ELB, SNS, SQS, and DynamoDB.
-Fresh accounts need these endpoints, particularly with portal inspection enabled. Image pulls, secret hydration, and log delivery otherwise traverse the private firewall/NAT route.
+   | File | Content |
+   | --- | --- |
+   | `bigrae.yaml` | Root installation config with `backend: aws`, `deployment.name`, `settings.region`, and `settings.release_trust`. Secrets appear only as references. |
+   | `terraform.tfvars.json` | Values for the core, range, portal, and EKS roots, including `terraform_state_bucket`. |
+   | `range-images.json` | AMI IDs for the `kali`, `ubuntu`, `windows`, and `dc` roles. |
+
+4. Run `aws-config --inputs <directory> --store s3://<config-bucket>`.
+5. Assume the deploy role, then run `aws-deploy --store s3://<config-bucket>`.
+   The command verifies and scans the release images and copies them into ECR
+   by digest. It applies each root from a saved plan and rolls out the chart.
+6. Publish the DNS records for ACM and SES validation in the authoritative DNS
+   zone. ACM records come from `ingress_certificate_dns_records` in the EKS root
+   output `bundle_outputs`.
+   SES records come from `aws ses get-identity-verification-attributes` and
+   `aws ses get-identity-dkim-attributes`. In Cloudflare, keep ACM and DKIM
+   CNAMEs DNS-only.
+7. Point the public hostname at the EKS ingress target, then verify DNS, ACM,
+   and HTTPS health.
+
+The portal VPC supplies private endpoints for the EKS and range services. These
+include ECR, S3, CloudWatch Logs, Secrets Manager, SSM, STS/KMS, ECS/EC2/ELB,
+SNS, SQS, and DynamoDB.
 
 ## Fresh GCP Account Order
 
-GCP standup mirrors the AWS order: apply the foundation first, then prepare the
+GCP standup follows the same order: apply the foundation first, then prepare the
 inputs and images, then deploy. A deployment without GitHub follows
 [Install on Google Cloud](../../docs/getting-started/install-gcp.md) and the
 [GCP deployment handbook](../../docs/technical/handbook/gcp-github-less-deployment.md),
@@ -213,31 +184,27 @@ foundation identity changes.
 
 ### Preflight (validate prerequisites, no changes)
 ```bash
-./scripts/bootstrap/deploy.py preflight --cloud aws --env dev
-./scripts/bootstrap/deploy.py preflight --cloud aws --env dev --component portal
+./scripts/bootstrap/deploy.py preflight --cloud aws --env <environment>
 ./scripts/bootstrap/deploy.py preflight --cloud gcp --env <environment> --store gs://<bucket>
 # --headless : non-interactive; fail on any missing required prerequisite, no prompts
 ```
-The shared, fail-safe prerequisite gate (`preflight.py`): checks tools, secrets,
-and config and reports every gap up front before any change. The same checks run
-in the CI deploy workflows. `bootstrap`, `terraform`, and `full` run it
-automatically at the start; it is interactive by default (auto-headless off a
-TTY). For GCP, the local preflight checks the deploy tools and validates the
-deployment input bundle from `--store` or `--inputs`. In CI, the first Identity
-Platform operator credentials are required unless
+The shared, fail-safe prerequisite gate (`preflight.py`) checks tools, secrets,
+and config and reports every gap before any change. For AWS, it checks the
+deploy tools and the deployment name. For GCP, it checks the deploy tools and
+validates the deployment input bundle from `--store` or `--inputs`. In the GCP
+CI adapter, the first Identity Platform operator credentials are required unless
 `SHIFTER_SKIP_OPERATOR_BOOTSTRAP=true` is set (the skip is logged, never silent).
-See `docs/dev/deploy-secrets.md`.
 
 ### Account Recovery (fresh-account leftover detect / sweep)
 ```bash
 # Read-only detection (default): report leftovers that would block a fresh apply.
-./scripts/bootstrap/deploy.py account-recovery --env dev --profile <your-dev-profile>
+./scripts/bootstrap/deploy.py account-recovery --env dev --region <region> --profile <your-dev-profile>
 
 # Delete the owned leftovers (explicit destructive opt-in).
-./scripts/bootstrap/deploy.py account-recovery --env dev --profile <your-dev-profile> --sweep
+./scripts/bootstrap/deploy.py account-recovery --env dev --region <region> --profile <your-dev-profile> --sweep
 
 # Preview the sweep without deleting anything.
-./scripts/bootstrap/deploy.py account-recovery --env dev --profile <your-dev-profile> --sweep --dry-run
+./scripts/bootstrap/deploy.py account-recovery --env dev --region <region> --profile <your-dev-profile> --sweep --dry-run
 ```
 When an account is re-used after an incomplete prior teardown, orphaned control-plane
 residue collides with a fresh `terraform apply` one resource at a time
@@ -267,17 +234,7 @@ Safety model:
 
 RDS DB subnet groups, the ElastiCache subnet group, EC2 key pairs, and security groups still require reviewed manual cleanup. See `docs/dev/aws-teardown-runbook.md`.
 
-### Bootstrap Only
-```bash
-./scripts/bootstrap/deploy.py bootstrap --env prod --profile <your-prod-profile>
-```
-
-### Terraform Only (after bootstrap)
-```bash
-./scripts/bootstrap/deploy.py terraform --env prod --profile <your-prod-profile>
-```
-
-#### GCP: running Terraform locally needs an ADC quota project
+### GCP: running Terraform locally needs an ADC quota project
 
 A GCP root that manages Identity Platform (`google_identity_platform_config`)
 fails under local Application Default Credentials with a 403 whose `reason` is
@@ -309,37 +266,20 @@ terraform plan   # or apply / destroy
 This applies to any local `terraform plan`, `apply`, or `destroy` against a GCP
 environment root, including teardown.
 
-### Runners (provision + auto-register self-hosted runners)
+### GCP runners (provision + auto-register self-hosted runners)
 ```bash
-# AWS (default): runners over SSM, into the account --profile authenticates to.
-./scripts/bootstrap/deploy.py runners --env dev --profile <your-dev-profile>
-# --use-existing-network : use vpc_id/subnet_id from local.auto.tfvars instead of the managed runner VPC
-# --runner-count N       : override runner_count for this apply
-# --dry-run              : show the plan without minting a token or sending SSM commands
-
-# GCP (issue #1546): GCE runner into the target GCP project, over IAP (no SSM).
-# Uses the operator's default gcloud/ADC identity (no --profile).
-./scripts/bootstrap/deploy.py runners --cloud gcp --env <environment> --project-id <gcp-project>
+# GCE runner into the target GCP project, over IAP. Uses the operator's default
+# gcloud/ADC identity.
+./scripts/bootstrap/deploy.py runners --env <environment> --project-id <gcp-project>
 # --region / --zone      : GCP region/zone (default us-central1 / us-central1-a)
 # --labels               : custom runner label(s) (default: the env name)
+# --runner-count N       : override runner_count for this apply
 ```
-Provisions the runner fleet (dedicated runner VPC by default) and registers each
-runner end-to-end. Registration tokens are minted per runner and never persisted
-to Terraform state, instance metadata/user data, a secret store, or logs
-(issue #1433 for AWS/SSM; issue #1546 for GCP, where the token is delivered over
-the `gcloud compute ssh` stdin stream and the runner registers with its
-environment label so it never joins the AWS `self-hosted` pool). The GCP path fails closed
-unless each runner is online with the expected label.
-
-### Full Deployment (bootstrap + terraform)
-```bash
-./scripts/bootstrap/deploy.py full --env prod --profile <your-prod-profile>
-```
-
-### Dry Run (preview without changes)
-```bash
-./scripts/bootstrap/deploy.py full --env prod --profile <your-prod-profile> --dry-run
-```
+Provisions the GCP runner fleet in a dedicated runner VPC and registers each
+runner (issue #1546). Registration tokens are minted per runner and never
+persisted to Terraform state, instance metadata, a secret store, or logs. The
+token is delivered over the `gcloud compute ssh` stdin stream. The path fails
+closed unless each runner is online with the expected label. AWS has no runner.
 
 ### Bootstrap a Repeatable GDC VM Runtime Cluster
 
@@ -360,18 +300,17 @@ repo-specific fixes from the live spike:
 
 ## Options
 
-- `--env` (required): `dev` or `prod` (the deployment name for the `preflight --cloud gcp` path)
-- `--profile` (required): AWS CLI profile name
-- `--dry-run` (optional): Show what would happen without making changes
-- `--cloud` (preflight only): `aws` or `gcp`
-- `--component` (preflight only): `core`, `range`, or `portal` to scope AWS overlay checks
-- `--store` / `--inputs` (GCP preflight only): the deployment input bundle to validate
-- `--headless` (bootstrap/terraform/full/preflight): non-interactive; fail on missing prerequisites without prompting (auto-detected off a TTY)
-- `--yes` (bootstrap/terraform/full/account-recovery): non-interactive; assume "yes" for routine confirmation prompts so the flow runs without a TTY. Does not authorize the destructive sweep (issue #1639)
-- `--sweep` (account-recovery only): delete the owned leftovers found by detection (explicit destructive opt-in; detection is read-only without it)
-- `--use-existing-network` (runners only): Place runners in an existing compliant network (`vpc_id`/`subnet_id` from a gitignored `local.auto.tfvars`) instead of provisioning the standard dedicated runner VPC
-- `--runner-count` (runners only): Override `runner_count` for this apply
-- `--project-id` (GDC only): GCP project ID, defaults to `PANW_GCP_DEV` or repo-root `.env`
+Run `deploy.py <command> --help` for the options of each command. Shared
+options:
+
+- `--dry-run`: show what would happen without making changes
+- `--profile` (AWS commands): AWS CLI profile name
+- `--cloud` (preflight): `aws` or `gcp`
+- `--store` / `--inputs`: the deployment input bundle
+- `--headless` (preflight): non-interactive; fail on missing prerequisites without prompting (auto-detected off a TTY)
+- `--yes` (account-recovery): assume "yes" for routine confirmation prompts. Does not authorize the destructive sweep
+- `--sweep` (account-recovery): delete the owned leftovers found by detection
+- `--project-id` (GCP runners and GDC): GCP project ID, defaults to `PANW_GCP_DEV` or repo-root `.env`
 - `--cluster-id` (GDC only): Cluster name / asset prefix, defaults to `cluster1`
 - `--google-account-email` (GDC only): Optional Google identity to grant cluster-admin in cluster YAML
 
@@ -379,12 +318,13 @@ repo-specific fixes from the live spike:
 
 ```bash
 ./scripts/bootstrap/deploy.py --help
+./scripts/bootstrap/deploy.py aws-foundation --help
+./scripts/bootstrap/deploy.py aws-config --help
+./scripts/bootstrap/deploy.py aws-deploy --help
+./scripts/bootstrap/deploy.py aws-destroy --help
 ./scripts/bootstrap/deploy.py preflight --help
 ./scripts/bootstrap/deploy.py account-recovery --help
-./scripts/bootstrap/deploy.py bootstrap --help
-./scripts/bootstrap/deploy.py terraform --help
 ./scripts/bootstrap/deploy.py runners --help
-./scripts/bootstrap/deploy.py full --help
 ./scripts/bootstrap/deploy.py gdc-bootstrap --help
 ./scripts/bootstrap/deploy.py gcp-foundation --help
 ./scripts/bootstrap/deploy.py gcp-images --help
@@ -398,6 +338,8 @@ repo-specific fixes from the live spike:
 GCP platform Terraform runs from `platform/terraform/gcp/environments/platform`.
 `gcp-deploy` passes the bundle's Terraform values and its generated var files explicitly.
 Each run uses a private `TF_DATA_DIR` and the existing `shifter/<environment>/platform-core` state prefix.
-AWS production roots remain owned by @Brad-Edwards and are called by `terraform`/`full` and the EKS lifecycle.
-The optional portal CTFd module retains that owner and its portal-root caller.
+
+AWS roots run from `platform/terraform/environments/aws/{core,range,portal,eks}`.
+`aws-deploy` writes each root's backend config and var file from the bundle.
+Each root uses the state key `<environment>/<root>/terraform.tfstate`.
 See `docs/dev/deployment-configuration.md` for state selection and archived cleanup procedures.

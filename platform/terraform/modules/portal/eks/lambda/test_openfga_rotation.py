@@ -16,7 +16,7 @@ import openfga_rotation
 MASTER_ARN = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks/database"
 SECRET_ARN = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks/openfga-runtime-datastore"
 PASSWORD_MARKER = "SyntheticPendingPassword2313"
-# The alternating master secret is the portal RDS credential, copied unchanged.
+# The alternating master secret is the RDS-managed master credential (#3032).
 RDS_PRODUCER = Path(__file__).resolve().parents[2] / "rds" / "main.tf"
 
 
@@ -131,11 +131,10 @@ def _credential(username: str, password: str, **extra: Any) -> dict[str, Any]:
 
 
 def _producer_master() -> dict[str, Any]:
-    """Return a master credential with the engine value the RDS module writes."""
-    block = RDS_PRODUCER.read_text(encoding="utf-8").split('"aws_secretsmanager_secret_version" "db_credentials"')[1]
-    engine = re.search(r'^\s*engine\s*=\s*"([^"]+)"', block, re.MULTILINE)
-    assert engine is not None
-    return {**_credential("master", "synthetic-master"), "engine": engine.group(1)}
+    """Return the RDS-managed master credential: only the username and the password (#3032)."""
+    producer = RDS_PRODUCER.read_text(encoding="utf-8")
+    assert re.search(r"^\s*manage_master_user_password\s*=\s*true", producer, re.MULTILINE)
+    return {"username": "master", "password": "synthetic-master"}
 
 
 @pytest.fixture
@@ -180,6 +179,20 @@ def test_alternating_rotation_creates_clone_once_then_alternates(rotation):
         'ALTER ROLE "openfga_runtime" WITH PASSWORD '
         + "'SCRAM-SHA-256$4096:synthetic-salt$synthetic-stored:synthetic-server'"
     ]
+
+
+def test_master_signs_in_to_the_login_database_target(rotation):
+    """The RDS-managed master secret has no host; the login's target applies (#3032)."""
+    _secrets, database = rotation(
+        "alternating", _credential("openfga_runtime", "synthetic-current", masterarn=MASTER_ARN)
+    )
+    _run("v2")
+    master_connections = [kwargs for kwargs in database.connections if kwargs["username"] == "master"]
+    assert master_connections
+    assert all(
+        (kwargs["host"], kwargs["port"], kwargs["dbname"]) == ("db.example.test", 5432, "openfga")
+        for kwargs in master_connections
+    )
 
 
 def test_single_user_rotation_changes_only_its_own_password(rotation):

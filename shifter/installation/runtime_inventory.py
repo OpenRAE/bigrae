@@ -18,7 +18,7 @@ import yaml
 
 # The AWS sets moved to runtime_inventory_aws (backend symmetry with the GCP
 # split). They are re-exported here so the established public import surface
-# stays stable — scripts/bootstrap/aws_eks.py, engine.ecs, and the AWS runtime
+# stays stable — scripts/bootstrap/aws_rollout.py, engine.ecs, and the AWS runtime
 # role parity test import them from installation.runtime_inventory. The names in
 # __all__ mark them as intentional re-exports.
 from .runtime_inventory_aws import (

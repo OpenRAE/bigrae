@@ -122,7 +122,7 @@ def test_production_settings_reject_unsupported_cloud_provider() -> None:
 def test_aws_eks_runtime_projection_initializes_deployed_settings(monkeypatch) -> None:
     """The rendered EKS environment reaches the deployed Django composition root."""
     monkeypatch.syspath_prepend(str(BOOTSTRAP_DIR))
-    aws_eks = importlib.import_module("aws_eks")
+    aws_rollout = importlib.import_module("aws_rollout")
 
     runtime_env = {
         "AWS_REGION": "us-east-2",
@@ -223,7 +223,7 @@ def test_aws_eks_runtime_projection_initializes_deployed_settings(monkeypatch) -
     }
 
     synthetic_ca = b"-----BEGIN CERTIFICATE-----\nU3ludGhldGlj\n-----END CERTIFICATE-----\n"
-    values = aws_eks.render_aws_values(config, outputs, images, rds_ca_bundle=synthetic_ca)
+    values = aws_rollout.render_aws_values(config, outputs, images, rds_ca_bundle=synthetic_ca)
     result = _run_settings_import(
         _settings_import_env(**{key: str(value) for key, value in values["runtimeEnv"].items()})
     )
