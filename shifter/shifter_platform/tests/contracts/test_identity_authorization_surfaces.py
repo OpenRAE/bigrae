@@ -8,6 +8,7 @@ classification. It is not admission evidence.
 """
 
 import json
+import re
 from pathlib import Path
 
 from shared.api.contract import generate_openapi_document
@@ -29,8 +30,46 @@ CTF_SELECTORS = {
     "organizer_alert_action",
 }
 CTF_EXEMPTIONS = {"scoreboard_publication", "cms_model_access"}
+OWNED_SELECTORS = CTF_SELECTORS | {
+    "validated_parent",
+    "private_scope_or_explicit_publication",
+    "persisted_source_scope",
+    "policy_filtered_ancestry",
+    "both_scopes",
+    "persisted_protocol_and_target",
+    "credential_kind_and_event_parent",
+}
+SCOPE_PARENTS = {"installation", "account", "organization", "workspace"}
+# A row target names the resource kind; "scope", "parent" and "resource" admit the listed action targets.
+TARGET_ACTION_TYPES = {
+    "installation": {"installation"},
+    "organization": {"organization"},
+    "workspace": {"workspace"},
+    "range": {"range"},
+    "event": {"event"},
+    "scope": SCOPE_PARENTS,
+    "parent": SCOPE_PARENTS,
+    "resource": (SCOPE_PARENTS - {"installation"}) | {"range", "event"},
+}
+LOCATOR_SHAPE = re.compile(r"^[a-z][a-z0-9_]*$")
 BROWSER_ROUTE_DECISIONS = {"spa_shell", "public_registration", "login", "temporary_login"}
 SCHEDULER_DECISIONS = {"system_event_lifecycle", "reauthorize_initiator", "retired"}
+CTF_COMMAND_DECISIONS = {"system_event", "system_maintenance"}
+NON_HTTP_DECISIONS = {
+    "browser-route": BROWSER_ROUTE_DECISIONS,
+    "callback": {"continuing-access-check"},
+    "cronjob": {"service-principal-action"},
+    "django-admin": {"registered-action-readonly", "canonical-service-only"},
+    "legacy": {"not-mounted", "not-authoritative", "per-credential-certificate"},
+    "management-command": {"deployment-command"} | CTF_COMMAND_DECISIONS,
+    "queue": {"dispatch-reauthorization", "recorded-authority"},
+    "scheduler": SCHEDULER_DECISIONS,
+    "socket": {"continuing-access-check"},
+    "webhook": {"provider-binding-proof"},
+    "worker": {"service-principal-action", "dispatch-reauthorization"},
+}
+# These surfaces are derived from live declarations, so a recorded row must stay retained.
+LIVE_KINDS = {"browser-route", "management-command", "socket"}
 CATALOG = {action.code: action for action in ACTION_CATALOG}
 
 
@@ -114,9 +153,14 @@ def test_owned_service_operations_have_exact_action_target_and_locator() -> None
             assert qualifiers == {"exemption": "cms_model_access"}, operation_id
             continue
         assert authority["decision"] not in CLOSED_HTTP_DECISIONS, operation_id
-        _actions(authority["decision"])
-        assert authority["target"] != "none", operation_id
-        assert locator != "none", operation_id
+        actions = _actions(authority["decision"])
+        admitted = TARGET_ACTION_TYPES.get(authority["target"])
+        assert admitted is not None, f"{operation_id}: unknown target {authority['target']!r}"
+        for action in actions:
+            assert CATALOG[action].target_type in admitted, (operation_id, action)
+        assert LOCATOR_SHAPE.fullmatch(locator), f"{operation_id}: malformed locator {locator!r}"
+        selector = qualifiers.get("selector")
+        assert selector is None or selector in OWNED_SELECTORS, f"{operation_id}: unknown selector {selector!r}"
 
 
 def test_ctf_operations_have_valid_target_selector_and_exemption() -> None:
@@ -138,8 +182,9 @@ def test_ctf_operations_have_valid_target_selector_and_exemption() -> None:
                 operation_id,
                 action,
             )
-        if len(actions) > 1:
-            assert qualifiers.get("selector") in CTF_SELECTORS, operation_id
+        selector = qualifiers.get("selector")
+        if len(actions) > 1 or selector is not None:
+            assert selector in CTF_SELECTORS, operation_id
         if exemption is not None:
             assert qualifiers.get("selector") == "publication_or_current_policy_or_participation", operation_id
 
@@ -160,12 +205,25 @@ def test_non_http_effect_categories_have_explicit_decision_target_scope_and_disp
     assert len(rows) == len({(row["kind"], row["surface"]) for row in rows})
     assert all(set(row) == {"kind", "surface", "disposition", "decision", "target", "scope"} for row in rows)
     assert all(row["disposition"] in {"retained", "retired"} for row in rows)
+    assert all(row["disposition"] == "retained" for row in rows if row["kind"] in LIVE_KINDS)
 
 
-def test_non_http_action_decisions_are_registered_actions() -> None:
+def test_non_http_decisions_are_closed_categories_or_registered_actions() -> None:
     for row in _non_http_rows():
-        if "." in row["decision"]:
+        categories = NON_HTTP_DECISIONS.get(row["kind"])
+        assert categories is not None, f"{row['surface']}: unknown kind {row['kind']!r}"
+        if row["decision"] not in categories:
+            assert row["kind"] == "socket", f"{row['surface']}: unknown decision {row['decision']!r}"
             _actions(row["decision"])
+
+
+def test_ctf_commands_keep_their_event_or_maintenance_classification() -> None:
+    rows = {row["surface"]: row for row in _non_http_rows() if row["kind"] == "management-command"}
+    ctf = {surface: row["decision"] for surface, row in rows.items() if surface.startswith("ctf:")}
+    assert set(ctf.values()) == CTF_COMMAND_DECISIONS
+    assert ctf["ctf:run_ctf_scheduler"] == "system_event"
+    assert ctf["ctf:prune_ctf_communications"] == "system_maintenance"
+    assert all(row["decision"] == "deployment-command" for surface, row in rows.items() if surface not in ctf)
 
 
 def test_every_repository_management_command_is_an_exact_inventory_surface() -> None:
@@ -196,6 +254,7 @@ def test_every_ctf_scheduled_task_is_classified_at_the_dispatch_boundary() -> No
     assert task_types == set(TASK_HANDLERS)
     assert set(rows) == {f"ctf:{task}" for task in task_types}
     assert {row["decision"] for row in rows.values()} == SCHEDULER_DECISIONS
+    assert all((row["decision"] == "retired") == (row["disposition"] == "retired") for row in rows.values())
     assert rows["ctf:release_communication"]["decision"] == "reauthorize_initiator"
     assert rows["ctf:send_notification"]["decision"] == "retired"
 
@@ -249,6 +308,21 @@ def _assert_production_non_http_inventory(rows) -> None:
         for route in module.websocket_urlpatterns
     }
     assert sockets == expected_sockets
+    assert _mounted_socket_patterns() == {regex for _path, regex in expected_sockets}
+
+
+def _mounted_socket_patterns() -> set[str]:
+    """Return the WebSocket patterns that the production ASGI application mounts."""
+    from channels.routing import URLRouter
+
+    from config.asgi import application
+
+    layer = application.application_mapping["websocket"]
+    for _depth in range(12):
+        if isinstance(layer, URLRouter):
+            return {str(route.pattern) for route in layer.routes}
+        layer = next(getattr(layer, name) for name in ("application", "inner") if hasattr(layer, name))
+    raise AssertionError("The production WebSocket application has no URL router")
 
 
 def test_policy_admin_and_websocket_inventory_is_resolver_source_derived() -> None:

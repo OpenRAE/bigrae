@@ -18,7 +18,7 @@ from django.contrib.auth.models import AnonymousUser
 
 from shared.channels.payloads import NGFWStatusChannelEvent, RangeStatusChannelEvent
 from shared.enums import WebSocketCloseCode
-from shared.schemas import RangeRef
+from shared.schemas import RangeContext, RangeRef
 
 logger = logging.getLogger(__name__)
 
@@ -40,13 +40,15 @@ class RangeStatusConsumer(AsyncWebsocketConsumer):
 
     async def connect(self) -> None:
         """Handle WebSocket connection - join range group and send initial state."""
-        from cms.services import get_range_by_request_id
+        from cms.services import authorize_range_status, get_range_by_request_id
         from shared.channels.groups import range_event_group
         from shared.exceptions import CMSError
 
         # Verify authentication
-        user = self.scope.get("credential_context", self.scope.get("user"))
-        if not user or isinstance(user, AnonymousUser):
+        browser = self.scope.get("user")
+        browser = None if not browser or isinstance(browser, AnonymousUser) else browser
+        credential = self.scope.get("credential_context")
+        if browser is None and credential is None:
             logger.warning("Unauthenticated WebSocket connection attempt to range status")
             await self.close(code=WebSocketCloseCode.NOT_AUTHENTICATED)
             return
@@ -55,9 +57,13 @@ class RangeStatusConsumer(AsyncWebsocketConsumer):
         self.request_id = self.scope["url_route"]["kwargs"]["request_id"]
         self.group_name = range_event_group(self.request_id)
 
-        # Verify user owns this range via CMS (handles ownership check)
+        def admitted_range() -> RangeContext:
+            """Use the same actor rule as each later socket recheck."""
+            actor = authorize_range_status(browser, self.request_id, credential=credential)
+            return get_range_by_request_id(actor, self.request_id)
+
         try:
-            range_instance = await sync_to_async(get_range_by_request_id)(user, self.request_id)
+            range_instance = await sync_to_async(admitted_range)()
         except CMSError:
             # CMSError covers both not found and permission denied
             logger.warning(

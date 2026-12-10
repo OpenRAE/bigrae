@@ -75,7 +75,7 @@ The server derives the team from the caller's participant row.
 ## Policy and architecture as code
 
 - `openapi/v1.json` and `schema.d.ts` add the optional, nullable field.
-- Import boundaries, operation policy, deployment configuration, and ADR rules do not change.
+- Import boundaries, `tests/contracts/identity_authorization_surfaces.json`, deployment configuration, and ADR rules do not change.
 
 ## References
 

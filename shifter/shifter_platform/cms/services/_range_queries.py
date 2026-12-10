@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "authorize_range_status",
     "get_active_range",
     "get_range",
     "get_range_by_request_id",
@@ -289,6 +290,47 @@ def has_ready_active_range(
         .first()
     )
     return status == ResourceStatus.READY.value
+
+
+def authorize_range_status(
+    user: User | None, request_id: str, *, credential: CredentialContext | None = None
+) -> User | CredentialContext:
+    """Recheck live read authority for one range status stream and return the admitted actor.
+
+    A legacy user-owned range admits its owner through the workspace read
+    check. A principal-owned range admits only the live credential through
+    ``range.read`` policy. Neither branch hydrates the range projection.
+    """
+    from uuid import UUID
+
+    from ._unified_authorization import require_range_action
+
+    try:
+        identifier = UUID(str(request_id))
+    except ValueError:
+        raise CMSError("Range not found") from None
+    candidate = (
+        RangeInstance.all_objects.only("uuid", "owner_principal_uuid", "user_id", "workspace_id")
+        .filter(request__request_id=identifier)
+        .first()
+    )
+    if candidate is None:
+        raise CMSError("Range not found")
+    if candidate.owner_principal_uuid is None:
+        if (
+            user is None
+            or candidate.user_id != user.id
+            or candidate.workspace_id not in authorized_range_workspace_ids(user, WorkspaceOperation.READ_RANGE)
+        ):
+            raise CMSError("Range not found")
+        return user
+    if credential is None:
+        raise CMSError("Range not found")
+    try:
+        require_range_action(credential, candidate.uuid, "range.read", include_terminal=True)
+    except (PermissionError, ValueError):
+        raise CMSError("Range not found") from None
+    return credential
 
 
 def get_range_by_request_id(

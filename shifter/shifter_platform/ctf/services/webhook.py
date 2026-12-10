@@ -17,7 +17,6 @@ import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from django.db import DatabaseError, transaction
@@ -29,6 +28,7 @@ from ctf.services.authorization import assert_event_action
 from ctf.validators._ssrf import _BlockedDestinationError, is_blocked_url, pinned_https_response
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from uuid import UUID
 
     from ctf.models import CTFEvent
@@ -112,13 +112,21 @@ def emit_webhook(event: CTFEvent, event_type: str, data: dict[str, Any]) -> int:
             default=str,
         ).encode()
         for hook in webhooks:
-            transaction.on_commit(
-                partial(_executor.submit, _deliver_with_retries, hook.pk, hook.url, hook.secret, body, event_type)
-            )
+            transaction.on_commit(_queue_delivery(hook, body, event_type), robust=True)
         return len(webhooks)
     except Exception:
         logger.exception("Failed to queue %s webhooks for event %s", event_type, event.pk)
         return 0
+
+
+def _queue_delivery(hook: CTFWebhook, body: bytes, event_type: str) -> Callable[[], None]:
+    """Bind one delivery for a commit callback; Django names the callback when it logs a failure."""
+    webhook_pk, url, secret = hook.pk, hook.url, hook.secret
+
+    def queue_webhook_delivery() -> None:
+        _executor.submit(_deliver_with_retries, webhook_pk, url, secret, body, event_type)
+
+    return queue_webhook_delivery
 
 
 def _delivery_is_current(webhook_pk: UUID, url: str, secret: str, event_type: str | None) -> bool:

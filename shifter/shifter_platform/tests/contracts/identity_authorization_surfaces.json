@@ -3437,7 +3437,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_event",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -3445,7 +3445,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_maintenance",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -3453,7 +3453,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_event",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -3461,7 +3461,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_maintenance",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -3469,7 +3469,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_maintenance",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -3477,7 +3477,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_event",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -3485,7 +3485,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_maintenance",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",

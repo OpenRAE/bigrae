@@ -41,8 +41,7 @@ def authorize_socket_resource(scope: dict[str, object]) -> bool:
     if terminal:
         allowed = _authorize_terminal_scope(scope, path, credential)
     elif _is_resource_status_path(path):
-        actor = credential if credential is not None else browser
-        allowed = actor is not None and _authorize_status_scope(actor, path)
+        allowed = _authorize_resource_status(browser if isinstance(browser, User) else None, credential, path)
     elif credential is None:
         allowed = True
     else:
@@ -77,23 +76,27 @@ def _authorize_terminal_scope(scope: dict[str, object], path: str, credential: C
     return True
 
 
-def _authorize_status_scope(credential: CredentialContext | User, path: str) -> bool:
-    """Authorize exact status resources while refusing unregistered authenticated routes."""
+def _authorize_resource_status(browser: User | None, credential: CredentialContext | None, path: str) -> bool:
+    """Recheck the exact range or device behind a status stream through the owning CMS service."""
+    if status := _RANGE_STATUS.fullmatch(path):
+        from cms.services import authorize_range_status
+
+        authorize_range_status(browser, status.group("request_id"), credential=credential)
+        return True
+    ngfw = _NGFW_STATUS.fullmatch(path)
+    actor = credential if credential is not None else browser
+    if ngfw is None or actor is None:
+        return False
+    from cms.services import get_ngfw
+
+    get_ngfw(actor, ngfw.group("app_id"))
+    return True
+
+
+def _authorize_status_scope(credential: CredentialContext, path: str) -> bool:
+    """Admit notification transport and refuse unregistered authenticated routes."""
     if path == "/ws/notifications/":
         # This admits transport only. The consumer rechecks the actual proof and
         # owning event policy on every subscription, replay and delivery.
-        return isinstance(credential, CredentialContext) and credential.principal.kind == "human"
-    status = _RANGE_STATUS.fullmatch(path)
-    if status:
-        from cms.services import get_range_by_request_id
-
-        get_range_by_request_id(credential, status.group("request_id"), include_terminal=True)
-        allowed = True
-    elif ngfw := _NGFW_STATUS.fullmatch(path):
-        from cms.services import get_ngfw
-
-        get_ngfw(credential, ngfw.group("app_id"))
-        allowed = True
-    else:
-        allowed = False
-    return allowed
+        return credential.principal.kind == "human"
+    return False

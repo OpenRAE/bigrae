@@ -154,6 +154,7 @@ from ._range_lease_policy import (
 )
 from ._range_pause import pause_range, pause_range_by_request_id
 from ._range_queries import (
+    authorize_range_status,
     get_active_range,
     get_range,
     get_range_by_request_id,
@@ -291,6 +292,7 @@ __all__ = (
     "admit_experiment_batch",
     "attempt_warm_claim",
     "audit_log",
+    "authorize_range_status",
     "bind_first_use_launch",
     "cancel_file_upload",
     "cancel_range",

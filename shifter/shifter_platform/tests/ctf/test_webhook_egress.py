@@ -225,3 +225,29 @@ def test_committed_registration_approval_queues_webhook_delivery_after_commit(
 
     assert [args[:3] for args in executor.submitted] == [(hook.pk, hook.url, hook.secret)]
     assert executor.submitted[0][4] == "participant_registered"
+
+
+@pytest.mark.django_db
+def test_queue_failure_after_commit_does_not_fail_the_committed_action(
+    registration_webhook, organizer_user, django_capture_on_commit_callbacks, monkeypatch
+):
+    from django.db import transaction
+
+    from ctf.models import CTFParticipant
+    from ctf.services import webhook
+    from ctf.services.public_registration import approve_public_registration_request
+
+    _hook, executor, request_row = registration_webhook
+    later = []
+
+    def refuse(*_args):
+        raise RuntimeError("synthetic executor shutdown")
+
+    monkeypatch.setattr(executor, "submit", refuse)
+    with django_capture_on_commit_callbacks(execute=True):
+        approve_public_registration_request(request_row.pk, actor_id=organizer_user.pk)
+        transaction.on_commit(lambda: later.append("ran"))
+
+    assert CTFParticipant.objects.filter(email="ada@example.com").exists()
+    assert later == ["ran"]
+    assert webhook._executor is executor

@@ -6,8 +6,9 @@ ancestry, and OpenFGA policy to control access to isolated cyber ranges.
 [ADR-066][adr] assigns authorization to the services that own each operation.
 The inventory lets maintainers review which surfaces those services protect.
 
-The change removes the second copy of the inventory. It does not change
-runtime admission, policy, or any API contract.
+The change removes the second copy of the inventory. It also changes two
+runtime behaviors that the [runtime changes](#runtime-changes) section lists.
+It does not change policy or any API contract.
 
 ## Inventory ownership
 
@@ -149,7 +150,7 @@ listed test before the map goes away. Paths are relative to
 | --- | --- | --- | --- | --- |
 | `submission_receipt`: signed receipt and live participant | `ctf/services/submission.py::submit_flag`, `ctf/services/submission_receipts.py::revalidate_receipt_for_commit` | `tests/ctf/test_receipt_submission.py::test_foreign_participant_without_the_registered_range_fails_before_callback`, `::test_revoked_generation_cannot_commit_a_previously_verified_receipt`; `tests/ctf/test_receipt_validator.py::test_receipt_response_rejects_every_foreign_binding` | Weak | Call `submit_flag` with the `receipt_wire` helper. In `before_response`, disqualify the participant or move its range. Expect `CTFValidationError` and no `CTFReceiptConsumption` row. |
 | `range_status_changed`: trusted CMS signal and event binding | `cms/handlers/ctf_bridge.py::notify_ctf_range_status`, `ctf/signals.py::sync_ctf_spare_range_status` | `tests/ctf/test_range_status_delivery.py::test_late_destroy_does_not_unlink_a_repointed_participant` | Weak | Send a `failed` status for a consumed `CTFSpareRange` through the outbox drain. Expect no change to the spare. |
-| `webhook_delivery`: committed effect and pinned destination | `ctf/services/webhook.py::emit_webhook` | `tests/ctf/test_webhook_egress.py::test_revoked_or_changed_webhook_cancels_queued_delivery`, `::test_webhook_uses_validated_pinned_ip_and_never_follows_redirect` | Weak | Approve a public registration and roll back the outer transaction. Expect no queued delivery. This test fails today. See finding F1. |
+| `webhook_delivery`: committed effect and pinned destination | `ctf/services/webhook.py::emit_webhook` | `tests/ctf/test_webhook_egress.py::test_revoked_or_changed_webhook_cancels_queued_delivery`, `::test_webhook_uses_validated_pinned_ip_and_never_follows_redirect` | Weak | Approve a public registration and roll back the outer transaction. Expect no queued delivery. See the [runtime changes](#runtime-changes). |
 | `content_image_copy`: committed reference and pinned destination | `ctf/services/content_images.py::ingest_pending_content_images` | `tests/ctf/test_content_images_signals.py::test_each_content_source_syncs_on_commit`; `tests/ctf/test_content_images_service.py::test_blocked_destinations_never_connect` | Proven | None |
 | `communication_delivery`: admitted intent and claim fence | `ctf/services/communication/delivery.py::process_attempt` | `tests/ctf/test_communication_delivery.py::test_worker_suppresses_delivery_when_intent_is_fenced_after_claim`, `::test_stale_worker_cannot_settle_a_reclaimed_command` | Proven | None |
 
@@ -179,36 +180,34 @@ listed test before the map goes away. Paths are relative to
 
 | Entry and claim | Owner | Existing test | Verdict | Test to add |
 | --- | --- | --- | --- | --- |
-| `ssh`: range or device access on the realized instance, continuing | `mission_control/consumers.py::SSHConsumer`, `config/socket_authority.py::_authorize_terminal_scope` | `tests/mission_control/consumers/test_ssh_consumer.py::test_native_range_rejects_a_user_without_session_proof`; `tests/cms/services/test_principal_range_authority.py::test_idle_service_terminal_revalidation_closes_transport_and_releases_capacity` | Weak | Send a device UUID to `/ws/terminal/` with a principal credential. Expect a denial. See finding F3. |
-| `range_status`: `range.read` on the range request, continuing | `mission_control/status_consumers.py::RangeStatusConsumer` | `tests/integration/engine/test_consumers_integration.py::test_connect_rejects_other_users_range` | Weak | Through the full ASGI stack with a browser session, revoke `range.read` after connect. Expect close code 4001. This test fails today. See finding F2. |
+| `ssh`: range or device access on the realized instance, continuing | `mission_control/consumers.py::SSHConsumer`, `config/socket_authority.py::_authorize_terminal_scope` | `tests/mission_control/consumers/test_ssh_consumer.py::test_native_range_rejects_a_user_without_session_proof`; `tests/cms/services/test_principal_range_authority.py::test_idle_service_terminal_revalidation_closes_transport_and_releases_capacity` | Weak | Send a device UUID to `/ws/terminal/` with a principal credential. Expect a denial. See the [runtime changes](#runtime-changes). |
+| `range_status`: `range.read` on the range request, continuing | `mission_control/status_consumers.py::RangeStatusConsumer` | `tests/integration/engine/test_consumers_integration.py::test_connect_rejects_other_users_range` | Weak | Through the full ASGI stack with a browser session, revoke `range.read` after connect. Expect close code 4001. See the [runtime changes](#runtime-changes). |
 | `ngfw_status`: `read_devices` on the device, continuing | `NGFWStatusConsumer` | None | Missing | Connect without `read_devices` and expect a denial. Revoke after connect and expect close code 4001. |
 | `guacamole`: access on the persisted bootstrap, continuing | `mission_control/api/guacamole.py`, `mission_control/guacamole_authority.py` | `tests/mission_control/test_guacamole_control.py::test_control_payload_cannot_select_another_proof`; `tests/mission_control/test_guacamole_revocation_events.py::test_delivered_guacamole_terminates_after_browser_access_revocation` | Proven | None |
 | `vpn`: `range.access` on the certificate generation | `mission_control/api/_vpn.py::MissionControlVpnProfileView` | `tests/mission_control/test_vpn_profile_api.py::test_policy_revocation_hides_profile_before_secret_resolution`; `tests/engine/services/test_principal_vpn.py::test_changed_runtime_generation_cannot_reuse_profile` | Proven | None |
 
-### Findings
+### Runtime changes
 
-The audit found three differences between a map claim and the code.
+The test audit compared each map claim with the code. Two claims needed a
+runtime change, and the change includes both.
 
-- F1. `approve_public_registration_request` in
-  `ctf/services/public_registration.py` calls `add_participant` in a
-  transaction. `add_participant` calls `emit_webhook` before that transaction
-  commits. A rollback can follow a delivered webhook. The fix is in
-  `emit_webhook`. It queues each delivery from `transaction.on_commit`, so
-  all callers send only committed effects.
-- F2. `_bind_socket_credential` in `config/session_credentials.py` binds no
-  credential for browser status sockets. `authorize_socket_resource` then
-  allows each recheck. A browser status socket keeps its stream after
-  revocation. The fix binds the session credential for the two status paths.
-  `binds_session_credential` in `config/socket_authority.py` names the paths
-  that get the credential. Each recheck of a status path calls the owning CMS
-  lookup. A session without a credential uses the browser user for that
-  lookup.
-- F3. A principal credential does not reach the device branch of
-  `/ws/terminal/`. The `access_devices` part of the `ssh` claim is not live.
-  The test asserts the denial. No code change is necessary.
+- Webhook delivery starts after commit. `emit_webhook` in
+  `ctf/services/webhook.py` queues each delivery from a robust
+  `transaction.on_commit` callback. An action that rolls back sends no
+  webhook. A queue failure after commit does not fail the committed action.
+- Browser status sockets recheck live access. `binds_session_credential` in
+  `config/socket_authority.py` gives the range and device status paths the
+  session credential. `authorize_range_status` in `cms/services` admits a
+  legacy user-owned range through its owner and workspace read check. It
+  admits a principal-owned range through `range.read` for the live
+  credential. The consumer connect and each recheck use this one function.
+  The check does not build the range projection.
+- The socket guard in `config/websocket_auth.py` checks its closed state again
+  after each pending authority check. A check that ends after a close sends
+  no frame and returns no client input.
 
-F1 and F2 are security fixes. The tests for those two rows fail until the
-fix is in place.
+A principal credential does not reach the device branch of `/ws/terminal/`.
+A test asserts that denial. No code change is necessary.
 
 ## Organizer scenario test
 
