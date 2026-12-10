@@ -9,7 +9,7 @@ Use [account administration](account-administration.md) to select an account or 
 Current application policy and credential limits authorize each operation.
 A staff flag or workspace membership alone does not grant administration.
 The server checks every request, including a request from an otherwise visible control.
-The policy-aware Django admin remains available for permitted administration tasks.
+The Django admin is a read-only inspection surface for installation operators. Use this console for workspace administration.
 
 ## Working in the console
 

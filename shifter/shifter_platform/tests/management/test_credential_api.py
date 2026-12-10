@@ -23,7 +23,11 @@ def test_credential_pagination_rejects_invalid_queries(django_user_model, collec
     assert client.get(f"/api/v1/credentials/{collection}/", query).status_code == 400
 
 
-def test_django_admin_cannot_bypass_credential_issuance_policy(admin_client):
+def test_django_admin_cannot_bypass_credential_issuance_policy(admin_client, monkeypatch):
+    from tests.workspaces.test_account_policy_admin import Provider
+
+    # Admit the site so the request reaches the read-only token admin's write denial.
+    monkeypatch.setattr("shared.authorization.port._provider_factory", Provider)
     response = admin_client.post(
         "/admin/shared/apitoken/add/",
         {

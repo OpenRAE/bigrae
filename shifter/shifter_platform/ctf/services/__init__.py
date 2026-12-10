@@ -13,6 +13,7 @@ This package contains service modules for CTF business logic:
 """
 
 from ctf.models.flag import normalize_static_flag
+from ctf.policy_admin import policy_admin_registrations
 from ctf.services.attachment import (
     add_challenge_file,
     get_challenge_files,
@@ -204,6 +205,7 @@ __all__ = [
     "open_registration",
     "participant_for_credential",
     "pause_event",
+    "policy_admin_registrations",
     "provision_participant_range",
     "purge_expired_public_registration_requests",
     "refresh_event_ctf_content",

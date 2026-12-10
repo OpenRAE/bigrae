@@ -24,7 +24,7 @@ const PAGES: readonly DjangoPage[] = [
   { path: "/account/password/reset/done/" },
   // An invalid reset link renders the bounded invalid-link page.
   { path: "/account/password/reset/MQ/invalid-token/" },
-  { path: "/admin/", actor: "staff" },
+  { path: "/admin/", actor: "operator" },
 ];
 
 for (const { path, actor } of PAGES) {
@@ -38,5 +38,12 @@ for (const { path, actor } of PAGES) {
     expect(response?.headers()["content-security-policy"]).toContain("default-src 'none'");
     await expect(page.locator("body")).not.toBeEmpty();
     await page.waitForLoadState("load");
+    // A denied actor is redirected to the SPA, which also answers 200 with a CSP
+    // header and a nonempty body. Assert the page stayed on its own path so a
+    // redirect can not pass as a successful render (#3040).
+    expect(new URL(page.url()).pathname).toBe(path);
+    if (path === "/admin/") {
+      await expect(page.locator("#site-name")).toBeVisible();
+    }
   });
 }

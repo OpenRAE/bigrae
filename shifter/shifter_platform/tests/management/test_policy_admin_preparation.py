@@ -12,18 +12,25 @@ from tests.workspaces.test_account_policy_admin import Provider, _actor
 pytestmark = pytest.mark.django_db
 
 
+def _admin_request(user, credential):
+    """Build one request; the admin decides each action once per request."""
+    request = RequestFactory().get("/admin/")
+    request.user = user
+    request.credential_context = credential
+    return request
+
+
 def test_prepared_profile_admin_is_policy_guarded_and_every_write_is_disabled(monkeypatch, live_session_credential):
     from management.policy_admin import PolicyUserProfileAdmin
 
     actor = _actor("human", actions=frozenset({"installation.manage_principals"}))
     user = get_user_model().objects.get(identity_principal__uuid=actor.principal.uuid)
-    request = RequestFactory().get("/admin/")
-    request.user = user
-    request.credential_context = live_session_credential(user)
+    credential = live_session_credential(user)
     instance = PolicyUserProfileAdmin(UserProfile, AdminSite())
     monkeypatch.setattr("shared.admin_policy.configured_authorization_provider", lambda: Provider(allowed=False))
-    assert not instance.has_view_permission(request)
+    assert not instance.has_view_permission(_admin_request(user, credential))
     monkeypatch.setattr("shared.admin_policy.configured_authorization_provider", Provider)
+    request = _admin_request(user, credential)
     assert instance.has_view_permission(request)
     assert not instance.has_add_permission(request)
     assert not instance.has_change_permission(request, user.profile)
@@ -45,20 +52,21 @@ def test_production_admin_uses_policy_site_and_read_only_registrations():
     assert isinstance(policy_admin_site._registry[UserProfile], PolicyUserProfileAdmin)
 
 
-def test_prepared_admin_site_admits_policy_session_without_staff_flags(live_session_credential):
+def test_admin_site_admits_policy_session_without_staff_flags(monkeypatch, live_session_credential):
     from shared.admin_policy import PolicyAdminSite
 
-    actor = _actor("human", actions=frozenset({"installation.manage_principals"}))
+    actor = _actor("human", actions=frozenset({"installation.inspect_operations"}))
     user = get_user_model().objects.get(identity_principal__uuid=actor.principal.uuid)
-    request = RequestFactory().get("/admin/")
-    request.user = user
-    request.credential_context = live_session_credential(user)
+    credential = live_session_credential(user)
     site = PolicyAdminSite()
     assert not user.is_staff and not user.is_superuser
-    assert site.has_permission(request)
+    monkeypatch.setattr("shared.admin_policy.configured_authorization_provider", lambda: Provider(allowed=False))
+    assert not site.has_permission(_admin_request(user, credential))
+    monkeypatch.setattr("shared.admin_policy.configured_authorization_provider", Provider)
+    assert site.has_permission(_admin_request(user, credential))
     user.is_active = False
     user.save(update_fields=["is_active"])
-    assert not site.has_permission(request)
+    assert not site.has_permission(_admin_request(user, credential))
 
 
 def test_prepared_admin_inspection_requires_a_human_browser_session(monkeypatch):

@@ -33,8 +33,6 @@ TESTING=1 TEST_DB_BACKEND=sqlite uv run python manage.py api_contract --check
 ```
 
 Use `npm --prefix frontend run gen:api` when an intended source change requires regeneration.
-The separate `openapi/account-admin-prepared.json` artifact uses `config.account_admin_urls` as its URLConf.
-It does not add a second production route set.
 
 Native action ceilings restrict authority; they do not grant an operation.
 Services also check live policy, SQL ancestry, custody, and lifecycle.

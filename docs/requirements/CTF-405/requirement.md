@@ -26,7 +26,7 @@ Brackets enable fair competition when participants have vastly different skill l
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/scoring/` (Bracket-filtered scoreboards (bracket_id param))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/urls.py` (Bracket admin and API URL routes)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/forms/` (CTFBracketForm and bracket field on CTFParticipantForm)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/admin/` (CTFBracketAdmin and bracket on CTFParticipantAdmin)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/api/organizer/participants.py` (Organizer participant bracket assignment API)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/__init__.py` (Bracket service exports)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/migrations/0020_add_brackets.py` (Migration for CTFBracket model and participant bracket FK)
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_brackets.py` (Bracket model, service, scoring, and view tests)
