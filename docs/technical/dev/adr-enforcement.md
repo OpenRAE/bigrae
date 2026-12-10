@@ -75,8 +75,8 @@ There is also agent-specific wiring:
 
 Review controls:
 
-Ground Control 1.13.2 rejects the retired `workflow.review_disposition` block.
-The repository sets its review cap and diff size under `workflow.codex_review`.
+Ground Control rejects the retired `workflow.review_disposition` block and the
+`pre_push_cap` and `max_diff_bytes` keys under `workflow.codex_review`.
 
 The #2555 quality repair uses the existing path contract and workflow model.
 Ruff enables security rules for the guard, ownership tooling and smoke helpers.
