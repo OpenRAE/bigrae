@@ -28,6 +28,21 @@ def _config() -> SimpleNamespace:
     )
 
 
+def test_release_verification_rejects_failed_health_response(monkeypatch):
+    from gcp_process import GcpCommandError
+
+    runner = Mock()
+    runner.run.side_effect = GcpCommandError("curl failed with exit status 22")
+    monkeypatch.setattr(aws_rollout, "_verify_kubernetes_security_enforcement", Mock())
+    monkeypatch.setattr(aws_rollout, "_verify_effective_irsa", Mock())
+    outputs = {"workload_role_arns": {"value": {}}}
+    values = {"images": {"platform": "synthetic-image"}}
+
+    with pytest.raises(GcpCommandError, match="curl failed with exit status 22"):
+        aws_rollout._verify_release(runner, outputs, values, "https://shifter.example.com/health/")
+    assert runner.run.call_args.kwargs["capture"] is False
+
+
 _SECRET_ARN_PREFIX = "arn:aws:secretsmanager:us-east-2:123456789012:secret:shifter/dev/eks"
 _RDS_CA = b"-----BEGIN CERTIFICATE-----\nU3ludGhldGljIFJEUyBDQQ==\n-----END CERTIFICATE-----\n"
 
@@ -554,6 +569,7 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
     calls: list[list[str]] = []
     manifests: list[dict[str, object]] = []
     secret_stdin_calls: list[tuple[list[str], str]] = []
+    health_calls: list[tuple[list[str], str]] = []
     outputs_json = json.dumps(_terraform_outputs())
 
     ceremony: list[str] = []
@@ -611,6 +627,8 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
     class _Process:
         def run(self, argv, **kwargs):
             ceremony.append(" ".join(argv[:2]))
+            if argv[0] == "curl":
+                health_calls.append((argv, kwargs["input_text"]))
             if argv[:2] == ["helm", "template"]:
                 return SimpleNamespace(stdout=json.dumps(portal_account), returncode=0)
             if argv[:2] == ["kubectl", "get"]:
@@ -681,6 +699,7 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
         # Without a cutover, the policy servers restart to load republished credentials.
         *(["kubectl rollout"] * 4 if policy_enabled else []),
         "boundary-exit",
+        "curl --fail",
         "catalog",
     ]
     assert ["terraform", f"-chdir={terraform_root}", "apply", "shifter-eks.tfplan"] in calls
@@ -699,9 +718,29 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
     # Auth is the deploy role directly (it holds the cluster's ClusterAdmin access
     # entry). No --role-arn: passing the deploy role there self-assumes and fails
     # with AssumeRole AccessDenied.
-    exec_args = built["users"][0]["user"]["exec"]["args"]
+    exec_config = built["users"][0]["user"]["exec"]
+    exec_args = exec_config["args"]
     assert "get-token" in exec_args and "--cluster-name" in exec_args
     assert "--role-arn" not in exec_args
+    assert exec_config["env"] == [
+        {"name": "AWS_REGION", "value": "us-east-2"},
+        {"name": "AWS_DEFAULT_REGION", "value": "us-east-2"},
+    ]
+    regional_calls = [call for call in runner.call_args_list if call.args[0][0] == "aws"]
+    assert {call.args[0][2] for call in regional_calls} == {
+        "describe-cluster",
+        "describe-network-interfaces",
+        "get-secret-value",
+        "wait",
+    }
+    assert all(call.kwargs["aws_region"] == "us-east-2" for call in regional_calls)
+    assert all("--region" not in call.args[0] for call in regional_calls)
+    assert health_calls == [
+        (
+            ["curl", "--fail", "--silent", "--show-error", "--max-time", "30", "--config", "-"],
+            'url = "https://shifter.example.com/health/"\n',
+        )
+    ]
     expected_addons = {
         "vpc-cni",
         "aws-ebs-csi-driver",
@@ -786,12 +825,14 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
     provision_env = {e["name"]: e["value"] for e in provision_job["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert provision_env["DB_SSLMODE"] == "verify-full"
     assert base64.b64decode(provision_env["DB_SSL_ROOT_CERT_PEM_B64"]) == _RDS_CA
-    assert any(
-        cmd[:4] == ["helm", "upgrade", "--install", "aws-load-balancer-controller"]
-        and "--version" in cmd
-        and "3.2.2" in cmd
-        for cmd in calls
+    controller_cmd, controller_values = next(
+        (cmd, json.loads(values))
+        for cmd, values in secret_stdin_calls
+        if cmd[:4] == ["helm", "upgrade", "--install", "aws-load-balancer-controller"]
     )
+    assert controller_cmd[controller_cmd.index("--version") + 1] == "3.2.2"
+    assert controller_values["region"] == "us-east-2"
+    assert controller_values["clusterName"] == "shifter-dev-eks"
     assert [
         "kubectl",
         "rollout",
@@ -801,14 +842,15 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
         "kube-system",
         "--timeout=5m",
     ] in calls
-    assert any(
-        cmd[:4] == ["helm", "upgrade", "--install", "cluster-autoscaler"]
-        and "autoscaler/cluster-autoscaler" in cmd
-        and "--version" in cmd
-        and "autoDiscovery.clusterName=shifter-dev-eks" in cmd
-        and "awsRegion=us-east-2" in cmd
-        for cmd in calls
+    autoscaler_cmd, autoscaler_values = next(
+        (cmd, json.loads(values))
+        for cmd, values in secret_stdin_calls
+        if cmd[:4] == ["helm", "upgrade", "--install", "cluster-autoscaler"]
     )
+    assert "autoscaler/cluster-autoscaler" in autoscaler_cmd
+    assert "--version" in autoscaler_cmd
+    assert autoscaler_values["autoDiscovery"]["clusterName"] == "shifter-dev-eks"
+    assert autoscaler_values["awsRegion"] == "us-east-2"
     assert [
         "kubectl",
         "rollout",
@@ -822,7 +864,9 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
         cmd[:4] == ["helm", "upgrade", "--install", "shifter"] and {"--atomic", "--wait", "--values", "-"} <= set(cmd)
         for cmd, _values in secret_stdin_calls
     )
-    helm_values_calls = [values for cmd, values in secret_stdin_calls if "--values" in cmd]
+    helm_values_calls = [
+        values for cmd, values in secret_stdin_calls if cmd[:2] == ["helm", "lint"] or cmd[3:4] == ["shifter"]
+    ]
     apply_stdin_calls = [values for cmd, values in secret_stdin_calls if cmd[:4] == ["kubectl", "apply", "-f", "-"]]
     assert len(helm_values_calls) == 2  # helm lint + upgrade --install; template feeds the ceremony
     assert len(apply_stdin_calls) == 3  # guacamole-runtime Secret + migration prerequisites + Job, over stdin

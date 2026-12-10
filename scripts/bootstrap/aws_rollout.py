@@ -457,7 +457,7 @@ def _install_load_balancer_controller(cluster_name: str, role_arn: str, vpc_id: 
     """
     run_cmd(["helm", "repo", "add", "eks", "https://aws.github.io/eks-charts", "--force-update"])
     run_cmd(["helm", "repo", "update", "eks"])
-    run_cmd(
+    _run_helm_with_values(
         [
             "helm",
             "upgrade",
@@ -468,23 +468,21 @@ def _install_load_balancer_controller(cluster_name: str, role_arn: str, vpc_id: 
             "kube-system",
             "--version",
             _LOAD_BALANCER_CONTROLLER_CHART_VERSION,
-            "--set-string",
-            f"clusterName={cluster_name}",
-            "--set-string",
-            f"vpcId={vpc_id}",
-            "--set-string",
-            f"region={region}",
-            "--set",
-            "serviceAccount.create=true",
-            "--set-string",
-            "serviceAccount.name=aws-load-balancer-controller",
-            "--set-string",
-            "serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn=" + role_arn,
             "--atomic",
             "--wait",
             "--timeout",
             "10m",
-        ]
+        ],
+        {
+            "clusterName": cluster_name,
+            "vpcId": vpc_id,
+            "region": region,
+            "serviceAccount": {
+                "create": True,
+                "name": "aws-load-balancer-controller",
+                "annotations": {"eks.amazonaws.com/role-arn": role_arn},
+            },
+        },
     )
     # Restart the controller so the webhook pods serve the cert that matches the
     # caBundle Helm just wrote. The chart's genSignedCert regenerates the
@@ -524,7 +522,7 @@ def _install_cluster_autoscaler(cluster_name: str, region: str, role_arn: str) -
     """
     run_cmd(["helm", "repo", "add", "autoscaler", "https://kubernetes.github.io/autoscaler", "--force-update"])
     run_cmd(["helm", "repo", "update", "autoscaler"])
-    run_cmd(
+    _run_helm_with_values(
         [
             "helm",
             "upgrade",
@@ -535,27 +533,24 @@ def _install_cluster_autoscaler(cluster_name: str, region: str, role_arn: str) -
             "kube-system",
             "--version",
             _CLUSTER_AUTOSCALER_CHART_VERSION,
-            "--set-string",
-            f"autoDiscovery.clusterName={cluster_name}",
-            "--set-string",
-            f"awsRegion={region}",
-            "--set",
-            "rbac.serviceAccount.create=true",
-            "--set-string",
-            "rbac.serviceAccount.name=cluster-autoscaler",
-            "--set-string",
-            "rbac.serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn=" + role_arn,
-            # Only scale ASGs this cluster owns, and let the autoscaler evict
-            # pods without the restrictive system-pod guard blocking scale-down.
-            "--set",
-            "extraArgs.balance-similar-node-groups=true",
-            "--set",
-            "extraArgs.skip-nodes-with-system-pods=false",
             "--atomic",
             "--wait",
             "--timeout",
             "10m",
-        ]
+        ],
+        {
+            "autoDiscovery": {"clusterName": cluster_name},
+            "awsRegion": region,
+            "rbac": {
+                "serviceAccount": {
+                    "create": True,
+                    "name": "cluster-autoscaler",
+                    "annotations": {"eks.amazonaws.com/role-arn": role_arn},
+                },
+            },
+            # Allow scale-down even with evictable system pods on the node.
+            "extraArgs": {"balance-similar-node-groups": True, "skip-nodes-with-system-pods": False},
+        },
     )
     run_cmd(
         [
@@ -591,7 +586,7 @@ def _bootstrap_cluster(outputs: Mapping[str, object], region: str) -> None:
     _install_cluster_autoscaler(cluster_name, region, str(roles["cluster-autoscaler"]))
 
 
-def _wait_for_managed_addons(cluster_name: str, *, aws_profile: str | None) -> None:
+def _wait_for_managed_addons(cluster_name: str, *, region: str, aws_profile: str | None) -> None:
     """Fail closed unless every Terraform-owned managed add-on is ACTIVE."""
     for addon_name in _MANAGED_ADDONS:
         run_cmd(
@@ -606,6 +601,7 @@ def _wait_for_managed_addons(cluster_name: str, *, aws_profile: str | None) -> N
                 addon_name,
             ],
             profile=aws_profile,
+            aws_region=region,
         )
 
 
@@ -1319,8 +1315,6 @@ def _read_secret_string(secret_id: str, *, region: str, aws_profile: str | None)
             "get-secret-value",
             "--secret-id",
             secret_id,
-            "--region",
-            region,
             "--query",
             "SecretString",
             "--output",
@@ -1328,6 +1322,7 @@ def _read_secret_string(secret_id: str, *, region: str, aws_profile: str | None)
         ],
         capture=True,
         profile=aws_profile,
+        aws_region=region,
     )
     return str(fetched.stdout).rstrip("\n")
 
@@ -1636,8 +1631,6 @@ def _write_private_api_kubeconfig(
             "describe-cluster",
             "--name",
             cluster_name,
-            "--region",
-            region,
             "--query",
             "cluster.endpoint",
             "--output",
@@ -1645,6 +1638,7 @@ def _write_private_api_kubeconfig(
         ],
         capture=True,
         profile=aws_profile,
+        aws_region=region,
     )
     endpoint_host = str(described.stdout).strip().removeprefix("https://").split("/")[0]
 
@@ -1653,8 +1647,6 @@ def _write_private_api_kubeconfig(
             "aws",
             "ec2",
             "describe-network-interfaces",
-            "--region",
-            region,
             "--filters",
             f"Name=description,Values=Amazon EKS {cluster_name}",
             "Name=status,Values=in-use",
@@ -1665,6 +1657,7 @@ def _write_private_api_kubeconfig(
         ],
         capture=True,
         profile=aws_profile,
+        aws_region=region,
     )
     control_plane_ips = str(enis.stdout).split()
     if not control_plane_ips:
@@ -1692,9 +1685,11 @@ def _write_private_api_kubeconfig(
                     "exec": {
                         "apiVersion": "client.authentication.k8s.io/v1beta1",
                         "command": "aws",
+                        "env": [
+                            {"name": "AWS_REGION", "value": region},
+                            {"name": "AWS_DEFAULT_REGION", "value": region},
+                        ],
                         "args": [
-                            "--region",
-                            region,
                             "eks",
                             "get-token",
                             "--cluster-name",
@@ -1795,7 +1790,7 @@ def deploy_eks(
         apply_terraform(rotation_schedule=True)
     values = render_aws_values(config, outputs, images, rds_ca_bundle=rds_ca_bundle)
     chart = get_repo_root() / "platform" / "charts" / "shifter"
-    provider_values = chart / f"values-aws-{profile}.yaml"
+    provider_values = chart / ("values-aws-dev.yaml" if profile == "dev" else "values-aws-prod.yaml")
     runner = ProcessRunner()
     documents = _release_documents(runner, chart, provider_values, values)
     with identity_cutover_boundary(
@@ -1824,7 +1819,7 @@ def deploy_eks(
         # a cutover they restart here so republished credentials take effect.
         if policy_enabled and not cutover.required:
             _restart_policy_servers(runner)
-    _verify_release(outputs, values, health_url)
+    _verify_release(runner, outputs, values, health_url)
     initialize_catalog(
         runner,
         documents,
@@ -1867,7 +1862,7 @@ def _prepare_cluster(
         region=region,
         aws_profile=aws_profile,
     )
-    _wait_for_managed_addons(str(_output(outputs, "cluster_name")), aws_profile=aws_profile)
+    _wait_for_managed_addons(str(_output(outputs, "cluster_name")), region=region, aws_profile=aws_profile)
     _bootstrap_cluster(outputs, region)
     # Guacamole (AWS EKS parity with GCP): create the guacamole-runtime Secret and
     # provision the guacamole database + guacamole_admin role in-cluster before Helm,
@@ -1932,14 +1927,21 @@ def _helm_upgrade(chart: Path, provider_values: Path, values: Mapping[str, objec
     )
 
 
-def _verify_release(outputs: Mapping[str, object], values: Mapping[str, Any], health_url: str) -> None:
+def _verify_release(
+    runner: ProcessRunner, outputs: Mapping[str, object], values: Mapping[str, Any], health_url: str
+) -> None:
     """Prove pod security enforcement, effective IRSA and the public health endpoint."""
     roles = _output(outputs, "workload_role_arns")
     if not isinstance(roles, Mapping):
         raise RuntimeError("workload_role_arns must be a mapping for effective IRSA readiness")
     _verify_kubernetes_security_enforcement(str(values["images"]["platform"]))
     _verify_effective_irsa(roles, str(values["images"]["platform"]))
-    run_cmd(["curl", "--fail", "--silent", "--show-error", "--max-time", "30", health_url])
+    # The URL uses the validated deployment hostname. Quote it as one curl config value.
+    runner.run(
+        ["curl", "--fail", "--silent", "--show-error", "--max-time", "30", "--config", "-"],
+        input_text=f"url = {json.dumps(health_url)}\n",
+        capture=False,
+    )
 
 
 def _apply_secret_document(document: dict[str, object]) -> None:
