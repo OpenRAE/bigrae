@@ -17,6 +17,7 @@ from ctf.api.organizer._base import (
     _EVENT_WRITE,
     _credential,
     _pagination_window,
+    _participant_management_errors,
     _raise_bad_request,
     _raise_conflict,
     _raise_not_found,
@@ -103,10 +104,9 @@ class PublicRegistrationDispositionView(APIView):
                 _raise_bad_request(_INVALID_DISPOSITION)
             try:
                 if action == "approve":
-                    with admin_external_audit(
-                        request,
-                        "public_registration.approve",
-                        action=AuditAction.CREATE,
+                    with (
+                        _participant_management_errors(_REQUEST_NOT_FOUND),
+                        admin_external_audit(request, "public_registration.approve", action=AuditAction.CREATE),
                     ):
                         result = approve_public_registration_request(
                             request_id,

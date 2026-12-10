@@ -27,16 +27,17 @@ retired participant magic-link authentication is not restored.
 | Model | Purpose |
 |-------|---------|
 | `UserProfile` | Extended user attributes |
-| `ActivityLog` | Audit trail |
+| `ActivityLog` | Retained activity records |
 
 ## Service Interface
 
 | Function | Purpose |
 |----------|---------|
-| `log_activity(action, user, **metadata)` | Audit logging |
 | `get_user_profile(user)` | Get or create user profile |
 | `mark_user_deleted(user)` | Soft delete user |
 | `bind_provider_identity(user, issuer, subject)` | Bind an immutable provider identity; conflicts fail closed |
+
+Current audit events use `shared.audit.audit_log()`.
 
 ## Management commands
 

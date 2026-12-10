@@ -334,13 +334,7 @@ class TestApiParticipantErrorPaths:
     def test_resend_invite_no_account_error(
         self, authenticated_organizer_client: Client, ctf_participant_no_account: CTFParticipant
     ):
-        """Resend fails closed for a participant with no isolated account.
-
-        ADR-019-R1: no first-party service patch. ``ctf_participant_no_account``
-        has ``user=None``, so the real ``reset_participant_credentials`` raises
-        ``CTFValidationError`` (``CTF_ACCOUNT_REQUIRED``); the resend endpoint
-        maps that (and ``CTFStateError``) to a controlled 400.
-        """
+        """The retired resend route returns 410 for a participant without an account."""
         resp = _json(
             authenticated_organizer_client,
             "post",

@@ -9,32 +9,15 @@ from shared.range_lifecycle_capability import (
     ASSET_TYPE_GCE_VM,
     ASSET_TYPE_SCENARIO_POD,
     ASSET_TYPE_VM_RUNTIME_VM,
-    is_lossless_pausable,
     normalize_asset_key,
     normalize_backend,
     range_pause_resume_capability,
 )
 
 
-class TestIsLosslessPausable:
-    def test_aws_vm_runtime_is_pausable(self):
-        assert is_lossless_pausable("aws", ASSET_TYPE_VM_RUNTIME_VM) is True
-
-    def test_gcp_vm_runtime_is_pausable(self):
-        assert is_lossless_pausable("gcp", ASSET_TYPE_VM_RUNTIME_VM) is True
-
-    def test_gce_vm_is_pausable(self):
-        assert is_lossless_pausable("gcp", ASSET_TYPE_GCE_VM) is True
-
-    def test_scenario_pod_is_not_pausable(self):
-        assert is_lossless_pausable("gcp", ASSET_TYPE_SCENARIO_POD) is False
-
-    def test_unknown_provider_is_not_pausable(self):
-        assert is_lossless_pausable("azure", "vm") is False
-
+class TestNormalizeAssetKey:
     def test_defaults_missing_fields_to_aws_vm_runtime(self):
         assert normalize_asset_key(None, None) == ("aws", ASSET_TYPE_VM_RUNTIME_VM)
-        assert is_lossless_pausable(None, None) is True
 
     def test_normalizes_case_and_whitespace(self):
         assert normalize_asset_key("  GCP ", "  gce_vm ") == ("gcp", ASSET_TYPE_GCE_VM)

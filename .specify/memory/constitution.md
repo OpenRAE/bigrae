@@ -63,7 +63,7 @@ from the Portal VPC.
 Human oversight is required for all scenario execution. AI-driven attack capabilities
 exist to provide realistic training, but all actions MUST be logged and auditable.
 
-- All AI actions MUST be logged via `management.services.log_activity()`
+- All AI actions MUST be logged via `shared.audit.audit_log()`
 - Users MUST explicitly trigger range provisioning, destruction, and scenario execution
 - No autonomous attack execution without user initiation
 - Activity logs MUST include user, action, timestamp, and relevant metadata

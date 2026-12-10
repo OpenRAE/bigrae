@@ -141,10 +141,8 @@ def test_resend_invite_does_not_mutate_password(
     ctf_event,
     organizer_credential,
     _provisioning_calls,
-    monkeypatch,
+    mailoutbox,
 ):
-    sent: list[dict] = []
-    monkeypatch.setattr("ctf.services.participant.credentials._send_email", lambda **kwargs: sent.append(kwargs))
     participant = create_participant_accounts(
         ctf_event.id,
         count=1,
@@ -158,6 +156,7 @@ def test_resend_invite_does_not_mutate_password(
     # Seat creation declares the registration confirmation (ADR-065-R5).
     intents_before = set(CommunicationIntent.objects.values_list("pk", flat=True))
     revisions_before = set(MessageRevision.objects.values_list("pk", flat=True))
+    messages_before = list(mailoutbox)
 
     response = authenticated_organizer_client.post(
         reverse("v1:ctf:api_participant_resend_invite", kwargs={"participant_id": participant.id})
@@ -166,7 +165,7 @@ def test_resend_invite_does_not_mutate_password(
     participant.user.refresh_from_db()
     assert response.status_code == 410
     assert participant.user.check_password("PrivateChangedPassword-42")
-    assert sent == []
+    assert mailoutbox == messages_before
     assert set(CommunicationIntent.objects.values_list("pk", flat=True)) == intents_before
     assert set(MessageRevision.objects.values_list("pk", flat=True)) == revisions_before
 

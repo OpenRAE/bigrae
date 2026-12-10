@@ -483,6 +483,8 @@ Load Balancer (`AUDIT_TRUSTED_PROXY_HOPS`, set by the GCP runtime renderer).
 Existing structured
 logging and sanitized error builders exclude raw provider responses, credentials,
 signed URLs and private scenario material. Audit evidence is not a work queue.
+Platform services record current audit events through `shared.audit.audit_log()`.
+The legacy `management.models.ActivityLog` table retains historical activity records.
 Engine capacity decisions use the shared capacity-assessment audit vocabulary
 and the same validated, append-only store as other administrative events.
 

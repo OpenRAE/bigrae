@@ -98,7 +98,7 @@ from ctf.services.identity_cutover import (
 from ctf.services.participant.auth import authenticate_ctf_participant
 from ctf.services.participant.bulk_import import bulk_import_participants
 from ctf.services.participant.credentials import ParticipantPasswordIssuance, reset_participant_password
-from ctf.services.participant.lifecycle import add_participant, delete_participant, resend_login_info
+from ctf.services.participant.lifecycle import add_participant, delete_participant
 from ctf.services.participant.moderation import (
     ban_participant,
     disqualify_participant,
@@ -217,7 +217,6 @@ __all__ = [
     "remove_prerequisite",
     "requalify_participant",
     "request_event_provisioning",
-    "resend_login_info",
     "reset_participant_password",
     "resolve_public_event",
     "resolve_scenario_ctf_content",

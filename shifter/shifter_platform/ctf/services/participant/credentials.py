@@ -9,7 +9,6 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
-from django.utils.html import escape
 from django.views.decorators.debug import sensitive_variables
 
 import ctf.services.participant.accounts as participant_accounts
@@ -17,7 +16,6 @@ from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationEr
 from ctf.models import CTFParticipant
 from ctf.services._audit_attribution import _actor_fields
 from ctf.services.authorization import admit_event_actions, assert_event_action
-from ctf.services.notification._email import _build_ctf_login_url, _send_email
 from ctf.services.participant.accounts import _validate_participant_password
 from ctf.services.participant.queries import live_participant_for_user
 from management.services import set_ctf_password_change_required
@@ -145,22 +143,6 @@ def reset_participant_password(
         password=issued_password,
         kind=kind,
     )
-
-
-def reset_participant_credentials(participant_id: UUID) -> CTFParticipant:
-    """Deprecated compatibility path: resend login information without a secret."""
-    with transaction.atomic():
-        participant, user = _locked_password_target(participant_id)
-    if participant.email:
-        login_url = _build_ctf_login_url()
-        username = user.username
-        _send_email(
-            recipient=participant.email,
-            subject=f"CTF login for {participant.event.name}",
-            html_content=f"<p>Username: {escape(username)}</p><p>Login: {escape(login_url)}</p>",
-            text_content=f"Username: {username}\nLogin: {login_url}",
-        )
-    return participant
 
 
 @sensitive_variables("candidate")

@@ -47,7 +47,7 @@ class HasMissionControlActionCeiling(permissions.BasePermission):
 
 
 def block_participant_lifecycle_permission(verb: str) -> type[permissions.BasePermission]:
-    """Build a DRF permission equivalent of ``block_ctf_participant_only``."""
+    """Build a permission that checks temporary credentials against allowed lifecycle verbs."""
 
     class _BlockParticipantLifecycle(permissions.BasePermission):
         """Block participant-only users from disallowed lifecycle actions."""

@@ -59,7 +59,7 @@ path construction, externally visible error envelopes, and log-injection sinks.
 ## Security Layers
 
 - Auth surface: the listed Django alert sites sit behind existing view/service
-  permissions (`threat_research_required`, CTF participant/organizer service
+  permissions (the original Threat Research view guard, CTF participant/organizer service
   gates, and scenario registry access checks). Fixes must preserve those gates
   and must not treat a sanitized log or error message as authorization.
 - Secret-handling surface: NGFW SSH key secret references, private keys, event

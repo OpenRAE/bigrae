@@ -54,10 +54,10 @@ authentication, session CSRF on unsafe methods, and exact scopes.
 | `communications/<id>/activity/` | GET | `ctf:communication:read` | Returns the campaign timeline. |
 | Existing create, revise, release, and cancel routes | POST | `ctf:communication:write` | No contract change. The console sends `revision_id` on release. |
 
-Every campaign read authorizes the complete persisted target set through
-`admission.reauthorize`. Target discovery uses `authorized_workspace_ids`,
-`authorize_bound_workspace`, and `events_with_capability`. The recipient read
-also requires the `participants` capability on the selected event.
+Target discovery uses `communication.targets.list_target_options` to admit each event.
+Campaign lists and detail reads use `communication.read_admission.authorized_campaign`
+to authorize the complete persisted target set. Recipient reads also require
+`event.manage_participants` for the selected event.
 
 ### Failure behavior
 
