@@ -741,7 +741,7 @@ def test_registered_project_job_requires_exact_read_only_operation_and_generatio
 @pytest.mark.parametrize("inline_params", [True, False])
 def test_worker_trial_job_admits_exactly_the_launcher_command(inline_params):
     """Each ``worker-trial`` operation is admitted only in its dispatched form."""
-    from engine.services._worker.trials import _OPERATIONS, validate_worker_trial_command
+    from engine.launch_commands import WORKER_TRIAL_OPERATIONS, validate_worker_trial_command
 
     parameters = _canonical_admission_parameters()
     policy = _policy(_load_helm_documents(runtime_env=parameters, inline_params=inline_params))
@@ -757,7 +757,7 @@ def test_worker_trial_job_admits_exactly_the_launcher_command(inline_params):
         job["spec"]["template"]["spec"]["containers"][0]["args"] = args
         return _semantic_policy_allows(policy, PROVISIONER_LAUNCHER_USERNAME, job, parameter_data=parameters)
 
-    for operation in _OPERATIONS:
+    for operation in WORKER_TRIAL_OPERATIONS:
         command = ["worker-trial", operation, "--request-id", request, "--trial-id", trial]
         validate_worker_trial_command(command)
         assert allows([*command, "--operation-id", generation]), operation
