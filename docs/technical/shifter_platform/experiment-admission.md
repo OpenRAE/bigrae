@@ -172,3 +172,4 @@ do not create a scientific conflict.
 The private `_experiment_export_records` module owns deterministic projections
 and formatting. `_experiment_exports` composes inventory reads, while
 `_trial_archive_exports` publishes through existing custody primitives.
+`_experiment_exports` imports `publish_experiment_export` from that module directly.

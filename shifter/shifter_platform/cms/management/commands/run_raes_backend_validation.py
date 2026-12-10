@@ -137,7 +137,7 @@ class Command(BaseCommand):
     def _teardown(self, user: User, request_id: UUID) -> None:
         """Tear the validation range down by request_id (best effort)."""
         try:
-            cms_services.destroy_range_by_request_id(user, str(request_id))
+            cms_services.destroy_validation_range(user, request_id)
             self.stdout.write(f"destroy requested for request_id={request_id}")
         except Exception:
             logger.exception("RAES backend validation cleanup failed for request_id=%s", request_id)

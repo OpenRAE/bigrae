@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 from django.db import transaction
 from django.utils import timezone
 
+from cms.content_authority import content_scope, content_scope_fields, fence_content_scope, require_content_scope
 from cms.exceptions import CMSError
 from cms.models import Credential, CredentialType
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
@@ -17,7 +18,6 @@ from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
 from shared.schemas.credentials import CredentialRef, DeploymentProfileContext, SCMCredentialContext
 
-from ._content_authority import content_scope, content_scope_fields, fence_content_scope, require_content_scope
 from ._credential_input import validate_credential_data
 
 _CONTENT_UNAVAILABLE = "Content unavailable"

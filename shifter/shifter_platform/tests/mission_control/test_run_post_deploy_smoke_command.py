@@ -82,9 +82,9 @@ def test_run_post_deploy_smoke_success(
 
     call_command("run_post_deploy_smoke", "--variant", "linux", "--poll-interval", "1")
 
-    smoke_command_mocks.cms.destroy_range_by_request_id.assert_called_once_with(
+    smoke_command_mocks.cms.destroy_validation_range.assert_called_once_with(
         smoke_user,
-        str(request_id),
+        request_id,
     )
     smoke_command_mocks.probe_ssh.assert_called_once_with("10.0.0.1", 22)
     # Platform smoke: RAES packages own topology, so create_range takes no agents.
@@ -134,7 +134,7 @@ def test_run_post_deploy_smoke_provision_timeout(
     with pytest.raises(CommandError, match="timed out"):
         call_command("run_post_deploy_smoke", "--variant", "linux", "--poll-interval", "1")
 
-    smoke_command_mocks.cms.destroy_range_by_request_id.assert_called_once()
+    smoke_command_mocks.cms.destroy_validation_range.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -164,9 +164,9 @@ def test_run_post_deploy_smoke_terminal_status_fails_immediately_and_cleans_up(
 
     assert sleeps == []
     smoke_command_mocks.cms.get_range_status_by_id.assert_called_once_with(1)
-    smoke_command_mocks.cms.destroy_range_by_request_id.assert_called_once_with(
+    smoke_command_mocks.cms.destroy_validation_range.assert_called_once_with(
         smoke_user,
-        str(request_id),
+        request_id,
     )
 
 
@@ -188,7 +188,7 @@ def test_run_post_deploy_smoke_connectivity_failure(
     with pytest.raises(CommandError, match="connectivity probe failed"):
         call_command("run_post_deploy_smoke", "--variant", "linux", "--poll-interval", "1")
 
-    smoke_command_mocks.cms.destroy_range_by_request_id.assert_called_once()
+    smoke_command_mocks.cms.destroy_validation_range.assert_called_once()
 
 
 def test_run_post_deploy_smoke_create_range_without_request_id(
@@ -245,7 +245,7 @@ def test_run_post_deploy_smoke_no_realized_instances_for_probe(
     with pytest.raises(CommandError, match="no realized instances for connectivity probe"):
         call_command("run_post_deploy_smoke", "--variant", "linux", "--poll-interval", "1")
 
-    smoke_command_mocks.cms.destroy_range_by_request_id.assert_called_once()
+    smoke_command_mocks.cms.destroy_validation_range.assert_called_once()
 
 
 def test_tcp_reachable_success(monkeypatch) -> None:

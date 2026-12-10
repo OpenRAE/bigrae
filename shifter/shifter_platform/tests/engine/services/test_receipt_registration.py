@@ -317,7 +317,12 @@ def test_teardown_revokes_receipt_registration_before_dispatch(monkeypatch):
     _user, request, _range_obj = _owned_range()
     registered = register_receipt_verifier(request.request_id, _PROVISIONING_OPERATION_ID, _demand())
     dispatched = []
-    monkeypatch.setattr("engine.ecs.start_range_teardown", lambda request_id: dispatched.append(request_id))
+
+    def reserve_teardown(request_id):
+        dispatched.append(request_id)
+        return "test-teardown-reference"
+
+    monkeypatch.setattr("engine.ecs.start_range_teardown", reserve_teardown)
 
     assert destroy_range_by_request(request.request_id) is True
 

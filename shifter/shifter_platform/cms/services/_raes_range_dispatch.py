@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cms.exceptions import CMSError
+from cms.services._raes_range_create import _create_raes_native_range_impl, create_raes_native_range
 from cms.services._range_launch_common import LaunchOptions
+from cms.services._scoped_launch_types import NativeEventLaunchOptions
 from shared.credentials import CredentialContext
 from shared.identity_scope import PrincipalRef, ResourceScope
 from shared.range_instantiation_policy import InstantiationPurpose
@@ -30,7 +32,6 @@ def dispatch_range_launch(
     options: LaunchOptions,
 ) -> RangeContext:
     """Launch with the authority and policy prepared by the caller."""
-    from cms.services._raes_range_create import _create_raes_native_range_impl
 
     return _create_raes_native_range_impl(
         user,
@@ -70,8 +71,6 @@ def create_range_dispatch(  # NOSONAR -- stable cross-service facade retained fo
     threaded to whichever create path runs. Server-derived callers (e.g. the CTF
     bridge) omit it, so their ranges bind to the launcher's personal workspace.
     """
-    from cms.services._raes_range_create import create_raes_native_range
-    from cms.services._scoped_launch_types import NativeEventLaunchOptions
 
     if isinstance(user, CredentialContext):
         if content_authorizer is not None or ctf_policy_workspace_id is not None:

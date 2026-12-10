@@ -2,38 +2,45 @@
 
 from __future__ import annotations
 
+import json
 import logging
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, cast
 from uuid import UUID, uuid4
 
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 
 from cms.exceptions import CMSError, WorkspaceLaunchQuotaExceeded
 from cms.models import RaesPackageSource, RangeInstance
+from engine.services import project_range_authority
+from management.services import human_principal_user_id
 from shared.enums import RangeSource, ResourceStatus
 from shared.log_sanitize import safe_log_value
 from shared.operation_authority import credential_reference_fields
-from shared.range_instantiation_policy import InstantiationPurpose
+from shared.operation_envelope import canonical_payload_digest
+from shared.range_instantiation_policy import (
+    POLICY_DENIAL_CODE,
+    PREREQUISITE_DENIAL_CODE,
+    UNSUPPORTED_CAPABILITY_CODE,
+    InstantiationPurpose,
+)
+from shared.schemas.range import RangeContext
 from workspaces.services import release_workspace_concurrent_range, resolve_range_scope_binding
 
-from ._range_backend_admission import assert_backend_admitted
+from ._raes_dispatch import RaesDispatchOptions, dispatch_object_raes_package, dispatch_repo_raes_package
+from ._range_backend_admission import _assert_raes_adapter_supports, assert_backend_admitted
+from ._range_launch_common import _ACTIVE_RANGE_MESSAGE
+from ._range_workspace import resolve_scope_egress_mode
 from ._scoped_launch_reservation import reserve_scoped_launch
-from ._scoped_launch_source import (
-    revalidate_scoped_launch as revalidate_scoped_launch,
-)
-from ._scoped_launch_source import (
-    source_launch_binding as source_launch_binding,
-)
-from ._scoped_launch_source import (
-    source_launch_metadata as source_launch_metadata,
-)
+from ._scoped_launch_source import revalidate_scoped_launch, source_launch_binding, source_launch_metadata
 from ._scoped_launch_types import PreparedScopedLaunch, ScopedRangeLaunchOptions
+from ._warm_pool_claim import WarmClaimRequest, attempt_warm_claim
 
 if TYPE_CHECKING:
     from shared.authorization import TargetRef
     from shared.credentials import CredentialContext
     from shared.identity_scope import PrincipalRef, ResourceScope
-    from shared.schemas.range import RangeContext
     from workspaces.services import ResolvedResourceScope
 
 logger = logging.getLogger(__name__)
@@ -65,16 +72,12 @@ def _validate_scoped_launch_inputs(
 
 def _initial_launch_egress(resolved: ResolvedResourceScope) -> str:
     """Resolve the initial egress mode for the launch workspace."""
-    from ._range_workspace import resolve_scope_egress_mode
 
     return resolve_scope_egress_mode(resolved.workspace_id)
 
 
 def _warm_claim(launch: PreparedScopedLaunch) -> RangeContext | None:
     """Attempt the Mission Control warm path and project its accepted result."""
-    from shared.schemas.range import RangeContext
-
-    from ._warm_pool_claim import WarmClaimRequest, attempt_warm_claim
 
     if launch.is_event:
         return None
@@ -113,12 +116,6 @@ def _prepare_launch(
     credential: CredentialContext, scenario: str, options: ScopedRangeLaunchOptions
 ) -> PreparedScopedLaunch:
     """Admit current native authority and freeze every reservation input before locks."""
-    from dataclasses import replace
-
-    from management.services import human_principal_user_id
-
-    from ._raes_range_create import _assert_raes_adapter_supports
-    from ._range_launch_common import _ACTIVE_RANGE_MESSAGE
 
     event = options.event
     scope, is_event, effective_source = _validate_scoped_launch_inputs(
@@ -177,7 +174,6 @@ def create_scoped_range(
     credential: CredentialContext, scenario: str, options: ScopedRangeLaunchOptions
 ) -> RangeContext:
     """Compose native admission, warm claim, atomic reservation and external dispatch."""
-    from shared.schemas.range import RangeContext
 
     try:
         launch = _prepare_launch(credential, scenario, options)
@@ -204,18 +200,12 @@ def create_scoped_range(
             safe_log_value(scenario),
             type(exc).__name__,
         )
-        from ._range_launch_common import _ACTIVE_RANGE_MESSAGE
 
         if str(exc) == _ACTIVE_RANGE_MESSAGE:
             raise
         # Keep the outward message non-enumerating while preserving only the
         # closed policy classification callers need to decide whether retrying
         # is safe. Arbitrary upstream details are deliberately discarded.
-        from shared.range_instantiation_policy import (
-            POLICY_DENIAL_CODE,
-            PREREQUISITE_DENIAL_CODE,
-            UNSUPPORTED_CAPABILITY_CODE,
-        )
 
         code = exc.details.get("code") if isinstance(exc.details, dict) else None
         allowed_codes = {POLICY_DENIAL_CODE, PREREQUISITE_DENIAL_CODE, UNSUPPORTED_CAPABILITY_CODE}
@@ -233,8 +223,6 @@ def create_scoped_range(
 def _dispatch_reserved(launch: PreparedScopedLaunch, instance: RangeInstance, egress: str) -> None:
     """Dispatch outside SQL; retain event reservations across uncertain outcomes."""
     try:
-        from ._raes_dispatch import RaesDispatchOptions, dispatch_object_raes_package, dispatch_repo_raes_package
-
         revalidate_scoped_launch(
             launch.current,
             launch.scope,
@@ -280,7 +268,6 @@ def _resume_staged_event_range(
     instance: RangeInstance, scope: ResourceScope, owner: PrincipalRef, event_target: TargetRef | None
 ) -> None:
     """Reuse the accepted native plan, never compile a second runtime generation."""
-    from engine.services import project_range_authority
 
     if instance.request is None:
         raise CMSError("Range launch request unavailable")
@@ -297,12 +284,6 @@ def _resume_staged_event_range(
 
 def _launch_intent_digest(launch: PreparedScopedLaunch) -> str:
     """Bind replay to original proof, source revision and normalized launch inputs."""
-    import json
-    from dataclasses import asdict
-
-    from django.core.serializers.json import DjangoJSONEncoder
-
-    from shared.operation_envelope import canonical_payload_digest
 
     fields = {
         "credential": credential_reference_fields(launch.original),

@@ -128,10 +128,50 @@ forbidden_modules =
     raes_backend_protocols
 allow_indirect_imports = True
 
-# ADR-001-R6 (#2866): every CTF import is at module level, and no CTF module can
-# import itself again, counting the parent-package __init__ modules Python runs.
+# ADR-001-R6 (#2866, #2867): check CTF and CMS cycles, including package initializers.
 [importlinter:contract:ctf-acyclic-runtime-imports]
-name = CTF has no runtime import cycle (ADR-001-R6)
+name = CTF and CMS have no runtime import cycles (ADR-001-R6)
 type = acyclic_runtime_imports
 containers =
     ctf
+    cms
+
+[importlinter:contract:cms-root-facade-back-edges]
+name = CMS modules may not import the cms root package (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.**
+forbidden_modules =
+    cms
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:cms-services-facade-back-edges]
+name = CMS service modules may not import the cms.services facade (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.services.**
+forbidden_modules =
+    cms.services
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:cms-models-facade-back-edges]
+name = CMS model modules may not import the cms.models facade (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.models.**
+forbidden_modules =
+    cms.models
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:cms-handlers-facade-back-edges]
+name = CMS handler modules may not import the cms.handlers facade (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.handlers.**
+forbidden_modules =
+    cms.handlers
+as_packages = False
+allow_indirect_imports = True

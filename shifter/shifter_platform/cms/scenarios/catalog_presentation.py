@@ -20,14 +20,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from cms.content_authority import content_scope
+from cms.models import RaesPackageSource
 from cms.scenarios.registry import get_catalog_entry, list_all_scenarios
 from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
-
-    from cms.models import RaesPackageSource
 
 RAES_SCENARIO_TYPE = "raes"
 
@@ -71,9 +71,6 @@ def get_catalog_presentation(
     Includes disabled entries for review, within the caller's organization scope.
     """
     if isinstance(user, CredentialContext):
-        from cms.models import RaesPackageSource
-        from cms.services._content_authority import content_scope
-
         source = RaesPackageSource.objects.filter(scenario_id=scenario_id).first()
         if source is None:
             return None
@@ -101,8 +98,6 @@ def list_catalog_presentations(
     sources = _raes_source_map(raes_ids)
     presentations = [_to_presentation(entry, sources) for entry in entries]
     if isinstance(user, CredentialContext):
-        from cms.services._content_authority import content_scope
-
         for presentation in presentations:
             source = sources.get(presentation["id"])
             if source is not None and content_scope(source) != scope and presentation["raes"] is not None:
@@ -121,7 +116,6 @@ def _raes_source_map(scenario_ids: list[str]) -> dict[str, RaesPackageSource]:
     """Bulk-load RAES package-source rows keyed by scenario id (avoids N+1)."""
     if not scenario_ids:
         return {}
-    from cms.models import RaesPackageSource
 
     return {source.scenario_id: source for source in RaesPackageSource.objects.filter(scenario_id__in=scenario_ids)}
 

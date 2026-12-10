@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cms.models import Request
+from shared.credentials import resolve_local_credential
+from shared.operation_authority import credential_reference_fields, credential_reference_from_record
+
 if TYPE_CHECKING:
     from cms.models import RangeInstance
     from engine.services import PreparedWarmRangeClaim
@@ -17,9 +21,6 @@ def _commit_cms_warm_claim(
     range_instance: RangeInstance, prepared: PreparedWarmRangeClaim, user_id: int | None
 ) -> None:
     """Move CMS intent and projection from installation custody to the claimant."""
-    from cms.models import Request
-    from shared.credentials import resolve_local_credential
-    from shared.operation_authority import credential_reference_fields, credential_reference_from_record
 
     request = range_instance.request
     if request is None:

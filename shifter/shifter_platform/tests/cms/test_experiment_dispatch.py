@@ -96,7 +96,7 @@ class FakeEngine:
 
 @pytest.fixture
 def dispatch(experiment_inputs, custody, monkeypatch):
-    import engine.services
+    from cms.services import _experiment_dispatch
 
     engine_fake = FakeEngine()
     for name in (
@@ -111,9 +111,9 @@ def dispatch(experiment_inputs, custody, monkeypatch):
         "get_worker_trial",
         "collect_worker_trial",
     ):
-        monkeypatch.setattr(engine.services, name, getattr(engine_fake, name))
+        monkeypatch.setattr(_experiment_dispatch, name, getattr(engine_fake, name))
     storage = custody[2]
-    monkeypatch.setattr("cms.services._experiment_dispatch.get_object_storage", lambda: storage)
+    monkeypatch.setattr(_experiment_dispatch, "get_object_storage", lambda: storage)
     batch = admit(experiment_inputs)
     actor, organization, *_ = experiment_inputs
     return SimpleNamespace(

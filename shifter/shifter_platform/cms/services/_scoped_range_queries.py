@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from shared.schemas import RangeContext
+from uuid import UUID
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
+from engine.services import get_principal_ready_range_instances
 from shared.credentials import CredentialContext, resolve_current_credential
+from shared.enums import ResourceStatus
 from shared.identity_scope import ResourceScope
+from shared.schemas import InstanceContext, RangeContext
 from workspaces.services import resolve_resource_scope
 
+from ._common import _instance_contexts_from_range_spec, _resolve_pause_resume_supported, _resolve_runtime_ips
 from ._unified_authorization import require_range_action
 
 _RANGE_UNAVAILABLE = "Range unavailable"
@@ -56,7 +57,6 @@ def active_scoped_range(
     credential: CredentialContext, scope: ResourceScope | None, range_source: str
 ) -> RangeInstance | None:
     """Select the most recent visible active range in the requested customer scope."""
-    from shared.enums import ResourceStatus
 
     if scope is None:
         return _active_owned_range(credential, range_source)
@@ -76,12 +76,6 @@ def get_scoped_range_by_request(
     credential: CredentialContext, request_id: str, *, include_terminal: bool = False
 ) -> RangeContext:
     """Authorize before hydrating guest addresses or content projections."""
-    from uuid import UUID
-
-    from shared.enums import ResourceStatus
-    from shared.schemas import InstanceContext, RangeContext
-
-    from ._common import _instance_contexts_from_range_spec, _resolve_pause_resume_supported, _resolve_runtime_ips
 
     try:
         identifier = UUID(request_id)
@@ -112,8 +106,6 @@ def get_scoped_range_by_request(
         raise CMSError(_RANGE_UNAVAILABLE)
     spec = row.range_spec
     if spec is None and row.owner_principal_uuid is not None:
-        from engine.services import get_principal_ready_range_instances
-
         spec = {
             "instances": get_principal_ready_range_instances(
                 row.owner_principal_uuid,
@@ -140,7 +132,6 @@ def get_scoped_range_by_request(
 
 def _active_owned_range(credential: CredentialContext, range_source: str) -> RangeInstance | None:
     """Resolve the exact principal-owned candidate, then require the current leaf read."""
-    from shared.enums import ResourceStatus
 
     try:
         current = resolve_current_credential(credential)
