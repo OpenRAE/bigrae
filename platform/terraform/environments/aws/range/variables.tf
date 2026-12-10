@@ -79,6 +79,15 @@ variable "enable_ngfw_infrastructure" {
   default     = true
 }
 
+variable "ngfw_management_egress" {
+  description = "Explicit IPv4 destinations and TCP ports for supported NGFW licensing and management services."
+  type = set(object({
+    cidr = string
+    port = number
+  }))
+  default = []
+}
+
 variable "network_firewall_delete_protection" {
   description = "Enable delete protection on the range egress Network Firewall. Dev sets false to allow intentional teardown; prod keeps true. Mirrors the db_deletion_protection convention."
   type        = bool

@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from bootstrap_core import confirm, gcloud_resource_exists, get_repo_root, info, run_cmd, run_cmd_secret_stdin, warn
-from gcp_image_network import verify_placement
+from gcp_image_network import require_private_export_workers, verify_placement
 from gcp_process import ProcessRunner, scoped_environment
 from gcp_terraform import transient_cause
 
@@ -637,14 +637,19 @@ def publish_image_environments(inputs: dict[str, object], outputs: dict[str, obj
         _require_image_values(values)
         if values:
             _, placement = next(iter(values.values()))
+
+            def read_cloud(argv: list[str]) -> str:
+                return run_cmd(argv, capture=True).stdout
+
             verify_placement(
-                lambda argv: run_cmd(argv, capture=True).stdout,
+                read_cloud,
                 project=str(inputs["project_id"]),
                 region=placement["GCP_REGION"],
                 network=placement["GCP_PACKER_NETWORK"],
                 network_id=placement["GCP_PACKER_NETWORK_ID"],
                 subnet=placement["GCP_PACKER_SUBNETWORK"],
             )
+            require_private_export_workers(read_cloud, str(inputs["project_id"]))
     for environment, (secrets, variables) in values.items():
         api = f"repos/{repository}/environments/{environment}"
         _write_environment(api, _environment_branches(inputs, environment), dry_run=dry_run)

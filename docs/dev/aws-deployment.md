@@ -73,6 +73,7 @@ every other value. Set these deployment values in `terraform.tfvars.json`:
 | `agent_s3_bucket` | Range | Range agent artifact bucket. |
 | `availability_zones` | EKS | Availability zones of the cluster. |
 | `edge_client_cidrs` | EKS | Public source CIDRs that may reach HTTPS ingress. |
+| `ngfw_management_egress` | Range | Approved IPv4 CIDR and TCP port pairs for NGFW management. A deployment with an appliance AMI must supply the pairs. |
 | `provider_api_cidrs` | EKS | Scoped IPv4 CIDRs for HTTPS to AWS APIs. The EKS security group and pod NetworkPolicies use these ranges. |
 | `public_https_egress_cidrs` | EKS | Approved IPv4 CIDRs for HTTPS to public controller registries, gVisor downloads, and permitted content endpoints. |
 | `addon_versions` | EKS | EKS add-on versions for the cluster's Kubernetes version. |

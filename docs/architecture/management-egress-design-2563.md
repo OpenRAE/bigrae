@@ -56,11 +56,18 @@ primary group also permits the portal database and Redis ports, the peered
 range CIDR, and TCP 443 to the deployment's scoped public CIDRs. Kubernetes
 NetworkPolicy continues to control pod access within those bounds.
 
-The deployer reads the EKS primary group and VPC after each apply and compares
-them with Terraform. It requires the Terraform rule IDs and AWS's self rule
+Before the first full EKS apply, the deployer applies a saved plan that
+targets the primary group rules and their dependencies. The plan does not
+create managed node groups. The deployer uses the same step to repair missing
+scoped rules on an existing cluster. It compares the EKS primary group and VPC
+with Terraform.
+
+It requires the Terraform rule IDs and AWS's self rule
 before revoking unrestricted IPv4 and IPv6 egress rule IDs on that group.
-It reads the group back after a removal and fails the rollout if a world
-destination remains. It preserves ingress and the intra-cluster self rule.
+It reads the group back after removal and after each full apply. A world
+destination blocks the rollout. The new rules do not change ingress or the
+intra-cluster self rule.
+
 The deployment bundle must provide the approved public HTTPS destinations
 for controller registries, gVisor downloads, and permitted content. ECR image
 layers take the private route.
@@ -68,19 +75,18 @@ layers take the private route.
 Read all attached groups after create, node replacement, and upgrade.
 Include both address families.
 
-The AWS range root enables NGFW infrastructure by default.
-`platform/terraform/modules/range/vpc/ngfw.tf` still gives the management
-interface all IPv4 ports and carries both egress skips. Its group ID flows
-through the range root's SSM data to
-`platform/terraform/modules/portal/eks-provisioner-env/main.tf`.
-Preserve that identity and handoff if the rule changes. The dataplane group
-is a separate boundary under ADR-017 and ADR-020.
+The AWS range root can reserve NGFW infrastructure even when it has no
+appliance AMI. Tenant bundles that use appliances supply approved IPv4
+destinations and TCP ports in `ngfw_management_egress`. With an empty list,
+the management interface has no outbound rule. A bundle with an appliance
+AMI needs a management allowlist before apply. The group ID and SSM handoff
+are the same. The separate dataplane group retains the policy in ADR-017 and
+ADR-020.
 
-Issue #2563 includes both AWS management paths. Verify the default rules and
-the effect of removing them in a disposable private EKS control plane first.
-This check uses no worker nodes. Verify managed-node registration, cold image
-pulls, and application connectivity separately on the deployment path. Read
-the security group rules after a node replacement and a cluster update.
+Verify the default rules and the effect of removing them in a disposable
+private EKS control plane. Then verify managed-node registration and cold
+image pulls before application connectivity checks. Read the rules again
+after a node replacement and a cluster update.
 
 A disposable EKS control plane had one unrestricted outbound rule. After the
 test replaced it with scoped rules, AWS reported that the cluster was active.
@@ -229,11 +235,16 @@ validator paths. The validation workflow collects results by IAP. Local
 Packer retains its current input contract.
 
 Export takes both `--network` and `--subnet` from the checked placement.
-Both service account flags stay bound to the builder. The build project's
-effective `constraints/compute.vmExternalIpAccess` policy must prohibit
-external IPv4 on the export worker. The export CLI relies on that policy
-for a private IPv4 NIC.
+Both service account flags stay bound to the builder.
+
+The build project's effective `constraints/compute.vmExternalIpAccess`
+policy must prohibit external IPv4 on the export worker. The Google export
+workflow retries worker creation without an external IP after the policy
+denies that IP. Foundation checks the effective policy before it publishes
+the placement binding. The export job checks it again with the build
+identity's read-only policy permission.
 [Google Cloud image export command](https://docs.cloud.google.com/sdk/gcloud/reference/compute/images/export)
+[Google export worker workflow](https://github.com/GoogleCloudPlatform/compute-image-import/blob/main/daisy_workflows/export/disk_export_ext_tar.wf.json)
 
 During qualification, the foundation operator checks worker creation
 evidence for the NIC, builder identity, and Storage access. Withhold

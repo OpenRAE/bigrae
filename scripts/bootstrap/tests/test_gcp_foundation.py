@@ -155,6 +155,7 @@ class FoundationProcess:
         self.stdin = {}
         self.envs = []
         self.image_subnet_overrides = {}
+        self.worker_external_ip_policy = "DENY"
 
     def __call__(self, argv, **kwargs):
         self.calls.append(argv)
@@ -184,6 +185,9 @@ class FoundationProcess:
                 **self.image_subnet_overrides,
             }
             return subprocess.CompletedProcess(argv, 0, json.dumps(subnet))
+        if argv[:4] == ["gcloud", "resource-manager", "org-policies", "describe"]:
+            policy = {"constraint": argv[4], "listPolicy": {"allValues": self.worker_external_ip_policy}}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(policy))
         if argv[:2] == ["gh", "api"] and argv[2].startswith("repos/") and "/environments/" not in argv[2]:
             return subprocess.CompletedProcess(argv, 0, '{"id":456,"owner":{"id":789}}')
         if argv[:4] == ["gcloud", "storage", "buckets", "describe"] and "--raw" in argv:
@@ -498,6 +502,19 @@ def test_builder_foundation_publishes_the_verified_network_id_for_both_purposes(
     assert any(
         process.terraform("apply")[-1] < read < min(index for index, _ in writes.values()) for read in subnet_reads
     )
+
+
+def test_foundation_rejects_external_export_worker_before_environment_writes(tmp_path, monkeypatch):
+    from gcp_foundation import publish_image_environments
+
+    inputs = _builder_inputs(tmp_path / "builder.json")
+    process = FoundationProcess(inputs, outputs=_BUILDER_OUTPUTS)
+    process.worker_external_ip_policy = "ALLOW"
+    monkeypatch.setattr(subprocess, "run", process)
+
+    with pytest.raises(ValueError, match="external IPv4"):
+        publish_image_environments(json.loads(inputs.read_text()), _BUILDER_OUTPUTS, dry_run=False)
+    assert not any(call[0] == "gh" for call in process.calls)
 
 
 def test_builder_foundation_requires_private_google_access_before_environment_writes(tmp_path, monkeypatch):

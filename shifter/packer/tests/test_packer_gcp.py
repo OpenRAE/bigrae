@@ -918,6 +918,7 @@ case "$*" in
     printf '%s\n' "$NETWORK_READBACK" ;;
   'compute networks subnets describe '*) printf '%s\n' "$SUBNET_READBACK" ;;
   'compute zones describe '*) printf '%s\n' "$ZONE_READBACK" ;;
+  'resource-manager org-policies describe '*) printf '%s\n' "$EXPORT_POLICY_READBACK" ;;
   'compute images describe-from-family '*) echo scanner-base ;;
   'compute images describe '*|'compute disks describe '*) echo 123 ;;
 esac
@@ -954,6 +955,9 @@ esac
         "GCP_VALIDATE_MACHINE_TYPE": "e2-standard-4",
         "GCP_PACKER_BUILD_SERVICE_ACCOUNT": "packer@example-builds.iam.gserviceaccount.com",
         "GCP_GCE_BASE_IMAGE_BUCKET": "example-image-export",
+        "EXPORT_POLICY_READBACK": json.dumps(
+            {"constraint": "constraints/compute.vmExternalIpAccess", "listPolicy": {"allValues": "DENY"}}
+        ),
         "NETWORK_READBACK": json.dumps(
             {"id": "1234567890123456789", "name": "image-build", "selfLink": network, "autoCreateSubnetworks": False}
         ),
@@ -1031,6 +1035,14 @@ def test_protected_image_placement_rejects_unsafe_inputs(
     assert not writes and "PKR_VAR_network=" not in exported, "Unsafe placement reached resource creation or Packer."
     assert result.returncode != 0
     assert "::error::" in result.stdout + result.stderr
+
+
+def test_protected_image_export_rejects_public_worker_policy(run_image_placement):
+    policy = {"constraint": "constraints/compute.vmExternalIpAccess", "listPolicy": {"allValues": "ALLOW"}}
+    result, commands, _ = run_image_placement("export", bindings={"EXPORT_POLICY_READBACK": json.dumps(policy)})
+
+    assert result.returncode != 0
+    assert not any(command[:3] == ["compute", "images", "export"] for command in commands)
 
 
 def test_protected_image_export_uses_both_placement_bindings(run_image_placement):

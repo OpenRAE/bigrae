@@ -180,6 +180,7 @@ _REQUIRED_TERRAFORM_INPUTS = frozenset(
         "edge_client_cidrs",
         "environment",
         "provider_api_cidrs",
+        "public_https_egress_cidrs",
         "runtime_env",
     }
 )
@@ -1255,6 +1256,33 @@ def _terraform_outputs(root: Path, *, aws_profile: str | None) -> dict[str, obje
     return outputs
 
 
+class _ScopedEgressUnavailable(ValueError):
+    """The live group does not yet have all scoped egress rules from state."""
+
+
+def _prepare_primary_egress(
+    root: Path,
+    current: Mapping[str, object],
+    plan: list[str],
+    apply: list[str],
+    *,
+    region: str,
+    aws_profile: str | None,
+) -> None:
+    if "primary_group_egress" in current:
+        try:
+            _reconcile_primary_egress(current, region=region, aws_profile=aws_profile)
+            return
+        except _ScopedEgressUnavailable:
+            pass
+
+    # Bootstrap or repair the security boundary without starting the node groups.
+    target = "-target=module.eks.terraform_data.primary_group_egress"
+    run_cmd([*plan, target], profile=aws_profile)
+    run_cmd(apply, profile=aws_profile)
+    _reconcile_primary_egress(_terraform_outputs(root, aws_profile=aws_profile), region=region, aws_profile=aws_profile)
+
+
 def _apply_eks_terraform(
     root: Path,
     *,
@@ -1262,6 +1290,7 @@ def _apply_eks_terraform(
     terraform_inputs: Path,
     rotation_package: Path,
     aws_profile: str | None,
+    region: str,
     dry_run: bool,
     rotation_schedule: bool | None = None,
 ) -> bool:
@@ -1285,30 +1314,26 @@ def _apply_eks_terraform(
         dry_run=dry_run,
         profile=aws_profile,
     )
+    current = {} if dry_run else _terraform_outputs(root, aws_profile=aws_profile)
     if rotation_schedule is None:
-        rotation_schedule = not dry_run and _rotation_scheduled(root, aws_profile=aws_profile)
-    run_cmd(
-        [
-            "terraform",
-            f"-chdir={root}",
-            "plan",
-            _TERRAFORM_NONINTERACTIVE,
-            f"-var-file={terraform_inputs}",
-            f"-var=openfga_rotation_package={rotation_package.resolve()}",
-            f"-var=openfga_rotation_schedule={str(rotation_schedule).lower()}",
-            f"-out={plan_name}",
-        ],
-        dry_run=dry_run,
-        profile=aws_profile,
-    )
-    run_cmd(["terraform", f"-chdir={root}", "apply", plan_name], dry_run=dry_run, profile=aws_profile)
+        scheduled = current.get("openfga_rotation_scheduled")
+        rotation_schedule = isinstance(scheduled, Mapping) and scheduled.get("value") is True
+    plan = [
+        "terraform",
+        f"-chdir={root}",
+        "plan",
+        _TERRAFORM_NONINTERACTIVE,
+        f"-var-file={terraform_inputs}",
+        f"-var=openfga_rotation_package={rotation_package.resolve()}",
+        f"-var=openfga_rotation_schedule={str(rotation_schedule).lower()}",
+        f"-out={plan_name}",
+    ]
+    apply = ["terraform", f"-chdir={root}", "apply", plan_name]
+    if not dry_run:
+        _prepare_primary_egress(root, current, plan, apply, region=region, aws_profile=aws_profile)
+    run_cmd(plan, dry_run=dry_run, profile=aws_profile)
+    run_cmd(apply, dry_run=dry_run, profile=aws_profile)
     return rotation_schedule
-
-
-def _rotation_scheduled(root: Path, *, aws_profile: str | None) -> bool:
-    """Return whether the applied state already has the rotation schedules."""
-    scheduled = _terraform_outputs(root, aws_profile=aws_profile).get("openfga_rotation_scheduled")
-    return isinstance(scheduled, Mapping) and scheduled.get("value") is True
 
 
 def _read_secret_string(secret_id: str, *, region: str, aws_profile: str | None) -> str:
@@ -1652,7 +1677,8 @@ def _is_world_egress(rule: Mapping[str, object]) -> bool:
 
 def _reconcile_primary_egress(outputs: Mapping[str, object], *, region: str, aws_profile: str | None) -> None:
     """Remove only AWS's unrestricted defaults after the scoped rules exist."""
-    cluster_name = _output(outputs, "cluster_name")
+    policy = _as_mapping(_output(outputs, "primary_group_egress"))
+    cluster_name = policy.get("cluster_name") or _output(outputs, "cluster_name")
     if not isinstance(cluster_name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", cluster_name):
         raise ValueError("Invalid EKS cluster name.")
     group_id, rule_ids = _primary_egress_policy(outputs)
@@ -1664,14 +1690,13 @@ def _reconcile_primary_egress(outputs: Mapping[str, object], *, region: str, aws
     description = aws_json(["aws", "eks", "describe-cluster", "--name", cluster_name, "--output", "json"])
     cluster = _as_mapping(description.get("cluster"))
     network = _as_mapping(cluster.get("resourcesVpcConfig"))
-    if network.get("clusterSecurityGroupId") != group_id or network.get("vpcId") != _bundle_outputs(outputs).get(
-        "vpc_id"
-    ):
+    vpc_id = policy.get("vpc_id") or _bundle_outputs(outputs).get("vpc_id")
+    if network.get("clusterSecurityGroupId") != group_id or network.get("vpcId") != vpc_id:
         raise ValueError("The live EKS primary group and VPC must match the Terraform state.")
 
     rules = _primary_group_rules(aws_json, group_id)
     if not _scoped_primary_rules_present(rules, group_id, rule_ids):
-        raise ValueError("EKS primary group is missing scoped or self-referenced egress rules.")
+        raise _ScopedEgressUnavailable("EKS primary group is missing scoped or self-referenced egress rules.")
     unrestricted = [
         rule.get("SecurityGroupRuleId") for rule in rules if _is_world_egress(rule) and rule.get("IpProtocol") == "-1"
     ]
@@ -1881,6 +1906,7 @@ def deploy_eks(
         terraform_inputs=terraform_inputs,
         rotation_package=rotation_package,
         aws_profile=aws_profile,
+        region=region,
         dry_run=dry_run,
     )
     rotation_scheduled = apply_terraform()

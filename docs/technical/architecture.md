@@ -286,8 +286,8 @@ way. AWS has no self-hosted GitHub runner (#2573).
 The EKS primary group allows cluster traffic, portal database traffic,
 traffic to the peered range VPC, and HTTPS to approved destinations. Nodes
 pull images through the regional ECR and S3 endpoints. The deployer checks
-the scoped rules after Terraform applies them and removes the unrestricted
-AWS defaults.
+the scoped rules and removes the unrestricted AWS defaults before it starts
+managed nodes. It checks the rules again after each apply.
 
 On GCP, the platform, runner, and image-build networks deny egress by default.
 Explicit allow rules name each destination class. The platform allows its own
@@ -296,7 +296,8 @@ control plane on TCP 443 and 8132, and public TCP 443. The runner allows public 
 
 In the image-build network, only the Packer build identity gets public egress.
 The protected build, validation, scan, and export steps check the VPC ID and
-its private regional subnet before they create cloud resources.
+its private regional subnet before they create cloud resources. The export
+step also requires the effective organization policy to deny external IPv4.
 
 ADR-056 defines provider-enforced guest containment. ADR-057 separates GKE
 Dataplane V2 NetworkPolicy reachability, Google Workload Identity, Job admission,

@@ -69,6 +69,27 @@ def verify_placement(
             raise ValueError("The selected GCP zone is not in the bound image region.")
 
 
+def require_private_export_workers(read: Callable[[list[str]], str], project: str) -> None:
+    """Require the effective policy to deny external IPv4 for export workers."""
+    constraint = "constraints/compute.vmExternalIpAccess"
+    policy = json.loads(
+        read(
+            [
+                "gcloud",
+                "resource-manager",
+                "org-policies",
+                "describe",
+                constraint,
+                "--effective",
+                f"--project={project}",
+                "--format=json",
+            ]
+        )
+    )
+    if policy.get("constraint") != constraint or policy.get("listPolicy", {}).get("allValues") != "DENY":
+        raise ValueError("The image-build project must deny all VM external IPv4 addresses.")
+
+
 def _read_cloud(argv: list[str]) -> str:
     result = subprocess.run(argv, capture_output=True, check=True, text=True, timeout=60)  # nosec B603
     return result.stdout
@@ -91,6 +112,8 @@ def main() -> int:
             subnet=os.environ.get("GCP_PACKER_SUBNETWORK", ""),
             zone=os.environ.get("GCP_PACKER_ZONE") or f"{region}-a",
         )
+        if sys.argv[1] == "export":
+            require_private_export_workers(_read_cloud, os.environ["GCP_PROJECT_ID"])
     except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
         print("::error::The image VPC, regional subnet, or zone failed the protected placement check.", file=sys.stderr)
         return 1

@@ -166,6 +166,7 @@ def _terraform_inputs() -> dict[str, object]:
             "secrets_store_csi": "v3.1.2-eksbuild.1",
         },
         "provider_api_cidrs": ["10.42.0.0/16"],
+        "public_https_egress_cidrs": ["192.0.2.0/24"],
         "runtime_env": _terraform_outputs()["runtime_env"]["value"],
     }
 
@@ -631,6 +632,8 @@ class PrimaryGroupFixture:
             self.rules.append(self.scoped_rule)
 
     def respond(self, cmd):
+        if cmd[0] == "terraform" and cmd[2] == "output" and self.scoped_rule not in self.rules:
+            return SimpleNamespace(stdout="{}", returncode=0)
         if cmd[0] == "terraform" and cmd[2] == "apply" and self.scoped_rule not in self.rules:
             self.rules.append(self.scoped_rule)
         if cmd[:3] == ["aws", "eks", "describe-cluster"]:
@@ -669,15 +672,14 @@ class PrimaryGroupFixture:
         readbacks = [
             index for index, cmd in enumerate(calls) if cmd[:3] == ["aws", "ec2", "describe-security-group-rules"]
         ]
-        first_apply, second_apply = [
-            index for index, cmd in enumerate(calls) if cmd[0] == "terraform" and cmd[2] == "apply"
-        ]
-        assert any(first_apply < read < second_apply for read in readbacks), (
-            "Deployment must read the effective primary group after the first apply."
-        )
-        assert any(read > second_apply for read in readbacks), (
-            "Repeat apply must read back the effective primary group."
-        )
+        applies = [index for index, cmd in enumerate(calls) if cmd[0] == "terraform" and cmd[2] == "apply"]
+        assert any(applies[-2] < read < applies[-1] for read in readbacks)
+        assert any(read > applies[-1] for read in readbacks)
+        if self.scenario == "first-install":
+            revoked = next(
+                index for index, cmd in enumerate(calls) if cmd[:3] == ["aws", "ec2", "revoke-security-group-egress"]
+            )
+            assert len(applies) == 3 and applies[0] < revoked < applies[1]
 
 
 @pytest.mark.parametrize(
@@ -802,7 +804,12 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(
         "-reconfigure",
         f"-backend-config={backend_config_path}",
     ] in calls
-    plans = [index for index, cmd in enumerate(calls) if cmd[:3] == ["terraform", f"-chdir={terraform_root}", "plan"]]
+    plans = [
+        index
+        for index, cmd in enumerate(calls)
+        if cmd[:3] == ["terraform", f"-chdir={terraform_root}", "plan"]
+        and not any(arg.startswith("-target=") for arg in cmd)
+    ]
     # First install: the schedules wait until the provisioning Job has created the logins.
     assert [calls[index] for index in plans] == [
         [
@@ -1286,10 +1293,12 @@ def test_applied_rotation_schedules_stay_on_in_one_plan(tmp_path, monkeypatch):
     def runner(cmd, **kwargs):
         calls.append(cmd)
         if cmd[-2:] == ["output", "-json"]:
-            return SimpleNamespace(stdout=json.dumps({"openfga_rotation_scheduled": {"value": True}}), returncode=0)
+            outputs = {**_terraform_outputs(), "openfga_rotation_scheduled": {"value": True}}
+            return SimpleNamespace(stdout=json.dumps(outputs), returncode=0)
         return SimpleNamespace(stdout="", returncode=0)
 
     monkeypatch.setattr(aws_rollout, "run_cmd", runner)
+    monkeypatch.setattr(aws_rollout, "_reconcile_primary_egress", Mock())
     package = tmp_path / "openfga-rotation.zip"
     scheduled = aws_rollout._apply_eks_terraform(
         tmp_path,
@@ -1297,11 +1306,51 @@ def test_applied_rotation_schedules_stay_on_in_one_plan(tmp_path, monkeypatch):
         terraform_inputs=tmp_path / "eks.tfvars.json",
         rotation_package=package,
         aws_profile=None,
+        region="us-east-2",
         dry_run=False,
     )
     assert scheduled is True
     plan = next(cmd for cmd in calls if "plan" in cmd)
     assert "-var=openfga_rotation_schedule=true" in plan
+
+
+def test_new_cluster_applies_and_reconciles_egress_before_the_full_plan(tmp_path, monkeypatch):
+    commands = []
+    calls = iter([{}, {"primary_group_egress": {"value": {}}}])
+
+    def run(cmd, **kwargs):
+        commands.append(cmd[2:])
+        if cmd[2] == "output":
+            return SimpleNamespace(stdout=json.dumps(next(calls)))
+        return SimpleNamespace(stdout="")
+
+    def reconcile(outputs, **kwargs):
+        assert "primary_group_egress" in outputs
+        commands.append(["reconcile"])
+
+    monkeypatch.setattr(aws_rollout, "run_cmd", run)
+    monkeypatch.setattr(aws_rollout, "_reconcile_primary_egress", reconcile)
+    aws_rollout._apply_eks_terraform(
+        tmp_path,
+        backend_config=tmp_path / "state.s3.tfbackend",
+        terraform_inputs=tmp_path / "aws.tfvars.json",
+        rotation_package=tmp_path / "rotation.zip",
+        aws_profile=None,
+        region="us-east-2",
+        dry_run=False,
+    )
+    assert [command[0] for command in commands] == [
+        "init",
+        "output",
+        "plan",
+        "apply",
+        "output",
+        "reconcile",
+        "plan",
+        "apply",
+    ]
+    assert commands[2][-1] == "-target=module.eks.terraform_data.primary_group_egress"
+    assert not any(arg.startswith("-target=") for arg in commands[6])
 
 
 def test_first_publication_status_probe_gets_the_portal_rds_iam_login(tmp_path):

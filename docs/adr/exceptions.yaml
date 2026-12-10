@@ -337,15 +337,6 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "ngfw-management-egress: AWS-0104 / CKV_AWS_382 on aws_security_group_rule.ngfw_mgmt_egress_all. The NGFW management interface must reach the vendor licensing, content-update, and cloud management services, whose addresses the vendor does not publish as a stable set. The rule applies only to the management group, only when NGFW infrastructure is enabled. The `#trivy:ignore:AWS-0104` and `# checkov:skip=CKV_AWS_382` comments on the rule point to this entry.",
-    "expires_on": "2027-05-25",
-    "paths": [
-      "platform/terraform/modules/range/vpc/ngfw.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
     "reason": "ngfw-dataplane-egress: verified false positive for AWS-0104 / CKV_AWS_382 on aws_security_group_rule.ngfw_data_egress_all. The NGFW dataplane forwards range traffic that the NGFW security policy inspects and filters (ADR-017, ADR-020), so the security group rule does not make egress unrestricted. The `#trivy:ignore:AWS-0104` and `# checkov:skip=CKV_AWS_382` comments on the rule point to this entry.",
     "expires_on": "2027-11-25",
     "paths": [
