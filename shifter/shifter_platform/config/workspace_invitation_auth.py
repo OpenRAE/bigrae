@@ -45,7 +45,10 @@ def pop_post_login_continuation(request: HttpRequest) -> str | None:
     session = getattr(request, "session", None)
     if session is None:
         return None
-    value = session.pop(POST_LOGIN_CONTINUATION_SESSION_KEY, None)
+    if request.method == "HEAD":
+        value = session.get(POST_LOGIN_CONTINUATION_SESSION_KEY)
+    else:
+        value = session.pop(POST_LOGIN_CONTINUATION_SESSION_KEY, None)
     expected = reverse("workspace_invitation_accept")
     return expected if value == expected else None
 

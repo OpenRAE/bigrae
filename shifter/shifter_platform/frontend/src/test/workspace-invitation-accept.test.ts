@@ -115,6 +115,18 @@ describe("workspace invitation fragment exchange", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("reports failure for an explicitly empty token with an earlier outcome", () => {
+    renderExchange("#token=", true);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    executeExchangeScript();
+
+    expect(document.getElementById("invitation-status")).toHaveTextContent(FAILURE_MESSAGE);
+    expect(document.getElementById("invitation-continue")).not.toBeVisible();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("rejects a landing without a CSRF cookie before making a request", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

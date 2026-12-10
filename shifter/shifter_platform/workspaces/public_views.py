@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 
-from django.core.cache import cache
+from django.core.cache import caches
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -35,7 +35,10 @@ def _private_response[ResponseT: HttpResponse](response: ResponseT) -> ResponseT
 @require_safe
 def invitation_accept(request: HttpRequest) -> HttpResponse:
     """Render the credential-free fragment exchange landing or bounded result."""
-    outcome = request.session.pop(INVITATION_OUTCOME_SESSION_KEY, None)
+    if request.method == "HEAD":
+        outcome = request.session.get(INVITATION_OUTCOME_SESSION_KEY)
+    else:
+        outcome = request.session.pop(INVITATION_OUTCOME_SESSION_KEY, None)
     return _private_response(render(request, "workspaces/invitations/accept.html", {"outcome": outcome}))
 
 
@@ -52,7 +55,10 @@ def invitation_stage(request: HttpRequest) -> JsonResponse:
     """Exchange a fragment credential for a non-secret session reference."""
     response: JsonResponse
     try:
-        if consume_fixed_window(cache, _staging_rate_key(request), _STAGING_WINDOW_SECONDS) > _STAGING_LIMIT:
+        if (
+            consume_fixed_window(caches["launch_rate_limit"], _staging_rate_key(request), _STAGING_WINDOW_SECONDS)
+            > _STAGING_LIMIT
+        ):
             response = JsonResponse({"error": "invitation_throttled"}, status=429)
             response["Retry-After"] = str(_STAGING_WINDOW_SECONDS)
             return _private_response(response)

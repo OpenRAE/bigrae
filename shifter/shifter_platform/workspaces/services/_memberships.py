@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.log_sanitize import safe_log_fingerprint
+from shared.principal_port import principal_identity_for_user
 from workspaces.models import Workspace, WorkspaceMembership
 from workspaces.roles import WorkspaceOperation, WorkspaceRole, role_permits
 
@@ -20,6 +21,7 @@ from ._authorization import (
     _DENIED_MESSAGE,
     WorkspaceAuthorizationError,
 )
+from ._invitations import _invalidate_removed_member_invitations
 from ._quota import (
     WorkspaceQuotaAuditContext,
     WorkspaceQuotaRejected,
@@ -411,6 +413,8 @@ def remove_workspace_member(
         result = _projection(target)
         previous = _membership_state(target)
         _write_audit(target, AuditAction.DELETE, audit, previous_state=previous)
+        principal = principal_identity_for_user(target.user)
+        _invalidate_removed_member_invitations(workspace, principal.uuid, target.user.email, audit)
         target.delete()
         logger.info(
             "workspace membership removed workspace_id=%s user_id=%s",
@@ -438,6 +442,8 @@ def leave_workspace(
         result = _projection(actor_membership)
         previous = _membership_state(actor_membership)
         _write_audit(actor_membership, AuditAction.DELETE, audit, previous_state=previous)
+        principal = principal_identity_for_user(actor)
+        _invalidate_removed_member_invitations(workspace, principal.uuid, actor.email, audit)
         actor_membership.delete()
         logger.info(
             "workspace membership left workspace_id=%s user_id=%s",

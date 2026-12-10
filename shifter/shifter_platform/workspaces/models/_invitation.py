@@ -111,3 +111,19 @@ class WorkspaceInvitation(models.Model):
     def __str__(self) -> str:
         """Return a bounded diagnostic representation without recipient PII."""
         return f"invitation:{self.public_id}@workspace:{self.workspace_id}"
+
+
+class WorkspaceInvitationRemovalFence(models.Model):
+    """Block pre-removal invitations for a principal, even if its address changes."""
+
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE)
+    principal_uuid = models.UUIDField()
+    through_invitation_id = models.PositiveBigIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["workspace", "principal_uuid"], name="uniq_invitation_removal_principal")
+        ]
+
+    def __str__(self) -> str:
+        return f"invitation-removal:{self.pk}"

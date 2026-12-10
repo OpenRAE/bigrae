@@ -6,6 +6,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from django.core import signing
@@ -22,10 +23,12 @@ from shared.credential_delivery import credential_delivery_allowed
 from shared.email import render_template
 from shared.site_url import SiteUrlUnavailable, validated_site_url
 from shared.workspace_invitation_handoff import WorkspaceInvitationClaim
-from workspaces.models import Workspace, WorkspaceInvitation
+from workspaces.models import Workspace, WorkspaceInvitation, WorkspaceInvitationRemovalFence
 
 from ._invitation_delivery import deliver_invitation
-from ._memberships import MembershipAuditContext, WorkspaceMembershipError
+
+if TYPE_CHECKING:
+    from ._memberships import MembershipAuditContext
 
 WORKSPACE_INVITATION_SIGNING_SALT = "shifter.workspaces.invitation.v1"
 WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS = 60 * 60 * 24 * 7
@@ -153,6 +156,27 @@ def _cancel_locked_invitation(invitation: WorkspaceInvitation, audit: Membership
     _write_audit(invitation, AuditAction.CANCEL, audit, previous_state=previous, new_state=_audit_state(invitation))
 
 
+def _invalidate_removed_member_invitations(
+    workspace: Workspace, principal_uuid: uuid.UUID, email: str | None, audit: MembershipAuditContext
+) -> None:
+    """Revoke matching invitations and fence existing generations under the workspace lock."""
+    pending = WorkspaceInvitation.objects.filter(
+        workspace=workspace, created_by_principal_uuid__isnull=False, accepted_at__isnull=True, revoked_at__isnull=True
+    )
+    latest = pending.order_by("-pk").values_list("pk", flat=True).first()
+    if latest is not None:
+        fence, created = WorkspaceInvitationRemovalFence.objects.get_or_create(
+            workspace=workspace, principal_uuid=principal_uuid, defaults={"through_invitation_id": latest}
+        )
+        if not created and latest > fence.through_invitation_id:
+            fence.through_invitation_id = latest
+            fence.save(update_fields=["through_invitation_id"])
+    if email:
+        matching = pending.select_for_update().filter(email__iexact=email.strip().casefold()).first()
+        if matching is not None:
+            _cancel_locked_invitation(matching, audit)
+
+
 def _token(invitation: WorkspaceInvitation) -> str:
     """Create a timestamped signed token for the current generation."""
     return signing.dumps(
@@ -209,6 +233,8 @@ def _consume_delivery_budget(actor_id: uuid.UUID) -> None:
 
 def _require_workspace_eligible(workspace: Workspace) -> None:
     """Reject invitations in a protected personal workspace."""
+    from ._memberships import WorkspaceMembershipError
+
     if workspace.personal_for_user_id is not None:
         raise WorkspaceMembershipError("personal_workspace_protected", "Personal workspaces cannot have collaborators")
 

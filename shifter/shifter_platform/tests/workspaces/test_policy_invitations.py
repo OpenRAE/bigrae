@@ -28,6 +28,7 @@ from workspaces.models import (
     QUOTA_OUTCOME_REJECTED,
     QUOTA_RESOURCE_MEMBER_SEATS,
     WorkspaceInvitation,
+    WorkspaceInvitationRemovalFence,
     WorkspaceMembership,
     WorkspaceQuotaDecision,
     WorkspaceQuotaPolicy,
@@ -84,6 +85,58 @@ def test_resend_requires_current_inviter_authority(monkeypatch):
         services.admin_revoke_workspace_invitation(administrator, CurrentPolicy(), workspace.uuid, row.public_id).status
         == "revoked"
     )
+
+
+@pytest.mark.parametrize(
+    ("email", "eligible"),
+    [("recipient@organization.example", True), ("partner@other.example", True), ("outside@other.example", False)],
+)
+def test_identity_platform_invitation_uses_login_email_policy(monkeypatch, settings, email, eligible):
+    settings.AUTH_PROVIDER = "identity_platform"
+    settings.IDENTITY_ALLOWED_EMAIL_DOMAIN = "organization.example"
+    settings.IDENTITY_ALLOWED_EMAILS = ["partner@other.example"]
+    workspace = create_account_workspace()
+    if eligible:
+        assert create_policy_invitation(monkeypatch, workspace, email).email == email
+    else:
+        with pytest.raises(services.WorkspaceInvitationError) as caught:
+            create_policy_invitation(monkeypatch, workspace, email)
+        assert caught.value.code == "invitation_email_invalid"
+        assert not WorkspaceInvitation.objects.filter(workspace=workspace).exists()
+
+
+def test_removing_member_revokes_matching_invitation_and_fences_prior_issues(monkeypatch, staged_invitation):
+    row, user, principal, identity, _claim = staged_invitation
+    other = create_policy_invitation(monkeypatch, row.workspace, "unrelated@other.example")
+    actions = frozenset({"workspace.manage_members", "workspace.manage_invitations"})
+    administrator = policy_actor("service", actions=actions)
+    services.admin_add_scope_member(administrator, Provider(), "workspace", row.workspace.uuid, principal)
+
+    audit = RequestAudit(request_id="remove-member-with-invitation")
+    services.admin_remove_scope_member(
+        administrator, Provider(), "workspace", row.workspace.uuid, principal.uuid, audit=audit
+    )
+
+    row.refresh_from_db()
+    other.refresh_from_db()
+    assert row.revoked_at is not None
+    assert other.revoked_at is None
+    assert (
+        WorkspaceInvitationRemovalFence.objects.get(
+            workspace=row.workspace, principal_uuid=principal.uuid
+        ).through_invitation_id
+        == other.pk
+    )
+    assert AuditLog.objects.filter(
+        entity_type=AuditEntityType.WORKSPACE_INVITATION,
+        entity_id=row.pk,
+        action=AuditAction.CANCEL,
+        request_id=audit.request_id,
+        actor_principal_uuid=administrator.principal.uuid,
+    ).exists()
+    fresh = create_policy_invitation(monkeypatch, row.workspace, identity.email)
+    claim = services.stage_workspace_invitation_token(_token(fresh))
+    assert services.policy_accept_workspace_invitation(user, identity, claim, Provider()) == row.workspace.uuid
 
 
 def _assert_unconsumed(row):

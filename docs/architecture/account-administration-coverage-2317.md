@@ -155,6 +155,9 @@ Map other failures to `invitation_invalid` and keep the allowed continuation.
 
 The landing page loads the fragment exchange script even when it renders
 an earlier outcome. A new token takes precedence and starts a fresh exchange.
+An explicitly empty token fails validation. HEAD requests leave continuations
+and outcomes available for the browser's GET. Staging uses the shared
+production admission cache for its limit by request source.
 
 Use the existing logger and `request_audit` from `shared/audit` for unexpected
 failures in the login receiver. This covers provider construction and unexpected
@@ -235,6 +238,12 @@ Check for a membership by principal UUID or by the exact logged-in user ID.
 The role-based acceptor could leave a user-keyed membership after S8. Treat
 either row as `membership_exists`. Consume the eligible invitation and
 commit the strict invitation audit before returning this outcome.
+
+Membership removal and leave lock the same workspace. The transaction revokes
+open invitations addressed to the member's current email and records the
+revocation in the audit log. It also stores the latest open invitation ID for
+the removed principal in that workspace. Acceptance rejects earlier issue IDs
+for that principal even if the principal's email changes.
 
 Policy membership commands exclude user-keyed rows. Seat quota still counts
 them. The `identity_cutover` command exits early after activation. Workspaces

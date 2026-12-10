@@ -13,7 +13,7 @@ from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit,
 from shared.authorization import AuthorizationProvider, TargetRef
 from shared.credentials import CredentialContext
 from shared.identity_scope import PrincipalRef, ResourceScope
-from shared.principal_port import resolve_principal, resolve_principal_uuid
+from shared.principal_port import human_principal_email, resolve_principal, resolve_principal_uuid
 from workspaces.models import Organization, OrganizationMembership, Workspace, WorkspaceMembership, WorkspaceOwnership
 
 from ._account import AccountScopeError, hierarchy_target_scope
@@ -24,6 +24,7 @@ from ._account_policy_admin import (
     _require_action,
     _valid_account_page,
 )
+from ._invitations import _invalidate_removed_member_invitations
 from ._memberships import MembershipAuditContext, WorkspaceMembershipError, raise_member_seats_exhausted
 from ._quota import WorkspaceQuotaAuditContext, WorkspaceQuotaRejected, admit_workspace_member_seat
 
@@ -252,7 +253,28 @@ def admin_remove_scope_member(
         if membership is None:
             raise AccountScopeError(_SCOPE_UNAVAILABLE)
         _membership_audit(parent, actor.principal.uuid, AuditAction.DELETE, principal_uuid, audit)
+        if isinstance(parent, Workspace):
+            _invalidate_membership_invitations(parent, principal_uuid, actor.principal.uuid, audit)
         membership.delete()
+
+
+def _invalidate_membership_invitations(
+    workspace: Workspace, principal_uuid: UUID, actor_uuid: UUID, audit: RequestAudit | None
+) -> None:
+    request = audit or RequestAudit()
+    _invalidate_removed_member_invitations(
+        workspace,
+        principal_uuid,
+        human_principal_email(principal_uuid),
+        MembershipAuditContext(
+            actor_type="principal",
+            actor_id=None,
+            actor_principal_uuid=actor_uuid,
+            source_ip=request.source_ip,
+            user_agent=request.user_agent,
+            request_id=request.request_id,
+        ),
+    )
 
 
 def admin_transfer_workspace_principal(
@@ -457,6 +479,7 @@ def policy_leave_workspace(
         ).delete()
         if removed:
             _membership_audit(workspace, actor.principal.uuid, AuditAction.DELETE, actor.principal.uuid, audit)
+            _invalidate_membership_invitations(workspace, actor.principal.uuid, actor.principal.uuid, audit)
 
 
 def _workspace_transfer_source(workspace: Workspace, source_uuid: UUID | None) -> WorkspaceOwnership | None:

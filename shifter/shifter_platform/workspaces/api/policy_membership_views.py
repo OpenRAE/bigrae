@@ -2,13 +2,14 @@
 
 from uuid import UUID
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from shared.api.closed_serializer import ClosedSerializer
 from shared.api.principals import authenticated_credential
+from shared.api.schema import ApiErrorSerializer
 from shared.audit import request_audit
 from shared.authorization import configured_authorization_provider
 from shared.principal_port import resolve_principal_uuid
@@ -154,6 +155,22 @@ class PolicyInvitationPageSerializer(serializers.Serializer):
     results = PolicyWorkspaceInvitationSerializer(many=True, read_only=True)
 
 
+_INVITATION_DELIVERY_ERRORS = {
+    400: ApiErrorSerializer,
+    409: ApiErrorSerializer,
+    429: ApiErrorSerializer,
+    503: ApiErrorSerializer,
+}
+_INVITATION_RETRY_AFTER = OpenApiParameter(
+    "Retry-After",
+    type=int,
+    location=OpenApiParameter.HEADER,
+    response=[429],
+    required=True,
+    description="Seconds to wait before retrying.",
+)
+
+
 class PolicyInvitationCollectionView(_AccountAPIView):
     """List/issue through the existing signed-token and delivery seam."""
 
@@ -175,7 +192,8 @@ class PolicyInvitationCollectionView(_AccountAPIView):
 
     @extend_schema(
         request=PolicyInvitationCommandSerializer,
-        responses={201: PolicyWorkspaceInvitationSerializer},
+        parameters=[_INVITATION_RETRY_AFTER],
+        responses={201: PolicyWorkspaceInvitationSerializer, **_INVITATION_DELIVERY_ERRORS},
         operation_id="api_v1_workspace_invitations_issue",
     )
     def post(self, request: Request, workspace_uuid: UUID) -> Response:
@@ -219,7 +237,8 @@ class PolicyInvitationResendView(PolicyInvitationMutationView):
 
     @extend_schema(
         request=EmptyAccountCommandSerializer,
-        responses=PolicyWorkspaceInvitationSerializer,
+        parameters=[_INVITATION_RETRY_AFTER],
+        responses={200: PolicyWorkspaceInvitationSerializer, **_INVITATION_DELIVERY_ERRORS},
         operation_id="api_v1_workspace_invitations_resend",
     )
     def post(self, request: Request, workspace_uuid: UUID, invitation_uuid: UUID, operation: str) -> Response:

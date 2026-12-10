@@ -7,6 +7,7 @@ import uuid
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
@@ -16,13 +17,14 @@ from shared.audit import AuditAction, RequestAudit, accepted_request_id
 from shared.auth import is_temporary_ctf_account
 from shared.authorization import (
     AuthorizationProvider,
-    AuthorizationProviderBindingError,
     AuthorizationRequest,
+    AuthorizationUnavailable,
     CredentialCeiling,
     DecisionKind,
     TargetRef,
 )
 from shared.credentials import CredentialContext
+from shared.identity_platform_email import is_allowed_identity_email
 from shared.identity_scope import PrincipalRef, ResourceScope
 from shared.principal_port import (
     PrincipalResolutionError,
@@ -32,7 +34,7 @@ from shared.principal_port import (
 )
 from shared.verified_identity import VerifiedIdentity
 from shared.workspace_invitation_handoff import WorkspaceInvitationClaim
-from workspaces.models import WorkspaceInvitation, WorkspaceMembership
+from workspaces.models import Workspace, WorkspaceInvitation, WorkspaceInvitationRemovalFence, WorkspaceMembership
 
 from ._account import AccountScopeError, hierarchy_target_scope
 from ._account_policy_admin import _fence_actor, _require_action, _valid_account_page
@@ -58,6 +60,7 @@ from ._quota import WorkspaceQuotaRejected
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
+    from django.db.models import QuerySet
 
 _ACTION = "workspace.manage_invitations"
 logger = logging.getLogger(__name__)
@@ -74,7 +77,9 @@ def _authorize(
     """Check exact SQL ancestry and live policy before opening the write transaction."""
     try:
         scope = hierarchy_target_scope("workspace", workspace_uuid)
-        actor = _require_action(actor, provider, _ACTION, TargetRef("workspace", workspace_uuid), scope)
+        actor = _require_action(
+            actor, provider, _ACTION, TargetRef("workspace", workspace_uuid), scope, report_evaluator_error=True
+        )
         return scope, actor
     except AccountScopeError as exc:
         raise _unavailable() from exc
@@ -114,6 +119,11 @@ def _require_reissue() -> WorkspaceInvitationError:
     return WorkspaceInvitationError("invitation_requires_reissue", "Revoke this invitation and issue a new one")
 
 
+def _require_delivery_eligible_email(email: str) -> None:
+    if settings.AUTH_PROVIDER == "identity_platform" and not is_allowed_identity_email(email):
+        raise WorkspaceInvitationError("invitation_email_invalid", "The email is not eligible for platform sign-in")
+
+
 def _resend_issuer(
     invitation: WorkspaceInvitation,
     provider: AuthorizationProvider,
@@ -130,7 +140,7 @@ def _resend_issuer(
         raise _require_reissue() from exc
     decision = _check_inviter(provider, issuer, scope, workspace_uuid, audit)
     if decision == DecisionKind.EVALUATOR_ERROR:
-        raise AuthorizationProviderBindingError("Authorization unavailable")
+        raise AuthorizationUnavailable("Authorization unavailable")
     if decision != DecisionKind.ALLOWED:
         raise _require_reissue()
     return issuer
@@ -169,6 +179,7 @@ def admin_issue_workspace_invitation(
     """A service can invite a verified human without impersonating its contact."""
     scope, actor = _authorize(actor, provider, workspace_uuid)
     email = _normalized_email(email)
+    _require_delivery_eligible_email(email)
     _consume_delivery_budget(actor.principal.uuid)
     attribution = _attribution(actor.principal.uuid, audit)
     with transaction.atomic():
@@ -237,6 +248,7 @@ def _manage(
                     raise _require_reissue()
             except PrincipalResolutionError as exc:
                 raise _require_reissue() from exc
+            _require_delivery_eligible_email(invitation.email)
             previous = _audit_state(invitation)
             invitation.generation = uuid.uuid4()
             invitation.expires_at = timezone.now() + timedelta(seconds=WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS)
@@ -292,6 +304,33 @@ def _verified_recipient(user: User, identity: VerifiedIdentity, invited_email: s
     return recipient
 
 
+def _lock_eligible_invitation(
+    pending: QuerySet[WorkspaceInvitation],
+    workspace: Workspace,
+    *,
+    issuer: PrincipalRef,
+    recipient: PrincipalRef,
+    user: User,
+    identity: VerifiedIdentity,
+    invited_email: str,
+) -> WorkspaceInvitation:
+    """Recheck the invitation and its principals after locking the workspace."""
+    invitation = (
+        pending.select_for_update()
+        .filter(workspace=workspace, created_by_principal_uuid=issuer.uuid, email=invited_email)
+        .first()
+    )
+    if invitation is None or _verified_recipient(user, identity, invitation.email) != recipient:
+        raise _unavailable()
+    if resolve_principal_uuid(issuer.uuid) != issuer:
+        raise _unavailable()
+    if WorkspaceInvitationRemovalFence.objects.filter(
+        workspace=workspace, principal_uuid=recipient.uuid, through_invitation_id__gte=invitation.pk
+    ).exists():
+        raise _unavailable()
+    return invitation
+
+
 def policy_accept_workspace_invitation(
     user: User,
     identity: VerifiedIdentity,
@@ -318,17 +357,15 @@ def policy_accept_workspace_invitation(
         with transaction.atomic():
             workspace = _locked_scope("workspace", scope)
             _require_workspace_eligible(workspace)
-            invitation = (
-                pending.select_for_update()
-                .filter(workspace=workspace, created_by_principal_uuid=issuer.uuid, email=hint.email)
-                .first()
+            invitation = _lock_eligible_invitation(
+                pending,
+                workspace,
+                issuer=issuer,
+                recipient=recipient,
+                user=user,
+                identity=identity,
+                invited_email=hint.email,
             )
-            if invitation is None:
-                raise _unavailable()
-            if _verified_recipient(user, identity, invitation.email) != recipient:
-                raise _unavailable()
-            if resolve_principal_uuid(issuer.uuid) != issuer:
-                raise _unavailable()
             accepted_at = timezone.now()
             if invitation.expires_at <= accepted_at:
                 raise _unavailable()

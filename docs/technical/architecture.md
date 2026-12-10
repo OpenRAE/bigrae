@@ -90,7 +90,9 @@ one transaction. If the recipient already has membership, the invitation is
 still consumed.
 
 The policy administration routes issue invitations. A resend requires the
-original inviter to retain authority.
+original inviter to retain authority. Workspace membership removal revokes
+matching invitations and prevents the removed principal from using earlier
+invitations.
 See [workspace member invitations](shifter_platform/workspace-member-invitations.md).
 
 Disposable trial workers reuse Engine's native lifecycle and capacity ledger.

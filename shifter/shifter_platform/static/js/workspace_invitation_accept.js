@@ -20,7 +20,7 @@
     link.remove();
   }
 
-  if (!token && exchange?.dataset.hasOutcome === "true") return;
+  if (!params.has("token") && exchange?.dataset.hasOutcome === "true") return;
 
   var continuation = document.getElementById("invitation-continue");
   if (continuation) continuation.hidden = true;

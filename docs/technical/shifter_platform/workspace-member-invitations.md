@@ -31,6 +31,9 @@ Staging requires a current invitation with an empty role and an inviter
 principal UUID.
 Successful staging stores only the invitation UUID and generation in the session.
 
+Staging limits requests per source through the shared production admission
+cache. The dashboard and landing page preserve session results on HEAD requests.
+
 | Interface | Contract |
 | --- | --- |
 | `GET /workspace-invitations/accept/` | Renders the fragment exchange or consumes the one-time session outcome. |
@@ -71,6 +74,11 @@ A user-keyed membership still counts toward the workspace seat limit. The policy
 membership list displays principal-keyed rows only. Acceptance leaves the
 user-keyed row intact.
 
+Membership removal revokes any open invitation for the member's current
+account email in the same workspace. Removal also records which invitations
+already existed. The removed principal needs a newly issued invitation, even
+if the account email changes. Resend keeps the original issue record.
+
 | Session result | Meaning |
 | --- | --- |
 | `{"status": "accepted", "workspace_uuid": "<uuid>"}` | Acceptance completed and the membership and invitation consumption commit together. |
@@ -92,6 +100,9 @@ workspace's SQL ancestry and the caller's current credential.
 Issue and resend use the shared credential-delivery limiter and email adapter.
 Every lifecycle mutation writes strict invitation audit records.
 These records omit recipient email and signed credentials.
+
+When Identity Platform is configured, issue and resend apply its sign-in
+email rules. They return HTTP 400 for ineligible addresses.
 
 A role-based invitation requires a fresh issue through the policy API.
 Current policy tokens and staged claims keep their existing formats and

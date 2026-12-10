@@ -59,6 +59,7 @@ human_principal_identity_user_id = _principals.human_principal_identity_user_id
 resolve_principal = _principals.resolve_principal
 resolve_principal_uuid = _principals.resolve_principal_uuid
 human_principal_user_id = _principals.human_principal_user_id
+human_principal_email = _principals.human_principal_email
 active_human_user_ids = _principals.active_human_user_ids
 active_human_user_ids_by_principal = _principals.active_human_user_ids_by_principal
 resolve_verified_principal = _principals.resolve_verified_principal

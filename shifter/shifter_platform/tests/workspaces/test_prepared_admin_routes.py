@@ -6,6 +6,7 @@ import pytest
 from django.urls import resolve
 from rest_framework.test import APIClient
 
+from shared.authorization import AuthorizationDecision, DecisionKind
 from tests.workspaces.test_account_policy_admin import Provider, _actor
 from workspaces import services
 from workspaces.models import Organization, Workspace, WorkspaceMembership
@@ -228,6 +229,13 @@ def test_production_http_retained_workspace_commands_use_principal_facts(monkeyp
         client.post(account_base + "invitations/", {"email": "recipient@example.test"}, format="json").status_code
         == 409
     )
+    with monkeypatch.context() as authorization:
+        authorization.setattr(
+            Provider, "check", lambda *_: AuthorizationDecision(DecisionKind.EVALUATOR_ERROR, "evaluator_unavailable")
+        )
+        response = client.post(account_base + f"invitations/{invitation_uuid}/resend/", {}, format="json")
+        assert response.status_code == 503
+        assert response.data["error"]["code"] == "authorization_unavailable"
     with monkeypatch.context() as delivery:
         delivery.setattr("workspaces.services._invitations.credential_delivery_allowed", lambda *_args, **_kw: False)
         throttled = client.post(account_base + f"invitations/{invitation_uuid}/resend/", {}, format="json")

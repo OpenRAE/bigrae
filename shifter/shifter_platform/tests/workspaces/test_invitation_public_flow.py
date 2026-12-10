@@ -11,7 +11,7 @@ import pytest
 from django.contrib.auth import SESSION_KEY, login
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.middleware import SessionMiddleware
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import Client, RequestFactory
 from django.urls import reverse
 from django.utils import timezone
@@ -73,6 +73,8 @@ def test_landing_serves_external_exchange_script_with_private_headers(prior_outc
         session = client.session
         session[INVITATION_OUTCOME_SESSION_KEY] = {"status": "accepted"}
         session.save()
+        assert client.head(reverse("workspace_invitation_accept")).status_code == 200
+        assert client.session[INVITATION_OUTCOME_SESSION_KEY] == {"status": "accepted"}
     response = client.get(reverse("workspace_invitation_accept"))
 
     assert response.status_code == 200
@@ -83,7 +85,7 @@ def test_landing_serves_external_exchange_script_with_private_headers(prior_outc
 
 
 def test_stage_requires_csrf_and_stores_no_raw_token(issued_invitation):
-    cache.clear()
+    caches["launch_rate_limit"].clear()
     _invitee, _workspace, token = issued_invitation
     client = Client(enforce_csrf_checks=True)
 
@@ -109,6 +111,19 @@ def test_stage_requires_csrf_and_stores_no_raw_token(issued_invitation):
     assert token not in json.dumps(dict(client.session))
     assert "no-store" in accepted.headers["Cache-Control"]
     assert accepted.headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_staging_throttles_with_the_shared_admission_cache(monkeypatch):
+    def consume(cache, key, window):
+        assert cache is caches["launch_rate_limit"]
+        assert key.startswith("workspace-invitation-stage:")
+        assert window == 3600
+        return 13
+
+    monkeypatch.setattr("workspaces.public_views.consume_fixed_window", consume)
+    response = Client().post(reverse("workspace_invitation_stage"), {}, content_type="application/json")
+    assert response.status_code == 429
+    assert response["Retry-After"] == "3600"
 
 
 def test_authenticated_landing_forces_fresh_login_while_preserving_staged_claim(issued_invitation, settings):
@@ -161,6 +176,8 @@ def test_dashboard_consumes_login_signal_continuation_once(issued_invitation):
     session.save()
 
     client.force_login(invitee)
+    assert client.session[POST_LOGIN_CONTINUATION_SESSION_KEY] == reverse("workspace_invitation_accept")
+    assert client.head(reverse("dashboard_router")).url == reverse("workspace_invitation_accept")
     assert client.session[POST_LOGIN_CONTINUATION_SESSION_KEY] == reverse("workspace_invitation_accept")
 
     response = client.get(reverse("dashboard_router"))
