@@ -75,8 +75,8 @@ There is also agent-specific wiring:
 
 Review controls:
 
-Ground Control schema version 1 accepts `workflow.codex_review` for the review limits.
-It rejects the retired `workflow.review_disposition` key during bootstrap.
+Ground Control schema version 1 accepts the optional `workflow.codex_review.timeout_ms` setting.
+Bootstrap rejects the retired review disposition, review cap, and diff size settings.
 
 The #2555 quality repair uses the existing path contract and workflow model.
 Ruff enables security rules for the guard, ownership tooling and smoke helpers.
