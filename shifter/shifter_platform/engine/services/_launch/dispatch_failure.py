@@ -1,16 +1,4 @@
-"""Dispatch-failure lifecycle for provisioner launch intents.
-
-Split out of :mod:`engine.services._launch.intents` (Sonar S104) alongside the earlier
-``operation_inputs`` split. Owns the "a provider dispatch failed, close the
-episode" concern: resolving and locking the failed domain row, confirming the
-failure still owns the current generation, and persisting the sanitized FAILED
-projection plus its status event. The two public entry points are re-exported
-from :mod:`engine.services._launch.intents` so existing importers are unaffected.
-
-Imports of ``authorize_provisioner_payload`` / ``command_from_payload`` back from
-``launch_intents`` are deferred (function-local) so the top-level import graph
-stays one-directional (``launch_intents`` -> this module).
-"""
+"""Close a failed dispatch after verifying it still owns the current generation."""
 
 from __future__ import annotations
 

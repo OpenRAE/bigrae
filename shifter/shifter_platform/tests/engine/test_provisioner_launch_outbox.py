@@ -272,7 +272,7 @@ def test_missing_task_runner_configuration_retries_instead_of_acknowledging(sett
 
 def test_dlq_fails_only_the_current_range_operation(settings, k8s_boundary, caplog) -> None:
     from engine.models import Range, RangeEventOutbox
-    from engine.services._launch.intents import PROVISIONER_DISPATCH_FAILED
+    from engine.services._launch.dispatch_failure import PROVISIONER_DISPATCH_FAILED
 
     row = _intent()
     row.max_attempts = 1

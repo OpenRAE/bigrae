@@ -610,7 +610,8 @@ def test_rejected_dispatch_still_records_failure_for_its_current_generation(prin
     from django.db import transaction
 
     from engine.models import OperationInput, ProvisionerLaunchIntent
-    from engine.services._launch.intents import enqueue_provisioner_launch, fail_current_provisioner_operation
+    from engine.services._launch.dispatch_failure import fail_current_provisioner_operation
+    from engine.services._launch.intents import enqueue_provisioner_launch
 
     fixture = principal_range
     fixture.realized.status = "resuming"

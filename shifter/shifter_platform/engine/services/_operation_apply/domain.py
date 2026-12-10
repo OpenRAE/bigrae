@@ -26,7 +26,7 @@ from django.utils import timezone
 
 from engine.models import App, Instance, OperationResultDisposition, Range, WarmRangeGeneration
 from engine.services._gcp_project.results import apply_project_registration_result
-from engine.services._launch.intents import clear_provisioner_operation_after_failure
+from engine.services._launch.dispatch_failure import clear_provisioner_operation_after_failure
 from engine.services._operation_admission import (
     applied_steps,
     discriminator_mismatch,

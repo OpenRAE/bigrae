@@ -11,8 +11,8 @@ from django.db import transaction
 
 from engine.models import Range
 from engine.services._common import _persist_task_arn, _resolve_instance_host
-from engine.services._launch.intents import request_provision_interrupt
 from engine.services._launch.starts import start_teardown
+from engine.services._launch_interrupt import request_provision_interrupt
 from engine.services._range.receipt import _revoke_receipt_verifier_for_range, revoke_receipt_verifier
 from engine.services._range_lifecycle.by_request import cancel_range_by_request, destroy_range_by_request
 from shared.enums import CANCELLABLE_STATUSES, ResourceStatus

@@ -9,7 +9,7 @@ root_packages =
     config
     workspaces
 include_external_packages = True
-# ADR-001-R6: scripts/import_contracts.py adds the implicit parent-package
+# ADR-001-R5 and ADR-001-R6: scripts/import_contracts.py adds the implicit parent-package
 # imports that Python runs before a submodule.
 contract_types =
     acyclic_runtime_imports: scripts.import_contracts.AcyclicRuntimeImportsContract
@@ -156,18 +156,6 @@ layers =
     _admin : _capacity : _common : _device_authority : _identity_cutover : _inventory_scope : _launch_interrupt : _operation_admission : _public_api : _queries : _subnet_coordination : operation_policy
 exhaustive = True
 
-[importlinter:contract:engine-acyclic-siblings]
-name = Engine sibling packages have no import cycle (ADR-001-R5)
-type = acyclic_siblings
-ancestors =
-    engine
-
-[importlinter:contract:engine-acyclic-runtime-imports]
-name = Engine has no runtime import cycle (ADR-001-R5)
-type = acyclic_runtime_imports
-containers =
-    engine
-
 [importlinter:contract:engine-root-back-edges]
 name = Engine modules may not import the engine root (ADR-001-R5)
 type = forbidden
@@ -218,10 +206,10 @@ forbidden_modules =
 as_packages = False
 allow_indirect_imports = True
 
-# ADR-001-R6 (#2866): every CTF import is at module level, and no CTF module can
-# import itself again, counting the parent-package __init__ modules Python runs.
-[importlinter:contract:ctf-acyclic-runtime-imports]
-name = CTF has no runtime import cycle (ADR-001-R6)
+# ADR-001-R5 and ADR-001-R6: count the parent-package initializers Python runs.
+[importlinter:contract:engine-ctf-acyclic-runtime-imports]
+name = Engine and CTF have no runtime import cycles (ADR-001-R5 and ADR-001-R6)
 type = acyclic_runtime_imports
 containers =
+    engine
     ctf

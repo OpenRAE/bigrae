@@ -16,11 +16,10 @@ from uuid import UUID, uuid4
 from django.db import transaction
 from django.utils import timezone
 
-from engine.ecs._workload import provisioner_workload
+from engine.ecs._workload import provisioner_workload_from_payload
 from engine.launch_commands import WORKER_TRIAL_OPERATIONS as _OPERATIONS
 from engine.launch_commands import WORKER_TRIAL_RESOURCE as _RESOURCE
 from engine.launch_commands import WORKER_TRIAL_UNAVAILABLE as _UNAVAILABLE
-from engine.launch_commands import command_from_payload
 from engine.models import (
     OperationInput,
     OperationResultDisposition,
@@ -211,9 +210,7 @@ def _queue(trial: WorkerTrial, operation: str) -> None:
 
     operation_id, intent_id = uuid4(), uuid4()
     payload = _payload(trial, operation)
-    workload = provisioner_workload(
-        command_from_payload({**payload, "operation_id": str(operation_id)}), str(intent_id)
-    )
+    workload = provisioner_workload_from_payload(payload, operation_id, intent_id)
     fields = {field.name: getattr(trial, field.name) for field in RecordedAuthorityFields._meta.fields}
     intent = ProvisionerLaunchIntent.objects.create(
         operation_id=operation_id,

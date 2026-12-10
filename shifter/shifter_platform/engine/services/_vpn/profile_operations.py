@@ -12,8 +12,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from engine.ecs._workload import provisioner_workload
-from engine.launch_commands import command_from_payload
+from engine.ecs._workload import provisioner_workload_from_payload
 from engine.models import (
     InterruptState,
     OperationInput,
@@ -32,16 +31,9 @@ from shared.operation_envelope import build_operation_envelope
 
 if TYPE_CHECKING:
     from typing import Any
-    from uuid import UUID
 
 
 _VPN_CLEANUP_UNAVAILABLE = "VPN cleanup unavailable"
-
-
-def _vpn_operation_workload(payload: dict[str, Any], operation_id: UUID | str, intent_id: UUID) -> dict[str, object]:
-    """Bind a PKI operation to its deterministic installed native workload."""
-
-    return provisioner_workload(command_from_payload({**payload, "operation_id": str(operation_id)}), str(intent_id))
 
 
 def _reserve_crl_revision(operation: str) -> VpnCrlState:
@@ -77,7 +69,7 @@ def queue_vpn_operation(profile: VpnAccessProfile, operation: str) -> None:
             "request_id": str(profile.generation),
             "profile_id": str(profile.pk),
         }
-        workload = _vpn_operation_workload(payload, operation_id, intent_id)
+        workload = provisioner_workload_from_payload(payload, operation_id, intent_id)
         task_ref = f"{workload['namespace']}/{workload['job_name']}"
         intent = ProvisionerLaunchIntent.objects.create(
             operation_id=operation_id,

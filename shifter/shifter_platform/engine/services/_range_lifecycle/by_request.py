@@ -15,8 +15,8 @@ from django.db import transaction
 
 from engine.models import Range
 from engine.services._common import EngineError, _persist_task_arn
-from engine.services._launch.intents import request_provision_interrupt
 from engine.services._launch.starts import start_raes_range_teardown, start_range_teardown
+from engine.services._launch_interrupt import request_provision_interrupt
 from engine.services._principal.range_owner import commit_range_owner_move, prepare_range_owner_move
 from engine.services._principal_lifecycle.lifecycle import commit_prepared_range_lifecycle, prepare_range_lifecycle
 from engine.services._range.custody import (

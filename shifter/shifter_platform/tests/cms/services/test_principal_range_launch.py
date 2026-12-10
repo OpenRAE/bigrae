@@ -441,8 +441,8 @@ def test_queued_launch_cannot_change_executing_identity_before_dispatch(launch_a
 
     from cms.services import create_range
     from engine.ecs import dispatch_provisioner_command
+    from engine.launch_commands import command_from_payload
     from engine.models import ProvisionerLaunchIntent
-    from engine.services._launch.intents import command_from_payload
 
     create_range(launch_actor.credential, launch_actor.source.scenario_id, scope=launch_actor.scope)
     queued = ProvisionerLaunchIntent.objects.get()

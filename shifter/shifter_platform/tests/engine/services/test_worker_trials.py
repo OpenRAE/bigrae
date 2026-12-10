@@ -55,8 +55,8 @@ def current_intent(trial_id):
 
 
 def test_start_persists_one_trial_and_its_run_operation_before_launch(ready_worker):
+    from engine.launch_commands import command_from_payload, validate_provisioner_command
     from engine.models import OperationInput, ProvisionerLaunchIntent, WorkerTrial
-    from engine.services._launch.intents import command_from_payload, validate_provisioner_command
     from engine.services._worker.trials import validate_worker_trial_operation
 
     ready_worker.qualified["current"] = False

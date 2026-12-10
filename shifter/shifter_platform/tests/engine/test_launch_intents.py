@@ -278,7 +278,8 @@ def test_dead_lettered_same_operation_starts_a_new_generation() -> None:
 
 def test_failed_episode_can_retry_the_same_operation() -> None:
     from engine.models import ProvisionerLaunchIntent, ProvisionerLaunchStatus, Range
-    from engine.services._launch.intents import clear_provisioner_operation_after_failure, enqueue_provisioner_launch
+    from engine.services._launch.dispatch_failure import clear_provisioner_operation_after_failure
+    from engine.services._launch.intents import enqueue_provisioner_launch
 
     request_id = "88888888-8888-8888-8888-888888888888"
     _authorized_range(request_id)
@@ -353,7 +354,7 @@ def test_new_operation_generation_materializes_a_new_input() -> None:
 
 
 def test_command_from_payload_round_trips_the_operation_id() -> None:
-    from engine.services._launch.intents import command_from_payload, validate_provisioner_command
+    from engine.launch_commands import command_from_payload, validate_provisioner_command
 
     operation_id = "15151515-1515-1515-1515-151515151515"
     request_id = "16161616-1616-1616-1616-161616161616"
@@ -370,7 +371,7 @@ def test_command_from_payload_round_trips_the_operation_id() -> None:
 
 
 def test_validate_rejects_non_uuid_operation_id() -> None:
-    from engine.services._launch.intents import validate_provisioner_command
+    from engine.launch_commands import validate_provisioner_command
 
     request_id = "17171717-1717-1717-1717-171717171717"
     with pytest.raises(ValueError, match="operation_id must be a UUID"):

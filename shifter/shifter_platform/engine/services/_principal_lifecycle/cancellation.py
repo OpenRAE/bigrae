@@ -12,8 +12,8 @@ if TYPE_CHECKING:
 from django.db import transaction
 
 from engine.models import InterruptState, ProvisionerLaunchIntent, Range, RangeCancellationAuthority
-from engine.services._launch.intents import request_provision_interrupt
 from engine.services._launch_authority.authority import assert_admitted_launch_binding, assert_launch_authority_binding
+from engine.services._launch_interrupt import request_provision_interrupt
 from engine.services._range.receipt import _revoke_receipt_verifier_for_range
 from engine.worker_retention import fence_worker_retirement
 from shared.audit import AuditActorType, AuditEntityType, AuditEvent, audit_log, principal_actor_fields

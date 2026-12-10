@@ -11,7 +11,7 @@ from django.db.models import Prefetch
 from engine.interpreter import interpret
 from engine.models import App, Instance, Range, Request
 from engine.services._common import EngineError
-from engine.services._launch.intents import clear_provisioner_operation_after_failure
+from engine.services._launch.dispatch_failure import clear_provisioner_operation_after_failure
 from engine.services._launch.starts import start_ngfw_operation, start_ngfw_provisioning, start_ngfw_teardown
 from engine.services._principal_lifecycle.ngfw import (
     commit_ngfw_lifecycle,

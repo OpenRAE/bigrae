@@ -36,7 +36,7 @@
       },
       {
         "id": "ADR-001-R5",
-        "description": "All imports in shifter_platform/engine are at module level, including migrations. CI runs an isolated Ruff PLC0415 check that rejects function-local imports and ignores noqa comments. The only exception is engine/apps.py because Django imports the AppConfig module before the model registry is ready and AppConfig.ready() must defer its import. The exhaustive layers contracts in .importlinter classify every direct child of engine and engine.services. A member may import only members of its own or a lower layer. Forbidden contracts prevent imports of a module's own package facade. The acyclic_siblings contract rejects sibling package cycles. The acyclic_runtime_imports contract rejects runtime cycles, including cycles through package initializers. The engine root package and the engine.services subpackage initializers export nothing; engine.services is the public interface.",
+        "description": "All imports in shifter_platform/engine are at module level, including migrations. CI runs an isolated Ruff PLC0415 check that rejects function-local imports and ignores noqa comments. The only exception is engine/apps.py because Django imports the AppConfig module before the model registry is ready and AppConfig.ready() must defer its import. The exhaustive layers contracts in .importlinter classify every direct child of engine and engine.services. A member may import only members of its own or a lower layer. Forbidden contracts prevent imports of a module's own package facade. The acyclic_runtime_imports contract checks Engine and CTF together. It rejects runtime cycles, including cycles through package initializers. The engine root package and the engine.services subpackage initializers export nothing; engine.services is the public interface.",
         "checks": []
       },
       {
@@ -44,7 +44,7 @@
         "description": "Every CTF Python module imports its dependencies at module level, migrations included. CTF has no runtime import cycle. A runtime import of `a.b.c` also runs every ancestor package `__init__` that the importer is not inside, so the cycle check counts those implicit imports and excludes `TYPE_CHECKING` imports. Package facades (`ctf.services`, `ctf.models`, `ctf.validators`) serve callers outside the package; modules inside a package import the module that defines a name. The `ctf.services.<package>` sub-packages re-export nothing. CI runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf` in the platform lint job and the `acyclic_runtime_imports` Import Linter contract in `scripts/import_contracts.py` (#2866).",
         "checks": [
           "ctf-import-placement",
-          "ctf-acyclic-runtime-imports"
+          "engine-ctf-acyclic-runtime-imports"
         ]
       }
     ],
@@ -56,7 +56,7 @@
       "agent-policy"
     ],
     "evidence": [
-      "shifter/shifter_platform/pyproject.toml",
+      ".github/workflows/_quality.yml",
       "docs/architecture/engine-import-design-2865.md",
       "scripts/check_layer_imports/layer_imports.yaml",
       "scripts/check_layer_imports/check_layer_imports.py",

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from functools import partial
 from hashlib import sha256
-from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from django.conf import settings
@@ -12,8 +11,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from engine.ecs._local import _is_local_provisioner_enabled
-from engine.ecs._workload import provisioner_workload
-from engine.launch_commands import command_from_payload, validate_provisioner_command
+from engine.ecs._workload import provisioner_workload_from_payload
+from engine.launch_commands import validate_provisioner_command
 from engine.models import (
     Instance,
     ProvisionerLaunchIntent,
@@ -21,14 +20,6 @@ from engine.models import (
     Range,
 )
 from engine.services._gcp_project.inputs import allocate_launch_projects
-from engine.services._launch.dispatch_failure import (
-    PROVISIONER_DISPATCH_FAILED,
-    clear_provisioner_operation_after_failure,
-    fail_current_provisioner_operation,
-)
-
-# The dispatch-failure lifecycle lives in its own module (Sonar S104); re-exported
-# here so existing ``from engine.services._launch.intents import ...`` importers are unaffected.
 from engine.services._launch.generation import _assert_stored_intent_matches, _lock_operation_target
 from engine.services._launch.operation_inputs import materialize_operation_input
 from engine.services._launch.outbox import drain_local_intent
@@ -38,31 +29,9 @@ from engine.services._launch_authority.authority import (
     assert_launch_authority_replay,
     prepare_launch_authority,
 )
-from engine.services._launch_interrupt import request_provision_interrupt
 from shared.cloud import PROVISIONER_CONTAINER_NAME
 from shared.cloud.kubernetes.naming import build_idempotent_job_name
 from shared.credentials import CredentialContext
-
-if TYPE_CHECKING:
-    from typing import Any
-    from uuid import UUID
-
-    from shared.credentials import CredentialContext
-
-
-# Public surface, including the dispatch-failure names re-exported from
-# ``launch_intents_failure`` (Sonar S104 split) so existing importers are unaffected.
-__all__ = [
-    "PROVISIONER_DISPATCH_FAILED",
-    "authorize_provisioner_payload",
-    "clear_provisioner_operation_after_failure",
-    "command_from_payload",
-    "enqueue_provisioner_launch",
-    "fail_current_provisioner_operation",
-    "request_provision_interrupt",
-    "task_ref_for_intent",
-    "validate_provisioner_command",
-]
 
 
 def _should_rotate_generation(row: Range | Instance, operation: str) -> bool:
@@ -151,7 +120,11 @@ def _enqueue_admitted_provisioner_launch(
             payload=payload,
             task_ref=task_ref,
             next_attempt_at=timezone.now(),
-            **({"executing_workload": _launch_workload(payload, operation_id, intent_id)} if authority else {}),
+            **(
+                {"executing_workload": provisioner_workload_from_payload(payload, operation_id, intent_id)}
+                if authority
+                else {}
+            ),
             **authority,
         )
         _materialize_operation_input(payload, operation_id)
@@ -159,12 +132,6 @@ def _enqueue_admitted_provisioner_launch(
         if _is_local_provisioner_enabled():
             transaction.on_commit(partial(drain_local_intent, intent_id))
         return str(row.intent_id)
-
-
-def _launch_workload(payload: dict[str, Any], operation_id: UUID | str, intent_id: UUID) -> dict[str, object]:
-    """Bind the canonical command to its deterministic native task identity."""
-
-    return provisioner_workload(command_from_payload({**payload, "operation_id": str(operation_id)}), str(intent_id))
 
 
 def task_ref_for_intent(intent_id: str) -> str:

@@ -8,8 +8,7 @@ from uuid import UUID, uuid4
 from django.db import transaction
 from django.utils import timezone
 
-from engine.ecs._workload import provisioner_workload
-from engine.launch_commands import command_from_payload
+from engine.ecs._workload import provisioner_workload_from_payload
 from engine.models import GcpRangeProject, InterruptState, OperationInput, ProvisionerLaunchIntent
 from engine.services._gcp_project.authority import project_authority_fields, require_project_administrator
 from engine.services._launch_authority.authority import assert_input_authority_binding, authority_envelope_fields
@@ -36,9 +35,7 @@ def queue_project_registration(
         raise ValueError(_UNAVAILABLE)
     operation_id, intent_id = uuid4(), uuid4()
     payload = {"version": 1, "resource": "range-project", "operation": operation, "request_id": str(row.pk)}
-    workload = provisioner_workload(
-        command_from_payload({**payload, "operation_id": str(operation_id)}), str(intent_id)
-    )
+    workload = provisioner_workload_from_payload(payload, operation_id, intent_id)
     intent = ProvisionerLaunchIntent.objects.create(
         operation_id=operation_id,
         intent_id=intent_id,

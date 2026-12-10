@@ -351,16 +351,14 @@ The first slice intentionally stays small:
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
   The exhaustive layer contracts reject unclassified children and upward imports in `engine` and `engine.services` (ADR-001-R5).
-  The sibling contract rejects import cycles between sibling engine packages.
   Forbidden contracts reject imports of the engine root and of a module's own service, model, ECS, or handler facade.
   The [engine import design (#2865)](../../architecture/engine-import-design-2865.md) describes the layers.
-  The `acyclic_runtime_imports` contracts reject runtime import cycles in `engine` (ADR-001-R5) and `ctf` (ADR-001-R6).
-  They count the ancestor package initializers that Python runs before a submodule and exclude `TYPE_CHECKING` imports.
+  One `acyclic_runtime_imports` contract rejects runtime import cycles in `engine` (ADR-001-R5) and `ctf` (ADR-001-R6).
+  It counts the ancestor package initializers that Python runs before a submodule and excludes `TYPE_CHECKING` imports.
 
 - Ruff `PLC0415`
   Enforces ADR-001-R5: every import in `shifter_platform/engine` is at module level.
-  The platform `pyproject.toml` selects the rule and ignores it outside `engine/**`.
-  The platform lint job also runs an isolated `PLC0415` check that includes engine migrations and ignores `noqa` comments.
+  The platform lint job runs an isolated `PLC0415` check that includes engine migrations and ignores `noqa` comments.
   `engine/apps.py` is the only engine exception, recorded in `docs/adr/exceptions.yaml`.
 
 - `ctf-import-placement`

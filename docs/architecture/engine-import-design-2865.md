@@ -159,9 +159,8 @@ The existing launch and outbox designs remain the data flow references.
 
 | File | Change |
 | --- | --- |
-| `pyproject.toml` | Select `PLC0415`; ignore it outside `engine/**` and in `engine/apps.py` |
 | Repository-root `.github/workflows/_quality.yml` | Run an isolated `PLC0415` check over `engine`, including migrations, with the `engine/apps.py` exception |
-| Repository-root `.importlinter` | Declare exhaustive layers, forbid imports of a package's own facade, and check sibling and runtime cycles |
+| Repository-root `.importlinter` | Declare exhaustive layers, forbid imports of a package's own facade, and check runtime cycles |
 | Repository-root `docs/adr/index.yaml` | Add rule ADR-001-R5 |
 | Repository-root `docs/adr/exceptions.yaml` | Record the `engine/apps.py` exception |
 | Repository-root `docs/technical/dev/adr-enforcement.md` | Describe the new checks |
