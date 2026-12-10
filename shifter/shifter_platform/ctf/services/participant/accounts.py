@@ -27,6 +27,7 @@ from ctf.services.authorization import admit_event_actions, assert_event_action
 from ctf.services.communication.lifecycle import on_participant_removed
 from ctf.services.notification.delivery_milestones import send_registration_confirmation
 from ctf.services.range.tasks import request_event_provisioning
+from ctf.services.unified_authorization import require_event_action
 from management.services import configure_temporary_ctf_account
 from shared.api_tokens.models import ApiToken
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
@@ -157,6 +158,16 @@ def _event_for_account_creation(event_id: UUID, count: int) -> tuple[CTFEvent, i
     if event.max_participants and active_count + count > event.max_participants:
         raise CTFValidationError("Event has reached maximum participants", code="CTF_MAX_PARTICIPANTS_REACHED")
     return event, active_count
+
+
+def lock_event_for_participant_management(event_id: UUID, actor: object) -> CTFEvent:
+    """Lock the event in the write transaction and check current management authority."""
+    try:
+        event = CTFEvent.objects.select_for_update().get(pk=event_id)
+    except CTFEvent.DoesNotExist:
+        raise CTFNotFoundError("Event not found", details={"event_id": str(event_id)}) from None
+    require_event_action(actor, event.pk, _EVENT_MANAGE_PARTICIPANTS)
+    return event
 
 
 @sensitive_variables("password")

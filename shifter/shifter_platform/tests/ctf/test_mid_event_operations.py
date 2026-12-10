@@ -539,7 +539,7 @@ class TestDisqualifyIsolatedAccount:
         assert is_ctf_participant(participant_user) is True
         assert participant_user.is_active is True
 
-        delete_participant(part_a.id)
+        delete_participant(part_a.id, actor=organizer_user)
 
         participant_user.refresh_from_db()
         assert is_ctf_participant(participant_user) is False

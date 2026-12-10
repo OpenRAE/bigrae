@@ -15,6 +15,7 @@ imported lazily inside the helpers so the existing ``patch("ctf.services...")`` 
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -63,7 +64,7 @@ _CAPABILITY_ACTIONS = {
 }
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from typing import Any, NoReturn
     from uuid import UUID
 
@@ -143,6 +144,25 @@ def _raise_conflict(message: str) -> NoReturn:
 def _raise_throttled(message: str) -> NoReturn:
     """Raise the shared 429 envelope carrying a controlled message."""
     raise _CtfApiError(code="throttled", message=message, status_code=status.HTTP_429_TOO_MANY_REQUESTS)
+
+
+@contextmanager
+def _participant_management_errors(not_found_message: str) -> Iterator[None]:
+    """Preserve organizer error responses when the write-time policy check fails."""
+    try:
+        yield
+    except CTFNotFoundError:
+        _raise_not_found(not_found_message)
+    except CTFPermissionError:
+        _raise_forbidden()
+    except CTFError as exc:
+        if exc.code != "CTF_AUTHORITY_UNAVAILABLE":
+            raise
+        raise _CtfApiError(
+            code="dependency_unavailable",
+            message="Service unavailable",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        ) from exc
 
 
 def _resolve_owned_event(
