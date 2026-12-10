@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import os
@@ -9,7 +10,7 @@ import re
 import subprocess  # nosec B404
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 
 
@@ -90,7 +91,7 @@ def verify_placement(
             raise ValueError("The selected GCP zone is not in the bound image region.")
 
 
-def require_private_export_workers(read: Callable[[list[str]], str], project: str) -> None:
+def require_private_export_workers(read: Callable[[list[str]], str], project: str) -> dict[str, object]:
     """Require the effective policy to deny external IPv4 for export workers."""
     constraint = "constraints/compute.vmExternalIpAccess"
     policy = json.loads(
@@ -109,6 +110,21 @@ def require_private_export_workers(read: Callable[[list[str]], str], project: st
     )
     if policy.get("constraint") != constraint or policy.get("listPolicy", {}).get("allValues") != "DENY":
         raise ValueError("The image-build project must deny all VM external IPv4 addresses.")
+    return policy
+
+
+def export_qualification_fingerprint(
+    placement: ImagePlacement, service_account: str, bucket: str, policy: dict[str, object]
+) -> str:
+    """Bind the protected export to the qualified worker settings and effective policy."""
+    config = {
+        "exporter": "gcloud compute images export",
+        "placement": asdict(placement),
+        "service_account": service_account,
+        "bucket": bucket,
+        "policy": policy,
+    }
+    return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
 
 
 def require_export_qualification(
@@ -116,14 +132,20 @@ def require_export_qualification(
     placement: ImagePlacement,
     *,
     build_id: object,
+    build_location: object,
     service_account: str,
     bucket: str,
 ) -> datetime:
     """Check a live private export before publishing protected placement bindings."""
-    if not isinstance(build_id, str) or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", build_id):
-        raise ValueError("Set image_export_qualification_build_id to a successful private export build ID.")
-    project, region = placement.project, placement.region
-    scope = [f"--project={project}", f"--region={region}"]
+    if (
+        not isinstance(build_id, str)
+        or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", build_id)
+        or not isinstance(build_location, str)
+        or not re.fullmatch(r"global|[a-z]+-[a-z]+[0-9]+", build_location)
+    ):
+        raise ValueError("Provide the Cloud Build ID and location for the private export qualification.")
+    project = placement.project
+    scope = [f"--project={project}", f"--region={build_location}"]
     build = json.loads(read(["gcloud", "builds", "describe", build_id, *scope, "--format=json"]))
     steps = build.get("steps", [])
     identity = f"projects/{project}/serviceAccounts/{service_account}"
@@ -182,7 +204,15 @@ def main() -> int:
         )
         verify_placement(_read_cloud, placement, zone=os.environ.get("GCP_PACKER_ZONE") or f"{region}-a")
         if sys.argv[1] == "export":
-            require_private_export_workers(_read_cloud, placement.project)
+            policy = require_private_export_workers(_read_cloud, placement.project)
+            qualified = export_qualification_fingerprint(
+                placement,
+                os.environ.get("GCP_PACKER_BUILD_SERVICE_ACCOUNT", ""),
+                os.environ.get("GCP_GCE_BASE_IMAGE_BUCKET", ""),
+                policy,
+            )
+            if os.environ.get("GCP_PACKER_EXPORT_QUALIFICATION") != qualified:
+                raise ValueError("The private export qualification does not match the current placement and policy.")
     except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
         print("::error::The image VPC, regional subnet, or zone failed the protected placement check.", file=sys.stderr)
         return 1

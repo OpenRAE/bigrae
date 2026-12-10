@@ -444,6 +444,7 @@ jobs:
           GCP_PACKER_NETWORK: ${{ vars.GCP_PACKER_NETWORK }}
           GCP_PACKER_SUBNETWORK: ${{ vars.GCP_PACKER_SUBNETWORK }}
           GCP_PACKER_BUILD_SERVICE_ACCOUNT: ${{ secrets.GCP_PACKER_BUILD_SERVICE_ACCOUNT }}
+          GCP_PACKER_EXPORT_QUALIFICATION: ${{ vars.GCP_PACKER_EXPORT_QUALIFICATION }}
         run: |
           python3 scripts/bootstrap/gcp_image_network.py export
           set -euo pipefail

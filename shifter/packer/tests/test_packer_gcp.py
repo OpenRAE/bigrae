@@ -9,6 +9,7 @@ template set so the AWS `packer build .` / `-only='*.<type>'` flow never sees a
 Run with: pytest shifter/packer/tests/test_packer_gcp.py -v
 """
 
+import hashlib
 import json
 import os
 import re
@@ -939,6 +940,20 @@ esac
         "privateIpGoogleAccess": True,
         "stackType": "IPV4_ONLY",
     }
+    policy = {"constraint": "constraints/compute.vmExternalIpAccess", "listPolicy": {"allValues": "DENY"}}
+    qualified = {
+        "exporter": "gcloud compute images export",
+        "placement": {
+            "project": "example-builds",
+            "region": "us-central1",
+            "network": "image-build",
+            "network_id": "1234567890123456789",
+            "subnet": "image-subnet",
+        },
+        "service_account": "packer@example-builds.iam.gserviceaccount.com",
+        "bucket": "example-image-export",
+        "policy": policy,
+    }
     env = {
         "PATH": f"{tmp_path}:{os.defpath}",
         "CLOUD_LOG": str(log),
@@ -955,9 +970,8 @@ esac
         "GCP_VALIDATE_MACHINE_TYPE": "e2-standard-4",
         "GCP_PACKER_BUILD_SERVICE_ACCOUNT": "packer@example-builds.iam.gserviceaccount.com",
         "GCP_GCE_BASE_IMAGE_BUCKET": "example-image-export",
-        "EXPORT_POLICY_READBACK": json.dumps(
-            {"constraint": "constraints/compute.vmExternalIpAccess", "listPolicy": {"allValues": "DENY"}}
-        ),
+        "EXPORT_POLICY_READBACK": json.dumps(policy),
+        "GCP_PACKER_EXPORT_QUALIFICATION": hashlib.sha256(json.dumps(qualified, sort_keys=True).encode()).hexdigest(),
         "NETWORK_READBACK": json.dumps(
             {"id": "1234567890123456789", "name": "image-build", "selfLink": network, "autoCreateSubnetworks": False}
         ),
@@ -1040,6 +1054,30 @@ def test_protected_image_placement_rejects_unsafe_inputs(
 def test_protected_image_export_rejects_public_worker_policy(run_image_placement):
     policy = {"constraint": "constraints/compute.vmExternalIpAccess", "listPolicy": {"allValues": "ALLOW"}}
     result, commands, _ = run_image_placement("export", bindings={"EXPORT_POLICY_READBACK": json.dumps(policy)})
+
+    assert result.returncode != 0
+    assert not any(command[:3] == ["compute", "images", "export"] for command in commands)
+
+
+@pytest.mark.parametrize(
+    "bindings",
+    [
+        {"GCP_PACKER_EXPORT_QUALIFICATION": ""},
+        {"GCP_PACKER_BUILD_SERVICE_ACCOUNT": "different@example-builds.iam.gserviceaccount.com"},
+        {"GCP_GCE_BASE_IMAGE_BUCKET": "changed-image-bucket"},
+        {
+            "EXPORT_POLICY_READBACK": json.dumps(
+                {
+                    "constraint": "constraints/compute.vmExternalIpAccess",
+                    "listPolicy": {"allValues": "DENY"},
+                    "updateTime": "2026-01-03T10:00:00Z",
+                }
+            )
+        },
+    ],
+)
+def test_protected_image_export_requires_current_qualification(run_image_placement, bindings):
+    result, commands, _ = run_image_placement("export", bindings=bindings)
 
     assert result.returncode != 0
     assert not any(command[:3] == ["compute", "images", "export"] for command in commands)

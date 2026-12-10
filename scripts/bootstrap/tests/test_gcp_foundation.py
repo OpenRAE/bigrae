@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -565,6 +566,26 @@ def test_foundation_requires_live_export_qualification_before_environment_writes
     with pytest.raises(ValueError, match=r"qualification|private export build"):
         publish_image_environments(inputs, _BUILDER_OUTPUTS, dry_run=False)
     assert not any(call[0] == "gh" for call in process.calls)
+
+
+def test_foundation_uses_recorded_qualification_build_location(tmp_path, monkeypatch):
+    from gcp_foundation import publish_image_environments
+
+    path = _builder_inputs(tmp_path / "builder.json")
+    inputs = {**json.loads(path.read_text()), "image_export_qualification_location": "global"}
+    process = FoundationProcess(path, outputs=_BUILDER_OUTPUTS)
+    monkeypatch.setattr(subprocess, "run", process)
+
+    publish_image_environments(inputs, _BUILDER_OUTPUTS, dry_run=False)
+
+    reads = [argv for argv in process.calls if argv[:2] == ["gcloud", "builds"]]
+    assert [argv[2] for argv in reads] == ["describe", "log"]
+    assert all("--region=global" in argv for argv in reads)
+    binding = next(
+        argv for argv in process.calls if argv[:4] == ["gh", "variable", "set", "GCP_PACKER_EXPORT_QUALIFICATION"]
+    )
+    assert binding[5] == "gcp-image-build"
+    assert re.fullmatch(r"[a-f0-9]{64}", binding[-1])
 
 
 def test_foundation_rejects_external_export_worker_before_environment_writes(tmp_path, monkeypatch):

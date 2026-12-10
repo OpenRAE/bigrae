@@ -167,12 +167,20 @@ export a disposable image from the build project to a new object under
 region. Pass the foundation build service account to both
 `--cloudbuild-service-account` and `--compute-service-account`.
 
-Use the Cloud Build ID as `image_export_qualification_build_id` in the
-foundation input JSON. Foundation checks the build identity and arguments.
-It reads the exporter log for the retry without external IPv4 and checks
-that Cloud Storage contains the disk archive. Keep the qualification
-archive and build log available for foundation readback. Repeat the export
-if the network, subnet, worker configuration, or effective policy changes.
+Set `image_export_qualification_build_id` to the Cloud Build ID in the
+foundation input JSON. If the build location differs from the VPC region,
+set `image_export_qualification_location` to the location in the build
+record, which can be `global`.
+
+Foundation checks the build identity and arguments. It reads the exporter
+log for the retry without external IPv4 and checks that Cloud Storage
+contains the disk archive. Keep the qualification archive and build log
+available for foundation readback.
+
+Foundation publishes `GCP_PACKER_EXPORT_QUALIFICATION` in the build
+Environment. The export job compares its current placement, builder,
+bucket, and effective IP policy against this binding. Repeat qualification
+when those settings change.
 [Google Cloud image export command](https://docs.cloud.google.com/sdk/gcloud/reference/compute/images/export)
 
 

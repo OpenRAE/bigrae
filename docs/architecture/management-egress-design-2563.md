@@ -252,6 +252,10 @@ checks the builder identity, network, subnet, and export arguments. It requires
 the worker log entry for private IP fallback and checks that Cloud Storage
 contains the export. Foundation withholds the placement binding if proof is
 missing or the network or subnet was replaced after qualification.
+
+The export job compares the current worker settings and effective policy
+with the qualification binding. Foundation uses the location recorded for
+the qualification build, which can be global.
 Repeat qualification when the export worker configuration or effective
 project policy changes.
 

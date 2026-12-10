@@ -30,6 +30,7 @@ from typing import Any
 from bootstrap_core import confirm, gcloud_resource_exists, get_repo_root, info, run_cmd, run_cmd_secret_stdin, warn
 from gcp_image_network import (
     ImagePlacement,
+    export_qualification_fingerprint,
     require_export_qualification,
     require_private_export_workers,
     verify_placement,
@@ -388,9 +389,10 @@ def _confirm_foundation(inputs: dict[str, object], project: str) -> None:
 
 def _var_files(inputs: dict[str, object], path: Path, staging: Path) -> list[str]:
     """Return the -var-file arguments of the foundation plan."""
-    if "image_export_qualification_build_id" in inputs:
+    qualification_fields = {"image_export_qualification_build_id", "image_export_qualification_location"}
+    if qualification_fields.intersection(inputs):
         path = staging / "foundation.tfvars.json"
-        terraform_values = {key: value for key, value in inputs.items() if key != "image_export_qualification_build_id"}
+        terraform_values = {key: value for key, value in inputs.items() if key not in qualification_fields}
         path.write_text(json.dumps(terraform_values), encoding="utf-8")
     var_files = [f"-var-file={path}"]
     if not inputs.get("purpose_contexts"):
@@ -657,15 +659,23 @@ def publish_image_environments(inputs: dict[str, object], outputs: dict[str, obj
                 network_id=placement["GCP_PACKER_NETWORK_ID"],
                 subnet=placement["GCP_PACKER_SUBNETWORK"],
             )
-            require_private_export_workers(read_cloud, binding.project)
+            policy = require_private_export_workers(read_cloud, binding.project)
+            service_account = str(outputs.get("packer_build_service_account_email") or "")
+            bucket = str(outputs.get("image_export_bucket_name") or "")
             qualified_at = require_export_qualification(
                 read_cloud,
                 binding,
                 build_id=inputs.get("image_export_qualification_build_id"),
-                service_account=str(outputs.get("packer_build_service_account_email") or ""),
-                bucket=str(outputs.get("image_export_bucket_name") or ""),
+                build_location=inputs.get("image_export_qualification_location", binding.region),
+                service_account=service_account,
+                bucket=bucket,
             )
             verify_placement(read_cloud, binding, created_before=qualified_at)
+            for _, variables in values.values():
+                if "GCP_GCE_BASE_IMAGE_BUCKET" in variables:
+                    variables["GCP_PACKER_EXPORT_QUALIFICATION"] = export_qualification_fingerprint(
+                        binding, service_account, bucket, policy
+                    )
     for environment, (secrets, variables) in values.items():
         api = f"repos/{repository}/environments/{environment}"
         _write_environment(api, _environment_branches(inputs, environment), dry_run=dry_run)
