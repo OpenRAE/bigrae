@@ -89,7 +89,7 @@ from ._identity_cutover import (
 from ._identity_cutover import (
     pending_identity_cutover_work as pending_identity_cutover_work,
 )
-from ._inbox_catalog import register_inbox_catalog
+from ._inbox_catalog import load_inbox_manifest, register_inbox_catalog
 from ._ngfws import create_ngfw, destroy_ngfw, get_ngfw, list_ngfws
 from ._non_user_range_launch import NonUserWorkflow, create_non_user_range
 
@@ -379,6 +379,7 @@ __all__ = (
     "list_scenarios",
     "list_trial_archives",
     "load_experiment_batch",
+    "load_inbox_manifest",
     "load_runtime_file_inputs",
     "max_agent_file_size_bytes",
     "observe_experiment_attempt",

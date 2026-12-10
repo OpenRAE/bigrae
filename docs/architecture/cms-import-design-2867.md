@@ -100,6 +100,8 @@ The change does not add registries, lazy proxies, dynamic imports, or dependency
 | `PackRegistrationAdmission` moves to `_pack_registration_custody` | It holds custody evidence; the types module then depends on no service module |
 | The root `cms.__getattr__` and `__all__` are removed | The lazy root lookup is a function-local import of the facade |
 
+The stack smoke check reads the shipped manifest through `cms.services.load_inbox_manifest`.
+
 New lower modules hold helpers that two callers share:
 
 | New module | Contents | Callers |

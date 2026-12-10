@@ -233,7 +233,7 @@ import sys
 from pathlib import Path
 from django.conf import settings
 from cms.models import RaesPackageSource
-from cms.services._inbox_catalog import load_inbox_manifest
+from cms.services import load_inbox_manifest
 from management.models import Principal
 root = Path(settings.RAES_PACKAGE_ROOT).resolve()
 shipped = {str(path.parent.relative_to(root)) for path in root.rglob("pack.yaml")}

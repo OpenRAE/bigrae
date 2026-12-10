@@ -20,7 +20,8 @@ from cms.exceptions import CMSError
 from cms.models import RaesPackageSource
 from cms.scenarios.pack_validation import PackDigestError, pack_digest
 from cms.scenarios.registry import get_catalog_entry
-from cms.services._inbox_catalog import SHIPPED_INBOX_MANIFEST, load_inbox_manifest, register_inbox_packs
+from cms.services import load_inbox_manifest
+from cms.services._inbox_catalog import SHIPPED_INBOX_MANIFEST, register_inbox_packs
 from shared.identity_scope import ResourceScope
 from tests.cms._native_catalog import native_catalog as native_catalog
 
