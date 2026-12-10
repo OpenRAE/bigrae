@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -154,6 +155,39 @@ class FoundationProcess:
         self.calls = []
         self.stdin = {}
         self.envs = []
+        self.image_subnet_overrides = {}
+        self.worker_external_ip_policy = "DENY"
+        self.worker_export_log = (
+            "[CreateInstances] Falling back to no-external-ip mode for creating instance "
+            "because external IP is denied by organization policy."
+        )
+
+    def _export_qualification(self, argv):
+        if argv[:3] == ["gcloud", "builds", "describe"]:
+            service_account = self.outputs["packer_build_service_account_email"]
+            build = {
+                "id": argv[3],
+                "status": "SUCCESS",
+                "startTime": "2026-01-02T10:00:00Z",
+                "serviceAccount": f"projects/example-builds/serviceAccounts/{service_account}",
+                "steps": [
+                    {
+                        "name": "gcr.io/compute-image-import/gce_vm_image_export:release",
+                        "args": [
+                            f"-compute_service_account={service_account}",
+                            f"-network={self.outputs['image_build_network_name']}",
+                            f"-subnet={self.outputs['image_build_subnetwork_name']}",
+                            f"-destination_uri=gs://{self.outputs['image_export_bucket_name']}/qualification/probe.tar.gz",
+                        ],
+                    }
+                ],
+            }
+            return subprocess.CompletedProcess(argv, 0, json.dumps(build))
+        if argv[:3] == ["gcloud", "builds", "log"]:
+            return subprocess.CompletedProcess(argv, 0, self.worker_export_log)
+        if argv[:4] == ["gcloud", "storage", "objects", "describe"]:
+            obj = {"bucket": self.outputs["image_export_bucket_name"], "size": "1234"}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(obj))
 
     def __call__(self, argv, **kwargs):
         self.calls.append(argv)
@@ -162,6 +196,34 @@ class FoundationProcess:
             self.stdin[tuple(argv)] = kwargs["input"]
         if argv[:3] == ["gcloud", "projects", "describe"]:
             return subprocess.CompletedProcess(argv, 0, "123\n")
+        if argv[:4] == ["gcloud", "compute", "networks", "describe"]:
+            network = {
+                "id": self.outputs["image_build_network_id"],
+                "name": self.outputs["image_build_network_name"],
+                "selfLink": f"projects/example-builds/global/networks/{self.outputs['image_build_network_name']}",
+                "autoCreateSubnetworks": False,
+                "creationTimestamp": "2026-01-01T10:00:00Z",
+            }
+            return subprocess.CompletedProcess(argv, 0, json.dumps(network))
+        if argv[:5] == ["gcloud", "compute", "networks", "subnets", "describe"]:
+            subnet_name = self.outputs["image_build_subnetwork_name"]
+            subnet = {
+                "name": subnet_name,
+                "selfLink": f"projects/example-builds/regions/us-central1/subnetworks/{subnet_name}",
+                "network": f"projects/example-builds/global/networks/{self.outputs['image_build_network_name']}",
+                "region": "projects/example-builds/regions/us-central1",
+                "ipCidrRange": "10.201.0.0/24",
+                "privateIpGoogleAccess": True,
+                "creationTimestamp": "2026-01-01T10:00:00Z",
+                "stackType": "IPV4_ONLY",
+                **self.image_subnet_overrides,
+            }
+            return subprocess.CompletedProcess(argv, 0, json.dumps(subnet))
+        if argv[:4] == ["gcloud", "resource-manager", "org-policies", "describe"]:
+            policy = {"constraint": argv[4], "listPolicy": {"allValues": self.worker_external_ip_policy}}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(policy))
+        if argv[:2] == ["gcloud", "builds"] or argv[:4] == ["gcloud", "storage", "objects", "describe"]:
+            return self._export_qualification(argv)
         if argv[:2] == ["gh", "api"] and argv[2].startswith("repos/") and "/environments/" not in argv[2]:
             return subprocess.CompletedProcess(argv, 0, '{"id":456,"owner":{"id":789}}')
         if argv[:4] == ["gcloud", "storage", "buckets", "describe"] and "--raw" in argv:
@@ -345,7 +407,15 @@ def test_a_foundation_without_the_bucket_key_output_fails_closed(inputs, monkeyp
 def _builder_inputs(path):
     example = json.loads((get_repo_root() / "scripts/bootstrap/gcp-image-builder.example.tfvars.json").read_text())
     path.write_text(
-        json.dumps({**example, "project_number": "123", "github_repository_id": "456", "github_owner_id": "789"})
+        json.dumps(
+            {
+                **example,
+                "project_number": "123",
+                "github_repository_id": "456",
+                "github_owner_id": "789",
+                "image_export_qualification_build_id": "00000000-0000-4000-8000-000000000001",
+            }
+        )
     )
     return path
 
@@ -358,6 +428,7 @@ _BUILDER_OUTPUTS = {
     "packer_validate_service_account_email": "shifterimages-validate@example-builds.iam.gserviceaccount.com",
     "image_build_network_name": "shifter-images-image-build",
     "image_build_subnetwork_name": "shifter-images-image-build",
+    "image_build_network_id": "1234567890123456789",
     "image_export_bucket_name": "example-builds-shifter-images-image-export",
 }
 
@@ -376,7 +447,7 @@ def test_builder_foundation_writes_the_image_environments_with_secrets_on_stdin(
     environment_calls = [i for i, call in enumerate(calls) if call[0] == "gh" and "/environments/" in " ".join(call)]
     assert environment_calls and min(environment_calls) > apply
     for environment in ("gcp-image-build", "gcp-image-validate"):
-        api = f"repos/example-org/example-repo/environments/{environment}"
+        api = f"repos/{{owner}}/{{repo}}/environments/{environment}"
         assert [
             "gh",
             "api",
@@ -406,8 +477,11 @@ def test_builder_foundation_writes_the_image_environments_with_secrets_on_stdin(
         == _BUILDER_OUTPUTS["packer_validate_service_account_email"]
     )
     assert secrets[("GCP_PROJECT_ID", "gcp-image-build")] == "example-builds"
+    gh_environments = [env for call, env in zip(calls, process.envs, strict=True) if call[0] == "gh"]
+    assert gh_environments and all(env["GH_REPO"] == "example-org/example-repo" for env in gh_environments)
     # No identity secret reaches the argv of a gh command.
     gh_tokens = [token for call in calls if call[0] == "gh" for token in call]
+    assert not any("example-org/example-repo" in token for token in gh_tokens)
     for name in (
         "workload_identity_provider",
         "packer_build_service_account_email",
@@ -432,6 +506,119 @@ def test_builder_foundation_without_image_outputs_fails_before_writing_secrets(t
     finally:
         set_assume_yes(False)
     assert not any(call[:2] == ["gh", "secret"] for call in process.calls)
+
+
+@pytest.mark.parametrize("network_id", ["", "not-an-id", "0"])
+def test_image_environment_rejects_an_invalid_network_id_before_writing(network_id, tmp_path, monkeypatch):
+    from gcp_foundation import publish_image_environments
+
+    inputs = _builder_inputs(tmp_path / "builder.json")
+    outputs = {**_BUILDER_OUTPUTS, "image_build_network_id": network_id}
+    process = FoundationProcess(inputs, outputs=outputs)
+    monkeypatch.setattr(subprocess, "run", process)
+
+    with pytest.raises(ValueError, match=r"(?i)network"):
+        publish_image_environments(json.loads(inputs.read_text()), outputs, dry_run=False)
+    assert not any(call[0] == "gh" for call in process.calls)
+
+
+def test_builder_foundation_publishes_the_verified_network_id_for_both_purposes(tmp_path, monkeypatch):
+    inputs = _builder_inputs(tmp_path / "builder.json")
+    process = FoundationProcess(inputs, outputs=_BUILDER_OUTPUTS)
+    monkeypatch.setattr(subprocess, "run", process)
+    set_assume_yes(True)
+    try:
+        bootstrap_gcp_foundation(str(inputs))
+    finally:
+        set_assume_yes(False)
+
+    writes = {
+        call[5]: (index, call[-1])
+        for index, call in enumerate(process.calls)
+        if call[:4] == ["gh", "variable", "set", "GCP_PACKER_NETWORK_ID"]
+    }
+    assert {environment: value for environment, (_, value) in writes.items()} == {
+        "gcp-image-build": _BUILDER_OUTPUTS["image_build_network_id"],
+        "gcp-image-validate": _BUILDER_OUTPUTS["image_build_network_id"],
+    }
+    subnet_reads = [
+        index
+        for index, call in enumerate(process.calls)
+        if call[:5] == ["gcloud", "compute", "networks", "subnets", "describe"]
+    ]
+    assert any(
+        process.terraform("apply")[-1] < read < min(index for index, _ in writes.values()) for read in subnet_reads
+    )
+
+
+@pytest.mark.parametrize("reason", ["missing-build", "public-worker-log", "replaced-subnet"])
+def test_foundation_requires_live_export_qualification_before_environment_writes(reason, tmp_path, monkeypatch):
+    from gcp_foundation import publish_image_environments
+
+    path = _builder_inputs(tmp_path / "builder.json")
+    inputs = json.loads(path.read_text())
+    process = FoundationProcess(path, outputs=_BUILDER_OUTPUTS)
+    if reason == "missing-build":
+        inputs.pop("image_export_qualification_build_id")
+    if reason == "public-worker-log":
+        process.worker_export_log = "Finished export."
+    if reason == "replaced-subnet":
+        process.image_subnet_overrides["creationTimestamp"] = "2026-01-03T10:00:00Z"
+    monkeypatch.setattr(subprocess, "run", process)
+
+    with pytest.raises(ValueError, match=r"qualification|private export build"):
+        publish_image_environments(inputs, _BUILDER_OUTPUTS, dry_run=False)
+    assert not any(call[0] == "gh" for call in process.calls)
+
+
+def test_foundation_uses_recorded_qualification_build_location(tmp_path, monkeypatch):
+    from gcp_foundation import publish_image_environments
+
+    path = _builder_inputs(tmp_path / "builder.json")
+    inputs = {**json.loads(path.read_text()), "image_export_qualification_location": "global"}
+    process = FoundationProcess(path, outputs=_BUILDER_OUTPUTS)
+    monkeypatch.setattr(subprocess, "run", process)
+
+    publish_image_environments(inputs, _BUILDER_OUTPUTS, dry_run=False)
+
+    reads = [argv for argv in process.calls if argv[:2] == ["gcloud", "builds"]]
+    assert [argv[2] for argv in reads] == ["describe", "log"]
+    assert all("--region=global" in argv for argv in reads)
+    binding = next(
+        argv for argv in process.calls if argv[:4] == ["gh", "variable", "set", "GCP_PACKER_EXPORT_QUALIFICATION"]
+    )
+    assert binding[5] == "gcp-image-build"
+    assert re.fullmatch(r"[a-f0-9]{64}", binding[-1])
+
+
+def test_foundation_rejects_external_export_worker_before_environment_writes(tmp_path, monkeypatch):
+    from gcp_foundation import publish_image_environments
+
+    inputs = _builder_inputs(tmp_path / "builder.json")
+    process = FoundationProcess(inputs, outputs=_BUILDER_OUTPUTS)
+    process.worker_external_ip_policy = "ALLOW"
+    monkeypatch.setattr(subprocess, "run", process)
+
+    with pytest.raises(ValueError, match="external IPv4"):
+        publish_image_environments(json.loads(inputs.read_text()), _BUILDER_OUTPUTS, dry_run=False)
+    assert not any(call[0] == "gh" for call in process.calls)
+
+
+def test_builder_foundation_requires_private_google_access_before_environment_writes(tmp_path, monkeypatch):
+    inputs = _builder_inputs(tmp_path / "builder.json")
+    process = FoundationProcess(inputs, outputs=_BUILDER_OUTPUTS)
+    process.image_subnet_overrides["privateIpGoogleAccess"] = False
+    monkeypatch.setattr(subprocess, "run", process)
+    set_assume_yes(True)
+    try:
+        with pytest.raises(ValueError, match=r"(?i)subnet|private google access|placement"):
+            bootstrap_gcp_foundation(str(inputs))
+    finally:
+        set_assume_yes(False)
+    assert not any(
+        call[0] == "gh" and (call[1] in {"secret", "variable"} or "/environments/" in " ".join(call))
+        for call in process.calls
+    )
 
 
 @pytest.mark.parametrize(

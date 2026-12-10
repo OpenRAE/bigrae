@@ -38,7 +38,8 @@ Use this landing page to find current explanations, technical references, and de
 
 - [Development Overview](dev/index.md) - Getting started with development
 - [Local Setup](dev/local-setup.md) - Local environment
-- [Developer environment setup](dev/setup.md) - Deploy a development environment from a fork with GitHub Actions on `aws-dev`
+- [Developer environment setup](dev/setup.md) - Prepare and deploy a development environment from a published release
+- [Deploy BigRAE on AWS](../dev/aws-deployment.md) - Stand up, update, and tear down an AWS deployment
 - [AWS native identity](../ops/aws-native-identity.md) - Identity and policy operations for AWS development deployments
 - [Portal on EKS operations](../ops/portal-eks-operations.md) - Operate the portal in AWS development deployments
 - [Terraform](dev/terraform.md) - Infrastructure patterns

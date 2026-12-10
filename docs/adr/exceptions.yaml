@@ -47,33 +47,10 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV2_AWS_57 (Secrets Manager rotation): rotation requires a custom Lambda that knows how to update the consumer-side credential (AD Administrator password, NGFW SSH key baked into Panorama config, Cognito client secret bound to the IdP). Building one rotation Lambda per remaining consumer is out of scope for #757; manual rotation procedures are documented in each module that owns the secret. Each affected secret carries an inline `# checkov:skip=CKV2_AWS_57` pointer back to this entry. The portal Redis AUTH token is excluded: it now has an automatic rotation Lambda (portal/redis/rotation.tf, #159).",
-    "expires_on": "2027-05-29",
-    "paths": [
-      "platform/terraform/modules/engine-provisioner/",
-      "platform/terraform/modules/guacamole/",
-      "platform/terraform/modules/portal/cognito/",
-      "platform/terraform/modules/portal/rds/",
-      "platform/terraform/environments/dev/portal/",
-      "platform/terraform/environments/prod/portal/"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
     "reason": "CKV_AWS_355 / CKV_AWS_290 / CKV_AWS_289 (IAM wildcard resource / unconstrained write / unconstrained permissions management): the engine provisioner orchestrates EC2, VPC endpoints, Security Groups, Route Tables, NAT Gateways, and Internet Gateways across arbitrary ranges. Many AWS APIs require Resource = '*' by design (e.g. CreateRouteTable, CreateSubnet, ec2:CreateTags). The runtime path is constrained by tag-based StringEquals conditions (aws:RequestTag / ec2:ResourceTag) where the API supports it. Narrowing further would require tagging at create time on every API call which is not universally supported. ELBv2 (GWLB) wildcards were narrowed in #46: the gwlb policy now scopes mutable actions to Gateway Load Balancer ARNs with ownership tag conditions and is regression-checked by scripts/check_tf_iam_elb_scope. SSM Run Command was narrowed in #1179: ssm:SendCommand instance targeting and ec2:RebootInstances are now scoped to range guest instances via ssm:resourceTag/ec2:ResourceTag conditions (instance and document authorization split), regression-checked by scripts/check_tf_iam_ssm_scope.",
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/engine-provisioner/iam.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "image-pipeline-packer-ec2: CKV_AWS_287 / CKV_AWS_355 / CKV_AWS_290 on aws_iam_role_policy.image_pipeline, the dedicated least-privilege base-image build role (#1656). ec2:GetPasswordData (CKV_AWS_287 credential exposure) is required for Packer Windows base builds (WinRM admin password), and the amazon-ebs builder + fresh-boot verifier + always() cleanup EC2 actions are not ARN-scopable, so the EC2 statement keeps Resource='*' (CKV_AWS_355 / CKV_AWS_290). The role is otherwise least-privilege: OIDC trust pinned to the dev/main protected-branch subjects, iam:PassRole scoped to the exact shifter-<env>-range-range-instance role passed to ec2.amazonaws.com, SSM limited to the verifier calls plus /shifter/ami/* PutParameter, and no other credential-exposure grant. The exact-subject and exact-range-role invariants are pinned by check_tf_iam_role_naming (ADR-004-R22).",
-    "expires_on": "2027-07-15",
-    "paths": [
-      "platform/terraform/global/iam/github-oidc.tf"
     ]
   },
   {
@@ -93,15 +70,6 @@
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/range/vpc/"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "CKV2_AWS_19 (EIP unattached): the dedicated runner-network NAT gateway EIP is attached to the aws_nat_gateway via allocation_id, not to an EC2 instance, so Checkov reports it as 'unattached'. Same NAT-EIP pattern as the range VPC (issue #1433 / #222).",
-    "expires_on": "2027-05-26",
-    "paths": [
-      "platform/terraform/modules/github-runner-network/"
     ]
   },
   {
@@ -209,15 +177,6 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV_GCP_46 / CKV_GCP_49 on google_project_iam_member.default_compute_cloud_build in gcp/modules/portal/identity-platform/main.tf: the gen1 Identity Platform beforeCreate blocking function is built by Cloud Build, which runs as the GCP project default compute service account. New projects no longer auto-grant Editor to default SAs, so the build fails reading its gcf-sources bucket unless granted roles/cloudbuild.builds.builder explicitly. CKV_GCP_46 (default SA at project level) and CKV_GCP_49 (a role with actAs) are both intrinsic to giving Cloud Build the minimal build-worker role; the binding is gated on enable_identity_blocking_function (off where org policy forbids the allUsers invoker the function needs) and confers no SA management beyond the Cloud Build agent. Inline checkov:skip comments on the resource point back to this entry (#615).",
-    "expires_on": "2027-05-29",
-    "paths": [
-      "platform/terraform/gcp/modules/portal/identity-platform/main.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
     "reason": "Cognito pre-signup Lambda (main.tf) and the operator-triggered client-secret rotation Lambda (rotation.tf, #159) (CKV_AWS_50 / CKV_AWS_115 / CKV_AWS_116 / CKV_AWS_117 / CKV_AWS_173): pre-signup is invoked synchronously by Cognito from AWS-owned infrastructure; the rotation Lambda is invoked on demand by an operator and calls only public AWS APIs (Cognito, Secrets Manager, Auto Scaling). DLQ does not apply to these invocations; reserved concurrency is unnecessary; a VPC config buys no security for AWS-API-only calls; env vars are non-sensitive (allowlists / a secret ARN reference). Both functions deploy only Signer-signed code (#2313). CKV_AWS_297 (rotation.tf): the EventBridge Scheduler reminder's input is a non-sensitive reminder message (no secret data), and the portal Secrets CMK is kms:ViaService-scoped to Secrets Manager so the scheduler cannot use it; a CMK adds no protection. Inline skips carry the per-rule justification.",
     "expires_on": "2027-05-26",
     "paths": [
@@ -228,7 +187,7 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "Redis AUTH rotation Lambda + rotation resource (CKV_AWS_50 / CKV_AWS_115 / CKV_AWS_116 / CKV_AWS_173 / CKV_AWS_304, #159): a scheduled Secrets Manager rotation function. DLQ and reserved concurrency do not apply (Secrets Manager invokes it serially and owns the retry/alarm lifecycle); env vars are non-sensitive (replication-group id, Redis host/port, ASG name) and the AUTH token is read from Secrets Manager, never an env var; X-Ray adds no observability over CloudWatch logs. The function deploys only Signer-signed code (#2313). CKV_AWS_304: rotation IS configured and redis_auth_rotation_days is bounded to <=90 by variable validation, so the cadence is always within the 90-day window; Checkov cannot resolve the variable default. Inline skips carry the per-rule justification.",
+    "reason": "Redis AUTH rotation Lambda + rotation resource (CKV_AWS_115 / CKV_AWS_116 / CKV_AWS_173 / CKV_AWS_304, #159, #3034): a scheduled Secrets Manager rotation function. DLQ and reserved concurrency do not apply (Secrets Manager invokes it serially and owns the retry/alarm lifecycle); env vars are non-sensitive (replication-group id, Redis host/port) and the AUTH token is read from Secrets Manager, never an env var. The function deploys only Signer-signed code (#2313) and has active X-Ray tracing. CKV_AWS_304: rotation IS configured and redis_auth_rotation_days is bounded to <=90 by variable validation, so the cadence is always within the 90-day window; Checkov cannot resolve the variable default. Inline skips carry the per-rule justification.",
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/portal/redis/rotation.tf"
@@ -352,19 +311,37 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "github-runner-internet-egress: AWS-0104 / CKV_AWS_382 on aws_security_group.runner. The self-hosted GitHub Actions runner must reach github.com, api.github.com, *.actions.githubusercontent.com, and package registries over the public internet (https://docs.github.com/en/actions/reference/runners/self-hosted-runners). GitHub publishes no stable address set that a security group can express. The maintainer kept the runner unchanged on #2566, because #2573 owns an AWS deploy path that needs no runner. The `#trivy:ignore:AWS-0104` and `# checkov:skip=CKV_AWS_382` comments on the group point to this entry.",
-    "expires_on": "2027-05-25",
+    "reason": "gcp-platform-https-egress: GCP-0035 on google_compute_firewall.platform_egress_https. The platform VPC denies egress by default (#2563). This rule allows public TCP 443 only. GKE nodes pull container images, and the CTF content-egress proxy reaches organizer-chosen HTTPS hosts (ADR-006-R3), whose addresses are not a fixed set. The platform NetworkPolicies limit public pod egress to the Google API addresses and the designated egress proxies. The `#trivy:ignore:GCP-0035` comment on the rule points to this entry.",
+    "expires_on": "2027-05-29",
     "paths": [
-      "platform/terraform/global/github-runner/main.tf"
+      "platform/terraform/gcp/modules/portal/vpc/main.tf"
     ]
   },
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "ngfw-management-egress: AWS-0104 / CKV_AWS_382 on aws_security_group_rule.ngfw_mgmt_egress_all. The NGFW management interface must reach the vendor licensing, content-update, and cloud management services, whose addresses the vendor does not publish as a stable set. The rule applies only to the management group, only when NGFW infrastructure is enabled. The `#trivy:ignore:AWS-0104` and `# checkov:skip=CKV_AWS_382` comments on the rule point to this entry.",
-    "expires_on": "2027-05-25",
+    "reason": "gcp-platform-internal-egress: GCP-0072 on google_compute_firewall.platform_egress_internal. The rule allows all ports, but only to the deployment's own GKE node, pod, and service CIDRs and the peered range VPC (#2563). GKE requires all protocols and ports among cluster nodes and pods (https://docs.cloud.google.com/kubernetes-engine/docs/concepts/firewall-rules). Range management ports change per range, and the range VPC ingress rules enforce them (ADR-008-R4). Cloud SQL and Memorystore have a separate rule with their service ports only. The `#trivy:ignore:GCP-0072` comment on the rule points to this entry.",
+    "expires_on": "2027-05-29",
     "paths": [
-      "platform/terraform/modules/range/vpc/ngfw.tf"
+      "platform/terraform/gcp/modules/portal/vpc/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "gcp-runner-internet-egress: GCP-0035 on google_compute_firewall.runner_egress_web. The runner VPC denies egress by default (#2563). This rule allows public TCP 80 and 443 only. The GCP self-hosted runner must reach GitHub, HTTPS registries, and the Ubuntu package mirrors, whose addresses are not a fixed set (https://docs.github.com/en/actions/reference/runners/self-hosted-runners). Apt verifies the package signatures. The `#trivy:ignore:GCP-0035` comment on the rule points to this entry.",
+    "expires_on": "2027-05-29",
+    "paths": [
+      "platform/terraform/gcp/modules/github-runner-network/main.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
+    "reason": "gcp-image-build-internet-egress: GCP-0035 on google_compute_firewall.image_build_egress_web. The image-build VPC denies egress by default (#2563). This rule allows public TCP 80 and 443 only, and only to VMs that run as the Packer build identity. Image builders install OS packages from distribution mirrors whose addresses are not a fixed set. Validation and SBOM scanner VMs have no service account and get no egress allow. The `#trivy:ignore:GCP-0035` comment on the rule points to this entry.",
+    "expires_on": "2027-05-29",
+    "paths": [
+      "platform/terraform/gcp/modules/image-build-network/main.tf"
     ]
   },
   {
@@ -382,7 +359,7 @@
     "reason": "passrole-scoped-grants: verified false positive for AWS-0342 on aws_iam_policy.security and aws_iam_policy.eks (global/iam) and aws_iam_policy.ec2_provisioning (provisioner-iam). The rule reports every policy that allows iam:PassRole without a Deny. Each grant names a role namespace and a target service: shifter-* and <env>-* roles to named services, shifter-<env>-eks-* roles to EKS, and the range and NGFW instance roles to EC2. The RDS monitoring grant has no service condition because RDS does not set iam:PassedToService; it names only *-rds-enhanced-monitoring roles, whose trust admits only monitoring.rds.amazonaws.com. check_tf_iam_role_naming rejects any iam:PassRole allow without these scopes. The `#trivy:ignore:AWS-0342` comments on the policies point to this entry.",
     "expires_on": "2027-11-25",
     "paths": [
-      "platform/terraform/global/iam/github-oidc.tf",
+      "platform/terraform/global/iam/deploy-role.tf",
       "platform/terraform/modules/provisioner-iam/main.tf"
     ]
   },

@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 
+from guest.host_keys import MANAGEMENT_KEYS_MARKER
 from realization.ec2.guest_instance import (
     Ec2GuestError,
     Ec2GuestPlan,
@@ -103,6 +104,10 @@ def test_windows_user_data_preserves_profiles_and_uses_the_image_management_port
     assert "-Direction Inbound -Action Allow -Protocol TCP" in script
     assert "administrators_authorized_keys" in script
     assert "<persist>true</persist>" in script
+    # A boot that finds the provisioner-owned key set keeps it, so a rotated
+    # management key survives a guest reboot.
+    assert f"-ceq '{MANAGEMENT_KEYS_MARKER}'" in script
+    assert f"@('{MANAGEMENT_KEYS_MARKER}', '{public}')" in script
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,8 @@
 """Provisioner-issued host identity bootstrap shared by VM providers."""
 
+#: First line of a Windows management key set that the provisioner owns.
+MANAGEMENT_KEYS_MARKER = "# shifter-management-keys"
+
 
 def linux_host_key_script(host_private_key_b64: str, mgmt_ssh_port: int = 22) -> str:
     """Startup script that installs the provisioner-issued SSH host key on Linux.
@@ -81,6 +84,8 @@ def windows_host_key_script(host_private_key_b64: str, authorized_key: str, mana
     ``administrators_authorized_keys`` instead). Only the management SSH port is
     admitted through the guest firewall; image and adapter owners retain all
     other guest firewall policy. Cloud rules independently scope management ingress.
+    The script writes the management key set only when no provisioner-owned set
+    exists, so credential rotation keeps its key across reboots.
     """
     if type(management_port) is not int or not 1 <= management_port <= 65535:
         raise ValueError("Windows management SSH port is invalid")
@@ -92,7 +97,12 @@ def windows_host_key_script(host_private_key_b64: str, authorized_key: str, mana
         f"[IO.File]::WriteAllBytes('{key_path}', [Convert]::FromBase64String('{host_private_key_b64}'))\n"
         f"icacls '{key_path}' /inheritance:r /grant 'SYSTEM:(F)' /grant 'BUILTIN\\Administrators:(F)' | Out-Null\n"
         f"& '{keygen}' -y -f '{key_path}' | Out-File -Encoding ascii '{key_path}.pub'\n"
-        f"Set-Content -Path '{admin_keys}' -Value '{authorized_key}' -Encoding ascii\n"
+        # The first line marks a key set that the provisioner owns. A later boot
+        # keeps it, so a rotated management key survives a guest reboot.
+        f"if (-not ((Test-Path '{admin_keys}') -and "
+        f"((Get-Content -Path '{admin_keys}' -TotalCount 1) -ceq '{MANAGEMENT_KEYS_MARKER}'))) {{\n"
+        f"  Set-Content -Path '{admin_keys}' -Value @('{MANAGEMENT_KEYS_MARKER}', '{authorized_key}') -Encoding ascii\n"
+        "}\n"
         f"icacls '{admin_keys}' /inheritance:r /grant 'SYSTEM:(F)' /grant 'BUILTIN\\Administrators:(F)' | Out-Null\n"
         "Get-NetFirewallRule -Name 'Shifter-Management-SSH' -ErrorAction SilentlyContinue | "
         "Remove-NetFirewallRule -ErrorAction Stop\n"

@@ -87,3 +87,9 @@ output "image_build_subnetwork_name" {
   description = "GCP_PACKER_SUBNETWORK and GCP_VALIDATE_SUBNETWORK for first-project image jobs."
   value       = module.image_build_network.image_build_subnetwork_name
 }
+
+
+output "image_build_network_id" {
+  description = "Server-assigned numeric network ID used by protected image jobs."
+  value       = module.image_build_network.image_build_network_id
+}

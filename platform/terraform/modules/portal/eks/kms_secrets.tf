@@ -104,11 +104,39 @@ resource "aws_secretsmanager_secret" "platform" {
   for_each = var.secret_names
 
   name                    = "shifter/${var.environment}/eks/${each.value}"
-  description             = "Out-of-band populated secret container for ${var.cluster_name}"
+  description             = "Platform secret ${each.value} for ${var.cluster_name}"
   kms_key_id              = aws_kms_key.secrets.arn
   recovery_window_in_days = 30
 
   tags = merge(var.tags, {
     Name = "${var.cluster_name}-${replace(each.value, "/", "-")}"
   })
+}
+
+# ------------------------------------------------------------------------------
+# Canonical secrets (#3032)
+# ------------------------------------------------------------------------------
+# Each value has one secret. This module owns the platform secrets above. RDS
+# owns the master credential. The portal stack owns the Cognito client and the
+# Redis AUTH secrets and publishes their ARNs to Parameter Store. Workloads read
+# each canonical secret directly; nothing copies a secret value.
+
+data "aws_ssm_parameter" "portal_cognito_secret_arn" {
+  name = "/shifter/${var.environment}/portal/cognito-secret-arn"
+}
+
+data "aws_kms_alias" "portal_secrets" {
+  name = "alias/shifter-${var.environment}-secrets-manager"
+}
+
+locals {
+  secret_arns = merge(
+    { for name, secret in aws_secretsmanager_secret.platform : name => secret.arn },
+    {
+      database = data.aws_db_instance.portal.master_user_secret[0].secret_arn
+      cognito  = nonsensitive(data.aws_ssm_parameter.portal_cognito_secret_arn.value)
+    },
+    local.portal_redis_active ? { redis = nonsensitive(data.aws_ssm_parameter.portal_redis_secret_arn[0].value) } : {},
+  )
+  secret_kms_key_arns = [aws_kms_key.secrets.arn, data.aws_kms_alias.portal_secrets.target_key_arn]
 }

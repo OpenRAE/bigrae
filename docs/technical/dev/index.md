@@ -7,8 +7,8 @@ The local contribution route does not require a cloud deployment.
 ## Set up development
 
 - [Local development setup](local-setup.md): run the portal and targeted checks
-- [Developer environment setup](setup.md): deploy a development environment
-  from your own fork with GitHub Actions on the selectable `aws-dev` target
+- [Developer environment setup](setup.md): prepare and deploy a development
+  environment from a published release
 - [Configuration schema](installation-config.md)
 - [Test commands](../../dev/testing.md)
 - [Architecture rules](adr-enforcement.md)

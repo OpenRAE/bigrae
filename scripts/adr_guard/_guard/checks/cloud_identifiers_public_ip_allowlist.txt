@@ -15,3 +15,4 @@
 35.235.240.0/20   # GCP Identity-Aware Proxy
 199.36.153.4/30   # GCP private googleapis VIP range
 199.36.153.8/30   # GCP restricted googleapis VIP range
+35.190.247.13/32  # GCP Windows activation (kms.windows.googlecloud.com)

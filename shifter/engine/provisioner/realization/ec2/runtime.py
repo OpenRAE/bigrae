@@ -171,3 +171,19 @@ def destroy_ec2_run(run: RaesOperationRun) -> dict[str, Any]:
             delete_ec2_guest_credentials(scope.range_id, plan, secrets)
             _release_subnet_allocations_best_effort(run.request_id, operation_id=run.operation_id)
         return result
+
+
+def rotate_ec2_run(run: RaesOperationRun, operation_id: str) -> int:
+    """Rotate every per-range access credential of one ready native EC2 range."""
+    from realization.ec2.rotation import Ec2RotationOptions, rotate_ec2_range_credentials
+
+    scope = _scope(run)
+    plan = parse_plan(run.input.plan)
+    with _clients(scope) as (ec2, secrets):
+        return rotate_ec2_range_credentials(
+            plan,
+            scope,
+            operation_id,
+            Ec2RotationOptions(ec2=ec2, secrets=secrets),
+            lambda node: _resolve_image(node, run),
+        )

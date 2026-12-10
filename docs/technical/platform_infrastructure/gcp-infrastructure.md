@@ -45,6 +45,9 @@ Single module provisions the entire GCP control plane.
 ## GKE Cluster
 
 Private nodes with no public node IPs. Cloud NAT provides outbound connectivity.
+The platform VPC denies egress by default. Allow rules admit the GKE ranges,
+private services, the peered range VPC, the control plane on TCP 443 and 8132,
+and public TCP 443.
 
 - **Release channel**: REGULAR (automatic patching)
 - **Workload Identity**: Enabled. Pod service accounts map to GCP service accounts.

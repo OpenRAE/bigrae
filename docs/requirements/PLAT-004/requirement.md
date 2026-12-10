@@ -22,8 +22,8 @@ Multiple independent deployments enable Shifter to serve different organizations
 ## Traceability
 
 - IMPLEMENTS → CONFIG `shifter/shifter_platform/config/settings.py` (Closed runtime settings resolved for each deployment)
-- IMPLEMENTS → CONFIG `platform/terraform/environments/` (Independent AWS environment roots and deployment configuration)
+- IMPLEMENTS → CONFIG `platform/terraform/environments/` (Parameterized AWS roots under `environments/aws`)
 - DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#673` (PLAT-004: Independent Multi-Deployment)
-- IMPLEMENTS → CONFIG `platform/terraform/environments/dev/main.tf` (Independent AWS dev deployment environment)
-- IMPLEMENTS → CONFIG `platform/terraform/environments/prod/main.tf` (Independent AWS prod deployment environment)
+- IMPLEMENTS → CONFIG `platform/terraform/environments/aws/core/main.tf` (Parameterized AWS root; each deployment name has its own state and resource prefix, #2573)
+- IMPLEMENTS → CODE_FILE `scripts/bootstrap/aws_terraform.py` (Per-deployment backend key and var file for each AWS root, #2573)
 - IMPLEMENTS → CONFIG `platform/terraform/gcp/environments/platform/main.tf` (Shared GCP environment root with explicit per-deployment project and settings)

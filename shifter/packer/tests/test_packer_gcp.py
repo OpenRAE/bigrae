@@ -9,11 +9,13 @@ template set so the AWS `packer build .` / `-only='*.<type>'` flow never sees a
 Run with: pytest shifter/packer/tests/test_packer_gcp.py -v
 """
 
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -890,3 +892,211 @@ class TestGcpUnpublishedBuildCleanup:
         assert 'instance_name = "packer-${var.build_id}"' in content
         assert re.search(r"\n\s+build-run\s+= var\.build_id\n", content)
         assert "disk_name" not in content
+
+
+_IMAGE_PLACEMENT_STEPS = {
+    "build": ("packer-gcp.yml", "Resolve Packer variables from secrets/variables"),
+    "export": ("packer-gcp.yml", "Export the validated image as a GCE disk tarball"),
+    "validator": ("packer-gcp-validate.yml", "Create disposable validation VM"),
+    "scanner": ("packer-gcp-validate.yml", "Create isolated credentialless SBOM scanner"),
+}
+
+
+@pytest.fixture
+def run_image_placement(tmp_path):
+    """Run the checked-in shell steps with a local stand-in for the cloud CLI."""
+    bash = shutil.which("bash")
+    assert bash, "The image workflow steps require Bash."
+    log = tmp_path / "gcloud.log"
+    gcloud = tmp_path / "gcloud"
+    gcloud.write_text(
+        """#!/bin/bash
+printf '%s\t' "$@" >> "$CLOUD_LOG"
+printf '\n' >> "$CLOUD_LOG"
+case "$*" in
+  'compute networks describe '*)
+    test -n "$NETWORK_READBACK" || exit 1
+    printf '%s\n' "$NETWORK_READBACK" ;;
+  'compute networks subnets describe '*) printf '%s\n' "$SUBNET_READBACK" ;;
+  'compute zones describe '*) printf '%s\n' "$ZONE_READBACK" ;;
+  'resource-manager org-policies describe '*) printf '%s\n' "$EXPORT_POLICY_READBACK" ;;
+  'compute images describe-from-family '*) echo scanner-base ;;
+  'compute images describe '*|'compute disks describe '*) echo 123 ;;
+esac
+""",
+        encoding="utf-8",
+    )
+    gcloud.chmod(0o700)
+    github_env = tmp_path / "github-env"
+    github_env.touch()
+    network = "projects/example-builds/global/networks/image-build"
+    region = "projects/example-builds/regions/us-central1"
+    subnet = {
+        "name": "image-subnet",
+        "selfLink": f"{region}/subnetworks/image-subnet",
+        "network": network,
+        "region": region,
+        "ipCidrRange": "10.201.0.0/24",
+        "privateIpGoogleAccess": True,
+        "stackType": "IPV4_ONLY",
+    }
+    policy = {"constraint": "constraints/compute.vmExternalIpAccess", "listPolicy": {"allValues": "DENY"}}
+    qualified = {
+        "exporter": "gcloud compute images export",
+        "placement": {
+            "project": "example-builds",
+            "region": "us-central1",
+            "network": "image-build",
+            "network_id": "1234567890123456789",
+            "subnet": "image-subnet",
+        },
+        "service_account": "packer@example-builds.iam.gserviceaccount.com",
+        "bucket": "example-image-export",
+        "policy": policy,
+    }
+    env = {
+        "PATH": f"{tmp_path}:{os.defpath}",
+        "CLOUD_LOG": str(log),
+        "GITHUB_ENV": str(github_env),
+        "GITHUB_SHA": "a" * 40,
+        "GCP_PROJECT_ID": "example-builds",
+        "GCP_REGION": "us-central1",
+        "GCP_PACKER_ZONE": "us-central1-a",
+        "GCP_PACKER_NETWORK": "image-build",
+        "GCP_PACKER_NETWORK_ID": "1234567890123456789",
+        "GCP_PACKER_SUBNETWORK": "image-subnet",
+        "GCP_PACKER_USE_INTERNAL_IP": "true",
+        "GCP_PACKER_MACHINE_TYPE": "e2-standard-2",
+        "GCP_VALIDATE_MACHINE_TYPE": "e2-standard-4",
+        "GCP_PACKER_BUILD_SERVICE_ACCOUNT": "packer@example-builds.iam.gserviceaccount.com",
+        "GCP_GCE_BASE_IMAGE_BUCKET": "example-image-export",
+        "EXPORT_POLICY_READBACK": json.dumps(policy),
+        "GCP_PACKER_EXPORT_QUALIFICATION": hashlib.sha256(json.dumps(qualified, sort_keys=True).encode()).hexdigest(),
+        "NETWORK_READBACK": json.dumps(
+            {"id": "1234567890123456789", "name": "image-build", "selfLink": network, "autoCreateSubnetworks": False}
+        ),
+        "ZONE_READBACK": json.dumps({"name": "us-central1-a", "region": region}),
+        "IMAGE_TYPE": "ubuntu",
+        "CANDIDATE": "example-candidate",
+        "CANDIDATE_IMAGE_ID": "123",
+        "VALIDATION_VM": "example-validator",
+        "SBOM_DISK": "example-disk",
+        "SBOM_SCANNER_VM": "example-scanner",
+        "VALIDATOR_SSH_KEY": str(tmp_path / "key"),
+        "VALIDATOR_SSH_KEYS_FILE": str(tmp_path / "keys"),
+        "ROLE": "ubuntu",
+        "BUILT_IMAGE_ID": "123",
+        "BUILT_IMAGE_NAME": "example-candidate",
+    }
+
+    def run(purpose, *, bindings=None, subnet_fields=None, readback_failed=False):
+        workflow_name, target = _IMAGE_PLACEMENT_STEPS[purpose]
+        repo = PACKER_DIR.parents[1]
+        workflow = (repo / ".github" / "workflows" / workflow_name).read_text(encoding="utf-8")
+        job_name = {"validator": "validate", "scanner": "validate", "export": "publish"}.get(purpose, "build")
+        job = re.split(r"^  [\w-]+:\s*$", workflow.split(f"\n  {job_name}:\n", 1)[1], maxsplit=1, flags=re.M)[0]
+        child_env = {**env, **(bindings or {}), "SUBNET_READBACK": json.dumps({**subnet, **(subnet_fields or {})})}
+        if readback_failed:
+            child_env["NETWORK_READBACK"] = ""
+        for step in re.split(r"^      - ", job, flags=re.M)[1:]:
+            name = step.splitlines()[0].removeprefix("name: ")
+            if name != target and "GCP_PACKER_NETWORK_ID" not in step:
+                continue
+            body = re.search(r"^        run: \|\n((?:^          .*\n|^\n)+)", step, re.M)
+            assert body, f"Expected a shell step for {name}"
+            result = subprocess.run(  # noqa: S603
+                [bash, "-e", "-o", "pipefail", "-c", textwrap.dedent(body[1])],
+                cwd=repo,
+                env=child_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode or name == target:
+                break
+            child_env.update(line.split("=", 1) for line in github_env.read_text().splitlines() if "=" in line)
+        else:
+            pytest.fail(f"Workflow step not found: {target}")
+        commands = [line.rstrip("\t").split("\t") for line in log.read_text().splitlines()] if log.exists() else []
+        return result, commands, github_env.read_text()
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("purpose", "bindings", "subnet_fields", "readback_failed"),
+    [
+        pytest.param("build", {"GCP_PACKER_NETWORK_ID": ""}, {}, False, id="missing-network-id"),
+        pytest.param("build", {"GCP_PACKER_NETWORK": "default"}, {}, False, id="default-network"),
+        pytest.param("build", {"GCP_PACKER_USE_INTERNAL_IP": "false"}, {}, False, id="public-builder"),
+        pytest.param("validator", {"GCP_PACKER_NETWORK_ID": "7"}, {}, False, id="stale-network-id"),
+        pytest.param(
+            "validator", {}, {"network": "projects/example-builds/global/networks/other"}, False, id="wrong-parent"
+        ),
+        pytest.param("scanner", {}, {"region": "projects/example-builds/regions/us-east1"}, False, id="wrong-region"),
+        pytest.param("scanner", {}, {"privateIpGoogleAccess": False}, False, id="no-private-google-access"),
+        pytest.param("export", {"GCP_PACKER_SUBNETWORK": ""}, {}, False, id="missing-export-subnet"),
+        pytest.param("export", {}, {}, True, id="failed-network-readback"),
+    ],
+)
+def test_protected_image_placement_rejects_unsafe_inputs(
+    run_image_placement, purpose, bindings, subnet_fields, readback_failed
+):
+    result, commands, exported = run_image_placement(
+        purpose, bindings=bindings, subnet_fields=subnet_fields, readback_failed=readback_failed
+    )
+    writes = [command for command in commands if command[2:3] in (["create"], ["export"])]
+    assert not writes and "PKR_VAR_network=" not in exported, "Unsafe placement reached resource creation or Packer."
+    assert result.returncode != 0
+    assert "::error::" in result.stdout + result.stderr
+
+
+def test_protected_image_export_rejects_public_worker_policy(run_image_placement):
+    policy = {"constraint": "constraints/compute.vmExternalIpAccess", "listPolicy": {"allValues": "ALLOW"}}
+    result, commands, _ = run_image_placement("export", bindings={"EXPORT_POLICY_READBACK": json.dumps(policy)})
+
+    assert result.returncode != 0
+    assert not any(command[:3] == ["compute", "images", "export"] for command in commands)
+
+
+@pytest.mark.parametrize(
+    "bindings",
+    [
+        {"GCP_PACKER_EXPORT_QUALIFICATION": ""},
+        {"GCP_PACKER_BUILD_SERVICE_ACCOUNT": "different@example-builds.iam.gserviceaccount.com"},
+        {"GCP_GCE_BASE_IMAGE_BUCKET": "changed-image-bucket"},
+        {
+            "EXPORT_POLICY_READBACK": json.dumps(
+                {
+                    "constraint": "constraints/compute.vmExternalIpAccess",
+                    "listPolicy": {"allValues": "DENY"},
+                    "updateTime": "2026-01-03T10:00:00Z",
+                }
+            )
+        },
+    ],
+)
+def test_protected_image_export_requires_current_qualification(run_image_placement, bindings):
+    result, commands, _ = run_image_placement("export", bindings=bindings)
+
+    assert result.returncode != 0
+    assert not any(command[:3] == ["compute", "images", "export"] for command in commands)
+
+
+def test_protected_image_export_uses_both_placement_bindings(run_image_placement):
+    result, commands, _ = run_image_placement("export")
+    assert result.returncode == 0, result.stderr
+    export = next(command for command in commands if command[:3] == ["compute", "images", "export"])
+    assert {"--network=image-build", "--subnet=image-subnet"} <= set(export)
+    assert {
+        "--cloudbuild-service-account=packer@example-builds.iam.gserviceaccount.com",
+        "--compute-service-account=packer@example-builds.iam.gserviceaccount.com",
+    } <= set(export)
+
+
+@pytest.mark.parametrize("purpose", ["validator", "scanner"])
+def test_protected_image_validator_keeps_private_credentialless_vm(run_image_placement, purpose):
+    result, commands, _ = run_image_placement(purpose)
+    assert result.returncode == 0, result.stderr
+    create = next(command for command in commands if command[:3] == ["compute", "instances", "create"])
+    assert {"--subnet=image-subnet", "--no-address", "--no-service-account", "--no-scopes"} <= set(create)

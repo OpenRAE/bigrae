@@ -268,9 +268,8 @@ resource "aws_secretsmanager_secret_version" "cognito_client" {
   })
 
   lifecycle {
-    # Terraform bootstraps the initial client into the bundle; the rotation
-    # Lambda (rotation.tf, #159) writes the blue/green replacement client and
-    # owns the bundle thereafter, so do not revert secret_string.
+    # Terraform writes the first bundle; the rotation function (rotation.tf)
+    # owns every later version, so do not revert secret_string.
     ignore_changes = [secret_string]
   }
 }

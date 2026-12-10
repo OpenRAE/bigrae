@@ -29,7 +29,7 @@ from installation.registry import get_backend_bundle
 # The complete RUNTIME_ENV projection the renderer emits into the ConfigMap: required,
 # renderer-owned, and the range/portal topology the Terraform provisioner_env re-supplies,
 # minus hydrated-secret keys. This is the drift-proof mirror the bundle is built from; the
-# oracle test in scripts/bootstrap/tests/test_aws_eks.py confirms a representative render
+# oracle test in scripts/bootstrap/tests/test_aws_rollout.py confirms a representative render
 # emits exactly this set.
 _EXPECTED_RUNTIME_ENV_KEYS = set(runtime_inventory_aws.AWS_GENERATED_RUNTIME_ENV_KEYS)
 

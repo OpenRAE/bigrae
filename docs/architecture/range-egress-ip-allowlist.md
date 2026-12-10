@@ -16,12 +16,12 @@ no longer transcribes the allowlist into a second file (see [Operator
 workflow](#operator-workflow) below). The renderer preflight is
 [../_deprecated/architecture/range-egress-allowlist-render-preflight-958.md](../_deprecated/architecture/range-egress-allowlist-render-preflight-958.md).
 
-Issue #1015 wired that renderer into the deploy paths: the AWS (`_range.yml`)
-deploy workflow and the GCP deploy command (`scripts/bootstrap/deploy.py
-gcp-deploy`, which `_gcp-dev.yml` also runs since #2571) render the deployment's
-`shifter.yaml` at plan/apply time, so the egress allowlist is single-source
-end-to-end and is no longer carried as an independently maintained copy in a
-deploy secret (see [CI and scripted deploys](#ci-and-scripted-deploys) below).
+Issue #1015 wired that renderer into the deploy paths. Since #2573, two deploy
+commands render the deployment's root config at plan and apply time:
+`scripts/bootstrap/deploy.py aws-deploy` and `scripts/bootstrap/deploy.py
+gcp-deploy`. Since #2571, `_gcp-dev.yml` also runs `gcp-deploy`. The egress
+allowlist thus has one source from end to end, and no deploy secret holds a
+separate copy (see [CI and scripted deploys](#ci-and-scripted-deploys) below).
 The CI-render preflight is
 [../_deprecated/architecture/range-egress-ci-render-preflight-1015.md](../_deprecated/architecture/range-egress-ci-render-preflight-1015.md).
 
@@ -199,22 +199,21 @@ overrides, so re-rendering the allowlist never clobbers those.
 
 The CI and scripted deploy paths run the same renderer so they never consume a
 second copy of the allowlist (#1015). The deployment's `shifter.yaml` reaches
-them as a GitHub Actions secret, or as `bigrae.yaml` in the GCP deployment
-input bundle. Each path writes it to an ephemeral file. Then it renders the
+them as `bigrae.yaml` in the AWS or GCP deployment input bundle, or, for the
+retained GCP CI adapter, as a GitHub Actions secret. Each path writes it to an ephemeral file. Then it renders the
 backend bridge tfvars before Terraform consumes the variables. A missing config fails
 the deploy loud; it never silently falls back to `status-quo`.
 
 | Deploy path | Config source | Renders |
 | ----------- | ------------- | ------- |
-| `.github/workflows/_range.yml` (AWS `dev`/`prod`, plan + apply) | `SHIFTER_CONFIG_DEV_RANGE` / `SHIFTER_CONFIG_PROD_RANGE` secret (strict `inputs.is_dev` selection) | `victim_allowed_cidrs.auto.tfvars` in the env's range dir |
+| `scripts/bootstrap/deploy.py aws-deploy` (AWS deploy, from an operator) | `bigrae.yaml` in the deployment input bundle | `range_egress_mode` and `victim_allowed_cidrs` in the private deployment var file |
 | `scripts/bootstrap/deploy.py gcp-deploy` (GCP deploy, from an operator or `_gcp-dev.yml`) | `bigrae.yaml` in the deployment input bundle; CI renders it from the `SHIFTER_CONFIG_GCP_DEV` secret | `settings.auto.tfvars` in a private temporary directory |
 
 The config secret carries `shifter.yaml`, which holds secret *references* rather
 than secret values; the deploy steps still treat it as sensitive (written by
 shell redirection, never echoed, passed in argv, or uploaded as an artifact).
-See [docs/dev/deploy-secrets.md](../dev/deploy-secrets.md) for the secret names
-and the non-egress range overrides that stay in `TF_VARS_*_RANGE` /
-`local.auto.tfvars`.
+See [Deploy BigRAE on AWS](../dev/aws-deployment.md) for the other AWS
+deployment values.
 
 ## Migration from the prior committed allowlist
 

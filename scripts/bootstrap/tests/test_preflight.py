@@ -12,7 +12,6 @@ from preflight import Cloud, Mode, PreflightHost, Status
 from tests.gcp_test_support import write_bundle
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEPLOY_SECRETS_DOC = REPO_ROOT / "docs" / "dev" / "deploy-secrets.md"
 GCP_CI_ADAPTER_DOC = REPO_ROOT / "docs" / "dev" / "gcp-ci-adapter.md"
 
 # Full set of GCP secrets present in a healthy CI environment.
@@ -51,39 +50,23 @@ def prevent_hanging_on_input():
 # --- Secret-name resolution ---------------------------------------------------
 
 
-class TestAwsSecretNames:
-    def test_role_secret_is_unsuffixed_for_prod(self):
-        assert preflight._aws_role_secret("prod") == "AWS_ROLE_ARN"
-        assert preflight._aws_role_secret("dev") == "AWS_ROLE_ARN_DEV"
-
-    def test_state_bucket_secret_is_unsuffixed_for_prod(self):
-        assert preflight._aws_state_bucket_secret("prod") == "TF_INFRA_STATE_BUCKET"
-        assert preflight._aws_state_bucket_secret("dev") == "TF_INFRA_STATE_BUCKET_DEV"
-
-    def test_tf_vars_secret_is_env_suffixed_for_every_env(self):
-        assert preflight._tf_vars_secret("prod", "PORTAL") == "TF_VARS_PROD_PORTAL"
-        assert preflight._tf_vars_secret("dev", "core") == "TF_VARS_DEV_CORE"
-
-    def test_shifter_config_secret(self):
-        assert preflight._shifter_config_secret("dev") == "SHIFTER_CONFIG_DEV_RANGE"
-
-
-# --- run_preflight: CI (secret) mode ------------------------------------------
-
-
 class TestAwsEnvironmentValidation:
-    @pytest.mark.parametrize("environment", ["proof", "staging", ""])
-    def test_unknown_aws_environment_fails_the_report(self, environment):
-        # The retired proof tenant and any other unknown AWS environment must
-        # fail the preflight report, not crash on a missing env-suffix lookup.
+    @pytest.mark.parametrize("environment", ["Proof", "x", "", "has_underscore", "a" * 21])
+    def test_invalid_aws_deployment_name_fails_the_report(self, environment):
         report = preflight.run_preflight(Cloud.AWS, Mode.CI, environment, host=PreflightHost(env={}))
         assert not report.ok
         assert any(r.status is Status.FAIL for r in report.results)
 
-    def test_gate_stops_on_an_unknown_aws_environment(self):
+    def test_gate_stops_on_an_invalid_aws_deployment_name(self):
         with pytest.raises(SystemExit) as exc:
-            preflight.preflight_gate(Cloud.AWS, Mode.CI, "proof", headless=True)
+            preflight.preflight_gate(Cloud.AWS, Mode.CI, "Invalid_Name", headless=True)
         assert exc.value.code == 1
+
+    def test_aws_ci_mode_reads_no_github_secrets(self):
+        # A GitHub-less AWS deployment reads its inputs from the bundle (#2573).
+        report = preflight.run_preflight(Cloud.AWS, Mode.CI, "example", host=PreflightHost(env={}))
+        assert report.ok
+        assert report.results == []
 
 
 class TestRunPreflightGcpCi:
@@ -155,54 +138,6 @@ class TestRunPreflightGcpCi:
         assert all("GCP_MASTER_AUTHORIZED_CIDRS" not in result.message for result in report.results)
 
 
-class TestRunPreflightAwsCi:
-    def _aws_env(self, environment):
-        return {
-            preflight._aws_role_secret(environment): "arn:aws:iam::1:role/x",
-            preflight._aws_state_bucket_secret(environment): "shifter-state",
-            preflight._tf_vars_secret(environment, "CORE"): "x=1",
-            preflight._tf_vars_secret(environment, "RANGE"): "x=1",
-            preflight._tf_vars_secret(environment, "PORTAL"): "x=1",
-            preflight._tf_vars_secret(environment, "EKS"): "{}",
-            preflight._shifter_config_secret(environment): "settings: {}",
-        }
-
-    def test_all_components_present_passes(self):
-        report = preflight.run_preflight(Cloud.AWS, Mode.CI, "dev", host=PreflightHost(env=self._aws_env("dev")))
-        assert report.ok
-
-    def test_component_scoped_only_checks_that_component(self):
-        env = {
-            preflight._aws_role_secret("dev"): "arn",
-            preflight._aws_state_bucket_secret("dev"): "bucket",
-            preflight._tf_vars_secret("dev", "CORE"): "x=1",
-        }
-        report = preflight.run_preflight(Cloud.AWS, Mode.CI, "dev", component="core", host=PreflightHost(env=env))
-        assert report.ok
-
-    def test_eks_component_requires_inputs_and_root_config(self):
-        env = {
-            preflight._aws_role_secret("dev"): "arn",
-            preflight._aws_state_bucket_secret("dev"): "bucket",
-        }
-        report = preflight.run_preflight(Cloud.AWS, Mode.CI, "dev", component="eks", host=PreflightHost(env=env))
-        failures = {result.name for result in report.failures}
-        assert failures == {"eks tfvars payload", "eks shifter.yaml payload"}
-
-        env[preflight._tf_vars_secret("dev", "EKS")] = "{}"
-        env[preflight._shifter_config_secret("dev")] = "settings: {}"
-        assert preflight.run_preflight(Cloud.AWS, Mode.CI, "dev", component="eks", host=PreflightHost(env=env)).ok
-
-    def test_prod_uses_unsuffixed_role_and_bucket(self):
-        report = preflight.run_preflight(
-            Cloud.AWS, Mode.CI, "prod", component="core", host=PreflightHost(env=self._aws_env("prod"))
-        )
-        assert report.ok
-
-
-# --- run_preflight: local mode ------------------------------------------------
-
-
 class TestRunPreflightLocal:
     def test_missing_tool_fails(self):
         report = preflight.run_preflight(
@@ -222,75 +157,10 @@ class TestRunPreflightLocal:
         )
         assert all(r.status is Status.OK for r in report.results if r.name.startswith("tool:"))
 
-    def test_aws_overlay_missing_fails_when_component_selected(self, tmp_path):
-        report = preflight.run_preflight(
-            Cloud.AWS,
-            Mode.LOCAL,
-            "dev",
-            component="portal",
-            host=PreflightHost(env={}, repo_root=tmp_path, tool_exists=lambda n: "/bin/x"),
-        )
-        assert any(r.name == "portal overlay" and r.status is Status.FAIL for r in report.results)
-
-    def test_aws_overlay_present_passes(self, tmp_path):
-        overlay = tmp_path / "platform" / "terraform" / "environments" / "dev" / "portal" / "local.auto.tfvars"
-        overlay.parent.mkdir(parents=True)
-        overlay.write_text('domain_name = "x"\n')
-        report = preflight.run_preflight(
-            Cloud.AWS,
-            Mode.LOCAL,
-            "dev",
-            component="portal",
-            host=PreflightHost(env={}, repo_root=tmp_path, tool_exists=lambda n: "/bin/x"),
-        )
-        assert any(r.name == "portal overlay" and r.status is Status.OK for r in report.results)
-
     def _eks_root(self, tmp_path, environment="dev"):
         eks = tmp_path / "platform" / "terraform" / "environments" / environment / "eks"
         eks.mkdir(parents=True)
         return eks
-
-    def test_eks_component_checks_only_the_eks_root_not_legacy_overlays(self, tmp_path):
-        # Regression (#1828): component="eks" must validate the isolated EKS root, never the
-        # legacy core/range/portal local.auto.tfvars overlays.
-        eks = self._eks_root(tmp_path)
-        (eks / "dev.s3.tfbackend").write_text('bucket = "x"\n')
-        report = preflight.run_preflight(
-            Cloud.AWS,
-            Mode.LOCAL,
-            "dev",
-            component="eks",
-            host=PreflightHost(env={}, repo_root=tmp_path, tool_exists=lambda n: "/bin/x"),
-        )
-        names = {r.name for r in report.results}
-        assert "core overlay" not in names
-        assert "range overlay" not in names
-        assert "portal overlay" not in names
-        assert any(r.name == "eks backend config" and r.status is Status.OK for r in report.results)
-        assert report.ok
-
-    def test_eks_missing_backend_config_fails(self, tmp_path):
-        self._eks_root(tmp_path)  # root present, backend config absent
-        report = preflight.run_preflight(
-            Cloud.AWS,
-            Mode.LOCAL,
-            "dev",
-            component="eks",
-            host=PreflightHost(env={}, repo_root=tmp_path, tool_exists=lambda n: "/bin/x"),
-        )
-        assert any(r.name == "eks backend config" and r.status is Status.FAIL for r in report.results)
-        assert not report.ok
-
-    def test_eks_missing_root_fails(self, tmp_path):
-        report = preflight.run_preflight(
-            Cloud.AWS,
-            Mode.LOCAL,
-            "dev",
-            component="eks",
-            host=PreflightHost(env={}, repo_root=tmp_path, tool_exists=lambda n: "/bin/x"),
-        )
-        assert any(r.name == "eks root" and r.status is Status.FAIL for r in report.results)
-        assert not report.ok
 
     def test_gcp_local_validates_the_deployment_input_bundle(self, tmp_path):
         """ADR-070: the local GCP preflight validates the bundle that gcp-deploy reads."""
@@ -463,17 +333,12 @@ def _slice_section(text: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
-def _spec_required(cloud: Cloud, environment: str) -> set[str]:
-    return {c.env_var for c in preflight.secret_checks(cloud, environment) if c.required}
+def _spec_required(cloud: Cloud) -> set[str]:
+    return {c.env_var for c in preflight.secret_checks(cloud) if c.required}
 
 
 class TestDocParity:
     def test_gcp_spec_matches_gcp_ci_adapter_doc(self):
         text = GCP_CI_ADAPTER_DOC.read_text()
         doc_required = _required_secrets_in_section(text, "GitHub secrets and variables")
-        assert _spec_required(Cloud.GCP, "gcp-dev") == doc_required
-
-    def test_aws_spec_matches_deploy_secrets_doc(self):
-        text = DEPLOY_SECRETS_DOC.read_text()
-        doc_required = _required_secrets_in_section(text, "stand up an AWS environment")
-        assert _spec_required(Cloud.AWS, "dev") == doc_required
+        assert _spec_required(Cloud.GCP) == doc_required
