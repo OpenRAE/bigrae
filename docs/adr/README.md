@@ -340,6 +340,8 @@ Current mechanisms:
   makes an unrecognized key fail closed. The retired
   `workflow.test_quality_review` block was removed in #2122 because the
   current Ground Control schema no longer accepts the separate reviewer.
+  The current schema also rejects `workflow.review_disposition`. Issue #3041
+  removed this disabled block.
   The configured pre-push review, pre-commit, CI, and SonarCloud gates
   remain in force.
 

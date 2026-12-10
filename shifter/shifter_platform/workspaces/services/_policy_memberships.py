@@ -119,7 +119,7 @@ def _members(parent: Organization | Workspace) -> QuerySet[OrganizationMembershi
 
 def _membership_audit(
     parent: Organization | Workspace,
-    actor: CredentialContext,
+    actor_principal_uuid: UUID,
     action: str,
     principal_uuid: UUID,
     request: RequestAudit | None,
@@ -135,7 +135,7 @@ def _membership_audit(
             entity_id=parent.pk,
             action=action,
             actor_type="principal",
-            actor_principal_uuid=actor.principal.uuid,
+            actor_principal_uuid=actor_principal_uuid,
             previous_state={"principal_uuid": str(source_uuid)} if source_uuid is not None else None,
             new_state={"principal_uuid": str(principal_uuid)},
             context=context,
@@ -173,13 +173,10 @@ def admin_list_scope_members(
 def _add_scope_member_locked(
     parent: Organization | Workspace,
     subject: PrincipalRef,
-    actor: CredentialContext,
+    actor_principal_uuid: UUID,
     audit: RequestAudit | None,
 ) -> None:
-    """Insert only a fact, with the incumbent locked seat admission and audit."""
-    query = _members(parent)
-    if query.filter(principal_uuid=subject.uuid).exists():
-        return
+    """Insert a new fact after the caller checks membership under the parent lock."""
     if isinstance(parent, Workspace):
         attribution = audit or RequestAudit()
         admit_workspace_member_seat(
@@ -187,7 +184,7 @@ def _add_scope_member_locked(
             WorkspaceQuotaAuditContext(
                 actor_type="principal",
                 actor_id=None,
-                actor_principal_uuid=actor.principal.uuid,
+                actor_principal_uuid=actor_principal_uuid,
                 source_ip=attribution.source_ip,
                 user_agent=attribution.user_agent,
                 request_id=attribution.request_id,
@@ -196,7 +193,7 @@ def _add_scope_member_locked(
         WorkspaceMembership.objects.create(workspace=parent, principal_uuid=subject.uuid, role="")
     else:
         OrganizationMembership.objects.create(organization=parent, principal_uuid=subject.uuid, role="")
-    _membership_audit(parent, actor, AuditAction.CREATE, subject.uuid, audit)
+    _membership_audit(parent, actor_principal_uuid, AuditAction.CREATE, subject.uuid, audit)
 
 
 def admin_add_scope_member(
@@ -218,7 +215,8 @@ def admin_add_scope_member(
         with transaction.atomic():
             parent = _locked_scope(target_type, scope)
             _fence_actor(actor)
-            _add_scope_member_locked(parent, subject, actor, audit)
+            if not _members(parent).filter(principal_uuid=subject.uuid).exists():
+                _add_scope_member_locked(parent, subject, actor.principal.uuid, audit)
     except WorkspaceQuotaRejected as rejected:
         attribution = audit or RequestAudit()
         raise_member_seats_exhausted(
@@ -253,7 +251,7 @@ def admin_remove_scope_member(
         membership = _members(parent).select_for_update().filter(principal_uuid=principal_uuid).first()
         if membership is None:
             raise AccountScopeError(_SCOPE_UNAVAILABLE)
-        _membership_audit(parent, actor, AuditAction.DELETE, principal_uuid, audit)
+        _membership_audit(parent, actor.principal.uuid, AuditAction.DELETE, principal_uuid, audit)
         membership.delete()
 
 
@@ -288,7 +286,7 @@ def admin_transfer_workspace_principal(
             source.delete()
         _membership_audit(
             parent,
-            actor,
+            actor.principal.uuid,
             AuditAction.UPDATE,
             destination.uuid,
             audit,
@@ -320,7 +318,12 @@ def admin_add_workspace_owner(
         _, created = WorkspaceOwnership.objects.get_or_create(workspace=workspace, principal_uuid=principal.uuid)
         if created:
             _membership_audit(
-                workspace, actor, AuditAction.CREATE, principal.uuid, audit, context="workspace_ownership"
+                workspace,
+                actor.principal.uuid,
+                AuditAction.CREATE,
+                principal.uuid,
+                audit,
+                context="workspace_ownership",
             )
 
 
@@ -341,7 +344,9 @@ def admin_remove_workspace_owner(
         ownership = workspace.ownerships.filter(principal_uuid=principal_uuid).first()
         if workspace.personal_for_user_id is not None or ownership is None or workspace.ownerships.count() <= 1:
             raise AccountScopeError(_SCOPE_UNAVAILABLE)
-        _membership_audit(workspace, actor, AuditAction.DELETE, principal_uuid, audit, context="workspace_ownership")
+        _membership_audit(
+            workspace, actor.principal.uuid, AuditAction.DELETE, principal_uuid, audit, context="workspace_ownership"
+        )
         ownership.delete()
 
 
@@ -451,7 +456,7 @@ def policy_leave_workspace(
             workspace=workspace, principal_uuid=actor.principal.uuid
         ).delete()
         if removed:
-            _membership_audit(workspace, actor, AuditAction.DELETE, actor.principal.uuid, audit)
+            _membership_audit(workspace, actor.principal.uuid, AuditAction.DELETE, actor.principal.uuid, audit)
 
 
 def _workspace_transfer_source(workspace: Workspace, source_uuid: UUID | None) -> WorkspaceOwnership | None:

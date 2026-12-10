@@ -82,6 +82,11 @@ CMS services.
 Event membership, organization/workspace membership, range
 ownership, application administration and cloud administration remain distinct.
 
+After provider login, the shared invitation handoff calls the workspace policy
+acceptor. Workspaces checks the recipient's verified identity and the inviter's
+current authority. It then commits the membership and invitation consumption in
+one transaction. See [workspace member invitations](shifter_platform/workspace-member-invitations.md).
+
 Disposable trial workers reuse Engine's native lifecycle and capacity ledger.
 A trial archive carries a LilRAE trial record or a partial RAES run record under the SDK's `TrialSeal`.
 SDK 0.4.0 also defines assigned-trial contracts (`trial.assigned`), which dispatch does not use.

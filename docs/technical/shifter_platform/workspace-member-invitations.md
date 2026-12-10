@@ -1,9 +1,11 @@
 # Workspace member invitations
 
-This reference describes the currently bound workspace invitation adapter.
-The [original PLAT-235 boundary](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/workspace-member-invitations-preflight-1942.md) records the design for issue #1942.
-Prepared principal-policy invitation services also exist in the source.
-Their acceptance callback is not the adapter currently registered at app startup.
+This reference specifies the acceptance contract for
+[issue #3041](../../architecture/account-administration-coverage-2317.md#workspace-invitation-acceptance-preflight-3041).
+ADR-066 selects principal policy for workspace invitation acceptance.
+Application startup binds one adapter to the shared invitation handoff.
+The [original PLAT-235 design](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/workspace-member-invitations-preflight-1942.md)
+records the earlier role-based flow.
 
 ## Stored fields
 
@@ -13,10 +15,11 @@ The `workspaces` domain owns it.
 | Field or constraint | Contract |
 | --- | --- |
 | Recipient | Normalized email address |
-| Role | Closed workspace role for the currently bound service; prepared principal-policy rows use an empty role |
+| Inviter | The issuing principal UUID on policy invitations |
+| Role | Empty on policy invitations. Historical rows can retain a workspace role. |
 | Lifetime | Expiry, acceptance, and revocation fields |
 | Generation | Rotating UUID that invalidates earlier credentials |
-| Uniqueness | One current invitation per workspace and email, with a conditional case-insensitive constraint |
+| Uniqueness | One unconsumed and unrevoked invitation per workspace and email, regardless of expiry. Email comparison is case-insensitive. |
 | Membership creation | Canonical locked membership insertion service |
 
 ## Token and login boundary
@@ -24,26 +27,53 @@ The `workspaces` domain owns it.
 The email carries a Django timestamp-signed payload in the URL fragment.
 The public landing removes the fragment from browser history immediately.
 It sends the token to the exact CSRF-protected staging endpoint on the same origin.
+Staging requires a current invitation with an empty role and an inviter
+principal UUID.
 Successful staging stores only the invitation UUID and generation in the session.
-Raw tokens are not logged, persisted, rendered, or returned by the administration API.
 
-Acceptance occurs within the provider login transaction.
-Authentication composition supplies fresh `VerifiedIdentity` evidence through the shared invitation handoff port.
-The `user_logged_in` receiver sends the claim through this port to the registered workspace adapter.
-An existing Django session must pass provider reauthentication.
-The recipient email must match.
-Temporary CTF accounts and ambiguous active account matches are refused.
+The raw token stays in the invitation link and the staging exchange. It stays
+out of logs, the application database, the session, and administration responses.
 
-An existing membership is never altered by invitation acceptance.
+Acceptance runs during provider login. An existing Django session must pass
+provider reauthentication. The `user_logged_in` receiver sends fresh
+`VerifiedIdentity` evidence and the staged claim through the shared handoff.
+
+The exact provider issuer and subject must resolve to the logged-in active
+human principal. The verified email must match the invitation. Temporary CTF
+accounts and ambiguous active email matches are refused. The recorded inviter
+must still have `workspace.manage_invitations` on the exact workspace.
+
+Acceptance consumes the matching, unexpired generation and creates one
+principal membership fact in the same transaction. The membership has an empty
+role and grants no ownership or policy. An existing membership for the
+principal or its exact login user leaves the invitation unconsumed. A consumed
+or revoked invitation cannot add a membership.
+
+A user-keyed membership still counts toward the workspace seat limit. The policy
+membership list displays principal-keyed rows only. Acceptance leaves the
+user-keyed row intact.
+
+The receiver records an accepted outcome with the workspace UUID, or a failure
+with `invitation_invalid` or `membership_exists`. The latter applies to an
+otherwise eligible invitation whose recipient already has the membership.
+Policy, identity, quota, and audit failures leave the invitation unconsumed.
+The receiver clears the staged claim. Login continues to the invitation landing
+page even when acceptance fails.
 
 ## Administration boundary
 
-The currently bound administration API accepts browser sessions only.
-It requires both `is_staff` and the relevant live workspace operation.
-Owner and admin roles can manage member and admin invitations.
-An owner grant requires owner authority.
+The mounted invitation routes are under `/api/v1/account-workspaces/`.
+The policy service authorizes `workspace.manage_invitations` against the
+workspace's SQL ancestry and the caller's current credential.
 Issue and resend use the shared credential-delivery limiter and email adapter.
-Every lifecycle mutation writes strict invitation audit records without recipient PII or signed credentials.
+Every lifecycle mutation writes strict invitation audit records.
+These records omit recipient email and signed credentials.
+
+A role-based invitation requires a fresh issue through the policy API.
+An authorized issue retires any unconsumed and unrevoked legacy row for that
+workspace and email, including expired rows. It records the revocation and
+creates a fresh policy invitation in one transaction. Terminal rows stay
+available as historical records.
 
 ## Delivery status
 
@@ -70,8 +100,10 @@ See the [email delivery design](https://github.com/OpenRAE/bigrae/blob/dev/docs/
 ## Source interfaces
 
 - `workspaces/models/_invitation.py`: fields and database constraints.
-- `workspaces/invitation_adapter.py`: the registered adapter and the separate prepared policy callback.
+- `workspaces/invitation_adapter.py`: the startup binding for the policy callback.
 - `config/workspace_invitation_auth.py`: authentication composition and transaction handoff.
-- `workspaces/api/invitation_views.py`: accepted administration credentials.
-- `workspaces/services/_invitations.py`: role-based lifecycle operations.
+- `shared/workspace_invitation_handoff.py`: the shared acceptance command and dispatch port.
+- `workspaces/api/policy_membership_views.py`: mounted invitation administration.
+- `workspaces/services/_policy_invitations.py`: principal-policy invitation operations.
+- `workspaces/services/_invitations.py`: signing, staging, and delivery helpers.
 - `workspaces/services/_invitation_delivery.py`: bounded transport attempt and generation checks.

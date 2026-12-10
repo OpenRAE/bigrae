@@ -1,78 +1,101 @@
-"""PostgreSQL proofs for invitation issuance and acceptance serialization."""
+"""PostgreSQL proofs for policy invitation acceptance and replacement serialization."""
 
 from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.utils import timezone
 
-from shared.audit import AuditActorType
-from shared.verified_identity import VerifiedIdentity
+from tests.workspaces.test_account_policy_admin import Provider, _actor
+from tests.workspaces.test_policy_invitations import _legacy_invitation, _workspace
+from tests.workspaces.test_policy_invitations import staged_invitation as staged_invitation
 from workspaces import services
-from workspaces.models import Organization, Workspace, WorkspaceInvitation, WorkspaceMembership
-from workspaces.roles import WorkspaceRole
+from workspaces.models import WorkspaceInvitation, WorkspaceMembership
+from workspaces.services._invitations import _token
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db(transaction=True)]
 User = get_user_model()
 
 
-def _accept(invitation_uuid, generation, user_id, barrier):
-    barrier.wait(timeout=10)
-    user = User.objects.get(pk=user_id)
-    claim = services.WorkspaceInvitationClaim(invitation_uuid=invitation_uuid, generation=generation)
-    identity = VerifiedIdentity(
-        issuer="https://issuer.example.test",
-        subject=f"concurrent-{user_id}",
-        email=user.email,
-        email_verified=True,
-        source="test",
-    )
+class ConcurrentProvider(Provider):
+    def __init__(self, barrier):
+        super().__init__()
+        self.barrier = barrier
+
+    def check(self, request):
+        self.barrier.wait(timeout=10)
+        return super().check(request)
+
+
+def _accept(user_id, identity, claim, provider):
     try:
-        result = services.accept_workspace_invitation(
-            user,
-            identity,
-            claim,
-            audit=services.MembershipAuditContext(actor_type=AuditActorType.USER, actor_id=user.pk),
-        )
+        user = User.objects.get(pk=user_id)
+        services.policy_accept_workspace_invitation(user, identity, claim, provider)
     except services.WorkspaceInvitationError as exc:
-        return ("error", exc.code)
+        return exc.code
     finally:
         connection.close()
-    return ("ok", result.membership_id)
+    return "accepted"
 
 
-def test_concurrent_acceptance_creates_exactly_one_membership():
-    owner = User.objects.create_user(username="race-owner@example.com", email="race-owner@example.com")
-    invitee = User.objects.create_user(username="race-invitee@example.com", email="race-invitee@example.com")
-    workspace = Workspace.objects.create(
-        organization=Organization.objects.create(name="Race Lab"),
-        name="Race Workspace",
-    )
-    WorkspaceMembership.objects.create(workspace=workspace, user=owner, role=WorkspaceRole.OWNER)
-    invitation = WorkspaceInvitation.objects.create(
-        workspace=workspace,
-        email=invitee.email,
-        role=WorkspaceRole.MEMBER,
-        expires_at=timezone.now() + timedelta(hours=1),
-        created_by=owner,
-    )
+def test_concurrent_policy_acceptance_creates_exactly_one_membership(staged_invitation):
+    invitation, user, principal, identity, claim = staged_invitation
     barrier = threading.Barrier(2)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: _accept(user.pk, identity, claim, ConcurrentProvider(barrier)), range(2)))
+
+    assert sorted(outcomes) == ["accepted", "invitation_invalid"]
+    assert _accept(user.pk, identity, claim, Provider()) == "invitation_invalid"
+    membership = WorkspaceMembership.objects.get(workspace=invitation.workspace)
+    assert membership.principal_uuid == principal.uuid
+    assert membership.user_id is None and membership.role == ""
+    invitation.refresh_from_db()
+    assert invitation.accepted_by_principal_uuid == principal.uuid
+    assert invitation.accepted_at is not None
+
+
+def test_resend_fences_an_already_staged_generation(staged_invitation):
+    invitation, user, principal, identity, claim = staged_invitation
+    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    services.admin_resend_workspace_invitation(actor, Provider(), invitation.workspace.uuid, invitation.public_id)
+    invitation.refresh_from_db()
+
+    assert _accept(user.pk, identity, claim, Provider()) == "invitation_invalid"
+    assert not WorkspaceMembership.objects.filter(workspace=invitation.workspace).exists()
+    current_claim = services.stage_workspace_invitation_token(_token(invitation))
+    assert _accept(user.pk, identity, current_claim, Provider()) == "accepted"
+    assert (
+        WorkspaceMembership.objects.filter(workspace=invitation.workspace, principal_uuid=principal.uuid).count() == 1
+    )
+
+
+def test_concurrent_replacement_produces_one_current_policy_invitation(monkeypatch):
+    legacy = _legacy_invitation(_workspace())
+    workspace_uuid = legacy.workspace.uuid
+    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    barrier = threading.Barrier(2)
+    monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", lambda _: None)
+
+    def replace_invitation(_):
+        try:
+            services.admin_issue_workspace_invitation(actor, ConcurrentProvider(barrier), workspace_uuid, legacy.email)
+        except services.WorkspaceInvitationError as exc:
+            return exc.code
+        finally:
+            connection.close()
+        return "issued"
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        outcomes = list(
-            pool.map(
-                lambda _: _accept(invitation.public_id, invitation.generation, invitee.pk, barrier),
-                range(2),
-            )
-        )
+        outcomes = list(pool.map(replace_invitation, range(2)))
 
-    assert sorted(result[0] for result in outcomes) == ["error", "ok"]
-    assert WorkspaceMembership.objects.filter(workspace=workspace, user=invitee).count() == 1
-    invitation.refresh_from_db()
-    assert invitation.accepted_by_id == invitee.pk
-    assert invitation.accepted_at is not None
+    assert sorted(outcomes) == ["invitation_exists", "issued"]
+    legacy.refresh_from_db()
+    assert legacy.revoked_at is not None
+    current = WorkspaceInvitation.objects.get(
+        workspace_id=legacy.workspace_id, accepted_at__isnull=True, revoked_at__isnull=True
+    )
+    assert current.role == ""
+    assert current.created_by_principal_uuid == actor.principal.uuid

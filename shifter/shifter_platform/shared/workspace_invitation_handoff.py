@@ -32,8 +32,6 @@ class WorkspaceInvitationAcceptance:
     identity: VerifiedIdentity
     invitation_uuid: uuid.UUID
     generation: uuid.UUID
-    actor_type: str
-    actor_id: int | None
     source_ip: str | None = None
     user_agent: str = ""
     request_id: str = ""

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from django.contrib.auth.signals import user_logged_in
 from django.urls import reverse
 
-from shared.audit import AuditActorType, get_client_ip, get_request_id
+from shared.audit import get_client_ip, get_request_id
 from shared.verified_identity import VerifiedIdentity
 from shared.workspace_invitation_handoff import (
     INVITATION_OUTCOME_SESSION_KEY,
@@ -60,9 +60,12 @@ def _claim_from_session(value: object) -> tuple[uuid.UUID, uuid.UUID] | None:
     """Parse the exact nonsecret staged-claim session shape."""
     if not isinstance(value, dict) or set(value) != {"invitation_uuid", "generation"}:
         return None
+    invitation_uuid, generation = value["invitation_uuid"], value["generation"]
+    if not isinstance(invitation_uuid, str) or not isinstance(generation, str):
+        return None
     try:
-        return uuid.UUID(value["invitation_uuid"]), uuid.UUID(value["generation"])
-    except (TypeError, ValueError):
+        return uuid.UUID(invitation_uuid), uuid.UUID(generation)
+    except ValueError:
         return None
 
 
@@ -76,6 +79,7 @@ def consume_staged_workspace_invitation(sender: object, request: HttpRequest, us
     claim = _claim_from_session(staged)
     identity = getattr(request, _VERIFIED_IDENTITY_REQUEST_ATTRIBUTE, None)
     if claim is not None and isinstance(identity, VerifiedIdentity):
+        request_id = get_request_id(request)
         try:
             workspace_uuid = accept_workspace_invitation(
                 WorkspaceInvitationAcceptance(
@@ -83,17 +87,15 @@ def consume_staged_workspace_invitation(sender: object, request: HttpRequest, us
                     identity=identity,
                     invitation_uuid=claim[0],
                     generation=claim[1],
-                    actor_type=AuditActorType.USER,
-                    actor_id=user.pk,
                     source_ip=get_client_ip(request),
                     user_agent=request.META.get("HTTP_USER_AGENT", "")[:500],
-                    request_id=get_request_id(request),
+                    request_id=request_id,
                 )
             )
         except WorkspaceInvitationAcceptanceError as exc:
             outcome["code"] = exc.code if exc.code == "membership_exists" else "invitation_invalid"
-        except Exception:
-            logger.exception("Workspace invitation acceptance failed")
+        except Exception:  # noqa: BLE001  # Keep the authenticated login usable if invitation processing fails.
+            logger.warning("Workspace invitation acceptance failed request_id=%s", request_id)
         else:
             outcome = {"status": "accepted", "workspace_uuid": str(workspace_uuid)}
     request.session[INVITATION_OUTCOME_SESSION_KEY] = outcome

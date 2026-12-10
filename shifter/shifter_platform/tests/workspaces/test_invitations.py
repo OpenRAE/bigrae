@@ -13,7 +13,6 @@ from django.utils import timezone
 
 from shared.audit import AuditAction, AuditActorType, AuditEntityType
 from shared.models import AuditLog
-from shared.verified_identity import VerifiedIdentity
 from workspaces import services
 from workspaces.models import Organization, Workspace, WorkspaceInvitation, WorkspaceMembership
 from workspaces.roles import WorkspaceRole
@@ -46,16 +45,6 @@ def _audit(actor) -> services.MembershipAuditContext:
         source_ip="192.0.2.44",
         user_agent="invitation-test",
         request_id="invitation-request",
-    )
-
-
-def _verified(user, *, email: str | None = None) -> VerifiedIdentity:
-    return VerifiedIdentity(
-        issuer="https://issuer.example.test",
-        subject=f"subject-{user.pk}",
-        email=email or user.email,
-        email_verified=True,
-        source="test",
     )
 
 
@@ -137,18 +126,23 @@ def test_stage_rejects_malformed_or_oversize_tokens(token):
     assert caught.value.code == "invitation_invalid"
 
 
-def test_tampered_expired_revoked_and_consumed_tokens_share_bounded_failure(settings, recorded_workspace_email):
-    settings.SITE_URL = "https://shifter.example.test"
-    owner, workspace = _shared_workspace()
-    invitee = _user("invitee")
-    projection, token = _issue(owner, workspace, invitee.email, recorded_workspace_email)
+@pytest.mark.django_db
+def test_tampered_expired_and_revoked_policy_tokens_share_bounded_failure(monkeypatch):
+    from tests.workspaces.test_account_policy_admin import Provider, _actor
+    from tests.workspaces.test_policy_invitations import _workspace
+    from workspaces.services._invitations import _token
 
-    for bad_token in (f"{token}x",):
-        with pytest.raises(services.WorkspaceInvitationError) as caught:
-            services.stage_workspace_invitation_token(bad_token)
-        assert caught.value.code == "invitation_invalid"
-
+    workspace = _workspace()
+    actor = _actor("service", actions=frozenset({"workspace.manage_invitations"}))
+    monkeypatch.setattr("workspaces.services._policy_invitations._schedule_delivery", lambda _: None)
+    projection = services.admin_issue_workspace_invitation(actor, Provider(), workspace.uuid, "invitee@example.test")
     invitation = WorkspaceInvitation.objects.get(public_id=projection.invitation_uuid)
+    token = _token(invitation)
+
+    with pytest.raises(services.WorkspaceInvitationError) as caught:
+        services.stage_workspace_invitation_token(f"{token}x")
+    assert caught.value.code == "invitation_invalid"
+
     invitation.expires_at = timezone.now() - timedelta(seconds=1)
     invitation.save(update_fields=["expires_at"])
     with pytest.raises(services.WorkspaceInvitationError) as caught:
@@ -157,13 +151,13 @@ def test_tampered_expired_revoked_and_consumed_tokens_share_bounded_failure(sett
 
     invitation.expires_at = timezone.now() + timedelta(days=1)
     invitation.save(update_fields=["expires_at"])
-    services.revoke_workspace_invitation(owner, workspace.uuid, invitation.public_id, audit=_audit(owner))
+    services.admin_revoke_workspace_invitation(actor, Provider(), workspace.uuid, invitation.public_id)
     with pytest.raises(services.WorkspaceInvitationError) as caught:
         services.stage_workspace_invitation_token(token)
     assert caught.value.code == "invitation_invalid"
 
 
-def test_resend_rotates_generation_and_invalidates_the_old_token(settings, recorded_workspace_email):
+def test_legacy_resend_rotates_the_signed_delivery_generation(settings, recorded_workspace_email):
     settings.SITE_URL = "https://shifter.example.test"
     owner, workspace = _shared_workspace()
     projection, first_token = _issue(owner, workspace, "rotate@example.com", recorded_workspace_email)
@@ -181,118 +175,10 @@ def test_resend_rotates_generation_and_invalidates_the_old_token(settings, recor
 
     assert resent.status == "pending"
     assert invitation.generation != first_generation
-    with pytest.raises(services.WorkspaceInvitationError):
-        services.stage_workspace_invitation_token(first_token)
-    assert services.stage_workspace_invitation_token(second_token).generation == invitation.generation
-
-
-def test_accept_requires_fresh_matching_verified_identity_and_creates_exactly_one_membership(
-    settings, recorded_workspace_email
-):
-    settings.SITE_URL = "https://shifter.example.test"
-    owner, workspace = _shared_workspace()
-    invitee = _user("accept", email="Accept.Me@Example.com")
-    projection, token = _issue(owner, workspace, "accept.me@example.COM", recorded_workspace_email, WorkspaceRole.ADMIN)
-    claim = services.stage_workspace_invitation_token(token)
-    mismatched_identity = _verified(invitee, email="different@example.com")
-    invitee_audit = _audit(invitee)
-
-    with pytest.raises(services.WorkspaceInvitationError) as caught:
-        services.accept_workspace_invitation(
-            invitee,
-            mismatched_identity,
-            claim,
-            audit=invitee_audit,
-        )
-    assert caught.value.code == "invitation_invalid"
-
-    membership = services.accept_workspace_invitation(
-        invitee,
-        _verified(invitee, email="ACCEPT.ME@example.com"),
-        claim,
-        audit=_audit(invitee),
-    )
-
-    assert membership.user_id == invitee.pk
-    assert membership.role == WorkspaceRole.ADMIN
-    assert WorkspaceMembership.objects.filter(workspace=workspace, user=invitee).count() == 1
-    invitation = WorkspaceInvitation.objects.get(public_id=projection.invitation_uuid)
-    assert invitation.accepted_by_id == invitee.pk
-    assert invitation.accepted_at is not None
-    assert invitation.revoked_at is None
-
-    verified_identity = _verified(invitee)
-    with pytest.raises(services.WorkspaceInvitationError) as caught:
-        services.accept_workspace_invitation(invitee, verified_identity, claim, audit=invitee_audit)
-    assert caught.value.code == "invitation_invalid"
-    assert WorkspaceMembership.objects.filter(workspace=workspace, user=invitee).count() == 1
-
-
-def test_accepted_invitation_history_survives_account_deletion(settings, recorded_workspace_email):
-    from management.services import mark_user_deleted
-
-    settings.SITE_URL = "https://shifter.example.test"
-    owner, workspace = _shared_workspace()
-    invitee = _user("deleted-after-accept")
-    projection, token = _issue(owner, workspace, invitee.email, recorded_workspace_email)
-    services.accept_workspace_invitation(
-        invitee,
-        _verified(invitee),
-        services.stage_workspace_invitation_token(token),
-        audit=_audit(invitee),
-    )
-
-    mark_user_deleted(invitee)
-
-    invitation = WorkspaceInvitation.objects.get(public_id=projection.invitation_uuid)
-    assert invitation.accepted_at is not None
-    assert invitation.accepted_by_id == invitee.pk
-    invitee.refresh_from_db()
-    assert invitee.is_active is False
-
-
-def test_accept_fails_closed_for_ambiguous_active_accounts(settings, recorded_workspace_email):
-    settings.SITE_URL = "https://shifter.example.test"
-    owner, workspace = _shared_workspace()
-    invitee = _user("ambiguous-1", email="ambiguous@example.com")
-    _user("ambiguous-2", email="AMBIGUOUS@example.com")
-    _projection, token = _issue(owner, workspace, "ambiguous@example.com", recorded_workspace_email)
-    identity = _verified(invitee)
-    claim = services.stage_workspace_invitation_token(token)
-    audit = _audit(invitee)
-
-    with pytest.raises(services.WorkspaceInvitationError) as caught:
-        services.accept_workspace_invitation(
-            invitee,
-            identity,
-            claim,
-            audit=audit,
-        )
-
-    assert caught.value.code == "invitation_invalid"
-    assert not WorkspaceMembership.objects.filter(workspace=workspace, user=invitee).exists()
-
-
-def test_existing_membership_is_never_silently_changed_by_acceptance(settings, recorded_workspace_email):
-    settings.SITE_URL = "https://shifter.example.test"
-    owner, workspace = _shared_workspace()
-    invitee = _user("existing")
-    _projection, token = _issue(owner, workspace, invitee.email, recorded_workspace_email, WorkspaceRole.ADMIN)
-    WorkspaceMembership.objects.create(workspace=workspace, user=invitee, role=WorkspaceRole.MEMBER)
-    identity = _verified(invitee)
-    claim = services.stage_workspace_invitation_token(token)
-    audit = _audit(invitee)
-
-    with pytest.raises(services.WorkspaceInvitationError) as caught:
-        services.accept_workspace_invitation(
-            invitee,
-            identity,
-            claim,
-            audit=audit,
-        )
-
-    assert caught.value.code == "membership_exists"
-    assert WorkspaceMembership.objects.get(workspace=workspace, user=invitee).role == WorkspaceRole.MEMBER
+    first_payload = signing.loads(first_token, salt=services.WORKSPACE_INVITATION_SIGNING_SALT, max_age=3600)
+    second_payload = signing.loads(second_token, salt=services.WORKSPACE_INVITATION_SIGNING_SALT, max_age=3600)
+    assert first_payload["generation"] == str(first_generation)
+    assert second_payload["generation"] == str(invitation.generation)
 
 
 def test_admin_cannot_manage_owner_invitation_and_member_cannot_manage_any_invitation(
@@ -386,39 +272,6 @@ def test_expired_status_is_derived_without_mutating_the_row(settings, recorded_w
     assert invitation.revoked_at is None
 
 
-def test_acceptance_audits_invitation_and_canonical_membership_create(settings, recorded_workspace_email):
-    settings.SITE_URL = "https://shifter.example.test"
-    owner, workspace = _shared_workspace()
-    invitee = _user("audit")
-    projection, token = _issue(owner, workspace, invitee.email, recorded_workspace_email)
-
-    membership = services.accept_workspace_invitation(
-        invitee,
-        _verified(invitee),
-        services.stage_workspace_invitation_token(token),
-        audit=_audit(invitee),
-    )
-
-    invitation = WorkspaceInvitation.objects.get(public_id=projection.invitation_uuid)
-    assert AuditLog.objects.filter(
-        entity_type=AuditEntityType.WORKSPACE_INVITATION,
-        entity_id=invitation.pk,
-        action=AuditAction.CLOSE,
-    ).exists()
-    assert AuditLog.objects.filter(
-        entity_type=AuditEntityType.WORKSPACE_MEMBERSHIP,
-        entity_id=membership.membership_id,
-        action=AuditAction.CREATE,
-    ).exists()
-    serialized = " ".join(
-        str(value)
-        for row in AuditLog.objects.filter(entity_id__in=[invitation.pk, membership.membership_id])
-        for value in (row.previous_state, row.new_state, row.context)
-    )
-    assert invitee.email not in serialized
-    assert token not in serialized
-
-
 # ---------------------------------------------------------------------------
 # Delivery outcome (ADR-071, #1525)
 # ---------------------------------------------------------------------------
@@ -481,7 +334,8 @@ def test_resend_fences_the_superseded_generation_send(settings, recorded_workspa
     assert recorded_workspace_email.empty()
     token = unquote(_TOKEN_RE.search(message.body).group(1))
     invitation = WorkspaceInvitation.objects.get(public_id=issued.invitation_uuid)
-    assert services.stage_workspace_invitation_token(token).generation == invitation.generation
+    payload = signing.loads(token, salt=services.WORKSPACE_INVITATION_SIGNING_SALT, max_age=3600)
+    assert payload["generation"] == str(invitation.generation)
     assert invitation.delivery_status == "accepted"
 
 

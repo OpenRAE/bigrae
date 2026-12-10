@@ -219,8 +219,6 @@ def _insert_workspace_membership(
     target: User,
     role_value: str,
     audit: MembershipAuditContext,
-    *,
-    exact_existing_is_idempotent: bool,
 ) -> WorkspaceMembershipProjection:
     """Insert and strict-audit one membership under the caller-held workspace lock."""
     existing = (
@@ -230,7 +228,7 @@ def _insert_workspace_membership(
         .first()
     )
     if existing is not None:
-        if exact_existing_is_idempotent and existing.role == role_value:
+        if existing.role == role_value:
             return _projection(existing)
         raise _error("membership_exists", "The account already has a workspace membership")
 
@@ -254,9 +252,9 @@ def _insert_workspace_membership(
             .filter(workspace=workspace, user=target)
             .first()
         )
-        if concurrent is not None and exact_existing_is_idempotent and concurrent.role == role_value:
-            return _projection(concurrent)
         if concurrent is not None:
+            if concurrent.role == role_value:
+                return _projection(concurrent)
             raise _error("membership_exists", "The account already has a workspace membership") from None
         raise
 
@@ -331,13 +329,7 @@ def add_workspace_member(
             if len(targets) != 1:
                 raise _error("member_add_failed", "Active workspace member account not found")
             target = targets[0]
-            return _insert_workspace_membership(
-                workspace,
-                target,
-                role_value,
-                audit,
-                exact_existing_is_idempotent=True,
-            )
+            return _insert_workspace_membership(workspace, target, role_value, audit)
     except WorkspaceQuotaRejected as rejected:
         raise_member_seats_exhausted(rejected, audit)
 
