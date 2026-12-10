@@ -146,6 +146,15 @@ def _raise_throttled(message: str) -> NoReturn:
     raise _CtfApiError(code="throttled", message=message, status_code=status.HTTP_429_TOO_MANY_REQUESTS)
 
 
+def _raise_service_unavailable(exc: CTFError) -> NoReturn:
+    """Raise a sanitized error for an unavailable authority dependency."""
+    raise _CtfApiError(
+        code="dependency_unavailable",
+        message="Service unavailable",
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+    ) from exc
+
+
 @contextmanager
 def _participant_management_errors(not_found_message: str) -> Iterator[None]:
     """Preserve organizer error responses when the write-time policy check fails."""
@@ -158,11 +167,7 @@ def _participant_management_errors(not_found_message: str) -> Iterator[None]:
     except CTFError as exc:
         if exc.code != "CTF_AUTHORITY_UNAVAILABLE":
             raise
-        raise _CtfApiError(
-            code="dependency_unavailable",
-            message="Service unavailable",
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        ) from exc
+        _raise_service_unavailable(exc)
 
 
 def _resolve_owned_event(
@@ -224,11 +229,7 @@ def _actor_may_manage(
     except CTFPermissionError:
         return False
     except CTFError as exc:
-        raise _CtfApiError(
-            code="dependency_unavailable",
-            message="Service unavailable",
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        ) from exc
+        _raise_service_unavailable(exc)
     source = _event_authority()
     _capture_event_authority(request, event, source)
     return True
@@ -241,11 +242,7 @@ def _event_action_allowed(credential: CredentialContext, event_id: UUID, action:
     except CTFPermissionError:
         return False
     except CTFError as exc:
-        raise _CtfApiError(
-            code="dependency_unavailable",
-            message="Service unavailable",
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        ) from exc
+        _raise_service_unavailable(exc)
     return True
 
 

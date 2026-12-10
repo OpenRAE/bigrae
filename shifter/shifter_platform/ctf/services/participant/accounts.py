@@ -34,6 +34,7 @@ from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.auth import CTF_PARTICIPANT_GROUP
 
 _EVENT_MANAGE_PARTICIPANTS = "event.manage_participants"
+_EVENT_NOT_FOUND = "Event not found"
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, User
@@ -148,7 +149,7 @@ def _event_for_account_creation(event_id: UUID, count: int) -> tuple[CTFEvent, i
     try:
         event = CTFEvent.objects.select_for_update().get(pk=event_id)
     except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError("Event not found", details={"event_id": str(event_id)}) from None
+        raise CTFNotFoundError(_EVENT_NOT_FOUND, details={"event_id": str(event_id)}) from None
     if event.registration_deadline and timezone.now() > event.registration_deadline:
         raise CTFValidationError(
             "Registration deadline has passed",
@@ -165,7 +166,7 @@ def lock_event_for_participant_management(event_id: UUID, actor: object) -> CTFE
     try:
         event = CTFEvent.objects.select_for_update().get(pk=event_id)
     except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError("Event not found", details={"event_id": str(event_id)}) from None
+        raise CTFNotFoundError(_EVENT_NOT_FOUND, details={"event_id": str(event_id)}) from None
     require_event_action(actor, event.pk, _EVENT_MANAGE_PARTICIPANTS)
     return event
 
@@ -244,7 +245,7 @@ def create_participant_accounts(
     try:
         candidate = CTFEvent.objects.get(pk=event_id)
     except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError("Event not found", details={"event_id": str(event_id)}) from None
+        raise CTFNotFoundError(_EVENT_NOT_FOUND, details={"event_id": str(event_id)}) from None
     participant_admission = admit_event_actions(actor, candidate, _EVENT_MANAGE_PARTICIPANTS)
     provisioning_admission = None
     with suppress(CTFPermissionError):
