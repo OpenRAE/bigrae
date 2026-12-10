@@ -24,6 +24,7 @@ from ._account_policy_lifecycle import _scope_for_lifecycle
 from ._authorization import WorkspaceAuthorizationError, _deny
 
 logger = logging.getLogger(__name__)
+_MANAGE_RANGE_SCOPE = "workspace.manage_range_scope"
 
 
 class RangeRebindSourceUnavailable(WorkspaceAuthorizationError):
@@ -57,9 +58,7 @@ def authorize_policy_range_rebind(
         raise RangeRebindSourceUnavailable("Range scope unavailable")
     try:
         source_scope = _scope_for_lifecycle(source.uuid, restore=True)
-        actor = _require_action(
-            actor, provider, "workspace.manage_range_scope", TargetRef("workspace", source.uuid), source_scope
-        )
+        actor = _require_action(actor, provider, _MANAGE_RANGE_SCOPE, TargetRef("workspace", source.uuid), source_scope)
     except AccountScopeError as exc:
         raise RangeRebindSourceUnavailable("Range scope unavailable") from exc
     destination = Workspace.objects.filter(uuid=target_workspace_uuid, archived_at__isnull=True).first()
@@ -68,7 +67,7 @@ def authorize_policy_range_rebind(
     try:
         target_scope = hierarchy_target_scope("workspace", destination.uuid)
         actor = _require_action(
-            actor, provider, "workspace.manage_range_scope", TargetRef("workspace", destination.uuid), target_scope
+            actor, provider, _MANAGE_RANGE_SCOPE, TargetRef("workspace", destination.uuid), target_scope
         )
     except AccountScopeError as exc:
         raise _deny("scope_denied") from exc
@@ -122,7 +121,5 @@ def authorize_policy_range_scope_listing(
 ) -> int:
     """Administrative scope inspection includes archived sources for safe evacuation."""
     scope = _scope_for_lifecycle(workspace_uuid, restore=True)
-    actor = _require_action(
-        actor, provider, "workspace.manage_range_scope", TargetRef("workspace", workspace_uuid), scope
-    )
+    actor = _require_action(actor, provider, _MANAGE_RANGE_SCOPE, TargetRef("workspace", workspace_uuid), scope)
     return Workspace.objects.get(uuid=workspace_uuid).pk

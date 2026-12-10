@@ -39,6 +39,7 @@ from ._unified_authorization import range_authorization_binding
 
 
 def _resolve_range_owner(instance: RangeInstance) -> PrincipalRef:
+    """Resolve the persisted principal owner or reject an unowned range."""
     if instance.owner_principal_uuid is None:
         raise ValueError("Range owner unavailable")
     return resolve_principal_uuid(instance.owner_principal_uuid)
@@ -75,6 +76,7 @@ def _publish_committed_scope(request_id: UUID, provider: AuthorizationProvider) 
 
 
 def _is_scope_retry(request_id: UUID, target: UUID | str, source: ResourceScope) -> bool:
+    """Recognize a recorded move whose destination matches the current scope."""
     return str(source.workspace_uuid) == str(target) and has_range_parent_publication(request_id)
 
 

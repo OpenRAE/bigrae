@@ -43,6 +43,7 @@ def has_range_parent_publication(request_id: UUID) -> bool:
 def _publish_move(
     publication: RangeParentPublication, snapshot: RangeAuthorityProjection, provider: AuthorizationProvider
 ) -> None:
+    """Validate the move receipt and confirm its parent against unchanged SQL authority."""
     receipt = publication.receipt
     if (
         receipt.operation != "scope"
@@ -111,6 +112,7 @@ def publish_range_relationships(
 
 
 def _publish_creation(runtime: Range, request_id: UUID, provider: AuthorizationProvider | None) -> None:
+    """Validate the creation receipt and confirm its recorded parent relationship."""
     from engine.models import RangeAuthorityChange
 
     from .._launch.authority import range_runtime_binding_digest
