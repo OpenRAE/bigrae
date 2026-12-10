@@ -135,3 +135,50 @@ name = CTF has no runtime import cycle (ADR-001-R6)
 type = acyclic_runtime_imports
 containers =
     ctf
+
+# ADR-001-R6 (#2867): check CMS module cycles, including package initializers.
+[importlinter:contract:cms-acyclic-runtime-imports]
+name = CMS has no runtime import cycle (ADR-001-R6)
+type = acyclic_runtime_imports
+containers =
+    cms
+
+[importlinter:contract:cms-root-facade-back-edges]
+name = CMS modules may not import the cms root package (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.**
+forbidden_modules =
+    cms
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:cms-services-facade-back-edges]
+name = CMS service modules may not import the cms.services facade (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.services.**
+forbidden_modules =
+    cms.services
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:cms-models-facade-back-edges]
+name = CMS model modules may not import the cms.models facade (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.models.**
+forbidden_modules =
+    cms.models
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:cms-handlers-facade-back-edges]
+name = CMS handler modules may not import the cms.handlers facade (ADR-001-R6)
+type = forbidden
+source_modules =
+    cms.handlers.**
+forbidden_modules =
+    cms.handlers
+as_packages = False
+allow_indirect_imports = True

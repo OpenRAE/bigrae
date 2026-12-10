@@ -19,10 +19,11 @@ from ._range_destroy_query import destroyable_instances as _destroyable_instance
 from ._range_destroy_transition import (
     _CANCEL_TRANSITION,
     _DESTROY_TRANSITION,
-    _get_range_call,
     _transition_then_dispatch,
 )
+from ._range_queries import get_range
 from ._range_workspace import authorize_range_workspace
+from ._scoped_range_lifecycle import destroy_expired_scoped_range, run_scoped_range_lifecycle
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -41,8 +42,6 @@ def destroy_range(user: User | CredentialContext, range_instance_pk: int) -> Non
     nullable ``range_id`` engine field is not used for lookup (issue #1139).
     """
     if isinstance(user, CredentialContext):
-        from ._scoped_range_lifecycle import run_scoped_range_lifecycle
-
         return run_scoped_range_lifecycle(user, "destroy", instance_pk=range_instance_pk)
     _validate_caller_user(user, "destroy_range")
 
@@ -133,8 +132,6 @@ def destroy_range(user: User | CredentialContext, range_instance_pk: int) -> Non
 def destroy_expired_range(instance: RangeInstance) -> None:
     """Destroy a server-expired range through the canonical Engine lifecycle."""
     if instance.owner_principal_uuid is not None:
-        from ._scoped_range_lifecycle import destroy_expired_scoped_range
-
         destroy_expired_scoped_range(instance.uuid)
         return
     request_id = instance.request.request_id if instance.request else None
@@ -158,8 +155,6 @@ def cancel_range(user: User | CredentialContext, range_id: int) -> None:
     engine cancellation.
     """
     if isinstance(user, CredentialContext):
-        from ._scoped_range_lifecycle import run_scoped_range_lifecycle
-
         return run_scoped_range_lifecycle(user, "cancel", instance_pk=range_id)
     _validate_caller_user(user, "cancel_range")
 
@@ -195,7 +190,7 @@ def cancel_range(user: User | CredentialContext, range_id: int) -> None:
     instance = None
 
     try:
-        instance = _get_range_call(user, range_id)
+        instance = get_range(user, range_id)
         if instance is None:
             logger.warning(
                 "cancel_range: range not found for user_id=%s, range_id=%s",
@@ -256,8 +251,6 @@ def destroy_range_by_request_id(user: User | CredentialContext, request_id: str)
         CMSError: If range not found or not owned by user
     """
     if isinstance(user, CredentialContext):
-        from ._scoped_range_lifecycle import run_scoped_range_lifecycle
-
         return run_scoped_range_lifecycle(user, "destroy", request_id=request_id)
     if user is None:
         logger.error("destroy_range_by_request_id called with None user")
@@ -345,8 +338,6 @@ def cancel_range_by_request_id(user: User | CredentialContext, request_id: str) 
         CMSError: If range not found or not owned by user
     """
     if isinstance(user, CredentialContext):
-        from ._scoped_range_lifecycle import run_scoped_range_lifecycle
-
         return run_scoped_range_lifecycle(user, "cancel", request_id=request_id)
     if user is None:
         logger.error("cancel_range_by_request_id called with None user")

@@ -2,10 +2,10 @@
 
 from django.db import migrations
 
+from shared.field_encryption import _transform_sensitive
+
 
 def encrypt_retained_specs(apps, schema_editor):
-    from shared.field_encryption import _transform_sensitive
-
     instance = apps.get_model("cms", "Instance")
     rows = instance._base_manager.using(schema_editor.connection.alias)
     for identifier, data in rows.values_list("pk", "data").iterator(chunk_size=250):

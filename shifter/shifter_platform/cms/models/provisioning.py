@@ -23,6 +23,7 @@ from cms.models.catalogs import AppType, InstanceType
 from cms.models.lifecycle import apply_terminal_soft_delete
 from shared.db import RecordedAuthorityFields, SoftDeleteManager, SoftDeleteMixin, SoftDeleteQuerySet
 from shared.enums import RequestType, ResourceStatus
+from shared.schemas import SubnetSpec
 
 logger = logging.getLogger(__name__)
 
@@ -336,7 +337,6 @@ class Subnet(EntityBase):
         Raises:
             pydantic.ValidationError: If data is invalid.
         """
-        from shared.schemas import SubnetSpec
 
         spec_data: dict[str, Any] = {"name": self.name, **self.data}
         if self.id:

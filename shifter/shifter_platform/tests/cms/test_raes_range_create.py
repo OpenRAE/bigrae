@@ -242,7 +242,7 @@ def test_dispatch_routes_registered_raes_source(user, monkeypatch):
     _make_source(user, scenario_id="raes-x")
     routed = {}
     monkeypatch.setattr(
-        "cms.services._raes_range_create._create_raes_native_range_impl",
+        "cms.services._raes_range_dispatch._create_raes_native_range_impl",
         lambda u, s, **kwargs: routed.update(scenario=s, purpose=kwargs.get("instantiation_purpose")),
     )
     create_range_dispatch(user, "raes-x")
@@ -278,7 +278,7 @@ def test_end_to_end_chain_with_engine_seam_mocked(user, make_pack, tmp_path, mon
         captured["delivery_bindings"] = bindings.delivery if bindings else ()
         return RaesRangeRef(request_id=request_id, accepted=True, status="accepted", range_id="rng-1")
 
-    monkeypatch.setattr("cms.raes.dispatch.create_raes_range", fake_create_raes_range)
+    monkeypatch.setattr("cms.services._raes_dispatch_port.create_raes_range", fake_create_raes_range)
     _make_source(user, package_digest=pack_digest(root))
     ctx = create_raes_native_range(user, "raes-launch")
 
@@ -304,9 +304,9 @@ def test_unsatisfiable_artifact_requirement_fails_launch_closed(user, make_pack,
     def _unsatisfiable(*_args, **_kwargs):
         raise ArtifactSatisfactionError("artifact requirement at provision.node.web is unsatisfiable")
 
-    monkeypatch.setattr("shared.raes.artifact_inventory.resolve_plan_artifact_bindings", _unsatisfiable)
+    monkeypatch.setattr("cms.services._raes_dispatch_port.resolve_plan_artifact_bindings", _unsatisfiable)
     monkeypatch.setattr(
-        "cms.raes.dispatch.create_raes_range",
+        "cms.services._raes_dispatch_port.create_raes_range",
         lambda **_kwargs: pytest.fail("an unsatisfiable requirement must not reach the engine seam"),
     )
     _make_source(user, package_digest=pack_digest(root))
@@ -325,7 +325,7 @@ def test_launch_rejects_pack_mutated_after_registration(user, make_pack, tmp_pat
     (root / "docs" / "concepts.md").write_text("mutated after registration\n", encoding="utf-8")
     monkeypatch.setattr(settings, "RAES_PACKAGE_ROOT", str(tmp_path))
     monkeypatch.setattr(
-        "cms.raes.dispatch.create_raes_range",
+        "cms.services._raes_dispatch_port.create_raes_range",
         lambda **_kwargs: pytest.fail("mutated content reached the dispatch boundary"),
     )
 
@@ -348,7 +348,7 @@ def test_launch_rejects_valid_pack_resealed_after_registration(user, make_pack, 
     assert replacement_digest != registered_digest
     monkeypatch.setattr(settings, "RAES_PACKAGE_ROOT", str(tmp_path))
     monkeypatch.setattr(
-        "cms.raes.dispatch.create_raes_range",
+        "cms.services._raes_dispatch_port.create_raes_range",
         lambda **_kwargs: pytest.fail("replacement content reached the dispatch boundary"),
     )
 
@@ -386,8 +386,8 @@ def _patch_object_stage(monkeypatch, pack_root):
     def fake_stage(**_kwargs):
         yield pack_root
 
-    monkeypatch.setattr("shared.raes.object_source.stage_object_pack", fake_stage)
-    monkeypatch.setattr("shared.cloud.get_object_storage", lambda: object())
+    monkeypatch.setattr("cms.services._raes_dispatch.stage_object_pack", fake_stage)
+    monkeypatch.setattr("cms.services._raes_dispatch.get_object_storage", lambda: object())
 
 
 class TestObjectPackageLaunch:
@@ -413,7 +413,7 @@ class TestObjectPackageLaunch:
             captured["kind"] = compiled_plan.get("kind")
             return RaesRangeRef(request_id=request_id, accepted=True, status="accepted", range_id="rng-1")
 
-        monkeypatch.setattr("cms.raes.dispatch.create_raes_range", fake_create_raes_range)
+        monkeypatch.setattr("cms.services._raes_dispatch_port.create_raes_range", fake_create_raes_range)
         ctx = create_raes_native_range(user, "raes-launch")
 
         assert captured["kind"] == "raes_provisioning_plan"
@@ -426,7 +426,7 @@ class TestObjectPackageLaunch:
         _make_object_source(user, "sha256:" + "b" * 64)
         _patch_object_stage(monkeypatch, root)
         monkeypatch.setattr(
-            "cms.raes.dispatch.create_raes_range",
+            "cms.services._raes_dispatch_port.create_raes_range",
             lambda **_kwargs: pytest.fail("mismatched object pack reached the dispatch boundary"),
         )
 
@@ -442,7 +442,7 @@ class TestObjectPackageLaunch:
         _make_object_source(user, pack_digest(root), scenario_id="raes-launch")
         _patch_object_stage(monkeypatch, root)
         monkeypatch.setattr(
-            "cms.raes.dispatch.create_raes_range",
+            "cms.services._raes_dispatch_port.create_raes_range",
             lambda **_kwargs: pytest.fail("identity-mismatched object pack reached the dispatch boundary"),
         )
 
@@ -461,7 +461,7 @@ class TestObjectPackageLaunch:
         _make_object_source(user, "sha256:" + "c" * 64)
         _patch_object_stage(monkeypatch, root)
         monkeypatch.setattr(
-            "cms.raes.dispatch.create_raes_range",
+            "cms.services._raes_dispatch_port.create_raes_range",
             lambda **_kwargs: pytest.fail("invalid object pack reached the dispatch boundary"),
         )
 
@@ -491,7 +491,7 @@ def test_ec2_allowlist_denied_before_reservation_or_dispatch(user, monkeypatch, 
 
     settings.CLOUD_PROVIDER = "aws"
     _make_source(user)
-    monkeypatch.setattr("cms.services._range_workspace.resolve_effective_egress_mode", lambda _: "allowlist")
+    monkeypatch.setattr("cms.services._raes_range_create.resolve_effective_egress_mode", lambda _: "allowlist")
     dispatch = Mock()
     monkeypatch.setattr(_DISPATCH, dispatch)
     with pytest.raises(CMSError, match="allowlist"):

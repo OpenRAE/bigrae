@@ -9,11 +9,13 @@ from django.db import transaction
 
 from cms.handlers.ctf_bridge import notify_ctf_range_status
 from cms.models import RangeInstance
+from engine.services import is_cleanup_verified_absent, verified_range_status_projection
 from shared.enums import ResourceStatus
 from shared.log_sanitize import safe_log_value
 from shared.messages.envelope import parse_sns_message
 from shared.messages.events import EVENT_TYPE_STATUS_UPDATED
 from shared.messages.payloads import RangeStatusUpdatedPayload
+from workspaces.services import release_workspace_concurrent_range, resource_scope_from_ids
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +35,6 @@ def _cleanup_verified_for(instance: RangeInstance, new_status: str) -> bool:
     """
     if new_status != ResourceStatus.DESTROYED.value:
         return False
-    from engine.services import is_cleanup_verified_absent
 
     request = getattr(instance, "request", None)
     request_id = getattr(request, "request_id", None)
@@ -50,7 +51,6 @@ def _release_concurrent_range_quota(instance: RangeInstance) -> None:
     status event and the ``reconcile_range_events`` backstop converge on exactly
     one release.
     """
-    from workspaces.services import release_workspace_concurrent_range
 
     workspace_id = getattr(instance, "workspace_id", None)
     request = getattr(instance, "request", None)
@@ -276,8 +276,6 @@ def process_range_event(message: str | dict) -> None:
 
 def _principal_event_owns_instance(instance: RangeInstance, event: RangeStatusUpdatedPayload | None) -> bool:
     """Verify an accepted native callback against the unchanged CMS range projection."""
-    from engine.services import verified_range_status_projection
-    from workspaces.services import resource_scope_from_ids
 
     try:
         proof = verified_range_status_projection(event) if event is not None else None

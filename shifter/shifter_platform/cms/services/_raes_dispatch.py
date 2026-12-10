@@ -16,20 +16,33 @@ from django.conf import settings
 from django.contrib.auth.models import User
 
 from cms.exceptions import CMSError
+from cms.scenarios.pack_validation import PackDigestError, PackValidationError, validate_pack, verify_pack_digest
+from cms.scenarios.registry import check_scenario_access
+from cms.services._raes_dispatch_port import CmsRaesDispatchPort
+from engine.services import runtime_plugin_plan_parameters
+from shared.cloud import get_object_storage
 from shared.credentials import CredentialContext
 from shared.log_sanitize import safe_log_fingerprint, safe_log_value
+from shared.raes.object_source import stage_object_pack
+from shared.raes.package_loader import (
+    RaesPackageError,
+    launch_raes_package,
+    resolve_pack_root,
+    resolve_pack_scenario_path,
+)
+from shared.raes.project_parameters import select_project_parameters
+from shared.runtime_plugin_binding import RuntimePluginScope
+from workspaces.services import WorkspaceOperation, authorize_bound_workspace
+
+from ._scoped_launch_source import revalidate_scoped_launch
 
 if TYPE_CHECKING:
     from uuid import UUID
 
-    from django.contrib.auth.models import User
-
     from cms.models import RaesPackageSource
     from shared.authorization import TargetRef
-    from shared.credentials import CredentialContext
     from shared.identity_scope import PrincipalRef, ResourceScope
     from shared.range_instantiation_policy import BackendAdmission
-    from shared.runtime_plugin_binding import RuntimePluginScope
 
 
 logger = logging.getLogger(__name__)
@@ -61,11 +74,8 @@ def dispatch_repo_raes_package(
     options: RaesDispatchOptions,
 ) -> None:
     """Resolve a repo pack under ``RAES_PACKAGE_ROOT``, verify its digest, launch."""
-    from cms.scenarios.pack_validation import PackDigestError, verify_pack_digest
 
     if options.principal_scope is not None:
-        from ._scoped_range_launch import revalidate_scoped_launch
-
         if not isinstance(user, CredentialContext):
             raise CMSError(_RANGE_AUTHORITY_UNAVAILABLE)
         revalidate_scoped_launch(
@@ -75,7 +85,6 @@ def dispatch_repo_raes_package(
             authority_action=options.authority_action,
             authority_target=options.authority_target,
         )
-    from shared.raes.package_loader import RaesPackageError, resolve_pack_root
 
     try:
         pack_root = resolve_pack_root(source.package_ref, package_root=Path(settings.RAES_PACKAGE_ROOT))
@@ -130,19 +139,8 @@ def dispatch_object_raes_package(
     all before SDL resolution, planning, or dispatch. The staged directory is
     always cleaned up by the resolver context manager.
     """
-    from cms.scenarios.pack_validation import (
-        PackDigestError,
-        PackValidationError,
-        validate_pack,
-        verify_pack_digest,
-    )
-    from shared.cloud import get_object_storage
-    from shared.raes.object_source import stage_object_pack
-    from shared.raes.package_loader import RaesPackageError
 
     if options.principal_scope is not None:
-        from ._scoped_range_launch import revalidate_scoped_launch
-
         if not isinstance(user, CredentialContext):
             raise CMSError(_RANGE_AUTHORITY_UNAVAILABLE)
         revalidate_scoped_launch(
@@ -223,8 +221,6 @@ def _launch_pack(
     source: RaesPackageSource | None = None,
 ) -> None:
     """Select the single SDL entry, dispatch through the port, assert acceptance."""
-    from cms.raes.dispatch import CmsRaesDispatchPort
-    from shared.raes.package_loader import RaesPackageError, launch_raes_package, resolve_pack_scenario_path
 
     try:
         scenario_path = resolve_pack_scenario_path(pack_root)
@@ -241,9 +237,6 @@ def _launch_pack(
     credential = user if isinstance(user, CredentialContext) else None
     parameters = None
     if plugin_scope is not None:
-        from engine.services import runtime_plugin_plan_parameters
-        from shared.raes.project_parameters import select_project_parameters
-
         plugin_scope, project_facts = runtime_plugin_plan_parameters(plugin_scope)
         parameters = select_project_parameters(scenario_path, project_facts)
     scope = options.principal_scope
@@ -299,13 +292,8 @@ def _runtime_plugin_scope(
     authority_target: TargetRef | None = None,
 ) -> RuntimePluginScope | None:
     """Authorize the workspace and bind the pack's tenant adapter scope."""
-    from cms.scenarios.registry import check_scenario_access
-    from shared.runtime_plugin_binding import RuntimePluginScope
-    from workspaces.services import WorkspaceOperation, authorize_bound_workspace
 
     if principal_scope is not None:
-        from ._scoped_range_launch import revalidate_scoped_launch
-
         if not isinstance(user, CredentialContext):
             raise CMSError(_RANGE_AUTHORITY_UNAVAILABLE)
         revalidate_scoped_launch(

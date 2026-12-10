@@ -167,7 +167,8 @@ smoke_run() { docker run --label "$RUN_LABEL" "$@"; }
 
 # This helper uses the same pinned released server and database duties as the
 # native OpenFGA integration harness. No test provider or activated-row seed.
-# shellcheck source=scripts/stack-smoke/openfga_fixture.sh
+# The staged-file hook supplies only this script when the helper has no changes.
+# shellcheck source=scripts/stack-smoke/openfga_fixture.sh disable=SC1091
 source "$SCRIPT_DIR/openfga_fixture.sh"
 
 wait_for() {
@@ -232,7 +233,7 @@ import sys
 from pathlib import Path
 from django.conf import settings
 from cms.models import RaesPackageSource
-from cms.scenarios.inbox import load_inbox_manifest
+from cms.services._inbox_catalog import load_inbox_manifest
 from management.models import Principal
 root = Path(settings.RAES_PACKAGE_ROOT).resolve()
 shipped = {str(path.parent.relative_to(root)) for path in root.rglob("pack.yaml")}

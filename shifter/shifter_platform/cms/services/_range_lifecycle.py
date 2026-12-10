@@ -14,109 +14,30 @@ names (so ``cms.services`` re-exports are unchanged) and delegate here.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
 from shared.audit import (
-    AuditAction,
     AuditActorType,
     AuditEntityType,
+    AuditEvent,
+    audit_log,
 )
 from shared.constants import USER_CANNOT_BE_NONE
 from shared.credentials import CredentialContext
-from shared.enums import ResourceStatus
 from workspaces.services import WorkspaceOperation
 
 from ._common import _validate_caller_user
+from ._range_lifecycle_ops import _assert_lifecycle_supported, _LifecycleOp
 from ._range_workspace import authorize_range_workspace
+from ._scoped_range_lifecycle import run_scoped_range_lifecycle
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
 logger = logging.getLogger(__name__)
-
-
-def _engine_pause_range_call(request_id: Any) -> Any:  # NOSONAR
-    """Late-bound call so test patches of cms.services.engine_pause_range apply."""
-    from cms import services as _cs
-
-    return _cs.engine_pause_range(request_id)
-
-
-def _engine_resume_range_call(request_id: Any) -> Any:  # NOSONAR
-    """Late-bound call so test patches of cms.services.engine_resume_range apply."""
-    from cms import services as _cs
-
-    return _cs.engine_resume_range(request_id)
-
-
-def _audit_log_call(**kwargs: Any) -> None:  # NOSONAR
-    """Late-bound call to ``cms.services.audit_log`` so test patches apply."""
-    from cms import services as _cs
-
-    _cs.audit_log(_cs.AuditEvent(**kwargs))
-
-
-def _assert_lifecycle_supported(instance: RangeInstance, op: _LifecycleOp) -> None:
-    """Refuse pause/resume before any mutation when the range mix is unsupported.
-
-    Primary honesty gate (ADR-039, issue #614): a range whose realized asset mix
-    cannot be losslessly paused/resumed is refused here, so the range stays in its
-    current state instead of dispatching a doomed operation. The provisioner
-    re-checks as defense in depth. Skipped when the range has no engine range id
-    yet (nothing provisioned to classify); the engine/provisioner then guard.
-    """
-    range_id = instance.range_id
-    if range_id is None:
-        return
-    from cms import services as _cs
-
-    capability = _cs.engine_get_range_pause_resume_capability(range_id)
-    if not capability.supported:
-        logger.warning("%s: refused unsupported range mix range_id=%s", op.name, range_id)
-        raise CMSError(capability.reason)
-
-
-@dataclass(frozen=True)
-class _LifecycleOp:
-    """Operation-specific facts that distinguish pause from resume.
-
-    ``name`` is the log-message prefix (e.g. ``"pause_range"``); ``verb`` is the
-    short verb used in the "cannot <verb>" log (e.g. ``"pause"``).
-    """
-
-    name: str
-    verb: str
-    engine_call: Callable[[UUID], bool]
-    target_status: str
-    revert_status: str
-    audit_action: AuditAction
-    failure_message: str
-
-
-PAUSE_OP = _LifecycleOp(
-    name="pause_range",
-    verb="pause",
-    engine_call=_engine_pause_range_call,
-    target_status=ResourceStatus.PAUSING.value,
-    revert_status=ResourceStatus.READY.value,
-    audit_action=AuditAction.PAUSE,
-    failure_message="Range cannot be paused in current state",
-)
-
-RESUME_OP = _LifecycleOp(
-    name="resume_range",
-    verb="resume",
-    engine_call=_engine_resume_range_call,
-    target_status=ResourceStatus.RESUMING.value,
-    revert_status=ResourceStatus.PAUSED.value,
-    audit_action=AuditAction.RESUME,
-    failure_message="Range cannot be resumed in current state",
-)
 
 
 def _attempt_transition(
@@ -142,14 +63,16 @@ def _attempt_transition(
         logger.warning("%s: engine returned False for %s", label, engine_false_detail)
         raise CMSError(op.failure_message)
 
-    _audit_log_call(
-        entity_type=AuditEntityType.RANGE,
-        entity_id=audit_entity_id,
-        action=op.audit_action,
-        actor_type=AuditActorType.USER,
-        actor_id=user.id,
-        new_state={"status": op.target_status},
-        request_id=str(request_id),
+    audit_log(
+        AuditEvent(
+            entity_type=AuditEntityType.RANGE,
+            entity_id=audit_entity_id,
+            action=op.audit_action,
+            actor_type=AuditActorType.USER,
+            actor_id=user.id,
+            new_state={"status": op.target_status},
+            request_id=str(request_id),
+        )
     )
 
 
@@ -168,8 +91,6 @@ def run_by_instance_pk(user: User | CredentialContext, range_instance_pk: int, o
     """
     label = op.name
     if isinstance(user, CredentialContext):
-        from ._scoped_range_lifecycle import run_scoped_range_lifecycle
-
         return run_scoped_range_lifecycle(user, op.verb, instance_pk=range_instance_pk)
     _validate_caller_user(user, label)
 
@@ -258,8 +179,6 @@ def run_by_request_id(user: User | CredentialContext, request_id: str, op: _Life
     label = f"{op.name}_by_request_id"
 
     if isinstance(user, CredentialContext):
-        from ._scoped_range_lifecycle import run_scoped_range_lifecycle
-
         return run_scoped_range_lifecycle(user, op.verb, request_id=request_id)
 
     if user is None:

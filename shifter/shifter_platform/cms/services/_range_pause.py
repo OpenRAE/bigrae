@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING
 
 from shared.credentials import CredentialContext
 
-from ._range_lifecycle import PAUSE_OP, run_by_instance_pk, run_by_request_id
+from ._range_lifecycle import run_by_instance_pk, run_by_request_id
+from ._range_lifecycle_ops import PAUSE_OP
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User

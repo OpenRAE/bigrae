@@ -227,7 +227,7 @@ def test_device_remote_authority_marks_native_evaluator_outage(provisioned_devic
     def unavailable(credential, identifier):
         raise AuthorizationUnavailable("Device access unavailable")
 
-    monkeypatch.setattr("engine.services.admit_native_device_access", unavailable)
+    monkeypatch.setattr("cms.services._scoped_devices.admit_native_device_access", unavailable)
     with pytest.raises(CMSError) as outage:
         admit_device_remote_authority(provisioned_device.credential, str(provisioned_device.app.pk))
     assert outage.value.details == {"code": "authority-unavailable"}

@@ -9,14 +9,16 @@ from uuid import uuid4
 from django.db import transaction
 from django.utils import timezone
 
+from cms.content_authority import content_scope, fence_content_scope, require_content_scope
 from cms.exceptions import CMSError
 from cms.models import App, AppType, Credential, Instance, InstanceType, Request
 from engine.services import create_ngfw, prepare_ngfw_creation
+from management.services import human_principal_user_id
 from shared.schemas import RequestSpec
 from shared.schemas.app import NGFWAppRef, NGFWOneTimeRegistration
 from workspaces.services import resolve_range_scope_binding
 
-from ._content_authority import content_scope, fence_content_scope, require_content_scope
+from ._ngfw_context import _validate_ngfw_name
 from ._ngfw_hydration import NGFWRegistration, hydrate_ngfw
 from ._scoped_credentials import _authorized_row
 
@@ -57,10 +59,6 @@ def create_scoped_device(
     """Hydrate native device inputs after admitting customer launch authority."""
     otp_value = otp.value if otp else None
     otp_folder = otp.folder if otp else None
-
-    from management.services import human_principal_user_id
-
-    from ._ngfws import _validate_ngfw_name
 
     try:
         scope = _device_input_scope(scope, method)

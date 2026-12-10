@@ -26,29 +26,57 @@ import logging
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
 
+from cms.content_authority import require_content_scope
+from cms.exceptions import CMSError, WorkspaceLaunchQuotaExceeded
+from cms.models import RaesPackageSource, RangeInstance
+from cms.services._pack_fence import fence_pack_reference
+from cms.services._range_launch_common import _LAUNCH_QUOTA_MESSAGE
+from cms.services._range_lease import build_range_lease, build_resolved_mission_control_range_lease
+from cms.services._range_remote_access import openvpn_deadline
+from cms.services._scoped_launch_source import revalidate_scoped_launch, source_launch_binding, source_launch_metadata
+from engine.services import (
+    claim_ready_generation,
+    commit_warm_range_claim,
+    enqueue_admitted_warm_activation,
+    grant_raes_remote_access,
+    has_runtime_plugin_binding,
+    prepare_warm_range_claim,
+    preview_ready_generation,
+)
+from management.services import human_principal_user_id
+from shared.audit import AuditEvent, audit_log, principal_actor_fields
+from shared.audit.vocabulary import AuditAction, AuditEntityType
 from shared.enums import RangeSource
 from shared.raes.contracts import provisioning_plan_producer
 from shared.range_instantiation_policy import backend_supports_warm_activation
 from shared.warm_pool.compatibility import CompatibilityKey, compatibility_digest
+from shared.warm_pool.metrics import CLAIM_FALLBACK, CLAIM_HIT, emit_claim_outcome
 from shared.warm_pool.policy import (
     WarmPoolBucketPolicy,
     WarmPoolOverride,
     WarmPoolRuntimePolicy,
     resolve_effective_policy,
 )
+from workspaces.services import (
+    WorkspaceQuotaAuditContext,
+    WorkspaceQuotaRejected,
+    record_workspace_quota_rejection,
+    reserve_workspace_concurrent_range,
+    resolve_range_scope_binding,
+)
 
+from ._range_workspace import resolve_scope_egress_mode
 from ._warm_claim_custody import _commit_cms_warm_claim as _commit_cms_warm_claim
 from ._warm_claim_custody import _WarmClaimRollback
 from ._warm_claim_types import WarmClaimRequest as WarmClaimRequest
 from ._warm_claim_types import _ClaimOutcome, _WarmGeneration
 
 if TYPE_CHECKING:
-    from cms.models import RangeInstance
     from cms.services._range_lease import RangeLease
     from engine.services import PreparedWarmRangeClaim
-    from workspaces.services import WorkspaceQuotaAuditContext
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +105,6 @@ def _resolve_claim_candidates(request: WarmClaimRequest, override: WarmPoolOverr
     without a warm-activation adapter, or no eligible bucket) so the caller cold-
     falls-back on a single ``[]`` check.
     """
-    from django.conf import settings
 
     policy: WarmPoolRuntimePolicy = resolve_effective_policy(settings.WARM_POOL_POLICY, override)
     if not policy.is_active() or not backend_supports_warm_activation(request.backend):
@@ -117,18 +144,6 @@ def _run_atomic_claim(request: WarmClaimRequest, candidates: list[tuple[str, str
     inconsistent ledger row (both cold-fall-back). The claim and ownership transfer
     share one transaction so a transfer failure returns the generation to READY.
     """
-    from engine.services import (
-        claim_ready_generation,
-        prepare_warm_range_claim,
-    )
-    from shared.audit import principal_actor_fields
-    from shared.warm_pool.metrics import CLAIM_FALLBACK, emit_claim_outcome
-    from workspaces.services import (
-        WorkspaceQuotaAuditContext,
-        WorkspaceQuotaRejected,
-        record_workspace_quota_rejection,
-        resolve_range_scope_binding,
-    )
 
     source_binding, source_metadata = _prepare_claim_source(request)
     prepared = prepare_warm_range_claim(request.credential, request.scope)
@@ -140,7 +155,6 @@ def _run_atomic_claim(request: WarmClaimRequest, candidates: list[tuple[str, str
     try:
         with transaction.atomic():
             resolve_range_scope_binding(request.scope, member=prepared.credential.principal, for_update=True)
-            from ._range_workspace import resolve_scope_egress_mode
 
             egress = resolve_scope_egress_mode(prepared.scope_ids[3])
             if egress != request.egress_mode:
@@ -170,8 +184,6 @@ def _run_atomic_claim(request: WarmClaimRequest, candidates: list[tuple[str, str
             quota_audit,
             correlation_key=str(request.request_id),
         )
-        from cms.exceptions import WorkspaceLaunchQuotaExceeded
-        from cms.services._range_launch_common import _LAUNCH_QUOTA_MESSAGE
 
         raise WorkspaceLaunchQuotaExceeded(_LAUNCH_QUOTA_MESSAGE) from None
     except _WarmClaimRollback:
@@ -181,13 +193,6 @@ def _run_atomic_claim(request: WarmClaimRequest, candidates: list[tuple[str, str
 
 def _prepare_claim_source(request: WarmClaimRequest) -> tuple[dict[str, object], tuple[bool, bool]]:
     """Revalidate current source eligibility before provider reads and retain its exact facts."""
-    from cms.exceptions import CMSError
-    from cms.models import RaesPackageSource
-    from cms.services._scoped_range_launch import (
-        revalidate_scoped_launch,
-        source_launch_binding,
-        source_launch_metadata,
-    )
 
     source = RaesPackageSource.objects.filter(scenario_id=request.scenario).first()
     if source is None:
@@ -211,8 +216,6 @@ def _can_claim_base_range(request: WarmClaimRequest) -> bool:
     # Warm compatibility currently describes the base realization only. A pack
     # with any plugin selection (including disabled/retired) must go through cold
     # admission; otherwise a ready base image could silently skip its adapter.
-    from cms.services._content_authority import require_content_scope
-    from engine.services import has_runtime_plugin_binding
 
     current = require_content_scope(request.credential, request.scope, "launch_range")
     if current.principal != request.credential.principal:
@@ -228,7 +231,6 @@ def attempt_warm_claim(request: WarmClaimRequest, override: WarmPoolOverride | N
     binds its result to that realized generation), or ``None`` to cold-fall-back.
     Never raises for a miss; a miss is a normal branch.
     """
-    from shared.warm_pool.metrics import CLAIM_HIT, emit_claim_outcome
 
     # Existing warm generations are not bound to an event's policy workspace.
     # An event-policy launch must take the cold reservation path, which pins that
@@ -259,15 +261,12 @@ def _grant_claim_remote_access(request: WarmClaimRequest, generation: _WarmGener
     capability is minted here, bounded by the claimant's lease ceiling, so the
     activation realizes a gateway owned by the claimant (ADR-039-R10).
     """
-    from cms.services._range_remote_access import openvpn_deadline
-    from engine.services import grant_raes_remote_access
 
     grant_raes_remote_access(generation.request_id, openvpn_deadline(request.backend, lease.maximum_expires_at))
 
 
 def _system_range_instance_for(request_id: UUID) -> RangeInstance | None:
     """Return the system-owned CMS RangeInstance correlated to ``request_id``."""
-    from cms.models import RangeInstance
 
     return (
         RangeInstance.objects.select_for_update()
@@ -322,11 +321,6 @@ def _finish_claim(
     prepared: PreparedWarmRangeClaim,
 ) -> _ClaimOutcome:
     """Commit native custody, lease, access and queue in the claim transaction."""
-    from cms.services import AuditEvent, audit_log
-    from engine.services import commit_warm_range_claim, enqueue_admitted_warm_activation
-    from management.services import human_principal_user_id
-    from shared.audit import principal_actor_fields
-    from shared.audit.vocabulary import AuditAction, AuditEntityType
 
     user_id = (
         human_principal_user_id(prepared.credential.principal)
@@ -341,7 +335,6 @@ def _finish_claim(
         cms_range_uuid=range_instance.uuid,
         user_id=user_id,
     )
-    from cms.services._range_lease import build_range_lease, build_resolved_mission_control_range_lease
 
     lease = (
         build_resolved_mission_control_range_lease(prepared.credential.principal, for_update=True)
@@ -376,7 +369,6 @@ def _finish_claim(
 
 def _preview_candidate(request: WarmClaimRequest, candidates: list[tuple[str, str]]) -> _WarmGeneration | None:
     """Select the exact prospective warm generation before SQL locks."""
-    from engine.services import preview_ready_generation
 
     return preview_ready_generation(
         candidates=candidates, backend=request.backend, range_source=request.range_source.value
@@ -391,8 +383,6 @@ def _commit_claimed_generation(
     source_snapshot: tuple[dict[str, object], tuple[bool, bool]],
 ) -> _ClaimOutcome:
     """Fence source and CMS custody under the accepted ledger claim before atomic effects."""
-    from cms.services._pack_fence import fence_pack_reference
-    from workspaces.services import reserve_workspace_concurrent_range
 
     source_binding, source_metadata = source_snapshot
     workspace_id = prepared.scope_ids[3]
@@ -408,14 +398,11 @@ def _commit_claimed_generation(
     # Admission fence (ADR-034-R13): the claimed generation's pack revision
     # must still be registered when ownership transfers.
     source = fence_pack_reference(request.scenario, expected_digest=request.package_digest)
-    from cms.services._scoped_range_launch import source_launch_binding, source_launch_metadata
 
     if (
         source is None
         or source_launch_binding(source) != source_binding
         or source_launch_metadata(request.scenario) != source_metadata
     ):
-        from cms.exceptions import CMSError
-
         raise CMSError("Range source changed")
     return _finish_claim(request, generation, range_instance, prepared)

@@ -2,7 +2,7 @@
 #
 # Declares the in-box bootstrap seed: the scenario packs registered into the
 # tenant by default. The bootstrap
-# (`cms.scenarios.inbox.register_inbox_packs`, invoked by the
+# (`cms.services._inbox_catalog.register_inbox_packs`, invoked by the
 # `bootstrap_inbox_catalog` management command) registers each entry through the
 # SAME `cms.services.register_pack` service an operator uses. The in-box seed
 # therefore has NO privileged load path — it is dogfooded through the uniform

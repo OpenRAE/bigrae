@@ -798,8 +798,8 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
-          # ADR-001-R6: every CTF import is at module level, migrations included, with no noqa escape.
-          uv run ruff check --isolated --select PLC0415 --ignore-noqa ctf
+          # ADR-001-R6: check imports in both packages, including migrations and noqa lines.
+          uv run ruff check --isolated --select PLC0415 --ignore-noqa ctf cms
 
       - name: Lint adapter SDK
         working-directory: shifter/shifter_adapter_sdk

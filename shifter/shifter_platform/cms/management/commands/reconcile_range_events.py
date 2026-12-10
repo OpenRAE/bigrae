@@ -33,10 +33,15 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from cms import services as cms_services
 from cms.handlers.ctf_bridge import ctf_status_delivery_backlog, drain_ctf_status_deliveries
 from cms.handlers.range_events import apply_range_status
 from cms.models import RangeInstance
-from engine.services import get_authoritative_range_status
+from engine.services import (
+    get_authoritative_range_status,
+    reconcile_disposable_workers,
+    reconcile_range_cleanup_verification,
+)
 from shared.enums import TERMINAL_STATUSES, ResourceStatus
 from shared.log_sanitize import safe_log_id
 
@@ -369,7 +374,6 @@ class Command(BaseCommand):
         ctf_delivered = drain_ctf_status_deliveries(limit=batch_size)
         ctf_backlog = ctf_status_delivery_backlog()
         ri_counts = reconcile_range_instances(stale_seconds, batch_size)
-        from cms import services as cms_services
 
         lease_counts = cms_services.expire_due_ranges(batch_size=batch_size)
 
@@ -402,7 +406,6 @@ class Command(BaseCommand):
 
     def _reconcile_workers(self, batch_size: int) -> None:
         """Retire only due, unheld native workers through their owning service."""
-        from engine.services import reconcile_disposable_workers
 
         try:
             reconcile_disposable_workers(limit=min(batch_size, 100))
@@ -411,7 +414,6 @@ class Command(BaseCommand):
 
     def _reconcile_range_cleanup(self, batch_size: int) -> None:
         """Retry ordinary unknown cleanup through the same native Engine service."""
-        from engine.services import reconcile_range_cleanup_verification
 
         try:
             queued = reconcile_range_cleanup_verification(limit=min(batch_size, 100))

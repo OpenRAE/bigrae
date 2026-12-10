@@ -350,12 +350,15 @@ The first slice intentionally stays small:
 
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
-  The `acyclic_runtime_imports` contract in `shifter/shifter_platform/scripts/import_contracts.py` fails on a runtime import cycle that includes a CTF module (ADR-001-R6).
-  It counts the ancestor package `__init__` modules that Python runs before a submodule, and it excludes `TYPE_CHECKING` imports.
+  The `acyclic_runtime_imports` contracts fail on a runtime import cycle that includes a CTF or CMS module (ADR-001-R6).
+  They count the ancestor package initializers that Python runs before a submodule and exclude `TYPE_CHECKING` imports.
+  CMS forbidden contracts also reject imports from within the `cms`, `cms.services`, `cms.models`, and `cms.handlers` packages to their own initializers.
+  The [CMS import design (#2867)](../../architecture/cms-import-design-2867.md) describes the layers.
 
-- `ctf-import-placement`
-  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf`.
-  It fails on a function-local import anywhere in `ctf`, migrations included, and ignores `noqa` comments (ADR-001-R6).
+- Ruff `PLC0415`
+  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf cms`.
+  It fails on a function-local import in either package, including migrations (ADR-001-R6).
+  The platform `pyproject.toml` also selects the rule for CMS during general lint.
 
 - `makemigrations --check --dry-run`
   Fails when a model or field-choices change ships without its migration. Runs in the Quality workflow. The old `missing-migrations-shifter-platform` hook is no longer configured. Adding a `TextChoices` member alters the field, so enum

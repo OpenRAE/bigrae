@@ -28,10 +28,10 @@ from ._experiment_export_records import (
     _manifest,
     _reconcile_rows,
 )
+from ._trial_archive_exports import publish_experiment_export
 from ._trial_archives import (
     TrialArchiveCollection,
     list_trial_archives,
-    publish_experiment_export,
     retrieve_trial_archive,
 )
 

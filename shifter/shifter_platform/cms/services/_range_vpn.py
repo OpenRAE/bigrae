@@ -5,20 +5,22 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cms.exceptions import CMSError
+from cms.models import RangeInstance
+from engine.services import VpnProfileConflict, VpnProfileNotFound, VpnProfilePending, VpnProfileUnavailable
+from engine.services import get_openvpn_profile as engine_get_openvpn_profile
+from engine.services import has_openvpn_profile as engine_has_openvpn_profile
 from shared.credentials import CredentialContext
 from shared.enums import RangeSource, ResourceStatus
 from workspaces.services import WorkspaceOperation
 
 from ._range_workspace import authorize_range_workspace
+from ._vpn_authority import admit_range_vpn_authority
 
 if TYPE_CHECKING:
     from uuid import UUID
 
     from django.contrib.auth.models import User
 
-    from cms.models import RangeInstance
-    from shared.credentials import CredentialContext
-    from shared.enums import RangeSource
     from shared.remote_access import OpenVpnProfile
 
 
@@ -55,7 +57,6 @@ def _load_owned_range(
     request_id: UUID | None = None,
 ) -> RangeInstance:
     """Load one active, caller-owned product range without crossing sources."""
-    from cms.models import RangeInstance
 
     if isinstance(user, CredentialContext):
         return _load_principal_range(user, range_source, range_instance_pk, request_id)
@@ -84,16 +85,14 @@ def _load_owned_range(
 
 def _resolve_profile(user: User | CredentialContext, instance: RangeInstance) -> OpenVpnProfile:
     """Resolve an Engine profile while preserving the CMS error vocabulary."""
-    from cms import services as cms_services
-    from engine.services import VpnProfileConflict, VpnProfileNotFound, VpnProfilePending, VpnProfileUnavailable
 
     request = instance.request
     if request is None:
         raise OpenVpnProfileUnavailable("Range access is unavailable")
     try:
         if isinstance(user, CredentialContext) and instance.range_source == RangeSource.CTF.value:
-            return cms_services.engine_get_openvpn_profile(user, request.request_id, participation=True)
-        return cms_services.engine_get_openvpn_profile(user, request.request_id)
+            return engine_get_openvpn_profile(user, request.request_id, participation=True)
+        return engine_get_openvpn_profile(user, request.request_id)
     except VpnProfilePending as exc:
         raise OpenVpnProfilePending("VPN profile preparing") from exc
     except VpnProfileNotFound as exc:
@@ -106,12 +105,11 @@ def _resolve_profile(user: User | CredentialContext, instance: RangeInstance) ->
 
 def _has_profile(user: User | CredentialContext, instance: RangeInstance) -> bool:
     """Return whether Engine has a profile for the owned range generation."""
-    from cms import services as cms_services
 
     request = instance.request
     if request is None:
         return False
-    return cms_services.engine_has_openvpn_profile(
+    return engine_has_openvpn_profile(
         user,
         request.request_id,
         participation=isinstance(user, CredentialContext) and instance.range_source == RangeSource.CTF.value,
@@ -153,9 +151,6 @@ def _load_principal_range(
     user: CredentialContext, range_source: RangeSource, range_instance_pk: int | None, request_id: UUID | None
 ) -> RangeInstance:
     """Select and authorize the exact principal-owned VPN target before delivery."""
-    from cms.models import RangeInstance
-
-    from ._vpn_authority import admit_range_vpn_authority
 
     query = RangeInstance.objects.select_related("request").filter(range_source=range_source.value)
     if range_instance_pk is not None:

@@ -9,13 +9,25 @@ opt in to the retained GDC plumbing (ADR-030-R3).
 from __future__ import annotations
 
 import logging
+import os
 from typing import TYPE_CHECKING
 
+from django.conf import settings
+
 from cms.exceptions import CMSError
-from shared.range_instantiation_policy import POLICY_DENIAL_CODE, InstantiationPurpose
+from shared.enums import RangeSource
+from shared.range_instantiation_policy import (
+    POLICY_DENIAL_CODE,
+    InstantiationPurpose,
+    evaluate_gcp_backend_admission,
+    evaluate_range_backend_admission,
+)
 
 if TYPE_CHECKING:
-    from shared.enums import RangeSource
+    from shared.range_instantiation_policy import BackendAdmission
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
     from shared.range_instantiation_policy import BackendAdmission
 
 logger = logging.getLogger(__name__)
@@ -41,11 +53,10 @@ def _assert_trusted_purpose(purpose: object, range_source: RangeSource | None) -
     participant/batch/spare/recovery/scheduler path live-fire regardless of
     argument (ADR-030-R1/R6).
     """
-    from shared.enums import RangeSource as _RangeSource
 
     if not isinstance(purpose, InstantiationPurpose):
         raise CMSError(_UNTRUSTED_PURPOSE, details={"code": POLICY_DENIAL_CODE})
-    if range_source is _RangeSource.CTF and purpose is not InstantiationPurpose.LIVE_FIRE:
+    if range_source is RangeSource.CTF and purpose is not InstantiationPurpose.LIVE_FIRE:
         logger.warning("create_range: non-user purpose refused for a CTF launch purpose=%s", purpose.value)
         raise CMSError(_CTF_IS_ALWAYS_LIVE_FIRE, details={"code": POLICY_DENIAL_CODE})
     return purpose
@@ -73,11 +84,6 @@ def assert_backend_admitted(
     the trusted (backend, purpose) to Engine persistence beside the spec (#1666);
     returns ``None`` for non-GCP providers. Raises ``CMSError`` on a denial.
     """
-    import os
-
-    from django.conf import settings
-
-    from shared.range_instantiation_policy import evaluate_gcp_backend_admission, evaluate_range_backend_admission
 
     trusted_purpose = _assert_trusted_purpose(purpose, range_source)
     provider = str(getattr(settings, "CLOUD_PROVIDER", "")).strip().lower()
@@ -105,3 +111,25 @@ def assert_backend_admitted(
     # the SAME evaluated value (never a second env read, which could race a
     # selector flip -- #1666 / preflight).
     return admission
+
+
+# The only range backend realization.range.ops can realize today (#1354).
+_RAES_REALIZED_BACKEND = "gce"
+
+
+def _assert_raes_adapter_supports(backend_admission: BackendAdmission | None) -> None:
+    """Refuse an RAES launch on an admitted backend that has no RAES adapter (#1354).
+
+    Policy admission and adapter availability are independent gates (ADR-030
+    preflight). ``realization.range.ops`` realizes GCE range cells only, so a non-user
+    purpose the policy permits on the retained GDC substrate must still fail
+    closed here -- before reservation and dispatch -- rather than binding ``gdc``
+    and then running the hard-coded GCE adapter.
+    """
+    if backend_admission is None or backend_admission.backend in {_RAES_REALIZED_BACKEND, "ec2"}:
+        return
+    raise CMSError(
+        f"RAES-native provisioning has no realization adapter for range backend "
+        f"'{backend_admission.backend}'; the GCE and EC2 VM range-cell backends are implemented.",
+        details={"code": "unsupported-capability"},
+    )

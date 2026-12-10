@@ -9,12 +9,32 @@ from django.db import IntegrityError, transaction
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
-from engine.services import RangeOwnershipTransferBlocked, RangeWorkspaceRebindOutcome
+from cms.services._range_workspace import (
+    reauthorize_ctf_policy_workspace_locked,
+    resolve_effective_egress_mode_locked,
+    resolve_scope_egress_mode,
+)
+from engine.services import (
+    RangeOwnershipTransferBlocked,
+    RangeWorkspaceRebindOutcome,
+    get_pinned_range_egress_mode_by_request,
+)
+from engine.services import range_owner_reassignment_available_by_request as engine_range_owner_reassignment_available
+from engine.services import reassign_range_owner_by_request as engine_reassign_range_owner
+from engine.services import rebind_range_workspace_by_request as engine_rebind_range_workspace
 from shared.credentials import CredentialContext
 from shared.identity_scope import PrincipalRef, ResourceScope
+from workspaces.services import (
+    WorkspaceAuthorizationError,
+    WorkspaceOperation,
+    authorize_bound_workspace,
+    resolve_personal_workspace,
+    resolve_resource_scope,
+)
 
 from ._common import _validate_caller_user
 from ._range_launch_common import _is_active_range_conflict
+from ._scoped_range_owner import reassign_scoped_range_owner
 
 if TYPE_CHECKING:
     import uuid
@@ -38,15 +58,14 @@ def _engine_reassign_range_owner_call(
     expected_owner_id: int | None = None,
     expected_scope: tuple[str, int | None, int | None, int | None] | None = None,
 ) -> bool:  # NOSONAR
-    """Late-bound call so test patches of cms.services.engine_reassign_range_owner apply."""
-    from cms import services as _cs
+    """Pass the ownership compare-and-swap arguments that the caller supplied."""
 
     kwargs: _OwnershipCASArguments = {}
     if expected_owner_id is not None:
         kwargs["expected_owner_id"] = expected_owner_id
     if expected_scope is not None:
         kwargs["expected_scope"] = expected_scope
-    result: bool = _cs.engine_reassign_range_owner(request_id, new_user, **kwargs)
+    result: bool = engine_reassign_range_owner(request_id, new_user, **kwargs)
     return result
 
 
@@ -57,20 +76,14 @@ def range_owner_reassignment_available(range_instance_pk: int) -> bool:
     instance = RangeInstance.objects.select_related("request").filter(pk=range_instance_pk).first()
     if instance is None or instance.request is None:
         return False
-    from cms import services as _cs
 
-    return _cs.engine_range_owner_reassignment_available(instance.request.request_id)
+    return engine_range_owner_reassignment_available(instance.request.request_id)
 
 
 def range_egress_compatible_with_event(
     range_instance_pk: int, event_owner: User, event_workspace_id: int | None
 ) -> bool:
     """Compare a spare's pinned posture with the current authorized event policy."""
-    from cms.services._range_workspace import (
-        reauthorize_ctf_policy_workspace_locked,
-        resolve_effective_egress_mode_locked,
-    )
-    from engine.services import get_pinned_range_egress_mode_by_request
 
     instance = RangeInstance.objects.select_related("request").filter(pk=range_instance_pk).first()
     if instance is None or instance.request is None:
@@ -86,8 +99,6 @@ def range_egress_compatible_with_event(
 
 def range_egress_compatible_with_scope(range_instance_pk: int, scope: ResourceScope) -> bool:
     """Compare an event range's pinned posture with its immutable SQL scope."""
-    from engine.services import get_pinned_range_egress_mode_by_request
-    from workspaces.services import resolve_resource_scope
 
     instance = RangeInstance.objects.select_related("request").filter(pk=range_instance_pk).first()
     if instance is None or instance.request is None:
@@ -100,24 +111,9 @@ def range_egress_compatible_with_scope(range_instance_pk: int, scope: ResourceSc
         resolved.workspace_id,
     ):
         return False
-    from cms.services._range_workspace import resolve_scope_egress_mode
 
     current_mode = resolve_scope_egress_mode(resolved.workspace_id)
     return get_pinned_range_egress_mode_by_request(instance.request.request_id) == current_mode
-
-
-def _engine_rebind_range_workspace_call(
-    request_id: uuid.UUID, *, expected_workspace_id: int, new_workspace_id: int
-) -> RangeWorkspaceRebindOutcome:  # NOSONAR
-    """Late-bound call so test patches of cms.services.engine_rebind_range_workspace apply."""
-    from cms import services as _cs
-
-    result: RangeWorkspaceRebindOutcome = _cs.engine_rebind_range_workspace(
-        request_id,
-        expected_workspace_id=expected_workspace_id,
-        new_workspace_id=new_workspace_id,
-    )
-    return result
 
 
 def _assert_new_owner_in_workspace(instance: RangeInstance, new_user: User, range_instance_pk: int) -> None:
@@ -129,11 +125,6 @@ def _assert_new_owner_in_workspace(instance: RangeInstance, new_user: User, rang
     exactly the silent rehoming the ADR forbids. Moving a range to a different
     workspace is the separate, explicitly requested ``rehome`` operation below.
     """
-    from workspaces.services import (
-        WorkspaceAuthorizationError,
-        WorkspaceOperation,
-        authorize_bound_workspace,
-    )
 
     try:
         authorize_bound_workspace(new_user, instance.workspace_id, WorkspaceOperation.REASSIGN_RANGE)
@@ -162,7 +153,6 @@ def _rehome_to_new_owner_workspace(instance: RangeInstance, new_user: User) -> N
     as a pre-provisioned CTF spare range being given to a participant. It is
     never implicit: a caller must ask for it.
     """
-    from workspaces.services import resolve_personal_workspace
 
     request = instance.request
     if request is None:
@@ -181,9 +171,7 @@ def _rehome_to_new_owner_workspace(instance: RangeInstance, new_user: User) -> N
     instance.save(update_fields=["workspace_id"])
     request.workspace_id = target
     request.save(update_fields=["workspace_id"])
-    outcome = _engine_rebind_range_workspace_call(
-        request.request_id, expected_workspace_id=source, new_workspace_id=target
-    )
+    outcome = engine_rebind_range_workspace(request.request_id, expected_workspace_id=source, new_workspace_id=target)
     if outcome not in (RangeWorkspaceRebindOutcome.UPDATED, RangeWorkspaceRebindOutcome.UNCHANGED):
         # The engine range is missing or already carries a different scope than
         # the CMS projection we just moved; refuse to leave the three bindings
@@ -280,7 +268,6 @@ def reassign_range_owner(
     if credential is not None:
         if not isinstance(new_user, PrincipalRef):
             raise ValueError("A principal owner is required")
-        from ._scoped_range_owner import reassign_scoped_range_owner
 
         return reassign_scoped_range_owner(credential, range_instance_pk, new_user, rehome=rehome)
     if isinstance(new_user, PrincipalRef):

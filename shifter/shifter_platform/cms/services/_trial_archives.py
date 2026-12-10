@@ -16,6 +16,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from cms.content_authority import fence_content_scope, require_content_scope
 from cms.models import TrialArchiveDestination, TrialArchiveReceipt, TrialArchiveTransfer
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.cloud import get_object_storage
@@ -36,7 +37,6 @@ from shared.raes.trial_archive import (
 from shared.raes.trial_archive_run_record import validate_trial_run_record
 from workspaces.services import OrganizationAuthorizationError
 
-from ._content_authority import fence_content_scope, require_content_scope
 from ._tenant_pack_authority import TenantPackAdmission
 from ._tenant_pack_authority import admit_tenant_pack as _admit_tenant_pack
 from ._tenant_pack_authority import fence_tenant_pack as _fence_tenant_pack
@@ -343,15 +343,6 @@ def list_trial_archives(
         rows = rows.filter(expected__experiment_id=experiment_id)
     rows = rows.select_related("trialarchivereceipt").order_by("created_at", "id")[offset : offset + limit]
     return [_transfer_view(row) for row in rows]
-
-
-def publish_experiment_export(
-    credential: CredentialContext, organization_uuid: UUID, batch_id: UUID, files: dict[str, bytes]
-) -> dict[str, object]:
-    """Publish derived files through the archive custody publication implementation."""
-    from ._trial_archive_exports import publish_experiment_export as publish
-
-    return publish(credential, organization_uuid, batch_id, files)
 
 
 def _transfer_view(row: TrialArchiveTransfer) -> TrialArchiveCollection:

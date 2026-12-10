@@ -22,7 +22,8 @@ class _StopLoop(Exception):
 def test_single_pass_runs_once(monkeypatch):
     calls: list = []
     monkeypatch.setattr(
-        "cms.services.reconcile_warm_pool", lambda **kwargs: calls.append(kwargs["cleanup_cursor"]) or _SUMMARY
+        "cms.management.commands.reconcile_warm_pool.reconcile_warm_pool",
+        lambda **kwargs: calls.append(kwargs["cleanup_cursor"]) or _SUMMARY,
     )
     call_command("reconcile_warm_pool")
     assert calls == [0]
@@ -31,7 +32,8 @@ def test_single_pass_runs_once(monkeypatch):
 def test_loop_touches_heartbeat_and_polls(monkeypatch):
     calls: list = []
     monkeypatch.setattr(
-        "cms.services.reconcile_warm_pool", lambda **kwargs: calls.append(kwargs["cleanup_cursor"]) or _SUMMARY
+        "cms.management.commands.reconcile_warm_pool.reconcile_warm_pool",
+        lambda **kwargs: calls.append(kwargs["cleanup_cursor"]) or _SUMMARY,
     )
     touched: list = []
     monkeypatch.setattr(

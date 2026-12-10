@@ -10,14 +10,20 @@ from cms.models import RangeInstance
 from engine.services import (
     PreparedRangeLifecycle,
     commit_prepared_range_lifecycle,
+    dispatch_created_raes_range,
+    has_range_runtime,
+    is_cleanup_verified_absent,
     prepare_range_lifecycle,
     prepare_system_range_cleanup,
 )
-from shared.audit import AuditEntityType, AuditEvent, audit_log, principal_actor_fields
-from shared.authorization import TargetRef
-from shared.credentials import CredentialContext
+from shared.audit import AuditActorType, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
+from shared.authorization import AuthorizationRequest, TargetRef
+from shared.authorization.policy import require_authorization
+from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
+from workspaces.services import release_workspace_concurrent_range
 
-from ._unified_authorization import require_range_action
+from ._range_lifecycle_ops import PAUSE_OP, RESUME_OP, _assert_lifecycle_supported
+from ._unified_authorization import _intent_scope_binding, _range_binding, require_range_action
 
 _RANGE_OPERATION_UNAVAILABLE = "Range operation unavailable"
 
@@ -49,7 +55,6 @@ def run_scoped_range_lifecycle(
     authority_target: TargetRef | None = None,
 ) -> None:
     """Authorize before locking; neither historical owner nor user ID vetoes policy."""
-    from ._range_lifecycle import PAUSE_OP, RESUME_OP, _assert_lifecycle_supported
 
     try:
         candidate = _scoped_lifecycle_candidate(instance_pk, request_id)
@@ -173,9 +178,6 @@ def run_event_range_lifecycle(
 
 def destroy_expired_scoped_range(range_uuid: UUID) -> None:
     """Accept only a current server-expired lease and an existing native cleanup origin."""
-    from shared.audit import AuditActorType
-
-    from ._unified_authorization import _range_binding
 
     try:
         snapshot, _, _ = _range_binding(range_uuid, include_terminal=True)
@@ -245,11 +247,6 @@ def _destroy_event_range_with_native_cleanup(
     authority_action: str,
 ) -> bool:
     """Authorize exact event deletion, then retain native generation-bound cleanup."""
-    from shared.authorization import AuthorizationRequest
-    from shared.authorization.policy import require_authorization
-    from shared.credentials import resolve_current_credential
-
-    from ._unified_authorization import _range_binding
 
     try:
         current = resolve_current_credential(credential)
@@ -262,7 +259,6 @@ def _destroy_event_range_with_native_cleanup(
         if parent != TargetRef("event", event_uuid) or snapshot.request is None:
             raise ValueError(_RANGE_UNAVAILABLE)
         require_authorization(AuthorizationRequest(current.principal, authority_action, parent, scope, current.ceiling))
-        from engine.services import is_cleanup_verified_absent
 
         verified_absent = snapshot.status == "destroyed" and is_cleanup_verified_absent(snapshot.request.request_id)
         prepared = None if verified_absent else prepare_system_range_cleanup(snapshot.request.request_id)
@@ -275,13 +271,6 @@ def _cancel_unrealized_event_intent(
     current: CredentialContext, event_uuid: UUID, candidate: RangeInstance, action: str
 ) -> bool:
     """Fence native creation before releasing a reservation with no runtime."""
-    from engine.services import has_range_runtime
-    from shared.authorization import AuthorizationRequest
-    from shared.authorization.policy import require_authorization
-    from shared.credentials import resolve_local_credential
-    from workspaces.services import release_workspace_concurrent_range
-
-    from ._unified_authorization import _intent_scope_binding
 
     if candidate.request is None or has_range_runtime(candidate.request.request_id, candidate.uuid):
         return False
@@ -344,7 +333,6 @@ def _scoped_lifecycle_target(operation: str, status: str, default: str) -> str:
 
 def dispatch_bound_event_range(credential: CredentialContext, event_uuid: UUID, instance_pk: int) -> None:
     """Make a CTF launch runnable only after its owning aggregate records the binding."""
-    from engine.services import dispatch_created_raes_range
 
     instance = _scoped_lifecycle_candidate(instance_pk, None)
     admitted = require_range_action(
@@ -362,7 +350,6 @@ def _commit_event_cleanup(
     current: CredentialContext, snapshot: RangeInstance, prepared: PreparedRangeLifecycle | None, authority_action: str
 ) -> bool:
     """Commit accepted exact native cleanup against unchanged CMS custody and live caller proof."""
-    from engine.services import is_cleanup_verified_absent
 
     assert snapshot.request is not None
     fence = {field: getattr(snapshot, field) for field in _BINDING_FIELDS}
@@ -372,7 +359,6 @@ def _commit_event_cleanup(
             .filter(pk=snapshot.pk, status=snapshot.status, deleted_at=snapshot.deleted_at, **fence)
             .first()
         )
-        from shared.credentials import resolve_local_credential
 
         if row is None or resolve_local_credential(current) != current:
             raise ValueError(_RANGE_OPERATION_UNAVAILABLE)

@@ -5,26 +5,23 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.utils import timezone
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
+from engine.services import cancel_range_by_request as engine_cancel_range_by_request
+from engine.services import destroy_range_by_request as engine_destroy_range_by_request
 from shared.audit import (
     AuditAction,
     AuditActorType,
     AuditEntityType,
+    AuditEvent,
+    audit_log,
 )
 from shared.enums import ResourceStatus
-
-from ._range_destroy_dispatch import (
-    engine_cancel_range_by_request as _engine_cancel_range_by_request_call,
-)
-from ._range_destroy_dispatch import (
-    engine_destroy_range_by_request as _engine_destroy_range_by_request_call,
-)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -39,7 +36,7 @@ _MISSING_REQUEST_MSG = "Range has no associated request"
 _TransitionSpec = tuple[str, Callable[[UUID], bool], AuditAction, str, str, bool]
 _DESTROY_TRANSITION: _TransitionSpec = (
     ResourceStatus.DESTROYING.value,
-    _engine_destroy_range_by_request_call,
+    engine_destroy_range_by_request,
     AuditAction.DEPROVISION,
     "Range cannot be destroyed in current state",
     "destroy_range",
@@ -47,26 +44,12 @@ _DESTROY_TRANSITION: _TransitionSpec = (
 )
 _CANCEL_TRANSITION: _TransitionSpec = (
     ResourceStatus.DESTROYING.value,
-    _engine_cancel_range_by_request_call,
+    engine_cancel_range_by_request,
     AuditAction.CANCEL,
     "Range cannot be cancelled in current state",
     "cancel_range",
     False,
 )
-
-
-def _audit_log_call(**kwargs: Any) -> None:  # NOSONAR
-    """Late-bound call to ``cms.services.audit_log`` so test patches apply."""
-    from cms import services as _cs
-
-    _cs.audit_log(_cs.AuditEvent(**kwargs))
-
-
-def _get_range_call(user: User, range_id: int) -> RangeInstance:
-    """Look up range through the package so test patches apply."""
-    from cms import services as _cs
-
-    return _cs.get_range(user, range_id)
 
 
 def _transition_then_dispatch(
@@ -105,19 +88,21 @@ def _transition_then_dispatch(
         raise CMSError(failure_message)
 
     if status_changed:
-        _audit_log_call(
-            entity_type=AuditEntityType.RANGE,
-            entity_id=audit_entity_id,
-            action=audit_action,
-            actor_type=audit_actor_type,
-            actor_id=user.id if user is not None and audit_actor_type == AuditActorType.USER else None,
-            previous_state={
-                "status": previous_status,
-                "scenario": instance.scenario_id,
-            },
-            new_state={"status": target_status},
-            request_id=str(request_id),
-            context=audit_context or "",
+        audit_log(
+            AuditEvent(
+                entity_type=AuditEntityType.RANGE,
+                entity_id=audit_entity_id,
+                action=audit_action,
+                actor_type=audit_actor_type,
+                actor_id=user.id if user is not None and audit_actor_type == AuditActorType.USER else None,
+                previous_state={
+                    "status": previous_status,
+                    "scenario": instance.scenario_id,
+                },
+                new_state={"status": target_status},
+                request_id=str(request_id),
+                context=audit_context or "",
+            )
         )
 
 
