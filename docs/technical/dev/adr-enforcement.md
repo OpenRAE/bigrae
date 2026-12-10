@@ -350,17 +350,12 @@ The first slice intentionally stays small:
 
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
-  For ADR-001-R5, an `acyclic_siblings` contract rejects an import cycle between the children of any `engine` package.
-  Forbidden contracts reject a module that imports its own package facade: `engine.models`, `engine.ecs`, or `engine.handlers`.
-  The `acyclic_runtime_imports` contract in `shifter/shifter_platform/scripts/import_contracts.py` fails on a runtime import cycle that includes a CTF module (ADR-001-R6).
-  It counts the ancestor package `__init__` modules that Python runs before a submodule, and it excludes `TYPE_CHECKING` imports.
-
-- `scripts/check_layer_imports` internal layers
-  Enforces ADR-001-R5 from the `internal_layers` section of `layer_imports.yaml`.
-  The section lists the layers of `engine` and `engine.services` from bottom to top.
-  A member may import only members of its own or a lower layer.
-  An import of a higher layer, an import of the container package, and an unclassified child fail the check.
+  The exhaustive layer contracts reject unclassified children and upward imports in `engine` and `engine.services` (ADR-001-R5).
+  The sibling contract rejects import cycles between sibling engine packages.
+  Forbidden contracts reject imports of the engine root and of a module's own service, model, ECS, or handler facade.
   The [engine import design (#2865)](../../architecture/engine-import-design-2865.md) describes the layers.
+  The `acyclic_runtime_imports` contracts reject runtime import cycles in `engine` (ADR-001-R5) and `ctf` (ADR-001-R6).
+  They count the ancestor package initializers that Python runs before a submodule and exclude `TYPE_CHECKING` imports.
 
 - Ruff `PLC0415`
   Enforces ADR-001-R5: every import in `shifter_platform/engine` is at module level.

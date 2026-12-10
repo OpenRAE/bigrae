@@ -14,8 +14,8 @@ Paths are relative to `shifter/shifter_platform/` unless marked as repository-ro
 1. All `engine` imports are at module level.
    Ruff rule `PLC0415` enforces this for `engine/**`.
 2. The `engine` packages form layers, and the package graph has no cycle.
-   The layer model in repository-root `scripts/check_layer_imports/layer_imports.yaml` states the layers.
-   `check_layer_imports.py` and Import Linter enforce the model in CI.
+   The Import Linter contracts in repository-root `.importlinter` state and enforce the layers in CI.
+   The runtime cycle contract counts the package initializers that Python runs before submodules.
 3. Packages group modules by dependency direction first and by domain second.
    A domain that has code both below and above the launch kernel has two packages, for example `_range` and `_range_lifecycle`.
    The maintainer approved this regrouping of the #2863 packages on 2026-11-26.
@@ -142,7 +142,7 @@ It does not change a trust boundary, a data store, an external entity, or a cont
 | Secrets and credentials | Import-time code reads a secret or builds a provider client | Module-level code stays declarations only; no new import-time call | Review of moved module bodies; Django startup check |
 | Startup availability | A model import runs before the registry is ready | The root package and subpackage initializers export nothing; `apps.py` keeps its deferred import | Fresh-process `manage.py check` and the clean-checkout startup test pass |
 | Error identity | A duplicated exception escapes a handler | One class for each moved exception, with a re-export | Existing operation-apply, image registry, and VPN tests pass |
-| Architecture drift | A later change imports upward and recreates a cycle | The layer model fails closed for an upward import, a container import, and an unclassified child | `check_layer_imports.py` tests and a seeded upward import fail the check |
+| Architecture drift | A later change imports upward and recreates a cycle | Import Linter rejects upward imports, container imports, and unclassified children | Seed an upward import or a package initializer cycle and check that Import Linter rejects it |
 
 Residual risk: a test that patched a moved name can pass without effect.
 The targeted test runs exercise each changed patch target.
@@ -161,9 +161,7 @@ The existing launch and outbox designs remain the data flow references.
 | --- | --- |
 | `pyproject.toml` | Select `PLC0415`; ignore it outside `engine/**` and in `engine/apps.py` |
 | Repository-root `.github/workflows/_quality.yml` | Run an isolated `PLC0415` check over `engine`, including migrations, with the `engine/apps.py` exception |
-| Repository-root `scripts/check_layer_imports/layer_imports.yaml` | Add `internal_layers` for `engine` and `engine.services` |
-| Repository-root `scripts/check_layer_imports/_internal_layers.py` | Enforce the internal layers through `check_layer_imports.py` |
-| Repository-root `.importlinter` | Add an `acyclic_siblings` contract for `engine` and `forbidden` contracts for the `models`, `ecs`, and `handlers` facades |
+| Repository-root `.importlinter` | Declare exhaustive layers, forbid imports of a package's own facade, and check sibling and runtime cycles |
 | Repository-root `docs/adr/index.yaml` | Add rule ADR-001-R5 |
 | Repository-root `docs/adr/exceptions.yaml` | Record the `engine/apps.py` exception |
 | Repository-root `docs/technical/dev/adr-enforcement.md` | Describe the new checks |

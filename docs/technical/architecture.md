@@ -513,7 +513,7 @@ allowlists remain authoritative when a table entry is broader.
 for example `engine.services._range` and `engine.services._range_lifecycle`.
 Each package initializer exports nothing; Engine code imports the owning leaf module.
 The leading underscore keeps these packages inside the private-module rule.
-`scripts/check_layer_imports/layer_imports.yaml` states the package layers (ADR-001-R5).
+`.importlinter` states the Engine package layers (ADR-001-R5).
 
 Inside `ctf`, every import is at module level, and no CTF module can import itself again (ADR-001-R6).
 The `ctf.services.<package>` sub-packages re-export nothing; a module imports the module that defines a name.

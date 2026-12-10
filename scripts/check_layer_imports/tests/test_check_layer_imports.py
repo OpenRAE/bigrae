@@ -735,9 +735,8 @@ class TestMain:
                 f'base_path = Path("{platform}")',
             )
         )
-        # The CLI imports its sibling check modules, so copy them alongside.
+        # The CLI imports its sibling _symbol_facade module, so copy it alongside.
         (checker_dir / "_symbol_facade.py").write_text((SCRIPT_PATH.parent / "_symbol_facade.py").read_text())
-        (checker_dir / "_internal_layers.py").write_text((SCRIPT_PATH.parent / "_internal_layers.py").read_text())
 
         result = subprocess.run(
             [sys.executable, str(script), "-q"],
