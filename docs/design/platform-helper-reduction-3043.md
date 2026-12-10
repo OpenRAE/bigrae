@@ -74,7 +74,8 @@ A newly found runtime caller, migration reference, or supported contract stops r
 | --- | --- |
 | `cms.scenario_editor._common.validate_user` | Remove `shared.auth.validate_cms_authoring_user` and its dedicated tests. Keep `can_edit_cms_authoring`, the mounted CMS permissions, and native service authorization. |
 | `OperatingSystem.get_for_extension` | Remove `OperatingSystemQuerySet.for_extension` and `normalize_file_extension`. Use Django's automatic default manager after confirming equivalent queries and no migration drift. |
-| `Range.kali_private_ip` and `Range.victim_private_ip` | Remove `attacker_private_ip` and `first_victim_private_ip` from `engine/_range_state.py` and their re-exports from `engine/services/_common.py`. Keep role lookup for `Range.attacker_instance` and UUID lookup for `engine/services/_terminal.py`. |
+| CMS credential encryption wrappers | Import the shared field base directly. The encryption tests use the shared prefix constant. |
+| `Range.kali_private_ip` and `Range.victim_private_ip` | Remove `attacker_private_ip` and `first_victim_private_ip` from `engine/_range_state.py`. The model, terminal service, and projection tests import the surviving helpers from their owner. |
 | `UserProfile.is_standard_user` | Remove the deprecated `UserProfile.is_ctf_organizer` and `UserProfile.is_ctf_participant` properties. Keep the active predicates in `shared.auth`, event authority in `ctf/bridges.py`, and the corresponding public response fields. |
 | `management.services.log_activity` | Remove `ActivityLog.log`. Keep the `ActivityLog` model, table, historical records, and read behavior. Keep the profile and principal reconciliation signal in `management/apps.py`. |
 | `_authenticated_user_id` | Remove its private exception `_BootstrapViewError`. Keep credential resolution and error responses through the mounted bootstrap views. |
@@ -88,7 +89,7 @@ Remove the obsolete transition from the model parametrization.
 Keep scheduler completion and stale-claim tests on the claim-fenced path.
 
 In `tests/config/test_env_manifest.py`, compare `MANIFEST_PATH` contents with
-`render_manifest_json(collect_env_bindings())`. Keep the regeneration hint.
+`render_manifest_json(collect_env_bindings())`. Keep the hint for stale or missing output.
 In the upload and smoke test modules, keep cases and assertions that exercise the surviving behavior.
 Keep encryption round trips, idempotency, legacy plaintext reads, and malformed ciphertext rejection through the field or shared encryption code.
 

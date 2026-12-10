@@ -18,12 +18,8 @@ from typing import Any
 import pytest
 from django.db import connection
 
-from cms.credential_encryption import (
-    ENCRYPTED_VALUE_PREFIX,
-    EncryptedCredentialDataField,
-    EncryptedInstanceDataField,
-)
-from shared.field_encryption import decrypt_value, encrypt_value
+from cms.credential_encryption import EncryptedCredentialDataField, EncryptedInstanceDataField
+from shared.field_encryption import ENCRYPTED_VALUE_PREFIX, decrypt_value, encrypt_value
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch

@@ -44,6 +44,7 @@ def test_collect_env_bindings_exposes_raes_runtime_keys_without_retired_selector
 
 
 def test_env_manifest_is_current():
-    assert MANIFEST_PATH.read_text(encoding="utf-8") == render_manifest_json(collect_env_bindings()), (
+    expected = render_manifest_json(collect_env_bindings())
+    assert MANIFEST_PATH.is_file() and MANIFEST_PATH.read_text(encoding="utf-8") == expected, (
         "config/env-manifest.json is stale; run `python manage.py generate_env_manifest` from shifter_platform"
     )

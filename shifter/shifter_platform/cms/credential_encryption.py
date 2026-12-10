@@ -13,10 +13,7 @@ re-saves each row.
 
 from __future__ import annotations
 
-from shared import field_encryption as _shared_encryption
-
-ENCRYPTED_VALUE_PREFIX = _shared_encryption.ENCRYPTED_VALUE_PREFIX
-EncryptedJSONField = _shared_encryption.EncryptedJSONField
+from shared.field_encryption import EncryptedJSONField
 
 
 class EncryptedCredentialDataField(EncryptedJSONField):

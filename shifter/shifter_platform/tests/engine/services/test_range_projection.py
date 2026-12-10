@@ -1,16 +1,14 @@
 """Unit tests for the pure ``provisioned_instances`` projection helpers.
 
-These functions moved off ``engine.models.Range`` into the services projection
-layer (#685). They are pure list traversal — no ORM, no DB — so the tests
-build plain instance dicts and assert behaviour matches the former model
-methods byte-for-byte (including the empty-uuid ``ValueError``).
+The Engine model and services use these helpers to select instance records.
+The tests use plain instance dictionaries and check that an empty UUID raises ``ValueError``.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from engine.services._common import (
+from engine._range_state import (
     attacker_instance,
     find_instance_by_role,
     find_instance_by_uuid,
