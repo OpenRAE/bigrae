@@ -54,13 +54,14 @@ class RangeStatusConsumer(AsyncWebsocketConsumer):
             return
 
         # Get request_id from URL (UUID string)
-        self.request_id = self.scope["url_route"]["kwargs"]["request_id"]
-        self.group_name = range_event_group(self.request_id)
+        request_id: str = self.scope["url_route"]["kwargs"]["request_id"]
+        self.request_id = request_id
+        self.group_name = range_event_group(request_id)
 
         def admitted_range() -> RangeContext:
             """Use the same actor rule as each later socket recheck."""
-            actor = authorize_range_status(browser, self.request_id, credential=credential)
-            return get_range_by_request_id(actor, self.request_id)
+            actor = authorize_range_status(browser, request_id, credential=credential)
+            return get_range_by_request_id(actor, request_id)
 
         try:
             range_instance = await sync_to_async(admitted_range)()
