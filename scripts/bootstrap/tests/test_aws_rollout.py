@@ -247,9 +247,10 @@ def test_render_values_is_non_secret_backend_neutral_and_digest_pinned():
     assert values["network"]["ingressSourceCidrs"] == ["10.42.128.0/24", "10.42.129.0/24"]
     assert values["edge"]["ingress"]["annotations"]["alb.ingress.kubernetes.io/inbound-cidrs"] == "203.0.113.0/24"
     assert values["network"]["kubernetesApiCidrs"] == ["172.20.0.0/16"]
-    # The service CIDR is carved out of the wildcard provider-API egress so the
-    # broad 443 allow cannot reach the in-cluster Kubernetes API (#1826).
-    assert values["network"]["providerApiEgressExcept"] == ["172.20.0.0/16"]
+    # The renderer subtracts the service CIDR before passing ranges to Helm.
+    # This fixture's provider range is already disjoint from the service CIDR.
+    assert values["network"]["providerApiCidrs"] == ["10.42.0.0/16"]
+    assert values["network"]["providerApiEgressExcept"] == []
     # The provisioner Job must reach range guests over SSH to bootstrap them; the
     # range-access egress policy renders only when the range CIDR is populated,
     # sourced from the same RANGE_VPC_CIDR the provisioner targets (#1826).
