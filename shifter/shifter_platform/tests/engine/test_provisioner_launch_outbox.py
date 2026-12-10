@@ -438,12 +438,27 @@ def _deny_policy(monkeypatch) -> None:
 
 
 def _omit_ceiling_action(_monkeypatch) -> None:
-    """Record an original ceiling that does not contain the intent's action."""
+    """Simulate a database owner who records a ceiling without the intent's action."""
+    from importlib import import_module
+
+    from django.db import connection
+
     from engine.models import ProvisionerLaunchIntent
 
+    guard = import_module("engine.migrations.0092_launch_authority_guards")
+
+    def execute(statement):
+        with connection.cursor() as cursor:
+            cursor.execute(statement)
+
+    editor = SimpleNamespace(connection=connection, execute=execute)
     intent = ProvisionerLaunchIntent.objects.get()
     narrowed = sorted(set(intent.credential_ceiling_actions.splitlines()) - {intent.authority_action})
-    ProvisionerLaunchIntent.objects.filter(pk=intent.pk).update(credential_ceiling_actions="\n".join(narrowed))
+    guard.remove_guard(None, editor)
+    try:
+        ProvisionerLaunchIntent.objects.filter(pk=intent.pk).update(credential_ceiling_actions="\n".join(narrowed))
+    finally:
+        guard.install_guard(None, editor)
 
 
 @pytest.mark.parametrize("change", ["none", "policy-denied", "ceiling-omits-action"])
