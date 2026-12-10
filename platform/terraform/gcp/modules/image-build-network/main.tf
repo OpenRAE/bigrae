@@ -38,6 +38,17 @@ resource "google_compute_network" "image_build" {
   name                    = "${var.name_prefix}-image-build"
   auto_create_subnetworks = false
   routing_mode            = "REGIONAL"
+
+  lifecycle {
+    precondition {
+      condition = try(
+        can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@", var.packer_build_service_account_email)) &&
+        endswith(var.packer_build_service_account_email, "@${var.project_id}.iam.gserviceaccount.com"),
+        false,
+      )
+      error_message = "The enabled image network requires a build service account in the owning project."
+    }
+  }
 }
 
 resource "google_compute_subnetwork" "image_build" {
@@ -186,4 +197,10 @@ output "image_build_network_name" {
 output "image_build_subnetwork_name" {
   description = "GCP_PACKER_SUBNETWORK and GCP_VALIDATE_SUBNETWORK for first-project image jobs."
   value       = try(google_compute_subnetwork.image_build[0].name, "")
+}
+
+
+output "image_build_network_id" {
+  description = "Server-assigned numeric network ID used by protected image jobs."
+  value       = try(google_compute_network.image_build[0].network_id, "")
 }

@@ -154,6 +154,7 @@ class FoundationProcess:
         self.calls = []
         self.stdin = {}
         self.envs = []
+        self.image_subnet_overrides = {}
 
     def __call__(self, argv, **kwargs):
         self.calls.append(argv)
@@ -162,6 +163,27 @@ class FoundationProcess:
             self.stdin[tuple(argv)] = kwargs["input"]
         if argv[:3] == ["gcloud", "projects", "describe"]:
             return subprocess.CompletedProcess(argv, 0, "123\n")
+        if argv[:4] == ["gcloud", "compute", "networks", "describe"]:
+            network = {
+                "id": self.outputs["image_build_network_id"],
+                "name": self.outputs["image_build_network_name"],
+                "selfLink": f"projects/example-builds/global/networks/{self.outputs['image_build_network_name']}",
+                "autoCreateSubnetworks": False,
+            }
+            return subprocess.CompletedProcess(argv, 0, json.dumps(network))
+        if argv[:5] == ["gcloud", "compute", "networks", "subnets", "describe"]:
+            subnet_name = self.outputs["image_build_subnetwork_name"]
+            subnet = {
+                "name": subnet_name,
+                "selfLink": f"projects/example-builds/regions/us-central1/subnetworks/{subnet_name}",
+                "network": f"projects/example-builds/global/networks/{self.outputs['image_build_network_name']}",
+                "region": "projects/example-builds/regions/us-central1",
+                "ipCidrRange": "10.201.0.0/24",
+                "privateIpGoogleAccess": True,
+                "stackType": "IPV4_ONLY",
+                **self.image_subnet_overrides,
+            }
+            return subprocess.CompletedProcess(argv, 0, json.dumps(subnet))
         if argv[:2] == ["gh", "api"] and argv[2].startswith("repos/") and "/environments/" not in argv[2]:
             return subprocess.CompletedProcess(argv, 0, '{"id":456,"owner":{"id":789}}')
         if argv[:4] == ["gcloud", "storage", "buckets", "describe"] and "--raw" in argv:
@@ -358,6 +380,7 @@ _BUILDER_OUTPUTS = {
     "packer_validate_service_account_email": "shifterimages-validate@example-builds.iam.gserviceaccount.com",
     "image_build_network_name": "shifter-images-image-build",
     "image_build_subnetwork_name": "shifter-images-image-build",
+    "image_build_network_id": "1234567890123456789",
     "image_export_bucket_name": "example-builds-shifter-images-image-export",
 }
 
@@ -432,6 +455,66 @@ def test_builder_foundation_without_image_outputs_fails_before_writing_secrets(t
     finally:
         set_assume_yes(False)
     assert not any(call[:2] == ["gh", "secret"] for call in process.calls)
+
+
+@pytest.mark.parametrize("network_id", ["", "not-an-id", "0"])
+def test_image_environment_rejects_an_invalid_network_id_before_writing(network_id, tmp_path, monkeypatch):
+    from gcp_foundation import publish_image_environments
+
+    inputs = _builder_inputs(tmp_path / "builder.json")
+    outputs = {**_BUILDER_OUTPUTS, "image_build_network_id": network_id}
+    process = FoundationProcess(inputs, outputs=outputs)
+    monkeypatch.setattr(subprocess, "run", process)
+
+    with pytest.raises(ValueError, match=r"(?i)network"):
+        publish_image_environments(json.loads(inputs.read_text()), outputs, dry_run=False)
+    assert not any(call[0] == "gh" for call in process.calls)
+
+
+def test_builder_foundation_publishes_the_verified_network_id_for_both_purposes(tmp_path, monkeypatch):
+    inputs = _builder_inputs(tmp_path / "builder.json")
+    process = FoundationProcess(inputs, outputs=_BUILDER_OUTPUTS)
+    monkeypatch.setattr(subprocess, "run", process)
+    set_assume_yes(True)
+    try:
+        bootstrap_gcp_foundation(str(inputs))
+    finally:
+        set_assume_yes(False)
+
+    writes = {
+        call[5]: (index, call[-1])
+        for index, call in enumerate(process.calls)
+        if call[:4] == ["gh", "variable", "set", "GCP_PACKER_NETWORK_ID"]
+    }
+    assert {environment: value for environment, (_, value) in writes.items()} == {
+        "gcp-image-build": _BUILDER_OUTPUTS["image_build_network_id"],
+        "gcp-image-validate": _BUILDER_OUTPUTS["image_build_network_id"],
+    }
+    subnet_reads = [
+        index
+        for index, call in enumerate(process.calls)
+        if call[:5] == ["gcloud", "compute", "networks", "subnets", "describe"]
+    ]
+    assert any(
+        process.terraform("apply")[-1] < read < min(index for index, _ in writes.values()) for read in subnet_reads
+    )
+
+
+def test_builder_foundation_requires_private_google_access_before_environment_writes(tmp_path, monkeypatch):
+    inputs = _builder_inputs(tmp_path / "builder.json")
+    process = FoundationProcess(inputs, outputs=_BUILDER_OUTPUTS)
+    process.image_subnet_overrides["privateIpGoogleAccess"] = False
+    monkeypatch.setattr(subprocess, "run", process)
+    set_assume_yes(True)
+    try:
+        with pytest.raises(ValueError, match=r"(?i)subnet|private google access|placement"):
+            bootstrap_gcp_foundation(str(inputs))
+    finally:
+        set_assume_yes(False)
+    assert not any(
+        call[0] == "gh" and (call[1] in {"secret", "variable"} or "/environments/" in " ".join(call))
+        for call in process.calls
+    )
 
 
 @pytest.mark.parametrize(

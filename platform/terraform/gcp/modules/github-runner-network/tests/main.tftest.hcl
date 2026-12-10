@@ -20,6 +20,27 @@ run "runner_egress_is_web_only" {
   command = plan
 
   assert {
+    condition = alltrue([
+      for rule in [
+        google_compute_firewall.runner_egress_web,
+        google_compute_firewall.runner_egress_deny_all,
+        ] : (
+        rule.project == var.project_id
+        && rule.network == google_compute_network.runner.name
+        && rule.direction == "EGRESS"
+        && rule.target_tags == null
+        && rule.target_service_accounts == null
+      )
+    ])
+    error_message = "Every egress rule must apply to the owning network and intended targets."
+  }
+
+  assert {
+    condition     = one(google_compute_firewall.runner_egress_deny_all.log_config).metadata == "INCLUDE_ALL_METADATA"
+    error_message = "The default egress deny must log denied connections."
+  }
+
+  assert {
     condition = (
       google_compute_firewall.runner_egress_deny_all.priority == 65534
       && google_compute_firewall.runner_egress_deny_all.destination_ranges == toset(["0.0.0.0/0"])
@@ -30,7 +51,8 @@ run "runner_egress_is_web_only" {
 
   assert {
     condition = (
-      google_compute_firewall.runner_egress_web.priority < google_compute_firewall.runner_egress_deny_all.priority
+      google_compute_firewall.runner_egress_web.priority == 1000
+      && google_compute_firewall.runner_egress_web.destination_ranges == toset(["0.0.0.0/0"])
       && one(google_compute_firewall.runner_egress_web.allow).protocol == "tcp"
       && one(google_compute_firewall.runner_egress_web.allow).ports == tolist(["80", "443"])
     )

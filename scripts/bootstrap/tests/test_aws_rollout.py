@@ -130,6 +130,9 @@ def _terraform_outputs() -> dict[str, object]:
         },
         "edge_client_cidrs": {"value": ["203.0.113.0/24"]},
         "ingress_source_cidrs": {"value": ["10.42.128.0/24", "10.42.129.0/24"]},
+        "primary_group_egress": {
+            "value": {"group_id": PrimaryGroupFixture.group_id, "rule_ids": ["sgr-0123456789abcdef4"]},
+        },
         "provider_api_cidrs": {"value": ["10.42.0.0/16"]},
         "provider_api_egress_except": {"value": ["172.20.0.0/16"]},
         "private_service_cidrs": {"value": ["10.42.0.0/16"]},
@@ -175,8 +178,19 @@ def test_acquisition_egress_keeps_the_provider_api_posture():
     assert values["featureArtifactAcquisition"] == {
         "serviceAccountAnnotations": {},
         "egressCidrs": outputs["provider_api_cidrs"]["value"],
-        "egressExcept": outputs["provider_api_egress_except"]["value"],
+        "egressExcept": [],
     }
+
+
+def test_provider_https_excludes_the_kubernetes_service_network():
+    outputs = _terraform_outputs()
+    outputs["provider_api_cidrs"] = {"value": ["10.40.0.0/15", "192.0.2.0/24"]}
+    outputs["provider_api_egress_except"] = {"value": ["10.41.0.0/16"]}
+
+    values = aws_rollout.render_aws_values(_config(), outputs, _images(), rds_ca_bundle=_RDS_CA)
+
+    assert values["network"]["providerApiCidrs"] == ["10.40.0.0/16", "192.0.2.0/24"]
+    assert values["featureArtifactAcquisition"]["egressCidrs"] == values["network"]["providerApiCidrs"]
 
 
 def test_alb_health_checks_use_each_services_readiness_probe_path(tmp_path):
@@ -556,8 +570,123 @@ def test_generated_outputs_match_a_representative_render():
     assert "DC_DOMAIN_PASSWORD" not in emitted
 
 
-@pytest.mark.parametrize("policy_enabled", [False, True])
-def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path, monkeypatch, policy_enabled):
+class PrimaryGroupFixture:
+    """Model the EKS-owned group's lifecycle at the Terraform and AWS CLI boundaries."""
+
+    group_id = "sg-0123456789abcdef0"
+
+    def __init__(self, scenario):
+        self.scenario = scenario
+        self.defaults = {
+            "sgr-0123456789abcdef0": {"CidrIpv4": "0.0.0.0/0"},
+            "sgr-0123456789abcdef1": {"CidrIpv6": "::/0"},
+        }
+        self.rules = [
+            {
+                "GroupId": self.group_id,
+                "SecurityGroupRuleId": "sgr-0123456789abcdef2",
+                "IsEgress": False,
+                "IpProtocol": "-1",
+                "ReferencedGroupInfo": {"GroupId": self.group_id},
+            },
+            {
+                "GroupId": "sg-0123456789abcdef1",
+                "SecurityGroupRuleId": "sgr-0123456789abcdef3",
+                "IsEgress": True,
+                "IpProtocol": "-1",
+                "CidrIpv4": "0.0.0.0/0",
+            },
+        ]
+        self.scoped_rule = {
+            "GroupId": self.group_id,
+            "SecurityGroupRuleId": "sgr-0123456789abcdef4",
+            "IsEgress": True,
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "ReferencedGroupInfo": {"GroupId": self.group_id},
+        }
+        self.rules.append(
+            {
+                "GroupId": self.group_id,
+                "SecurityGroupRuleId": "sgr-0123456789abcdef5",
+                "IsEgress": True,
+                "IpProtocol": "-1",
+                "ReferencedGroupInfo": {"GroupId": self.group_id},
+            }
+        )
+        self.expected_rules = [*self.rules, self.scoped_rule]
+        if scenario == "first-install":
+            self.rules.extend(
+                {
+                    "GroupId": self.group_id,
+                    "SecurityGroupRuleId": rule_id,
+                    "IsEgress": True,
+                    "IpProtocol": "-1",
+                    **destination,
+                }
+                for rule_id, destination in self.defaults.items()
+            )
+        else:
+            self.rules.append(self.scoped_rule)
+
+    def respond(self, cmd):
+        if cmd[0] == "terraform" and cmd[2] == "apply" and self.scoped_rule not in self.rules:
+            self.rules.append(self.scoped_rule)
+        if cmd[:3] == ["aws", "eks", "describe-cluster"]:
+            cluster = {
+                "endpoint": "https://private.example.test",
+                "resourcesVpcConfig": {
+                    "clusterSecurityGroupId": self.group_id,
+                    "vpcId": _terraform_outputs()["bundle_outputs"]["value"]["vpc_id"],
+                },
+            }
+            query = cmd[cmd.index("--query") + 1] if "--query" in cmd else None
+            if query == "cluster.endpoint":
+                return SimpleNamespace(stdout=cluster["endpoint"], returncode=0)
+            if query == "cluster.resourcesVpcConfig.clusterSecurityGroupId":
+                return SimpleNamespace(stdout=self.group_id, returncode=0)
+            return SimpleNamespace(stdout=json.dumps({"cluster": cluster}), returncode=0)
+        if cmd[:3] == ["aws", "ec2", "describe-security-group-rules"]:
+            return SimpleNamespace(stdout=json.dumps({"SecurityGroupRules": self.rules}), returncode=0)
+        if cmd[:3] == ["aws", "ec2", "revoke-security-group-egress"]:
+            assert self.scoped_rule in self.rules, "Scoped rules must be installed before removing default egress."
+            assert cmd[cmd.index("--group-id") + 1] == self.group_id
+            revoked = set(cmd[cmd.index("--security-group-rule-ids") + 1 :])
+            assert revoked and revoked <= self.defaults.keys()
+            present = {rule["SecurityGroupRuleId"] for rule in self.rules}
+            assert revoked <= present, "Default egress was already removed."
+            self.rules[:] = [rule for rule in self.rules if rule["SecurityGroupRuleId"] not in revoked]
+            return SimpleNamespace(stdout='{"Return": true}', returncode=0)
+        return None
+
+    def assert_reconciled(self, calls):
+        if self.scenario is None:
+            return
+        assert self.rules == self.expected_rules, (
+            "Deployment left unrestricted egress on the EKS primary group or removed a rule it did not own."
+        )
+        readbacks = [
+            index for index, cmd in enumerate(calls) if cmd[:3] == ["aws", "ec2", "describe-security-group-rules"]
+        ]
+        first_apply, second_apply = [
+            index for index, cmd in enumerate(calls) if cmd[0] == "terraform" and cmd[2] == "apply"
+        ]
+        assert any(first_apply < read < second_apply for read in readbacks), (
+            "Deployment must read the effective primary group after the first apply."
+        )
+        assert any(read > second_apply for read in readbacks), (
+            "Repeat apply must read back the effective primary group."
+        )
+
+
+@pytest.mark.parametrize(
+    ("policy_enabled", "primary_egress"),
+    [(False, None), (True, None), (False, "first-install"), (False, "already-scoped")],
+)
+def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(
+    tmp_path, monkeypatch, policy_enabled, primary_egress
+):
     config_path = tmp_path / "shifter.yaml"
     config_path.write_text("placeholder")
     image_path = tmp_path / "images.json"
@@ -573,9 +702,13 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
     outputs_json = json.dumps(_terraform_outputs())
 
     ceremony: list[str] = []
+    egress = PrimaryGroupFixture(primary_egress)
 
     def _runner(cmd, **kwargs):
         calls.append(cmd)
+        response = egress.respond(cmd)
+        if response is not None:
+            return response
         if cmd[:3] == ["kubectl", "apply", "-f"]:
             manifests.append(json.loads(Path(cmd[cmd.index("-f") + 1]).read_text()))
         if cmd[:3] == ["aws", "secretsmanager", "get-secret-value"]:
@@ -658,6 +791,8 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
         dry_run=False,
     )
 
+    egress.assert_reconciled(calls)
+
     terraform_root = str(aws_rollout.eks_root())
     assert [
         "terraform",
@@ -730,6 +865,8 @@ def test_deploy_sequence_uses_saved_plan_bounded_access_and_atomic_helm(tmp_path
     assert {call.args[0][2] for call in regional_calls} == {
         "describe-cluster",
         "describe-network-interfaces",
+        "describe-security-group-rules",
+        *(["revoke-security-group-egress"] if primary_egress == "first-install" else []),
         "get-secret-value",
         "wait",
     }

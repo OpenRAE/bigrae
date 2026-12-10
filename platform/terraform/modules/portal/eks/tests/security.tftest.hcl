@@ -849,6 +849,36 @@ run "private_route_tables" {
   }
 }
 
+run "private_ecr_image_pull_has_registry_endpoints" {
+  command = apply
+
+  assert {
+    condition = toset([
+      for service, endpoint in aws_vpc_endpoint.interface : service
+      if endpoint.vpc_id == aws_vpc.this.id
+      && endpoint.private_dns_enabled
+      && endpoint.vpc_endpoint_type == "Interface"
+      && endpoint.security_group_ids == toset([aws_security_group.interface_endpoints.id])
+      && endpoint.subnet_ids == toset([for subnet in aws_subnet.private : subnet.id])
+      && endpoint.service_name == "com.amazonaws.${var.aws_region}.${service}"
+      && contains(["ecr.api", "ecr.dkr"], service)
+    ]) == toset(["ecr.api", "ecr.dkr"])
+    error_message = "Private nodes need regional ECR API and registry endpoints with private DNS in the EKS VPC."
+  }
+
+  assert {
+    condition = (
+      aws_vpc_endpoint.s3.vpc_endpoint_type == "Gateway" &&
+      aws_vpc_endpoint.s3.route_table_ids == toset([for table in aws_route_table.private : table.id]) &&
+      aws_vpc_security_group_egress_rule.primary_s3.prefix_list_id == aws_vpc_endpoint.s3.prefix_list_id &&
+      aws_vpc_security_group_egress_rule.primary_s3.security_group_id == aws_eks_cluster.this.vpc_config[0].cluster_security_group_id &&
+      aws_vpc_security_group_egress_rule.primary_s3.from_port == 443 &&
+      aws_vpc_security_group_egress_rule.primary_s3.to_port == 443
+    )
+    error_message = "ECR layers need an S3 gateway route and scoped HTTPS egress from the primary group."
+  }
+}
+
 run "range_management_routes" {
   command = apply
   assert {
@@ -1004,7 +1034,7 @@ run "native_identity_contract" {
 
   assert {
     condition = (
-      toset(keys(aws_vpc_endpoint.interface)) == toset(["ec2messages", "secretsmanager", "ssm", "ssmmessages"]) &&
+      toset(keys(aws_vpc_endpoint.interface)) == toset(["ec2messages", "ecr.api", "ecr.dkr", "secretsmanager", "ssm", "ssmmessages"]) &&
       alltrue([
         for endpoint in aws_vpc_endpoint.interface :
         endpoint.vpc_endpoint_type == "Interface" && endpoint.private_dns_enabled &&

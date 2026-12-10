@@ -126,3 +126,9 @@ output "aws_account_id" {
   description = "AWS account that owns the service token issuer."
   value       = data.aws_caller_identity.current.account_id
 }
+
+
+output "primary_group_egress" {
+  description = "Terraform-managed EKS primary group egress policy for rollout reconciliation."
+  value       = module.eks.primary_group_egress
+}

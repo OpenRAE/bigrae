@@ -1,5 +1,10 @@
 # Management and control-plane egress (#2563)
 
+This note records the original boundary analysis. The
+[implementation design](./management-egress-design-2563.md) owns the current
+contracts and maintainer decisions, including the four GCP waivers and the
+open AWS acceptance gap.
+
 ## Security boundary
 
 Give each management source access to the private services it uses. Send any

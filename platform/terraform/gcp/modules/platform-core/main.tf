@@ -186,7 +186,7 @@ module "portal_vpc" {
   gke_master_ipv4_cidr                      = var.gke_master_ipv4_cidr
   range_private_cidrs                       = [var.range_network_cidr, var.openvpn_pool_subnet_cidr]
 
-  depends_on = [module.project_services]
+  depends_on = [module.project_services, terraform_data.network_topology_invariant]
 }
 
 module "range_vpc" {

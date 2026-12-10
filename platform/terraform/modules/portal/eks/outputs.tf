@@ -137,3 +137,12 @@ output "channel_runtime_env" {
   description = "Django Channels posture for the EKS runtime env, read from the portal stack's SSM parameters (ADR-018, ADR-072). Non-secret: the Redis AUTH token flows only as the REDIS_SECRET_ID reference."
   value       = local.channel_runtime_env
 }
+
+
+output "primary_group_egress" {
+  description = "Primary group and scoped rules that the deployer verifies before removing the EKS default."
+  value = {
+    group_id = aws_eks_cluster.this.vpc_config[0].cluster_security_group_id
+    rule_ids = local.primary_egress_rule_ids
+  }
+}

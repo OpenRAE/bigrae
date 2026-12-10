@@ -283,11 +283,20 @@ private-DNS VPC interface endpoints for Secrets Manager and Session Manager.
 The portal Redis rotation function uses the portal VPC endpoints in the same
 way. AWS has no self-hosted GitHub runner (#2573).
 
+The EKS primary group allows cluster traffic, portal database traffic,
+traffic to the peered range VPC, and HTTPS to approved destinations. Nodes
+pull images through the regional ECR and S3 endpoints. The deployer checks
+the scoped rules after Terraform applies them and removes the unrestricted
+AWS defaults.
+
 On GCP, the platform, runner, and image-build networks deny egress by default.
 Explicit allow rules name each destination class. The platform allows its own
 GKE ranges, private services, and the peered range VPC. It also allows the
 control plane on TCP 443 and 8132, and public TCP 443. The runner allows public TCP 80 and 443.
+
 In the image-build network, only the Packer build identity gets public egress.
+The protected build, validation, scan, and export steps check the VPC ID and
+its private regional subnet before they create cloud resources.
 
 ADR-056 defines provider-enforced guest containment. ADR-057 separates GKE
 Dataplane V2 NetworkPolicy reachability, Google Workload Identity, Job admission,

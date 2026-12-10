@@ -72,7 +72,9 @@ module "eks" {
   storage_bucket_name       = var.runtime_env["STORAGE_BUCKET_NAME"]
   # Exclusive gVisor pool for tenant runtime-plugin workers (#2526); the
   # nodePoolLabeler identity below applies its trusted pool label.
-  enable_runtime_plugins = true
+  enable_runtime_plugins    = true
+  provider_api_cidrs        = var.provider_api_cidrs
+  public_https_egress_cidrs = var.public_https_egress_cidrs
   workload_identities = {
     cni = {
       namespace       = "kube-system"

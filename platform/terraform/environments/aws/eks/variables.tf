@@ -55,6 +55,16 @@ variable "provider_api_cidrs" {
   }
 }
 
+variable "public_https_egress_cidrs" {
+  description = "Approved IPv4 CIDRs for external controller registries, gVisor downloads, and permitted content HTTPS destinations."
+  type        = set(string)
+
+  validation {
+    condition     = try(length(var.public_https_egress_cidrs) > 0, false)
+    error_message = "Supply the approved public HTTPS destinations needed by this deployment."
+  }
+}
+
 variable "runtime_env" {
   description = "Canonical non-secret runtime bindings and secret references projected into the shared chart."
   type        = map(string)

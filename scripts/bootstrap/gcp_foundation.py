@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from bootstrap_core import confirm, gcloud_resource_exists, get_repo_root, info, run_cmd, run_cmd_secret_stdin, warn
+from gcp_image_network import verify_placement
 from gcp_process import ProcessRunner, scoped_environment
 from gcp_terraform import transient_cause
 
@@ -502,6 +503,7 @@ def image_environment_values(
     network = {
         "GCP_REGION": str(inputs.get("region", "us-central1")),
         "GCP_PACKER_NETWORK": str(outputs.get("image_build_network_name") or ""),
+        "GCP_PACKER_NETWORK_ID": str(outputs.get("image_build_network_id") or ""),
         "GCP_PACKER_SUBNETWORK": str(outputs.get("image_build_subnetwork_name") or ""),
     }
     by_purpose = {
@@ -633,6 +635,16 @@ def publish_image_environments(inputs: dict[str, object], outputs: dict[str, obj
     values = image_environment_values(inputs, outputs)
     if not dry_run:
         _require_image_values(values)
+        if values:
+            _, placement = next(iter(values.values()))
+            verify_placement(
+                lambda argv: run_cmd(argv, capture=True).stdout,
+                project=str(inputs["project_id"]),
+                region=placement["GCP_REGION"],
+                network=placement["GCP_PACKER_NETWORK"],
+                network_id=placement["GCP_PACKER_NETWORK_ID"],
+                subnet=placement["GCP_PACKER_SUBNETWORK"],
+            )
     for environment, (secrets, variables) in values.items():
         api = f"repos/{repository}/environments/{environment}"
         _write_environment(api, _environment_branches(inputs, environment), dry_run=dry_run)

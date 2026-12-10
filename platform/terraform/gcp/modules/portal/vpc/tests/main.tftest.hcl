@@ -37,6 +37,30 @@ run "service_networking_connection_removes_peering_on_destroy" {
   command = plan
 
   assert {
+    condition = alltrue([
+      for rule in [
+        google_compute_firewall.platform_egress_internal,
+        google_compute_firewall.platform_egress_private_services,
+        google_compute_firewall.platform_egress_control_plane,
+        google_compute_firewall.platform_egress_https,
+        google_compute_firewall.platform_egress_deny_all,
+        ] : (
+        rule.project == var.project_id
+        && rule.network == google_compute_network.platform.name
+        && rule.direction == "EGRESS"
+        && rule.target_tags == null
+        && rule.target_service_accounts == null
+      )
+    ])
+    error_message = "Every egress rule must apply to the owning network and intended targets."
+  }
+
+  assert {
+    condition     = one(google_compute_firewall.platform_egress_deny_all.log_config).metadata == "INCLUDE_ALL_METADATA"
+    error_message = "The default egress deny must log denied connections."
+  }
+
+  assert {
     condition     = google_service_networking_connection.services.deletion_policy == "REMOVE_PEERING"
     error_message = "The private-services-access connection must use deletion_policy REMOVE_PEERING so destroy releases the producer-held peering and the platform network can be deleted."
   }
@@ -79,16 +103,20 @@ run "platform_egress_is_least_privilege" {
   assert {
     condition = (
       google_compute_firewall.platform_egress_control_plane.destination_ranges == toset(["172.16.0.0/28"])
+      && one(google_compute_firewall.platform_egress_control_plane.allow).protocol == "tcp"
       && one(google_compute_firewall.platform_egress_control_plane.allow).ports == tolist(["443", "8132"])
     )
     error_message = "Nodes must reach only the GKE control-plane CIDR on TCP 443 and 8132."
   }
 
   assert {
-    condition = google_compute_firewall.platform_egress_internal.destination_ranges == toset([
-      "10.0.0.0/20", "10.4.0.0/14", "10.8.0.0/20", "10.40.0.0/20", "10.48.0.0/20",
-      "10.50.0.0/16", "10.49.0.0/24",
-    ])
+    condition = (
+      one(google_compute_firewall.platform_egress_internal.allow).protocol == "all"
+      && google_compute_firewall.platform_egress_internal.destination_ranges == toset([
+        "10.0.0.0/20", "10.4.0.0/14", "10.8.0.0/20", "10.40.0.0/20", "10.48.0.0/20",
+        "10.50.0.0/16", "10.49.0.0/24",
+      ])
+    )
     error_message = "All-port platform egress must name only the GKE and range CIDRs."
   }
 
@@ -108,8 +136,61 @@ run "platform_egress_is_least_privilege" {
         google_compute_firewall.platform_egress_private_services,
         google_compute_firewall.platform_egress_control_plane,
         google_compute_firewall.platform_egress_https,
-      ] : rule.priority < google_compute_firewall.platform_egress_deny_all.priority
+      ] : rule.priority == 1000
     ])
     error_message = "Every egress allow must take precedence over the deny-all rule."
   }
+}
+
+run "control_plane_rejects_noncanonical_cidr" {
+  command   = plan
+  parallel  = true
+  state_key = "control_plane_rejects_noncanonical_cidr"
+
+  variables {
+    gke_master_ipv4_cidr = "172.16.0.1/28"
+  }
+
+  expect_failures = [var.gke_master_ipv4_cidr]
+}
+
+run "range_destinations_reject_ipv4_world" {
+  command   = plan
+  parallel  = true
+  state_key = "range_destinations_reject_ipv4_world"
+
+  variables {
+    range_private_cidrs = ["0.0.0.0/0", "10.49.0.0/24"]
+  }
+
+  expect_failures = [var.range_private_cidrs]
+}
+
+run "range_destinations_reject_duplicate_cidrs" {
+  command   = plan
+  parallel  = true
+  state_key = "range_destinations_reject_duplicate_cidrs"
+
+  variables {
+    range_private_cidrs = ["10.50.0.0/16", "10.50.0.0/16"]
+  }
+
+  expect_failures = [var.range_private_cidrs]
+}
+
+run "private_service_allocation_rejects_overlap" {
+  command   = plan
+  parallel  = true
+  state_key = "private_service_allocation_rejects_overlap"
+
+  override_resource {
+    target          = google_compute_global_address.services
+    override_during = plan
+    values = {
+      address       = "10.50.0.0"
+      prefix_length = 16
+    }
+  }
+
+  expect_failures = [google_compute_global_address.services]
 }

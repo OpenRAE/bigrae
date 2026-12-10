@@ -150,6 +150,7 @@ environment values, never `-var` CLI flags.
 | `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT` | secret | `gcp-image-validate` | WIF caller for the no-SA validation VM, the credentialless SBOM scanner, the read-only candidate disk, and the evidence labels. It reads only build records and creates only validation records. |
 | `GCP_REGION` | variable | both | Build region. Default `us-central1`. |
 | `GCP_PACKER_NETWORK` | variable | both | Foundation output `image_build_network_name`. |
+| `GCP_PACKER_NETWORK_ID` | variable | both | Server-assigned VPC ID. Foundation publishes it after verifying the network and subnet. |
 | `GCP_PACKER_SUBNETWORK` | variable | both | Foundation output `image_build_subnetwork_name`. |
 | `GCP_PACKER_USE_INTERNAL_IP` | variable | `gcp-image-build` | `true`: builds have no external IP and reach the builder over IAP. |
 | `GCP_GCE_BASE_IMAGE_BUCKET` | variable | `gcp-image-build` | Foundation output `image_export_bucket_name`: the staging bucket of the disk export. |

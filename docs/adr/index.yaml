@@ -4680,7 +4680,7 @@
       },
       {
         "id": "ADR-070-R8",
-        "description": "Guest images ship as releases (#2668). A developer builds and validates them with their own repository and a build project that deploy.py gcp-foundation creates with only the build and validate purposes; the bootstrap writes the gcp-image-build and gcp-image-validate Environments of that repository. packer-gcp.yml publishes an image only after packer-gcp-validate.yml passes for its exact numeric image ID in the same run (ADR-037-R8, R9). Each release names the newest verified publication of each role, so a guest changes only when a developer builds it again. gcp-deploy and deploy.py gcp-images import the guest images of the release manifest, verify every role before any change, hold the deployment lock, reuse unchanged images, and record the exact references in range-images.json in the deployment input bundle. A mirror changes only the transport. No BigRAE deployment creates image-build resources; the platform root has no image-build module.",
+        "description": "Guest images ship as releases (#2668). A developer builds and validates them with their own repository and a build project that deploy.py gcp-foundation creates with only the build and validate purposes; the bootstrap writes the gcp-image-build and gcp-image-validate Environments of that repository after verifying the dedicated VPC and subnet. Build, validation, scanning, and export verify the bound numeric VPC ID and private regional subnet before creating resources. packer-gcp.yml publishes an image only after packer-gcp-validate.yml passes for its exact numeric image ID in the same run (ADR-037-R8, R9). Each release names the newest verified publication of each role, so a guest changes only when a developer builds it again. gcp-deploy and deploy.py gcp-images import the guest images of the release manifest, verify every role before any change, hold the deployment lock, reuse unchanged images, and record the exact references in range-images.json in the deployment input bundle. A mirror changes only the transport. No BigRAE deployment creates image-build resources; the platform root has no image-build module.",
         "checks": []
       },
       {
@@ -4850,7 +4850,7 @@
       },
       {
         "id": "ADR-073-R3",
-        "description": "deploy.py aws-deploy is the only AWS install and update path. It reads the bundle from the S3 deployment config bucket or a local directory, takes the per-deployment lock with a conditional put, verifies release provenance through settings.release_trust, scans each exact image digest, copies each image into ECR by digest, plans each root to a saved plan and applies that exact plan, and rolls out the Helm chart. deploy.py aws-destroy requires --confirm equal to the deployment name.",
+        "description": "deploy.py aws-deploy is the only AWS install and update path. It reads the bundle from the S3 deployment config bucket or a local directory, takes the per-deployment lock with a conditional put, verifies release provenance through settings.release_trust, scans each exact image digest, copies each image into ECR by digest, plans each root to a saved plan and applies that exact plan, and rolls out the Helm chart. After each EKS apply, the deployment checks the live primary security group and the scoped Terraform rules before removing the EKS unrestricted egress defaults. ECR and regional S3 use VPC endpoints. deploy.py aws-destroy requires --confirm equal to the deployment name.",
         "checks": []
       },
       {

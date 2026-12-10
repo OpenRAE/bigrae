@@ -141,6 +141,19 @@ resource "google_compute_firewall" "platform_allow_operator_admin_ssh" {
 # pods use. Traffic to the metadata server, which includes DNS and NTP, bypasses
 # VPC firewall rules.
 
+locals {
+  internal_egress_cidrs = concat(
+    [
+      var.gke_subnet_cidr,
+      var.gke_pods_cidr,
+      var.gke_services_cidr,
+      var.gke_provisioner_pods_cidr,
+      var.gke_access_pods_cidr,
+    ],
+    var.range_private_cidrs,
+  )
+}
+
 # GKE nodes, pods, and services, and the peered range VPC. GKE needs all
 # protocols and ports among cluster nodes and pods. Range management ports
 # change per range; the range VPC ingress rules enforce them (ADR-008-R4). See
@@ -154,16 +167,9 @@ resource "google_compute_firewall" "platform_egress_internal" {
   direction   = "EGRESS"
   priority    = 1000
 
-  destination_ranges = concat(
-    [
-      var.gke_subnet_cidr,
-      var.gke_pods_cidr,
-      var.gke_services_cidr,
-      var.gke_provisioner_pods_cidr,
-      var.gke_access_pods_cidr,
-    ],
-    var.range_private_cidrs,
-  )
+  destination_ranges = local.internal_egress_cidrs
+
+  depends_on = [google_compute_global_address.services]
 
   allow {
     protocol = "all"
@@ -259,6 +265,18 @@ resource "google_compute_global_address" "services" {
   address_type  = "INTERNAL"
   prefix_length = var.private_service_range_prefix_length
   network       = google_compute_network.platform.id
+
+  lifecycle {
+    postcondition {
+      # Two IPv4 CIDRs overlap if the network addresses match at the shorter prefix.
+      condition = alltrue([
+        for cidr in concat(local.internal_egress_cidrs, [var.gke_master_ipv4_cidr]) :
+        cidrhost("${self.address}/${min(self.prefix_length, tonumber(split("/", cidr)[1]))}", 0) !=
+        cidrhost("${cidrhost(cidr, 0)}/${min(self.prefix_length, tonumber(split("/", cidr)[1]))}", 0)
+      ])
+      error_message = "The allocated private services CIDR overlaps a GKE or range destination."
+    }
+  }
 }
 
 resource "google_service_networking_connection" "services" {

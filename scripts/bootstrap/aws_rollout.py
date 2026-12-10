@@ -8,12 +8,13 @@ never read, imported, adopted, or destroyed by this module.
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import os
 import re
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -1088,17 +1089,19 @@ def _edge_values(config: RootConfig, terraform_outputs: Mapping[str, object]) ->
     }
 
 
-def _aws_feature_artifact_acquisition_values(terraform_outputs: Mapping[str, object]) -> dict[str, object]:
-    """Acquisition Job egress: the provider-API HTTPS egress minus the service CIDR.
-
-    The Job's identity rides the IRSA role annotation the chart sets from
-    identity.serviceAccountRoleArns, so no extra service-account annotations.
-    """
-    return {
-        "serviceAccountAnnotations": {},
-        "egressCidrs": _cidr_output(terraform_outputs, "provider_api_cidrs"),
-        "egressExcept": _cidr_output(terraform_outputs, "provider_api_egress_except"),
-    }
+def _provider_network_policy_cidrs(outputs: Mapping[str, object]) -> list[str]:
+    """Exclude the Kubernetes service network from each provider HTTPS CIDR."""
+    networks = [ipaddress.IPv4Network(cidr) for cidr in _cidr_output(outputs, "provider_api_cidrs")]
+    for cidr in _cidr_output(outputs, "provider_api_egress_except"):
+        excluded = ipaddress.IPv4Network(cidr)
+        remaining = []
+        for network in networks:
+            if not network.overlaps(excluded):
+                remaining.append(network)
+            elif not network.subnet_of(excluded):
+                remaining.extend(network.address_exclude(excluded))
+        networks = remaining
+    return [str(network) for network in ipaddress.collapse_addresses(networks)]
 
 
 def render_aws_values(
@@ -1114,6 +1117,7 @@ def render_aws_values(
     verify the server identity with it (#2313).
     """
     _validate_config(config)
+    provider_cidrs = _provider_network_policy_cidrs(terraform_outputs)
     roles = _validated_workload_roles(terraform_outputs)
     validated_images = _validated_images(images)
     if "provisioner" not in validated_images:
@@ -1171,7 +1175,11 @@ def render_aws_values(
         },
         "provisioner": {"taskRunner": "aws"},
         "edge": _edge_values(config, terraform_outputs),
-        "featureArtifactAcquisition": _aws_feature_artifact_acquisition_values(terraform_outputs),
+        "featureArtifactAcquisition": {
+            "serviceAccountAnnotations": {},
+            "egressCidrs": provider_cidrs,
+            "egressExcept": [],
+        },
         "runtimePluginPool": _runtime_plugin_pool_values(roles, terraform_outputs),
         "services": {
             service: {"annotations": {"alb.ingress.kubernetes.io/healthcheck-path": path}}
@@ -1180,12 +1188,8 @@ def render_aws_values(
         "network": {
             "enabled": True,
             "ingressSourceCidrs": _cidr_output(terraform_outputs, "ingress_source_cidrs"),
-            "providerApiCidrs": sorted(set(_cidr_output(terraform_outputs, "provider_api_cidrs"))),
-            # Carve the cluster service CIDR out of the wildcard provider-API (443)
-            # egress so the broad AWS-API allow cannot also reach the in-cluster
-            # Kubernetes API (kubernetes.default ClusterIP). Only the launcher
-            # policy then grants API access (#1826).
-            "providerApiEgressExcept": _cidr_output(terraform_outputs, "provider_api_egress_except"),
+            "providerApiCidrs": provider_cidrs,
+            "providerApiEgressExcept": [],
             "privateServiceCidrs": _cidr_output(terraform_outputs, "private_service_cidrs"),
             "kubernetesApiCidrs": _cidr_output(terraform_outputs, "kubernetes_api_cidrs"),
             "rangeClusterApiCidrs": [],
@@ -1599,6 +1603,107 @@ def _provision_guacamole_database(
     _delete_guacamole_provision_job()
 
 
+def _primary_egress_policy(outputs: Mapping[str, object]) -> tuple[str, set[str]]:
+    policy = _as_mapping(_output(outputs, "primary_group_egress"))
+    group_id = policy.get("group_id")
+    rule_ids = policy.get("rule_ids")
+    if not isinstance(group_id, str) or not re.fullmatch(r"sg-(?:[0-9a-f]{8}|[0-9a-f]{17})", group_id):
+        raise ValueError("Invalid EKS primary security group identity.")
+    if not isinstance(rule_ids, list) or not rule_ids or not all(isinstance(rule_id, str) for rule_id in rule_ids):
+        raise ValueError("Invalid EKS scoped egress rule identities.")
+    return group_id, set(rule_ids)
+
+
+def _primary_group_rules(
+    aws_json: Callable[[list[str]], Mapping[str, object]], group_id: str
+) -> list[Mapping[str, object]]:
+    result = aws_json(
+        [
+            "aws",
+            "ec2",
+            "describe-security-group-rules",
+            "--filters",
+            f"Name=group-id,Values={group_id}",
+            "--output",
+            "json",
+        ]
+    )
+    rules = result.get("SecurityGroupRules")
+    if not isinstance(rules, list):
+        raise ValueError("The EKS primary security group rules were unavailable.")
+    return [rule for rule in rules if isinstance(rule, Mapping) and rule.get("GroupId") == group_id]
+
+
+def _scoped_primary_rules_present(rules: list[Mapping[str, object]], group_id: str, rule_ids: set[str]) -> bool:
+    active_ids = {rule.get("SecurityGroupRuleId") for rule in rules if rule.get("IsEgress") is True}
+    self_egress = any(
+        rule.get("IsEgress") is True
+        and rule.get("IpProtocol") == "-1"
+        and isinstance(reference := rule.get("ReferencedGroupInfo"), Mapping)
+        and reference.get("GroupId") == group_id
+        for rule in rules
+    )
+    return self_egress and rule_ids.issubset(active_ids)
+
+
+def _is_world_egress(rule: Mapping[str, object]) -> bool:
+    return rule.get("IsEgress") is True and (rule.get("CidrIpv4") == "0.0.0.0/0" or rule.get("CidrIpv6") == "::/0")
+
+
+def _reconcile_primary_egress(outputs: Mapping[str, object], *, region: str, aws_profile: str | None) -> None:
+    """Remove only AWS's unrestricted defaults after the scoped rules exist."""
+    cluster_name = _output(outputs, "cluster_name")
+    if not isinstance(cluster_name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", cluster_name):
+        raise ValueError("Invalid EKS cluster name.")
+    group_id, rule_ids = _primary_egress_policy(outputs)
+
+    def aws_json(command: list[str]) -> Mapping[str, object]:
+        result = run_cmd(command, capture=True, profile=aws_profile, aws_region=region)
+        return _as_mapping(json.loads(result.stdout))
+
+    description = aws_json(["aws", "eks", "describe-cluster", "--name", cluster_name, "--output", "json"])
+    cluster = _as_mapping(description.get("cluster"))
+    network = _as_mapping(cluster.get("resourcesVpcConfig"))
+    if network.get("clusterSecurityGroupId") != group_id or network.get("vpcId") != _bundle_outputs(outputs).get(
+        "vpc_id"
+    ):
+        raise ValueError("The live EKS primary group and VPC must match the Terraform state.")
+
+    rules = _primary_group_rules(aws_json, group_id)
+    if not _scoped_primary_rules_present(rules, group_id, rule_ids):
+        raise ValueError("EKS primary group is missing scoped or self-referenced egress rules.")
+    unrestricted = [
+        rule.get("SecurityGroupRuleId") for rule in rules if _is_world_egress(rule) and rule.get("IpProtocol") == "-1"
+    ]
+    if unrestricted:
+        if not all(
+            isinstance(rule_id, str) and re.fullmatch(r"sgr-(?:[0-9a-f]{8}|[0-9a-f]{17})", rule_id)
+            for rule_id in unrestricted
+        ):
+            raise ValueError("The unrestricted EKS egress rules have invalid identities.")
+        result = run_cmd(
+            [
+                "aws",
+                "ec2",
+                "revoke-security-group-egress",
+                "--output",
+                "json",
+                "--group-id",
+                group_id,
+                "--security-group-rule-ids",
+                *unrestricted,
+            ],
+            capture=True,
+            profile=aws_profile,
+            aws_region=region,
+        )
+        if _as_mapping(json.loads(result.stdout)).get("Return") is not True:
+            raise ValueError("AWS did not confirm removal of the unrestricted EKS egress rules.")
+        rules = _primary_group_rules(aws_json, group_id)
+    if not _scoped_primary_rules_present(rules, group_id, rule_ids) or any(map(_is_world_egress, rules)):
+        raise ValueError("The EKS primary security group did not converge to scoped egress.")
+
+
 def _write_private_api_kubeconfig(
     outputs: Mapping[str, object],
     *,
@@ -1784,11 +1889,14 @@ def deploy_eks(
         return {"backend": "aws", "profile": profile, "health_url": health_url}
 
     outputs = _terraform_outputs(root, aws_profile=aws_profile)
+    _reconcile_primary_egress(outputs, region=region, aws_profile=aws_profile)
     images = _read_images(images_path, allowed_roots=allowed_roots)
     policy_enabled = _prepare_cluster(config, outputs, images, aws_profile=aws_profile, rds_ca_bundle=rds_ca_bundle)
     if not rotation_scheduled:
         # The logins exist now, so the schedules' first test can sign in.
         apply_terraform(rotation_schedule=True)
+        outputs = _terraform_outputs(root, aws_profile=aws_profile)
+        _reconcile_primary_egress(outputs, region=region, aws_profile=aws_profile)
     values = render_aws_values(config, outputs, images, rds_ca_bundle=rds_ca_bundle)
     chart = get_repo_root() / "platform" / "charts" / "shifter"
     provider_values = chart / ("values-aws-dev.yaml" if profile == "dev" else "values-aws-prod.yaml")

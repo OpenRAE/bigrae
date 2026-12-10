@@ -75,6 +75,14 @@ deploy injects `deployment_role_arn`.
   APIs. Use approved regional API ranges and check their currency. Broader
   CIDRs need explicit security-owner review before deployment; they are not a
   default recovery shortcut.
+- `public_https_egress_cidrs` is required. Add the approved HTTPS destinations
+  for the controller registries, the gVisor archive, and permitted content
+  sources to the bundle before upgrading. Include registry redirects and
+  layer hosts. Refresh the ranges when those destinations change. The
+  regional ECR registry and S3 layer traffic use private VPC endpoints.
+  The deployer checks the scoped rules before it removes the EKS default
+  outbound rule. Keep the primary group's AWS-managed self rule for
+  communication inside the cluster.
 
 The portal outputs and SSM parameters exist only after the portal root applies.
 On a first install, `aws-deploy` applies the portal root and then stops at the
