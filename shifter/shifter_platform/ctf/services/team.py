@@ -17,8 +17,12 @@ from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 
 from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
-from ctf.models import CTFParticipant, CTFTeam
+from ctf.models import CTFParticipant, CTFSubmission, CTFTeam
 from ctf.models.team import generate_invite_code
+from ctf.services.authorization import assert_event_action
+from ctf.services.notification.live import request_position_reconcile
+from ctf.services.participant.queries import assert_participant_can_compete
+from ctf.services.scoring._maintenance import recompute_team_score
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -46,8 +50,6 @@ def _load_participant(participant_id: UUID) -> CTFParticipant:
     action: the shared compete assert refuses disqualified/banned rows and
     observers (CTF-604/605/609) even though the read surface admits them.
     """
-    from ctf.services.participant import assert_participant_can_compete
-
     participant = CTFParticipant.objects.select_related("event", "team").filter(pk=participant_id).first()
     if participant is None or participant.registered_at is None:
         raise CTFNotFoundError(
@@ -123,8 +125,6 @@ def _lock_team(team_id: UUID, *, extra_ids: tuple[UUID, ...] = ()) -> CTFTeam:
 
 def _require_no_solves(team: CTFTeam) -> None:
     """Use recorded correct submissions, independent of score or eligibility."""
-    from ctf.models import CTFSubmission
-
     if CTFSubmission.objects.filter(
         participant__team_id=team.pk, participant__event_id=team.event_id, is_correct=True
     ).exists():
@@ -138,9 +138,6 @@ def _recompute_team(team_id: UUID | None) -> None:
     """
     if team_id is None:
         return
-    from ctf.models import CTFTeam
-    from ctf.services.notification.live import request_position_reconcile
-    from ctf.services.scoring import recompute_team_score
 
     recompute_team_score(team_id)
     event_id = CTFTeam.objects.filter(pk=team_id).values_list("event_id", flat=True).first()
@@ -189,8 +186,6 @@ def _assert_locked_invite_joinable(locked_team: CTFTeam, participant: CTFPartici
     the participant. Eligibility is re-checked here because a ban or
     disqualification may commit between the initial load and the lock.
     """
-    from ctf.services.participant import assert_participant_can_compete
-
     assert_participant_can_compete(participant)
     # Validity first, so a spent, expired, replaced, or unknown code always
     # returns the same safe not-found answer — including a lost-response replay
@@ -347,8 +342,6 @@ def transfer_captaincy(participant_id: UUID, new_captain_participant_id: UUID) -
 @transaction.atomic
 def reassign_captain(team_id: UUID, participant_id: UUID, *, actor: object) -> CTFTeam:
     """Assign a live teammate using explicit organizer team authority."""
-    from ctf.services.authorization import assert_event_action
-
     team = CTFTeam.objects.select_related("event").filter(pk=team_id).first()
     if team is None:
         raise CTFNotFoundError("Team not found")

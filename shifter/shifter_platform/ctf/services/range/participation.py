@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ctf.bridges import cms_find_range_instance_id
+from ctf.models import CTFParticipant
+from ctf.services.principal_participation import participant_for_credential
+
 if TYPE_CHECKING:
     from uuid import UUID
 
@@ -14,9 +18,6 @@ def require_assigned_range_participation(
     credential: CredentialContext, request_id: UUID, event_uuid: UUID | None
 ) -> None:
     """Require live policy, participation and the exact native range assignment."""
-    from ctf.bridges import cms_find_range_instance_id
-    from ctf.services.principal_participation import participant_for_credential
-
     if event_uuid is None:
         raise ValueError("Participation denied")
     participant = participant_for_credential(credential, event_uuid)
@@ -33,8 +34,6 @@ def admit_owned_range_remote_participation(
     credential: CredentialContext, request_id: UUID, event_uuid: UUID, owner_uuid: UUID
 ) -> None:
     """Fence participant-owned access while preserving independent operator policy."""
-    from ctf.models import CTFParticipant
-
     if credential.principal.uuid != owner_uuid:
         return
     # Retained participation must not become unrestricted operator access when

@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from provisioner_db import get_db_connection
+from db.core import get_db_connection
 
 
 @pytest.fixture

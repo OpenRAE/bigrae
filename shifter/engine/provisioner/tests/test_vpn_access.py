@@ -14,7 +14,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from shared.remote_access import build_openvpn_capability, validate_openvpn_profile_for_endpoint
 
 from tests.conftest import MemoryVpnSecretOps, build_vpn_issuer_payload
-from vpn_access import (
+from vpn.profiles import (
     OpenVpnPoolEndpoint,
     cleanup_openvpn_access,
     load_issuer,

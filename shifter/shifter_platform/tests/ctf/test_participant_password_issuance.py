@@ -229,7 +229,7 @@ def test_reset_api_supports_supplied_password_and_denies_cross_event_actor(
 
     other = _create_participant(ctf_event_active, organizer_credential)
     from ctf.enums import EventStaffRole
-    from ctf.services.event import assign_event_staff, revoke_event_staff, transfer_event_ownership
+    from ctf.services.event.staff import assign_event_staff, revoke_event_staff, transfer_event_ownership
     from shared.principal_port import principal_for_user
 
     new_owner = principal_for_user(second_organizer_user)
@@ -382,7 +382,7 @@ def test_legacy_resend_no_longer_mutates_or_emails_password(
     participant.user.set_password(_SUPPLIED_PASSWORD)
     participant.user.save(update_fields=["password"])
     sent: list[dict[str, str]] = []
-    monkeypatch.setattr("ctf.services.notification._send_email", lambda **kwargs: sent.append(kwargs))
+    monkeypatch.setattr("ctf.services.participant.credentials._send_email", lambda **kwargs: sent.append(kwargs))
 
     response = authenticated_organizer_client.post(
         reverse("v1:ctf:api_participant_resend_invite", kwargs={"participant_id": participant.id})

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from gcp_range_vertex_creds import delete_range_vertex_key
+from gcp.range_cell.vertex_creds import delete_range_vertex_key
 
 
 class NotFound(Exception):

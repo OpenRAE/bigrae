@@ -4,17 +4,30 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING
 from uuid import UUID
 
+from django.utils import timezone
+
+from ctf.bridges import cms_confirm_ctf_receipt_binding, cms_project_ctf_receipt_binding
 from ctf.exceptions import CTFValidationError
-from shared.receipt_validation import ReceiptSubmissionContext, ReceiptValidationContext, VerifiedReceiptEvidence
+from ctf.extensions import flag_validator_supports_server_context, get_flag_validator
+from ctf.models import CTFFlag, CTFParticipant
+from ctf.validators import (
+    HTTPValidatorConfigError,
+    get_receipt_profile,
+    get_validator,
+    normalize_http_validator_config,
+    validator_supports_server_context,
+)
+from shared.receipt_validation import (
+    ReceiptSubmissionContext,
+    ReceiptValidationContext,
+    ReceiptVerifierBinding,
+    VerifiedReceiptEvidence,
+)
 
 _REGISTRATION_INACTIVE = "Receipt registration is no longer active"
 logger = logging.getLogger(__name__)
-
-if TYPE_CHECKING:
-    from ctf.models import CTFFlag
 
 
 def resolve_receipt_validation_context(
@@ -24,9 +37,6 @@ def resolve_receipt_validation_context(
     objective_id: str,
 ) -> ReceiptValidationContext:
     """Resolve and cross-check one exact CTF→CMS→Engine assignment binding."""
-    from ctf.bridges import cms_project_ctf_receipt_binding
-    from ctf.validators import get_receipt_profile
-
     profile = get_receipt_profile(profile_id)
     if profile is None or objective_id not in profile.permitted_objectives:
         raise CTFValidationError("Receipt verifier profile is unavailable")
@@ -87,8 +97,6 @@ def resolve_registered_receipt_context(
     selection: object,
 ) -> ReceiptValidationContext | None:
     """Resolve a closed receipt selection for an explicitly capable callback."""
-    from ctf.validators import HTTPValidatorConfigError, normalize_http_validator_config
-
     receipt_context = None
     if server_context is not None:
         try:
@@ -112,8 +120,6 @@ def accept_registered_evidence(
     evidence_collector: Callable[[VerifiedReceiptEvidence], None] | None,
 ) -> bool:
     """Accept only exact, unexpired evidence from a context-capable callback."""
-    from django.utils import timezone
-
     if (
         not isinstance(result, VerifiedReceiptEvidence)
         or result.context != context
@@ -127,9 +133,6 @@ def accept_registered_evidence(
 
 def revalidate_receipt_context(context: ReceiptValidationContext) -> None:
     """Fail if the callback's exact registration is no longer authoritative."""
-    from ctf.bridges import cms_confirm_ctf_receipt_binding
-    from ctf.validators import get_receipt_profile
-
     owner_user_id = _participant_owner_id(context)
     profile = get_receipt_profile(context.profile_id)
     if profile is None or not (
@@ -148,7 +151,6 @@ def revalidate_receipt_context(context: ReceiptValidationContext) -> None:
         objective_id=context.objective_id,
         lock=True,
     )
-    from shared.receipt_validation import ReceiptVerifierBinding
 
     expected = ReceiptVerifierBinding(
         registration_revision=context.registration_revision,
@@ -182,8 +184,6 @@ def revalidate_receipt_context(context: ReceiptValidationContext) -> None:
 
 def _participant_owner_id(context: ReceiptValidationContext) -> int:
     """Reload the locked CTF participant's server-owned user identity."""
-    from ctf.models import CTFParticipant
-
     participant = CTFParticipant.objects.get(pk=context.participant_id)
     if participant.user_id is None:
         raise CTFValidationError(_REGISTRATION_INACTIVE)
@@ -207,8 +207,6 @@ def _assert_unambiguous_objective_binding(
     row locks immediately before commit so a live flag repair cannot race a
     verified receipt into a newly ambiguous mapping.
     """
-    from ctf.models import CTFFlag
-
     flags = CTFFlag.objects.filter(
         challenge__event_id=event_id,
         challenge__deleted_at__isnull=True,
@@ -244,8 +242,6 @@ def _matching_receipt_challenges(flags: Iterable[CTFFlag], profile_id: str, obje
 
 def _programmable_receipt_selection(config: dict[str, object]) -> tuple[str, str] | None:
     """Return the receipt selection for one capable programmable validator."""
-    from ctf.validators import get_validator, validator_supports_server_context
-
     validator_name = config.get("validator_name")
     if not isinstance(validator_name, str) or get_validator(validator_name) is None:
         return None
@@ -256,8 +252,6 @@ def _programmable_receipt_selection(config: dict[str, object]) -> tuple[str, str
 
 def _extension_receipt_selection(flag_type: str, config: dict[str, object]) -> tuple[str, str] | None:
     """Return the selection for a context-capable installed flag validator."""
-    from ctf.extensions import flag_validator_supports_server_context, get_flag_validator
-
     if get_flag_validator(flag_type) is None or not flag_validator_supports_server_context(flag_type):
         return None
     return _canonical_receipt_selection(config)

@@ -9,7 +9,7 @@ per-event ownership resolution.
 
 The views are split across cohesive modules (``events``, ``challenges``,
 ``attachments``, ``play``, ``participants``, ``moderation``, ``staff``, ``ranges``,
-``notifications``, ``scoreboard``) over the shared helpers in :mod:`ctf.api.organizer._base`. This
+``notifications``, ``scoreboard``, ``submissions``) over the shared helpers in :mod:`ctf.api.organizer._base`. This
 package re-exports every view class so ``ctf.api.urls`` and any other importer
 can reference them as ``organizer.<View>``.
 """
@@ -101,6 +101,7 @@ from ctf.api.organizer.scoreboard import (
     ScoreTimelineView,
 )
 from ctf.api.organizer.staff import EventOwnershipTransferView, EventStaffMemberView, EventStaffView
+from ctf.api.organizer.submissions import EventSubmissionSearchView
 from ctf.api.organizer.transfer import (
     ChallengeExportView,
     ChallengeImportView,
@@ -138,6 +139,7 @@ __all__ = [
     "EventSpareProvisionView",
     "EventStaffMemberView",
     "EventStaffView",
+    "EventSubmissionSearchView",
     "EventTasksView",
     "EventWebhooksView",
     "FileDownloadView",

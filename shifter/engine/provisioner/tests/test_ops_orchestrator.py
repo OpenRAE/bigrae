@@ -160,7 +160,7 @@ class TestOpsOrchestratorWithNGFWPlans:
 
     def test_executes_ngfw_start_plan(self):
         """OpsOrchestrator executes NGFWStartPlan steps via execute_action."""
-        from plans.ngfw_start import NGFWStartPlan
+        from plans.ngfw.start import NGFWStartPlan
 
         executor = RecordingActionExecutor([_ok(), _ok()])
         result = OpsOrchestrator(executor=executor).orchestrate("i-12345", NGFWStartPlan(), {"instance_id": "i-12345"})
@@ -171,7 +171,7 @@ class TestOpsOrchestratorWithNGFWPlans:
 
     def test_executes_ngfw_stop_plan(self):
         """OpsOrchestrator executes NGFWStopPlan steps via execute_action."""
-        from plans.ngfw_stop import NGFWStopPlan
+        from plans.ngfw.stop import NGFWStopPlan
 
         executor = RecordingActionExecutor([_ok(), _ok()])
         result = OpsOrchestrator(executor=executor).orchestrate("i-12345", NGFWStopPlan(), {"instance_id": "i-12345"})

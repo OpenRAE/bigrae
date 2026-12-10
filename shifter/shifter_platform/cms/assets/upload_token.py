@@ -25,45 +25,6 @@ from shared.log_sanitize import safe_log_value
 logger = logging.getLogger(__name__)
 
 
-def generate_upload_token(
-    user_id: int | UUID,
-    s3_key: str,
-    name: str,
-    filename: str,
-    os_slug: str,
-    file_size: int,
-    agent_type: str = "xdr",
-) -> str:
-    """
-    Generate a signed token for upload completion verification.
-
-    Token contains upload metadata and expires after AGENT_UPLOAD_URL_EXPIRES seconds.
-
-    Args:
-        user_id: ID of the uploading user
-        s3_key: S3 key where file will be uploaded
-        name: User-provided agent name
-        filename: Original filename
-        os_slug: Operating system slug (windows/linux/macos)
-        file_size: Expected file size in bytes
-        agent_type: Type of agent (xdr, xdr_collector, cloud_identity_engine)
-
-    Returns:
-        Base64-encoded signed token string
-    """
-    payload = {
-        "user_id": str(user_id) if isinstance(user_id, UUID) else user_id,
-        "s3_key": s3_key,
-        "name": name,
-        "filename": filename,
-        "os_slug": os_slug,
-        "file_size": file_size,
-        "agent_type": agent_type,
-        "expires_at": int(time.time()) + settings.AGENT_UPLOAD_URL_EXPIRES,
-    }
-    return _sign_upload_payload(payload)
-
-
 def generate_scoped_upload_token(upload: AgentUpload) -> str:
     """Sign the exact persisted scoped admission and its original expiry."""
     if upload.authority_owner_uuid is None:
@@ -91,7 +52,7 @@ def _sign_upload_payload(payload: dict[str, str | int]) -> str:
 
     secret_key = settings.SECRET_KEY
     if secret_key is None:
-        logger.error("generate_upload_token: SECRET_KEY is not configured")
+        logger.error("_sign_upload_payload: SECRET_KEY is not configured")
         raise RuntimeError("SECRET_KEY is not configured")
 
     signature = hmac.new(

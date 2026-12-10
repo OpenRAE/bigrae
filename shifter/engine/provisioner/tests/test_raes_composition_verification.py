@@ -11,13 +11,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from executors.base import CommandResult
-from raes_composition_verification import (
+from realization.guest.composition_verification import (
     RaesCompositionVerificationOps,
     assert_composition_is_verifiable,
     verify_bootstrap_composition,
 )
-from raes_gcp_composition import RaesGceCompositionError
-from raes_plan import RaesPlan, RaesPlanAccount, RaesPlanContent, RaesPlanNode
+from realization.plan.bootstrap import RaesGceCompositionError
+from realization.plan.reader import RaesPlan, RaesPlanAccount, RaesPlanContent, RaesPlanNode
 
 
 def _node(*, os_family: str = "linux", count: int = 2) -> RaesPlanNode:
@@ -205,7 +205,7 @@ def test_real_setup_orchestrator_failure_is_converted_to_bounded_verification_er
     )
     execution = _Execution()
     execution.executor = executor
-    monkeypatch.setattr("orchestrators.setup_orchestrator.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("orchestrators.setup.orchestrator.time.sleep", lambda _seconds: None)
     plan = _plan(node=_node(count=1))
     outputs = _outputs(count=1)
     ops = RaesCompositionVerificationOps(

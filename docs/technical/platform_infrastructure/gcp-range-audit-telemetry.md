@@ -19,7 +19,7 @@ in `(0, 1]`. The installation package ships it through the
 | Runtime projection | `installation.render.render_gcp_range_telemetry_env` (`bigrae-config render-gcp-range-telemetry-env`) | `GCP_RANGE_TELEMETRY_POLICY_JSON=...` |
 | Runtime env file | `scripts/gcp/render_runtime_env.py` | Canonical JSON in the `platform-runtime` ConfigMap |
 | Provisioner Job | `engine.ecs._env`, the chart provisioner-Job admission policy | Forwarded literal env value |
-| Provisioner config | `config._gce.GCERangeCellConfig.range_telemetry` | Parsed policy. Unset means default-on. Blank or invalid fails before any Compute call. |
+| Provisioner config | `config.GCERangeCellConfig.range_telemetry` | Parsed policy. Unset means default-on. Blank or invalid fails before any Compute call. |
 
 `gcp-deploy` runs both projections from the same `bigrae.yaml`, for an
 operator and for `_gcp-dev.yml`. Terraform therefore cannot apply one policy
@@ -29,9 +29,9 @@ while the provisioner applies another.
 
 | Resource | Owner | Logging source |
 | --- | --- | --- |
-| Range subnets | Provisioner (`gcp_range_cell_resources.subnetwork_resource`) | `plan["telemetry"]["vpc_flow_logs"]` |
+| Range subnets | Provisioner (`gcp.range_cell.resources.subnetwork_resource`) | `plan["telemetry"]["vpc_flow_logs"]` |
 | Range-owned Cloud Router and NAT | Provisioner (`router_nat_resource`) | `plan["telemetry"]["nat_logs"]` |
-| Shared regional NAT gateways | Provisioner (`gcp_range_cell_shared_nat.allocate_explicit_subnets`) | Same, on every gateway |
+| Shared regional NAT gateways | Provisioner (`gcp.range_cell.shared_nat.allocate_explicit_subnets`) | Same, on every gateway |
 | Migration-bridge NATs | Terraform `gcp/modules/range/vpc` | `var.nat_logs` |
 | OpenVPN pool subnet and NAT | Terraform `gcp/modules/vpn-pool` | `var.vpc_flow_logs`, `var.nat_logs` |
 | Vertex `aiplatform.googleapis.com` audit config | Terraform `gcp/modules/project-audit-config`, called by `platform-core` | `var.range_telemetry.vertex_data_access_logs` |
@@ -53,7 +53,7 @@ advisory lock.
 
 `_ensure_subnetwork` and `_ensure_router_nat` compare the `log_config` of a
 resource that already exists with the plan, using
-`gcp_range_cell_resources.log_config_matches`. If they differ, the provisioner
+`gcp.range_cell.resources.log_config_matches`. If they differ, the provisioner
 patches the resource. A subnet patch carries the provider `fingerprint`. A
 disabled control renders `enable: False`, so replay turns logging off on an
 owned resource. The comparison uses `rel_tol=1e-6` for `flow_sampling`, because

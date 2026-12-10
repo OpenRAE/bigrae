@@ -20,9 +20,9 @@ from shared.raes.operation_input import (
 from shared.runtime_plugin_binding import RuntimePluginPin, runtime_plugin_requests
 from shifter_adapter_sdk.runtime import RuntimePlan
 
-import runtime_plugin_execution as execution
+from db.operation_input import RaesOperationRun
 from executors.base import CommandResult
-from provisioner_db_operation_input import RaesOperationRun
+from runtime_plugin import execution
 
 
 @pytest.fixture
@@ -221,7 +221,7 @@ def test_participant_key_never_falls_back_to_management_key(database):
 
     from shifter_adapter_sdk.runtime import GuestAction
 
-    from runtime_plugin_values import resolve_runtime_values
+    from runtime_plugin.values import resolve_runtime_values
     from utils.crypto import generate_ssh_keypair
 
     _, public_key = generate_ssh_keypair()

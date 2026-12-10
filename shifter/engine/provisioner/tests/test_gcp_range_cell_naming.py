@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from gcp_range_cell_naming import (
+from gcp.range_cell.naming import (
     _disk_type_self_link,
     _label_value,
     _machine_type_self_link,

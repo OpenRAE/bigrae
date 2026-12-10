@@ -1,9 +1,4 @@
-"""AWS S3 adapter implementing ObjectStorage protocol.
-
-The actual S3 logic will be extracted from cms/assets/s3.py and
-CTF storage helpers in Sub-Issue 2 (#812). This stub satisfies the protocol
-interface so the factory can return it.
-"""
+"""AWS S3 adapter implementing the ObjectStorage protocol."""
 
 from __future__ import annotations
 

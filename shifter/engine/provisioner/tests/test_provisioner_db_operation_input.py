@@ -1,6 +1,6 @@
 """Tests for the operation-input projection reader (ADR-043 phase 5, #1837).
 
-Drives ``provisioner_db_operation_input``: the provisioner selects the *exact*
+Drives ``db.operation_input``: the provisioner selects the *exact*
 immutable input row for its canonical ``operation_id`` and validates the
 envelope before any cloud or guest mutation. It never reads "latest by
 request", and it never falls back to a domain-table read.
@@ -98,7 +98,7 @@ def _row(envelope=None, **column_overrides):
 
 
 def _read(monkeypatch, row, **kwargs):
-    import provisioner_db_operation_input as reader
+    from db import operation_input as reader
 
     conn, cursor = _mock_conn(fetchone=row)
     monkeypatch.setattr(reader, "get_db_connection", MagicMock(return_value=conn))
@@ -130,7 +130,7 @@ class TestExactRowSelection:
         assert "LIMIT" not in sql.upper()
 
     def test_a_missing_input_row_fails_closed(self, monkeypatch):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         with pytest.raises(reader.OperationInputError):
             _read(monkeypatch, None)
@@ -138,14 +138,14 @@ class TestExactRowSelection:
 
 class TestDiscriminatorsAreChecked:
     def test_a_row_for_another_resource_is_refused(self, monkeypatch):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         row = _row(_envelope(resource="range"), resource="range")
         with pytest.raises(reader.OperationInputError):
             _read(monkeypatch, row)
 
     def test_a_row_for_another_operation_is_refused(self, monkeypatch):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         row = _row(_envelope(operation="destroy"), operation="destroy")
         with pytest.raises(reader.OperationInputError):
@@ -155,21 +155,21 @@ class TestDiscriminatorsAreChecked:
         # The flattened columns are what the query selected on; a row whose
         # columns disagree with the signed-shape envelope would be consumed
         # under the wrong identity.
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         row = _row(_envelope(request_id="99999999-9999-9999-9999-999999999999"))
         with pytest.raises(reader.OperationInputError):
             _read(monkeypatch, row)
 
     def test_an_unsupported_contract_version_is_refused(self, monkeypatch):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         row = _row(_envelope(contract_version="99"), contract_version="99")
         with pytest.raises(reader.OperationInputError):
             _read(monkeypatch, row)
 
     def test_a_malformed_envelope_is_refused(self, monkeypatch):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         row = _row({"not": "an envelope"})
         with pytest.raises(reader.OperationInputError):
@@ -178,7 +178,7 @@ class TestDiscriminatorsAreChecked:
 
 class TestRaesProjection:
     def test_parses_into_the_closed_raes_projection(self, monkeypatch):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         conn, _cursor = _mock_conn(fetchone=_row())
         monkeypatch.setattr(reader, "get_db_connection", MagicMock(return_value=conn))
@@ -190,7 +190,7 @@ class TestRaesProjection:
         assert projection.image_candidates_for("gce", "kali")[0]["image_ref"] == "projects/p/global/images/kali"
 
     def test_a_tampered_binding_fails_before_any_cloud_work(self, monkeypatch):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         payload = _payload()
         payload["delivery_bindings"][0]["storage_key"] = ""
@@ -203,7 +203,7 @@ class TestRaesProjection:
     def test_project_reference_must_belong_to_the_proven_request(self, monkeypatch, capture, foreign):
         from uuid import UUID, uuid4
 
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         payload = _payload()
         binding = lease(capture, capture_baseline(capture)).model_copy(
@@ -234,14 +234,14 @@ class TestRequestIdentityBinding:
     """
 
     def test_a_mismatched_command_request_is_refused(self, monkeypatch):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         row = _row()
         with pytest.raises(reader.OperationInputError):
             _read(monkeypatch, row, request_id="99999999-9999-9999-9999-999999999999")
 
     def test_the_raes_consumer_refuses_a_mismatched_request(self, monkeypatch):
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         conn, _cursor = _mock_conn(fetchone=_row())
         monkeypatch.setattr(reader, "get_db_connection", MagicMock(return_value=conn))
@@ -253,7 +253,7 @@ class TestRequestIdentityBinding:
     def test_the_validated_identity_is_returned_for_callers_to_build_refs_from(self, monkeypatch):
         # Callers must correlate results from the identity the row proved, not
         # from the argv they were handed.
-        import provisioner_db_operation_input as reader
+        from db import operation_input as reader
 
         conn, _cursor = _mock_conn(fetchone=_row())
         monkeypatch.setattr(reader, "get_db_connection", MagicMock(return_value=conn))

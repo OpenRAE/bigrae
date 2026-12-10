@@ -29,7 +29,7 @@ from ctf.communication_contracts import (
 from ctf.enums import EventStatus
 from ctf.enums_communication import CampaignStatus, CommunicationOrigin, NoticeKind
 from ctf.exceptions import CTFCommunicationError
-from ctf.models import CommunicationCampaign, CommunicationTargetEvent, CTFEvent, MessageRevision
+from ctf.models import CommunicationCampaign, CommunicationCutover, CommunicationTargetEvent, CTFEvent, MessageRevision
 from ctf.services.actors import EventActor, event_actor_credential, event_actor_user, event_actor_user_id
 from ctf.services.communication.admission import (
     AdmissionActor,
@@ -41,6 +41,7 @@ from ctf.services.communication.admission import (
 from ctf.services.communication.attribution import actor_attribution
 from ctf.services.communication.backpressure import enforce_operation_rate
 from ctf.services.unified_authorization import require_event_action
+from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
 from workspaces.services import ResolvedResourceScope
 
@@ -151,7 +152,6 @@ def create_campaign(
 ) -> CommunicationCampaign:
     """Create an exactly scoped draft campaign with an initial immutable revision."""
     credential = event_actor_credential(principal_actor)
-    from shared.credentials import CredentialContext
 
     actor = actor or AdmissionActor(
         credential=credential,
@@ -365,8 +365,6 @@ def _enforce_creation_rate(principal_uuid: UUID, binding: ResolvedResourceScope,
     """Require the cutover fence or enforce the owning scope's ordinary rate limit."""
     workspace_id = binding.workspace_id
     if maintenance:
-        from ctf.models import CommunicationCutover
-
         if not CommunicationCutover.objects.filter(pk=1, activated_at__isnull=True).exists():
             raise CTFCommunicationError("Maintenance fence required", code="CTF_COMMUNICATION_CUTOVER_BLOCKED")
     else:

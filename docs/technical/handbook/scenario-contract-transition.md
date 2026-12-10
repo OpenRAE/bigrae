@@ -38,8 +38,8 @@ serialized plan versions, the ownership boundary, or the migration contract.
 
 Only `shared.raes` imports the released RAES module family. It validates and
 compiles authored intent into the RAES ProvisioningPlan. The independent
-provisioner validates and reads plain serialized data, not a second authored
-schema. New realization accepts `raes-provisioning-plan-v2` with producer `12.0.0`.
+provisioner `realization.plan` package validates and reads plain serialized data,
+not a second authored schema. New realization accepts `raes-provisioning-plan-v2` with producer `12.0.0`.
 Images, cloud resources, secrets and backend realization remain BigRAE-owned.
 
 ## Transition history

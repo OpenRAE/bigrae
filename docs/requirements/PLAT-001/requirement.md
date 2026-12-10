@@ -22,9 +22,9 @@ Shifter currently has hard dependencies on AWS services (S3, ECS, SSM, RDS, etc.
 ## Traceability
 
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/engine/ecs/__init__.py` (ECS Fargate task orchestration - direct boto3/AWS coupling, no provider abstraction)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/cms/assets/s3.py` (S3 storage service - direct boto3 S3 client, no storage abstraction)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/cms/services/_scoped_uploads.py` (Agent upload storage through the provider-neutral object-storage protocol)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/engine/secrets.py` (AWS Secrets Manager service - direct boto3 coupling, no secrets abstraction)
-- IMPLEMENTS → CODE_FILE `shifter/engine/provisioner/executors/aws_executor.py` (AWS Executor - boto3 API wrapper for EC2/VPC, no GCP equivalent exists)
+- IMPLEMENTS → CODE_FILE `shifter/engine/provisioner/executors/aws/api.py` (AWS executor: boto3 API wrapper for EC2 and VPC operations)
 - IMPLEMENTS → CONFIG `shifter/shifter_platform/config/settings.py` (Django settings - AWS-specific config (S3, ECS, SNS, SES, SQS) with no cloud provider switch)
 - DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#487` (PLAT-001: Cloud Provider Abstraction)
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#488` (PLAT-001a: Platform cloud abstraction foundation)

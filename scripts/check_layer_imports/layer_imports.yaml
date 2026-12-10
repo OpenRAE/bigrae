@@ -136,6 +136,8 @@ allowed_symbols:
   config:
     engine.services:
       - worker_credential_scope
+      # Read-only operator admin registrations for the policy admin site (#3040).
+      - policy_admin_registrations
       # S8 composition inventories and converts Engine-owned retained rows.
       - apply_identity_cutover_resources
       - identity_cutover_contract_gaps
@@ -203,12 +205,13 @@ internal_layers:
     - name: services
       members: [services]
     - name: entry_points
-      members: [admin, apps, handlers, management, migrations]
+      members: [apps, handlers, management, migrations]
   engine.services:
     # Records, queries, and shared helpers with no other service dependency.
     - name: records
       members:
         [
+          _admin,
           _capacity,
           _common,
           _device_authority,

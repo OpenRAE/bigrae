@@ -17,9 +17,12 @@ The runtime Django REST Framework surface is the authoring source: URL routing
 in `config/api_urls.py`, the DRF views and serializers, permission classes, and
 drf-spectacular annotations. The committed OpenAPI artifact at
 `shifter/shifter_platform/openapi/v1.json` is generated from that surface and is
-the contract downstream consumers code against. The single-page application
-types in `frontend/src/api/schema.d.ts` are a generated projection of the
-committed artifact, never a second hand-written schema.
+the contract downstream consumers code against. Generate one single-page
+application declaration, `frontend/src/api/schema.d.ts`, from that artifact.
+Feature API modules can expose aliases of the generated types.
+
+Use the production URL configuration for contract generation. Standalone URL
+configurations can serve focused route tests.
 
 Regenerate the artifact and derived types after an API change.
 Run either command group from the repository root.
@@ -103,7 +106,8 @@ runs on every pull request that touches the platform:
 
 ## Scope of the current contract
 
-The committed `v1` artifact includes bootstrap, dashboard, CMS, Mission Control, and CTF operations.
+The committed `v1` artifact includes bootstrap, dashboard, account administration, CMS, Mission Control, and CTF operations.
+`config/api_urls.py` mounts `config.account_admin_urls` before the other domain includes.
 CTF routes are mounted in `config/api_urls.py` and appear in `openapi/v1.json` under `shifter/shifter_platform/`.
 The earlier CTF exclusion pending [#1372](https://github.com/Brad-Edwards/bigrae/issues/1372) no longer describes the generated artifact.
 

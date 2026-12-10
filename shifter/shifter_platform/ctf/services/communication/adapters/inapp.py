@@ -16,7 +16,10 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
+from ctf.enums import LiveNotificationKind
 from ctf.enums_communication import CommunicationChannel
+from ctf.services.notification.realtime import event_selects, publish_communication_wakeup
+from shared.notifications import notifications_enabled
 
 from .contract import DeliveryCommand, DeliveryOutcome, OutcomeClass
 
@@ -42,8 +45,6 @@ class InAppAdapter:
         fast local publish, so it is only an upper sanity bound recorded for
         observability here.
         """
-        from ctf.services.notification.realtime import publish_communication_wakeup
-
         logger.debug("in-app %s wake-up for snapshot %s (timeout=%ss)", self.channel, command.snapshot_id, timeout)
         recipient_user_id = command.recipient_user_id
         if recipient_user_id is None or _live_messages_off(command.event_id):
@@ -72,8 +73,4 @@ class InAppAdapter:
 
 def _live_messages_off(event_id: UUID) -> bool:
     """Return True when the capability is on but the event does not select ``messages``."""
-    from ctf.enums import LiveNotificationKind
-    from ctf.services.notification.live import event_selects
-    from shared.notifications import notifications_enabled
-
     return notifications_enabled() and not event_selects(event_id, LiveNotificationKind.MESSAGES)

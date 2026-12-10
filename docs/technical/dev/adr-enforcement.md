@@ -250,6 +250,9 @@ The first slice intentionally stays small:
   example `cms.services`); private split-package submodules such as
   `cms.services._range_pause` are not cross-layer seams. This covers `import cms.services._range_pause` and `from cms.services import _range_pause`. An AST pass detects the latter because the regex scan sees only the facade path. The rule exists in ADR guard, `scripts/check_layer_imports/check_layer_imports.py`, and `management check_model_fks`. Tests require their package lists to equal the canonical classification. `.importlinter` adds package-level enforcement. `shared` remains the freely importable
   contracts layer.
+  The `config` composition root may import `policy_admin_registrations` from `engine.services` (#3040).
+  That function returns Engine's read-only operator inspection registrations for `config.policy_admin_site`.
+  `config` still imports no domain model. The ADR guard and the standalone checker both pin this allowlist.
 
 - `installed-apps-classified`
   Fails closed when an installed first-party Django app lacks classification in `layer_imports.yaml`. It also rejects stale classifications without a local `AppConfig` and dynamic `INSTALLED_APPS` expressions that cannot be statically resolved. This enforces ADR-001-R3 (#1523).
@@ -304,7 +307,7 @@ The first slice intentionally stays small:
   tracked test files for `patch()` / mock `.patch()` string targets and
   statically resolvable `patch.object(imported_module_or_class, ...)`
   calls, then compares `(test file, target)` counts against
-  `scripts/adr_guard/boundary_mock_baseline.json`. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded.
+  `scripts/adr_guard/boundary_mock_baseline.json`. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded. Issue #2866 replaced CTF facade patches with behavioral and stdlib-boundary tests and lowered the baseline from 407 to 339.
 
 - `documentation-coverage`
   Enforces ADR-022-R1 (GEN-001): every major platform feature listed in
@@ -349,6 +352,8 @@ The first slice intentionally stays small:
   Adds package-level forbidden-import contracts across the main Django app layers.
   For ADR-001-R5, an `acyclic_siblings` contract rejects an import cycle between the children of any `engine` package.
   Forbidden contracts reject a module that imports its own package facade: `engine.models`, `engine.ecs`, or `engine.handlers`.
+  The `acyclic_runtime_imports` contract in `shifter/shifter_platform/scripts/import_contracts.py` fails on a runtime import cycle that includes a CTF module (ADR-001-R6).
+  It counts the ancestor package `__init__` modules that Python runs before a submodule, and it excludes `TYPE_CHECKING` imports.
 
 - `scripts/check_layer_imports` internal layers
   Enforces ADR-001-R5 from the `internal_layers` section of `layer_imports.yaml`.
@@ -361,6 +366,10 @@ The first slice intentionally stays small:
   Enforces ADR-001-R5: every import in `shifter_platform/engine` is at module level.
   The platform `pyproject.toml` selects the rule and ignores it outside `engine/**`.
   `engine/apps.py` is the only engine exception, recorded in `docs/adr/exceptions.yaml`.
+
+- `ctf-import-placement`
+  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf`.
+  It fails on a function-local import anywhere in `ctf`, migrations included, and ignores `noqa` comments (ADR-001-R6).
 
 - `makemigrations --check --dry-run`
   Fails when a model or field-choices change ships without its migration. Runs in the Quality workflow. The old `missing-migrations-shifter-platform` hook is no longer configured. Adding a `TextChoices` member alters the field, so enum

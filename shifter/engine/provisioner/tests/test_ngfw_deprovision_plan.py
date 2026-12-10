@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from plans.ngfw_deprovision import NGFWDeprovisionPlan
+from plans.ngfw.deprovision import NGFWDeprovisionPlan
 
 
 @dataclass

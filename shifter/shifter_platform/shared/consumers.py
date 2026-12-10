@@ -183,7 +183,7 @@ class SharedNotificationConsumer(AsyncWebsocketConsumer):
         await database_sync_to_async(mark_notification_delivered)(notification.id, self._user_id)
 
     @database_sync_to_async
-    def _get_notification(self, notification_id: Any) -> WebSocketNotification | None:
+    def _get_notification(self, notification_id: str | int) -> WebSocketNotification | None:
         """Fetch a notification belonging to this connection's user."""
         if self._user_id is None:
             return None

@@ -5,9 +5,9 @@ from uuid import UUID
 
 import pytest
 
-from ec2_range_network import Ec2NetworkConfig, Ec2NetworkError, plan_ec2_network
-from raes_ec2_image import VerifiedEc2Image
-from raes_plan import RaesPlan, RaesPlanAcl, RaesPlanNetwork, RaesPlanNode
+from realization.ec2.image import VerifiedEc2Image
+from realization.ec2.network import Ec2NetworkConfig, Ec2NetworkError, plan_ec2_network
+from realization.plan.reader import RaesPlan, RaesPlanAcl, RaesPlanNetwork, RaesPlanNode
 
 
 def config():
@@ -40,7 +40,7 @@ def image():
 
 
 def build(raes=None, cfg=None, **kwargs):
-    from ec2_range_cleanup import Ec2CleanupScope
+    from realization.ec2.cleanup import Ec2CleanupScope
 
     cfg = cfg or config()
     return plan_ec2_network(

@@ -26,9 +26,7 @@ from config import (
     GCERangeCellConfig,
     GCERangeImageProfile,
 )
-from gcp_range_cell_firewall import build_firewall_plan
-from gcp_range_cell_outputs import InstanceCredentials, instance_output
-from gcp_range_cells import (
+from gcp.range_cell.backend import (
     GCEGuestSecretOps,
     GCEVertexCredentialOps,
     _build_clients,
@@ -41,7 +39,9 @@ from gcp_range_cells import (
     destroy_range_cell,
     render_range_cell_plan,
 )
-from gcp_range_host_identity import gcp_range_host_pool_service_account_email
+from gcp.range_cell.firewall import build_firewall_plan
+from gcp.range_cell.host_identity import gcp_range_host_pool_service_account_email
+from gcp.range_cell.outputs import InstanceCredentials, instance_output
 from state_helpers import _build_instance_state
 
 
@@ -50,15 +50,15 @@ def _stub_range_data(monkeypatch):
     """apply/destroy read the range row for placement. Stub that DB read so the
     GCE backend tests stay DB-free."""
     stub = MagicMock(return_value={})
-    monkeypatch.setattr("gcp_range_cells.get_range_data_by_request_id", stub, raising=False)
-    monkeypatch.setattr("gcp_range_cell_destroy.get_range_data_by_request_id", stub, raising=False)
+    monkeypatch.setattr("gcp.range_cell.backend.get_range_data_by_request_id", stub, raising=False)
+    monkeypatch.setattr("gcp.range_cell.destroy.get_range_data_by_request_id", stub, raising=False)
     # Shared NAT holds a database advisory lock; keep these Compute lifecycle
     # tests at the external DB boundary, not a first-party service mock.
     monkeypatch.setenv("DB_HOST", "localhost")
     monkeypatch.setenv("DB_USER", "test")
     monkeypatch.setenv("DB_NAME", "test")
     monkeypatch.setenv("DB_PASSWORD", "test-only")
-    monkeypatch.setattr("provisioner_db.psycopg.connect", lambda **_kwargs: MagicMock())
+    monkeypatch.setattr("db.core.psycopg.connect", lambda **_kwargs: MagicMock())
     return stub
 
 
@@ -1054,9 +1054,9 @@ def test_machine_image_clone_retries_only_source_operation_rate_limit(monkeypatc
     clients.instances.get.side_effect = [NotFound(), SimpleNamespace(disks=[])]
     wait = MagicMock(side_effect=[RuntimeError("RESOURCE_OPERATION_RATE_EXCEEDED"), None])
     sleep = MagicMock()
-    monkeypatch.setattr("gcp_range_cell_ops._wait_for_operation", wait)
-    monkeypatch.setattr("gcp_range_cell_ops.time.sleep", sleep)
-    monkeypatch.setattr("gcp_range_cell_ops._machine_image_retry_jitter", lambda _name, _attempt, _delay: 0)
+    monkeypatch.setattr("gcp.range_cell.ops._wait_for_operation", wait)
+    monkeypatch.setattr("gcp.range_cell.ops.time.sleep", sleep)
+    monkeypatch.setattr("gcp.range_cell.ops._machine_image_retry_jitter", lambda _name, _attempt, _delay: 0)
 
     _insert_instance(plan, clients, instance, {"name": instance["resource_name"]})
 
@@ -1075,7 +1075,7 @@ def test_machine_image_clone_does_not_retry_other_forbidden_errors(monkeypatch):
     clients = _mock_clients(exists=False)
     clients.instances.insert.side_effect = RuntimeError("permission denied")
     sleep = MagicMock()
-    monkeypatch.setattr("gcp_range_cell_ops.time.sleep", sleep)
+    monkeypatch.setattr("gcp.range_cell.ops.time.sleep", sleep)
 
     with pytest.raises(RuntimeError, match="permission denied"):
         _insert_instance(plan, clients, instance, {"name": instance["resource_name"]})
@@ -1097,8 +1097,8 @@ def test_machine_image_rate_limit_reconciles_created_instance_without_duplicate_
     clients.instances.get.return_value = SimpleNamespace(disks=[])
     wait = MagicMock(side_effect=RuntimeError("RESOURCE_OPERATION_RATE_EXCEEDED"))
     sleep = MagicMock()
-    monkeypatch.setattr("gcp_range_cell_ops._wait_for_operation", wait)
-    monkeypatch.setattr("gcp_range_cell_ops.time.sleep", sleep)
+    monkeypatch.setattr("gcp.range_cell.ops._wait_for_operation", wait)
+    monkeypatch.setattr("gcp.range_cell.ops.time.sleep", sleep)
 
     _insert_instance(plan, clients, instance, {"name": instance["resource_name"]})
 
@@ -1117,10 +1117,10 @@ def test_machine_image_rate_limit_exhaustion_keeps_failure_closed(monkeypatch):
     clients.instances.get.side_effect = NotFound()
     wait = MagicMock(side_effect=RuntimeError("RESOURCE_OPERATION_RATE_EXCEEDED"))
     sleep = MagicMock()
-    monkeypatch.setattr("gcp_range_cell_ops._wait_for_operation", wait)
-    monkeypatch.setattr("gcp_range_cell_ops._MACHINE_IMAGE_RATE_RETRY_DELAYS", (0,))
-    monkeypatch.setattr("gcp_range_cell_ops.time.sleep", sleep)
-    monkeypatch.setattr("gcp_range_cell_ops._machine_image_retry_jitter", lambda _name, _attempt, _delay: 0)
+    monkeypatch.setattr("gcp.range_cell.ops._wait_for_operation", wait)
+    monkeypatch.setattr("gcp.range_cell.ops._MACHINE_IMAGE_RATE_RETRY_DELAYS", (0,))
+    monkeypatch.setattr("gcp.range_cell.ops.time.sleep", sleep)
+    monkeypatch.setattr("gcp.range_cell.ops._machine_image_retry_jitter", lambda _name, _attempt, _delay: 0)
 
     with pytest.raises(RuntimeError, match="RESOURCE_OPERATION_RATE_EXCEEDED"):
         _insert_instance(plan, clients, instance, {"name": instance["resource_name"]})
@@ -1244,7 +1244,7 @@ def test_instance_resource_installs_key_for_host_login_user():
     authorized_keys carries; installing the key for kali would leave host setup
     unable to SSH in.
     """
-    from gcp_range_cell_resources import instance_resource
+    from gcp.range_cell.resources import instance_resource
 
     payload = _scenario_payload()
     payload["subnets"][0]["instances"][0]["ami_key"] = "example-vm"
@@ -1262,7 +1262,7 @@ def test_instance_resource_installs_key_for_host_login_user():
 
 def test_windows_guest_bootstrap_preserves_firewall_profiles_and_opens_only_management_ssh():
     """Core management reachability cannot disable the guest's firewall policy."""
-    from gcp_range_cell_resources import instance_resource
+    from gcp.range_cell.resources import instance_resource
 
     plan = render_range_cell_plan("req-123", _variables(), _sample_config())
     by_name = {inst["name"]: inst for inst in plan["instances"]}
@@ -1287,7 +1287,7 @@ def test_instance_resource_injects_ssh_host_key_per_os():
     """The provisioner-issued SSH host key is installed via the guest startup
     script (Windows: ProgramData\\ssh; Linux: /etc/ssh) and its public half is
     surfaced in metadata so the setup runner can seed known_hosts."""
-    from gcp_range_cell_resources import HOST_PUBLIC_KEY_METADATA_KEY, instance_resource
+    from gcp.range_cell.resources import HOST_PUBLIC_KEY_METADATA_KEY, instance_resource
 
     plan = render_range_cell_plan("req-123", _variables(), _sample_config())
     by_name = {inst["name"]: inst for inst in plan["instances"]}
@@ -1344,12 +1344,7 @@ def test_apply_emits_gcp_host_public_key(mocker):
 
 
 def test_apply_creates_every_planned_gcp_resource_with_the_expected_body(mocker):
-    from gcp_range_cell_resources import (
-        address_resource,
-        firewall_resource,
-        network_resource,
-        subnetwork_resource,
-    )
+    from gcp.range_cell.resources import address_resource, firewall_resource, network_resource, subnetwork_resource
 
     config = _sample_config()
     variables = _variables()
@@ -1550,7 +1545,7 @@ def test_scenario_adapter_rejects_invalid_membership_before_provider_mutation(mo
 
 def test_render_plan_carries_private_google_access_flag():
     """Private Google Access flows from config into the subnet resource body."""
-    from gcp_range_cell_resources import subnetwork_resource
+    from gcp.range_cell.resources import subnetwork_resource
 
     config = GCERangeCellConfig(
         project_id="test-project",
@@ -1588,7 +1583,7 @@ def test_resource_bodies_use_proto_field_names():
     """Compute resource bodies use google-cloud-compute proto (snake_case) field
     names, including the proto-plus quirks I_p_protocol and network_i_p, so the
     clients can construct the messages."""
-    from gcp_range_cell_resources import firewall_resource, instance_resource, network_resource
+    from gcp.range_cell.resources import firewall_resource, instance_resource, network_resource
 
     plan = render_range_cell_plan("req-123", _variables(), _sample_config())
 
@@ -2057,7 +2052,7 @@ def test_render_plan_carries_the_operator_range_telemetry_policy():
 
 def test_zero_egress_range_gets_flow_logs_but_no_nat_path():
     """Logging never authorizes a NAT path: a `none` range keeps no router_nat (#2535)."""
-    from gcp_range_cell_resources import subnetwork_resource
+    from gcp.range_cell.resources import subnetwork_resource
 
     plan = render_range_cell_plan("req-123", _variables(egress_mode="none"), _sample_config())
 
@@ -2098,7 +2093,7 @@ def _existing(log_config: dict | None, **fields: object) -> dict:
     ],
 )
 def test_ensure_subnetwork_replay_converges_flow_logging(observed, expect_patch):
-    from gcp_range_cell_resources import subnetwork_log_config
+    from gcp.range_cell.resources import subnetwork_log_config
 
     plan = render_range_cell_plan("req-123", _variables(), _sample_config())
     subnet = plan["subnets"][0]
@@ -2126,7 +2121,7 @@ def test_ensure_subnetwork_replay_converges_flow_logging(observed, expect_patch)
     [(None, True), ({"enable": True, "filter": "ERRORS_ONLY"}, True), ({"enable": True, "filter": "ALL"}, False)],
 )
 def test_ensure_router_nat_replay_converges_nat_logging(observed, expect_patch):
-    from gcp_range_cell_resources import router_nat_resource
+    from gcp.range_cell.resources import router_nat_resource
 
     plan = render_range_cell_plan("req-123", _variables(), _sample_config())
     nat_name = plan["router_nat"]["nat_name"]

@@ -40,7 +40,7 @@ def test_retired_writes_cannot_dispatch(organizer_user, ctf_event):
 
 
 def test_service_sender_is_fenced(organizer_user, ctf_event):
-    from ctf.services.notification import send_announcement
+    from ctf.services.notification._scheduled import send_announcement
 
     with pytest.raises(CTFCommunicationError, match="RETIRED"):
         send_announcement(ctf_event.pk, "Hello", "Content", organizer_user)
@@ -112,7 +112,7 @@ def test_invalid_row_rolls_back_batch_and_prevents_activation(organizer_user, ct
 def test_lifecycle_notice_stages_email_once_without_dispatch(organizer_user, ctf_event, settings):
     settings.EMAIL_DELIVERY_AVAILABLE = False
     from ctf.models import CommunicationCampaign
-    from ctf.services.notification import send_event_results
+    from ctf.services.notification.delivery_milestones import send_event_results
 
     first = send_event_results(ctf_event.pk)
     second = send_event_results(ctf_event.pk)
@@ -155,8 +155,8 @@ def test_maintenance_batch_is_bounded_independently_of_interactive_rate(organize
 def test_migrated_campaign_cannot_release_before_activation_or_email_readiness(organizer_user, ctf_event, settings):
     settings.EMAIL_DELIVERY_AVAILABLE = False
     from ctf.models import LegacyCommunication
-    from ctf.services.communication import release_campaign
     from ctf.services.communication.cutover import activate_cutover, migrate_legacy_batch, start_cutover
+    from ctf.services.communication.release import release_campaign
 
     row = legacy(organizer_user, ctf_event)
     start_cutover(legacy_producers_stopped=True)

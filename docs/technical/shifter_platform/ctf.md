@@ -6,7 +6,7 @@ Capture-the-flag is a Django app (`ctf`) layered on the platform's range system.
 
 ## ADR-066 authorization
 
-`ctf.api.operation_policy` defines the registered action and SQL-owned scope locator for each `/api/v1/ctf/` operation. It also classifies browser routes, Django admin models/inlines, management commands, scheduled tasks, and external service effects. The operation catalog and generated schema supply the current inventory.
+`ctf.api.operation_policy` defines the registered action and SQL-owned scope locator for each `/api/v1/ctf/` operation. It also classifies browser routes, management commands, scheduled tasks, and external service effects. The operation catalog and generated schema supply the current inventory.
 Historical issue counts do not define supported coverage.
 
 The browser routes serve an SPA shell; privileged data and effects belong to
@@ -33,8 +33,9 @@ Provider failures deny with a bounded unavailable response.
 
 S8 binds those decisions to the production service and API paths. Legacy user
 flags, ownership and staff rows no longer substitute for policy decisions.
-The policy-aware Django admin disables direct domain writes. This describes
-source behavior, not a live deployment.
+The Django admin shows read-only event, challenge, bracket, team, and
+scheduled-task records to installation operators. It has no write path.
+This describes source behavior, not a live deployment.
 
 Staff assignment, removal and ownership transfer retain a versioned effect
 plan in `CTFEventAuthorityTransition`. The plan fixes the event, subjects,
@@ -68,7 +69,7 @@ The separate `ctf.api.urls` module mounts JSON operations under `/api/v1/ctf/`:
 |-------|--------|----------|
 | Public registration | `/ctf/public/events/<event-uuid>/` | Unauthenticated, explicitly published event projection and CSRF-protected request intake |
 | Participant | `/ctf/` | Competitors: dedicated login, password change, dashboard, challenges, range, scoreboard, team |
-| Organizer/Admin | `/ctf/admin/` | Organizers: events, challenges, participants, teams, brackets, ranges, notifications, analytics |
+| Organizer/Admin | `/ctf/admin/` | Organizers: events, challenges, participants, teams, brackets, ranges, notifications, analytics, submissions |
 | API | `/api/v1/ctf/` | Typed JSON endpoints for CTF operations |
 
 Participant access uses isolated temporary username/password accounts; organizer data and actions require current native event policy. The portal sidebar distinguishes participant-only users so the two
@@ -121,6 +122,13 @@ Flag submission requires a live team in the participant's event when `team_mode`
 The service checks membership before flag verification and again against the locked participant before recording the submission.
 Rejection creates no submission or score change.
 The optional `require_team` check preserves team creation, joining, and other actions.
+
+Every CTF import is at module level, and CTF has no runtime import cycle (ADR-001-R6).
+The `ctf.services`, `ctf.models`, and `ctf.validators` facades serve callers outside those packages.
+A module inside a package imports the module that defines a name.
+The `ctf.services.<package>` sub-packages re-export nothing, so an import of one module does not load its whole package.
+`config.apps.PortalConfig.ready()` calls `ctf.services.startup.register_ctf_runtime()`.
+That function connects the CTF signal receivers and binds the CTF ports after Django loads the models.
 
 Business logic lives under `ctf.services` (views stay thin):
 
@@ -352,6 +360,40 @@ The page query fetches again when the tab gets focus.
 The page shows no values until that read completes, also when the browser is offline.
 See the
 [design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-correct-flags-3002.md).
+
+### Submission history
+
+`CTFEvent.submission_history_visible` controls participant history. It is `true` by default.
+When it is `false`, `GET /api/v1/ctf/submissions/` and the challenge attempts read return no rows and a zero total.
+The organizer log does not change.
+
+`GET /api/v1/ctf/challenges/<challenge_id>/submissions/` returns the participant's own attempts on one challenge.
+Each row carries the stored submitted value, correct or not.
+The `page` query parameter selects a page of 100 rows, newest first; `next_page` gives the next page.
+`history_visible` is the setting of the challenge's event, which can differ from the active event.
+The view admits the participant for the challenge event with `viewing_participant_for_credential`.
+It applies `assert_challenge_readable_for_participant` and sends no-cache headers.
+
+`POST /api/v1/ctf/events/<event_id>/submissions/search/` is the organizer submission log.
+It is a read-only POST, so search text stays out of URLs and access logs.
+The view requires `EventCapability.SUBMISSIONS`: the owner, a co-organizer, or a judge.
+The body filters by `result`, `participant`, `challenge`, `submitted_after`, and `submitted_before`.
+`search` matches the participant name, the challenge name, or the submitted value.
+
+`page_size` is 200 or less.
+`ctf.services.submission.filter_event_submissions` limits every row to the event before it filters.
+Rows carry the stored value but not the participant email, the source IP address, or an authored flag.
+
+The SPA Monitoring page has a **Submissions** tab.
+`/ctf/admin/events/<event_id>/submissions/` shows the same log to any signed-in user, and the API decides access.
+Thus a judge without the organizer role can use it.
+The challenge page has a **Your attempts** section.
+
+`CTFEvent.submission_history_visible` is optional in the v1 event responses; an omitted value means on.
+The CTF scope permission publishes each view's token scope in OpenAPI as `x-required-scopes`.
+A view that admits either of two scopes publishes them as `x-accepted-scopes`.
+See the
+[design note](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-submission-history-537.md).
 
 ### Scoreboard refresh
 

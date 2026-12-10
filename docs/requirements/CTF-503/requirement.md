@@ -24,6 +24,5 @@ Teams need a designated manager for administrative actions. Without a captain ro
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/team.py` (CTFTeam.captain)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/team.py` (Captain-only rename, remove member, transfer captaincy and disband)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/api/team_views.py` (Participant team API for the captain actions)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/admin/_participant.py` (Django admin CTFTeamAdmin can edit the captain field)
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_team_api.py` (Creator becomes captain; transfer, captain-only guard and disband)
 - DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#646` (Gap: disband is allowed after solves, and organizers cannot reassign captaincy in the app)

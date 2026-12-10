@@ -6,9 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from config import GCERangeCellConfig
-from raes_gcp_destroy import RaesGceDestroyOptions
-from raes_gcp_inventory import INCOMPLETE, RESIDUALS_FOUND, VERIFIED_ABSENT, inventory_raes_range_cell
-from raes_plan import RaesPlan, RaesPlanImage, RaesPlanNetwork, RaesPlanNode
+from realization.gcp.destroy import RaesGceDestroyOptions
+from realization.gcp.inventory import INCOMPLETE, RESIDUALS_FOUND, VERIFIED_ABSENT, inventory_raes_range_cell
+from realization.plan.reader import RaesPlan, RaesPlanImage, RaesPlanNetwork, RaesPlanNode
 
 _REQUEST = "11111111-1111-1111-1111-111111111111"
 

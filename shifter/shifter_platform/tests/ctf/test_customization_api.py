@@ -185,7 +185,7 @@ class TestExtensionRegistries:
     def test_custom_flag_validator_dispatch(self, ctf_challenge):
         from ctf.extensions import _flag_validators, register_flag_validator
         from ctf.models import CTFFlag
-        from ctf.services.challenge import verify_flag
+        from ctf.services.challenge._flag_verify import verify_flag
 
         register_flag_validator("parity", lambda flag_obj, submitted: submitted.endswith("42"))
         try:
@@ -197,7 +197,7 @@ class TestExtensionRegistries:
 
     def test_custom_scoring_strategy_dispatch(self, ctf_event, ctf_challenge):
         from ctf.extensions import _scoring_strategies, register_scoring_strategy
-        from ctf.services.scoring import calculate_solve_points
+        from ctf.services.scoring._strategy import calculate_solve_points
 
         class FlatScoring:
             @staticmethod

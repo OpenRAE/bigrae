@@ -1,6 +1,6 @@
 """Test the transport-aware guest-setup SSH-ready timeout (in-range SSH vs SSM)."""
 
-from instance_setup import _setup_ready_timeout
+from instances.setup import _setup_ready_timeout
 
 
 def test_in_range_ssh_transports_get_larger_budget():

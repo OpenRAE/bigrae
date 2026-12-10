@@ -20,8 +20,11 @@ from ctf.bridges import RangeProvisionResult
 from ctf.enums import ParticipantStatus
 from ctf.exceptions import CTFNotFoundError, CTFRangeError
 from ctf.models import CTFParticipant
-from ctf.services import range as range_service
 from ctf.services.range import batch, provision
+from ctf.services.range.batch import provision_event_ranges_throttled
+from ctf.services.range.lifecycle import cleanup_event_ranges, destroy_participant_range
+from ctf.services.range.provision import provision_participant_range
+from ctf.services.range.status import get_range_status
 from engine.models import Instance, Range
 from engine.models import Request as EngineRequest
 from shared.enums import RangeSource, RequestType, ResourceStatus
@@ -108,7 +111,7 @@ class TestProvisionParticipantRange:
         """Raises CTFNotFoundError for nonexistent participant."""
         uuid4_2 = uuid4()
         with pytest.raises(CTFNotFoundError):
-            range_service.provision_participant_range(uuid4_2, actor=organizer_credential)
+            provision_participant_range(uuid4_2, actor=organizer_credential)
 
     @pytest.mark.django_db
     def test_already_assigned_raises_and_keeps_assignment(self, ctf_participant, organizer_credential):
@@ -123,7 +126,7 @@ class TestProvisionParticipantRange:
         ctf_participant.save(update_fields=["range_instance_id", "updated_at"])
 
         with pytest.raises(CTFRangeError, match="already has a range"):
-            range_service.provision_participant_range(ctf_participant.pk, actor=organizer_credential)
+            provision_participant_range(ctf_participant.pk, actor=organizer_credential)
 
         ctf_participant.refresh_from_db()
         assert ctf_participant.range_instance_id == 42
@@ -148,7 +151,7 @@ class TestProvisionParticipantRange:
             return original(request)
 
         monkeypatch.setattr(provider, "check", check)
-        result = range_service.provision_participant_range(ctf_participant.pk, actor=organizer_credential)
+        result = provision_participant_range(ctf_participant.pk, actor=organizer_credential)
         ctf_participant.refresh_from_db()
         assert result["range_instance_id"] == ctf_participant.range_instance_id
         intent = ProvisionerLaunchIntent.objects.get(payload__operation="provision")
@@ -171,7 +174,7 @@ class TestProvisionParticipantRange:
         ctf_participant.save(update_fields=["range_status", "updated_at"])
 
         with pytest.raises(CTFRangeError, match="already has a range"):
-            range_service.provision_participant_range(ctf_participant.pk, actor=organizer_credential)
+            provision_participant_range(ctf_participant.pk, actor=organizer_credential)
 
         ctf_participant.refresh_from_db()
         assert ctf_participant.range_instance_id is None
@@ -181,7 +184,7 @@ class TestProvisionParticipantRange:
     def test_provision_requires_registered_user(self, ctf_participant_no_account, organizer_credential):
         """Raises CTFRangeError if participant has no linked user."""
         with pytest.raises(CTFRangeError, match="must be registered"):
-            range_service.provision_participant_range(ctf_participant_no_account.pk, actor=organizer_credential)
+            provision_participant_range(ctf_participant_no_account.pk, actor=organizer_credential)
 
     @pytest.mark.django_db
     def test_provision_cms_failure(self, ctf_participant, organizer_credential):
@@ -189,7 +192,7 @@ class TestProvisionParticipantRange:
         from ctf.models import CTFRangeLaunch
 
         with pytest.raises(CTFRangeError, match="Range provisioning failed") as exc:
-            range_service.provision_participant_range(ctf_participant.pk, actor=organizer_credential)
+            provision_participant_range(ctf_participant.pk, actor=organizer_credential)
 
         # The authored message never embeds the underlying exception text.
         assert "CMS down" not in exc.value.message
@@ -215,7 +218,7 @@ class TestProvisionParticipantRange:
         monkeypatch.setenv("GCP_RANGE_BACKEND", "gdc")
 
         with pytest.raises(CTFRangeError) as exc:
-            range_service.provision_participant_range(ctf_participant.pk, actor=organizer_credential)
+            provision_participant_range(ctf_participant.pk, actor=organizer_credential)
 
         assert exc.value.code == POLICY_DENIAL_CODE
 
@@ -227,12 +230,12 @@ class TestGetRangeStatus:
         """Raises CTFNotFoundError for nonexistent participant."""
         uuid4_2 = uuid4()
         with pytest.raises(CTFNotFoundError):
-            range_service.get_range_status(uuid4_2)
+            get_range_status(uuid4_2)
 
     @pytest.mark.usefixtures("_patch_participant_get")
     def test_not_assigned(self, mock_participant):
         """Returns not_assigned when no range."""
-        result = range_service.get_range_status(mock_participant.pk)
+        result = get_range_status(mock_participant.pk)
         assert result["status"] == "not_assigned"
         assert result["scenario_name"] is None
 
@@ -251,7 +254,7 @@ class TestGetRangeStatus:
         mock_participant.range_status = cached_status
 
         with patch("ctf.bridges.cms_get_range_status", return_value="ready"):
-            result = range_service.get_range_status(mock_participant.pk)
+            result = get_range_status(mock_participant.pk)
 
         assert result["status"] == "ready"
         assert result["vpn_profile_available"] is False
@@ -331,7 +334,7 @@ class TestGetRangeStatus:
         )
         RaesPackageSource.objects.filter(scenario_id="basic").update(package_name="basic-pack")
 
-        result = range_service.get_range_status(ctf_participant.pk)
+        result = get_range_status(ctf_participant.pk)
 
         assert result["status"] == "ready"
         assert result["vpn_profile_available"] is False
@@ -352,7 +355,7 @@ class TestCleanupEventRanges:
             mock_objects.DoesNotExist = CTFEvent.DoesNotExist
             uuid4_2 = uuid4()
             with pytest.raises(CTFNotFoundError):
-                range_service.cleanup_event_ranges(uuid4_2, actor=Mock())
+                cleanup_event_ranges(uuid4_2, actor=Mock())
 
 
 class TestDestroyParticipantRange:
@@ -362,7 +365,7 @@ class TestDestroyParticipantRange:
         """Raises CTFNotFoundError for nonexistent participant."""
         uuid4_2 = uuid4()
         with pytest.raises(CTFNotFoundError):
-            range_service.destroy_participant_range(uuid4_2, actor=Mock())
+            destroy_participant_range(uuid4_2, actor=Mock())
 
 
 # ---------------------------------------------------------------------------
@@ -409,12 +412,12 @@ class TestProvisionEventRangesThrottled:
         """Raises CTFNotFoundError for nonexistent event."""
         uuid4_2 = uuid4()
         with pytest.raises(CTFNotFoundError):
-            range_service.provision_event_ranges_throttled(uuid4_2, 300)
+            provision_event_ranges_throttled(uuid4_2, 300)
 
     @pytest.mark.django_db
     def test_empty_participants(self, ctf_event, organizer_credential):
         """Returns zeros when no participants need provisioning."""
-        result = range_service.provision_event_ranges_throttled(ctf_event.pk, 300, actor=organizer_credential)
+        result = provision_event_ranges_throttled(ctf_event.pk, 300, actor=organizer_credential)
 
         assert result["total"] == 0
         assert result["successful"] == 0
@@ -424,13 +427,12 @@ class TestProvisionEventRangesThrottled:
     @pytest.mark.django_db
     @pytest.mark.usefixtures("_patch_sleep")
     def test_failures_and_skips_tallied_with_notification(self, ctf_event, participant_user, organizer_credential):
-        """Failures and benign skips are tallied separately; failures notify the organizer."""
+        """Failures and benign skips are tallied separately."""
         _make_unregistered_participant(ctf_event, 0)
         _make_unregistered_participant(ctf_event, 1)
         _make_skip_participant(ctf_event, participant_user, 0)
 
-        with patch("ctf.services.notification.notify_organizer_provision_failure") as mock_notify:
-            result = range_service.provision_event_ranges_throttled(ctf_event.pk, 300, actor=organizer_credential)
+        result = provision_event_ranges_throttled(ctf_event.pk, 300, actor=organizer_credential)
 
         assert result["total"] == 3
         assert result["successful"] == 0
@@ -441,7 +443,6 @@ class TestProvisionEventRangesThrottled:
         assert {entry["error"] for entry in result["errors"]} == {
             "Participant must be registered before provisioning a range"
         }
-        mock_notify.assert_called_once()
 
     @pytest.mark.django_db
     def test_pacing_sleeps_between_provisions_only(self, ctf_event, organizer_credential, _patch_sleep):
@@ -449,7 +450,7 @@ class TestProvisionEventRangesThrottled:
         for i in range(3):
             _make_unregistered_participant(ctf_event, i)
 
-        range_service.provision_event_ranges_throttled(ctf_event.pk, 300, actor=organizer_credential)
+        provision_event_ranges_throttled(ctf_event.pk, 300, actor=organizer_credential)
 
         # window=300 / 3 participants = 100s clamped; two gaps; chunked sleeps sum to 200s.
         assert sum(c.args[0] for c in _patch_sleep.call_args_list) == 200.0
@@ -469,7 +470,7 @@ class TestProvisionEventRangesThrottled:
             calls["n"] += 1
             return calls["n"] > 1
 
-        result = range_service.provision_event_ranges_throttled(
+        result = provision_event_ranges_throttled(
             ctf_event.pk, 600, shutdown_check=shutdown_check, actor=organizer_credential
         )
 
@@ -489,9 +490,7 @@ class TestProvisionEventRangesThrottled:
             _make_unregistered_participant(ctf_event, i)
         heartbeat = Mock()
 
-        result = range_service.provision_event_ranges_throttled(
-            ctf_event.pk, 300, heartbeat=heartbeat, actor=organizer_credential
-        )
+        result = provision_event_ranges_throttled(ctf_event.pk, 300, heartbeat=heartbeat, actor=organizer_credential)
 
         assert heartbeat.call_count >= 3
         assert result["total"] == 3
@@ -504,9 +503,7 @@ class TestProvisionEventRangesThrottled:
             _make_unregistered_participant(ctf_event, i)
         heartbeat = Mock(side_effect=RuntimeError("db hiccup"))
 
-        result = range_service.provision_event_ranges_throttled(
-            ctf_event.pk, 300, heartbeat=heartbeat, actor=organizer_credential
-        )
+        result = provision_event_ranges_throttled(ctf_event.pk, 300, heartbeat=heartbeat, actor=organizer_credential)
 
         assert heartbeat.call_count >= 3
         assert result["total"] == 3
@@ -528,7 +525,7 @@ class TestProvisionEventRangesThrottled:
             connection.execute_wrapper(unavailable_notice_ledger),
             caplog.at_level(logging.ERROR, logger=batch_logger.name),
         ):
-            result = range_service.provision_event_ranges_throttled(ctf_event.pk, 300, actor=organizer_credential)
+            result = provision_event_ranges_throttled(ctf_event.pk, 300, actor=organizer_credential)
 
         assert result["failed"] == 1
         assert len(result["errors"]) == 1

@@ -62,7 +62,7 @@ class TestGetRangeDataNGFWLookup:
 
     def test_finds_ngfw_using_provider_neutral_attachment_state(self, monkeypatch):
         """NGFW with attachable routing state should be linked to the range."""
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         ngfw_state = {
             "management_ip": "10.1.5.10",
@@ -71,7 +71,7 @@ class TestGetRangeDataNGFWLookup:
         }
         mock_conn, _mock_cursor = _make_mock_cursor(_RANGE_ROW_WITH_NGFW, (597, ngfw_state))
 
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
         assert result["ngfw_instance_id"] == 597
@@ -82,7 +82,7 @@ class TestGetRangeDataNGFWLookup:
         When an NGFW is paused, subsequent range operations
         need its instance ID to manage resume/cascade correctly.
         """
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         ngfw_state = {
             "management_ip": "10.1.5.10",
@@ -91,7 +91,7 @@ class TestGetRangeDataNGFWLookup:
         }
         mock_conn, mock_cursor = _make_mock_cursor(_RANGE_ROW_WITH_NGFW, (597, ngfw_state))
 
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
         # Verify the NGFW lookup queries paused/pausing statuses. They are now bound
@@ -106,7 +106,7 @@ class TestGetRangeDataNGFWLookup:
 
     def test_ngfw_query_does_not_require_aws_only_fields(self, monkeypatch):
         """NGFW lookup should not hardcode data_eni_id or service_name in SQL."""
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         ngfw_state = {
             "cloud_provider": "gcp",
@@ -116,7 +116,7 @@ class TestGetRangeDataNGFWLookup:
         }
         mock_conn, mock_cursor = _make_mock_cursor(_RANGE_ROW_WITH_NGFW, (597, ngfw_state))
 
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
         # The second execute call is the NGFW lookup
@@ -127,7 +127,7 @@ class TestGetRangeDataNGFWLookup:
 
     def test_gcp_ngfw_route_next_hop_state_is_attachable(self, monkeypatch):
         """GCP/GDC NGFW route-next-hop state should count as attachable."""
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         ngfw_state = {
             "cloud_provider": "gcp",
@@ -142,14 +142,14 @@ class TestGetRangeDataNGFWLookup:
         }
         mock_conn, _mock_cursor = _make_mock_cursor(_RANGE_ROW_WITH_NGFW, (812, ngfw_state))
 
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
         assert result["ngfw_instance_id"] == 812
 
     def test_no_ngfw_when_config_disabled(self, monkeypatch):
         """ngfw_instance_id should be None when ngfw not in range_config."""
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         # Only one fetchone call needed (no NGFW lookup)
         mock_cursor = MagicMock()
@@ -161,26 +161,26 @@ class TestGetRangeDataNGFWLookup:
         mock_conn.__enter__ = MagicMock(return_value=mock_conn)
         mock_conn.__exit__ = MagicMock(return_value=False)
 
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
         assert result["ngfw_instance_id"] is None
 
     def test_ngfw_not_found_returns_none(self, monkeypatch):
         """ngfw_instance_id should be None when no matching NGFW exists."""
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         # NGFW lookup returns None (no match)
         mock_conn, _mock_cursor = _make_mock_cursor(_RANGE_ROW_WITH_NGFW, None)
 
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
         assert result["ngfw_instance_id"] is None
 
     def test_ngfw_without_attachment_state_returns_none(self, monkeypatch):
         """NGFW without routable attachment state should not be linked."""
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         ngfw_state = {
             "management_ip": "10.1.5.10",
@@ -188,7 +188,7 @@ class TestGetRangeDataNGFWLookup:
         }
         mock_conn, _mock_cursor = _make_mock_cursor(_RANGE_ROW_WITH_NGFW, (597, ngfw_state))
 
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
         assert result["ngfw_instance_id"] is None
@@ -197,7 +197,7 @@ class TestGetRangeDataNGFWLookup:
         """The provisioner keeps the producer envelope as well as its payload view."""
         from shared.range_cells import build_scenario_artifact
 
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         envelope = build_scenario_artifact(
             {
@@ -208,7 +208,7 @@ class TestGetRangeDataNGFWLookup:
         )
         row = (*_RANGE_ROW_NO_NGFW[:3], envelope, *_RANGE_ROW_NO_NGFW[4:])
         mock_conn, _mock_cursor = _make_mock_cursor(row)
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
 
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
@@ -219,12 +219,12 @@ class TestGetRangeDataNGFWLookup:
         """The realized multi-region placement zone (#2029) reaches the provisioner
         unchanged. Guards the trailing-column (row[9]) mapping: an off-by-one
         against egress_mode would silently mis-place/mis-destroy ranges."""
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         # Override placement_zone (index 9) with a non-default value.
         row = (*_RANGE_ROW_NO_NGFW[:9], "us-east4-a")
         mock_conn, _mock_cursor = _make_mock_cursor(row)
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
 
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
@@ -235,24 +235,24 @@ class TestGetRangeDataEgressMode:
     """The pinned range egress mode is read from the range row (PLAT-238)."""
 
     def test_reads_the_pinned_egress_mode_from_the_row(self, monkeypatch):
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         # Override egress_mode (index 8) to a non-default value and prove it is
         # surfaced; a mis-indexed or dropped column would leave this default.
         row = (*_RANGE_ROW_NO_NGFW[:8], "none", _RANGE_ROW_NO_NGFW[9])
         mock_conn, _mock_cursor = _make_mock_cursor(row)
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
 
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
         assert result["egress_mode"] == "none"
 
     def test_null_egress_mode_falls_back_to_status_quo(self, monkeypatch):
-        from provisioner_db import get_range_data_by_request_id
+        from db.core import get_range_data_by_request_id
 
         row = (*_RANGE_ROW_NO_NGFW[:8], None, _RANGE_ROW_NO_NGFW[9])
         mock_conn, _mock_cursor = _make_mock_cursor(row)
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
 
         result = get_range_data_by_request_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 

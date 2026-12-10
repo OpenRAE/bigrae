@@ -14,6 +14,7 @@ from engine.services import _queries as _api_queries
 from engine.services import _raes_range as _api_raes_range
 from engine.services import _subnet_coordination as _api_subnet_coordination
 from engine.services import _terminal as _api_terminal
+from engine.services._admin import policy_admin_registrations as policy_admin_registrations
 from engine.services._capacity import admit as _api_capacity_admit
 from engine.services._capacity import declarations as _api_capacity
 from engine.services._capacity import plan as _api_capacity_plan

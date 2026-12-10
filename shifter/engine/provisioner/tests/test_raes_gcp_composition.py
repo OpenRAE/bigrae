@@ -16,8 +16,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from raes_gcp_composition import RaesGceCompositionError, node_bootstrap_script
-from raes_plan import RaesPlan, RaesPlanAccount, RaesPlanContent, RaesPlanFeature, RaesPlanNode
+from realization.plan.bootstrap import RaesGceCompositionError, node_bootstrap_script
+from realization.plan.reader import RaesPlan, RaesPlanAccount, RaesPlanContent, RaesPlanFeature, RaesPlanNode
 
 
 def _node(os_family: str = "linux", address: str = "node.web") -> RaesPlanNode:
@@ -212,3 +212,19 @@ class TestSelectionAndSafety:
         script = node_bootstrap_script(_node(), _plan(_node(), content=(content,)))
         # shlex.quote wraps the dangerous path so it can't break out.
         assert "'/srv/a b;c.txt'" in script
+
+
+def test_bootstrap_renderer_imports_without_the_execution_stack():
+    """The platform loads the renderer by its package path, so the import must stay plain data."""
+    import os
+    import subprocess
+
+    provisioner_root = Path(__file__).resolve().parent.parent
+    heavy = ("config", "executors", "cloud", "db", "realization.guest")
+    probe = f"import sys, realization.plan.bootstrap; print(sorted(m for m in {heavy!r} if m in sys.modules))"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    result = subprocess.run(  # noqa: S603 # nosec B603
+        [sys.executable, "-c", probe], cwd=provisioner_root, env=env, capture_output=True, text=True, check=True
+    )
+
+    assert result.stdout.strip() == "[]"

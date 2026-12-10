@@ -186,13 +186,13 @@ class TestTeamConfigGuards:
     def test_team_mode_frozen_after_start(self, ctf_event_active):
         """CTF-501: team settings are structural; frozen once the event starts."""
         from ctf.exceptions import CTFStateError
-        from ctf.services.event import update_event
+        from ctf.services.event._update import update_event
 
         with pytest.raises(CTFStateError):
             update_event(ctf_event_active.pk, {"team_mode": True})
 
     def test_unchanged_team_values_pass_after_start(self, ctf_event_active):
-        from ctf.services.event import update_event
+        from ctf.services.event._update import update_event
 
         updated = update_event(ctf_event_active.pk, {"team_mode": ctf_event_active.team_mode})
         assert updated.team_mode == ctf_event_active.team_mode
@@ -200,7 +200,7 @@ class TestTeamConfigGuards:
     def test_organizer_invite_assignment_honors_capacity(self, ctf_event_team, django_user_model, organizer_credential):
         """CTF-505 (#648): assigning a team at invite time cannot exceed the cap."""
         from ctf.exceptions import CTFValidationError
-        from ctf.services.participant import add_participant
+        from ctf.services.participant.lifecycle import add_participant
         from ctf.services.team import create_team, join_team
 
         ctf_event_team.team_size_limit = 2

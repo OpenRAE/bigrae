@@ -16,13 +16,27 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ctf.services.challenge import get_available_challenges
-from ctf.services.submission import get_participant_submissions
+from ctf.api.organizer._base import _participant_username
+from ctf.models import CTFChallengeRating, CTFSubmission
+from ctf.services.attachment import get_challenge_files
+from ctf.services.challenge._challenge_read import get_available_challenges
+from ctf.services.challenge._prerequisites import check_prerequisites_met
+from ctf.services.hint import get_hints, get_total_hint_penalty, get_unlocked_hints
+from ctf.services.notification.live import effective_live_kinds
+from ctf.services.participant.play import (
+    challenge_points_lost,
+    compute_attempt_state,
+    compute_hint_purchase_info,
+    hint_point_costs,
+    resolve_target_connection_info,
+)
+from ctf.services.scoring._stats import get_challenge_statistics
+from ctf.services.submission import get_challenge_rating, get_participant_submissions
 
 if TYPE_CHECKING:
     from uuid import UUID
 
-    from ctf.models import CTFChallenge, CTFEvent, CTFParticipant, CTFSubmission
+    from ctf.models import CTFChallenge, CTFEvent, CTFParticipant
     from shared.credentials import CredentialContext
 
 
@@ -34,8 +48,6 @@ def participant_current_event(participant: CTFParticipant) -> dict[str, Any]:
     organizer-only configuration (range_config, reminder schedule, spare counts,
     email templates) is included.
     """
-    from ctf.services.notification.live import effective_live_kinds
-
     event = participant.event
     return {
         "event": {
@@ -46,6 +58,7 @@ def participant_current_event(participant: CTFParticipant) -> dict[str, Any]:
             "team_mode": event.team_mode,
             "scoring_mode": event.scoring_mode,
             "rating_visibility": event.rating_visibility,
+            "submission_history_visible": event.submission_history_visible,
             "attempt_limit_mode": event.attempt_limit_mode,
             "scoreboard_visible": event.scoreboard_visible,
             "scoreboard_visibility": event.scoreboard_visibility,
@@ -82,7 +95,7 @@ def _participant_self(participant: CTFParticipant) -> dict[str, Any]:
 def participant_challenge_list(participant: CTFParticipant) -> list[dict[str, Any]]:
     """Return the participant-safe browse list of available challenges.
 
-    Uses the availability policy in :func:`ctf.services.challenge.get_available_challenges`
+    Uses the availability policy in :func:`ctf.services.challenge._challenge_read.get_available_challenges`
     (hidden/unreleased excluded, prerequisite-gated challenges excluded for this
     participant) and overlays this participant's own solve state. Flag hashes,
     flag formats, solutions, and validator config are never included.
@@ -135,6 +148,40 @@ def participant_submissions(participant: CTFParticipant) -> list[dict[str, Any]]
     ]
 
 
+CHALLENGE_ATTEMPT_PAGE_SIZE = 100
+
+
+def challenge_attempts(participant: CTFParticipant, challenge: CTFChallenge, page: int) -> dict[str, Any]:
+    """Return one page of the participant's own attempts on one challenge, newest first (ADR-028-R4).
+
+    Each row carries the stored submitted value, correct or not; a signed receipt
+    keeps its stored redaction marker. The caller MUST have admitted
+    ``participant`` for the challenge's event, applied the challenge read gate,
+    and checked that the event shows participant history.
+    """
+    attempts = get_participant_submissions(participant.id, challenge.id).order_by("-submitted_at", "-id")
+    start = (page - 1) * CHALLENGE_ATTEMPT_PAGE_SIZE
+    stop = start + CHALLENGE_ATTEMPT_PAGE_SIZE
+    total = attempts.count()
+    return {
+        "submissions": [
+            {
+                "id": str(submission.id),
+                "is_correct": submission.is_correct,
+                "points_awarded": submission.points_awarded,
+                "attempt_number": submission.attempt_number,
+                "submitted_at": submission.submitted_at,
+                "submitted_flag": submission.submitted_flag,
+            }
+            for submission in attempts[start:stop]
+        ],
+        "total": total,
+        "page": page,
+        "next_page": page + 1 if stop < total else None,
+        "history_visible": True,
+    }
+
+
 def _disclosed_flag(submission: CTFSubmission) -> str | None:
     """Return the stored value of a correct submission on a live challenge, else ``None``.
 
@@ -156,8 +203,6 @@ def _team_first_solvers(participant: CTFParticipant, challenge_id: UUID | None =
     are excluded. The map is empty outside team mode or for an unteamed
     participant.
     """
-    from ctf.models import CTFSubmission
-
     if not participant.event.team_mode or participant.team_id is None:
         return {}
     qs = CTFSubmission.objects.filter(
@@ -222,17 +267,6 @@ def participant_challenge_detail(
     ended/archived, matching the legacy participant-detail policy. The caller MUST have already asserted the
     challenge is readable for this participant.
     """
-    from ctf.services.attachment import get_challenge_files
-    from ctf.services.challenge import check_prerequisites_met
-    from ctf.services.hint import get_hints, get_total_hint_penalty, get_unlocked_hints
-    from ctf.services.participant.play import (
-        challenge_points_lost,
-        compute_attempt_state,
-        compute_hint_purchase_info,
-        hint_point_costs,
-        resolve_target_connection_info,
-    )
-
     event = participant.event
     submissions = get_participant_submissions(participant.id, challenge_id=challenge.id)
     is_solved = submissions.filter(is_correct=True).exists()
@@ -318,7 +352,6 @@ def _participant_challenge_stats(event: CTFEvent, challenge: CTFChallenge) -> di
     """
     if not event.participant_challenge_stats_visible:
         return None
-    from ctf.services.scoring import get_challenge_statistics
 
     return get_challenge_statistics(challenge.id)
 
@@ -332,8 +365,6 @@ def _participant_rating(event: CTFEvent, participant: CTFParticipant, challenge:
     """
     if event.rating_visibility == "disabled":
         return None
-    from ctf.models import CTFChallengeRating
-    from ctf.services.submission import get_challenge_rating
 
     own = CTFChallengeRating.objects.filter(participant=participant, challenge=challenge).first()
     public = event.rating_visibility == "public"
@@ -352,8 +383,6 @@ def participant_profile(participant: CTFParticipant) -> dict[str, Any]:
     Platform identity (username) appears only for isolated CTF accounts; the
     solve history itself lives on the submissions endpoint.
     """
-    from ctf.api.organizer._base import _participant_username
-
     return {
         "id": str(participant.id),
         "name": participant.name,

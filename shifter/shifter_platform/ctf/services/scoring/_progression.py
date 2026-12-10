@@ -18,7 +18,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from ctf.models import CTFAward, CTFSubmission
-from ctf.services.participant import ranked_participant_q
+from ctf.services.participant.queries import ranked_participant_q
 
 if TYPE_CHECKING:
     from uuid import UUID

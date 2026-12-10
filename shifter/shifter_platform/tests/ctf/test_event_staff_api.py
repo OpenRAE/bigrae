@@ -18,7 +18,7 @@ def test_staff_assignment_fences_revoked_native_session(
 ):
     from ctf.exceptions import CTFPermissionError
     from ctf.models import CTFEventAuthorityTransition, CTFEventStaff
-    from ctf.services.event import assign_event_staff
+    from ctf.services.event.staff import assign_event_staff
     from management.models import PrincipalSession
     from shared.authorization import configured_authorization_provider
 
@@ -45,7 +45,7 @@ def test_staff_assignment_fences_revoked_native_session(
 
 def test_current_owner_can_revoke_a_deactivated_staff_principal(ctf_event, organizer_credential, helper_organizer):
     from ctf.models import CTFEventStaff
-    from ctf.services.event import assign_event_staff, revoke_event_staff
+    from ctf.services.event.staff import assign_event_staff, revoke_event_staff
 
     subject = helper_organizer.identity_principal.uuid
     assign_event_staff(ctf_event.pk, organizer_credential, subject, "co_organizer")
@@ -60,7 +60,7 @@ def test_current_administrator_recovers_handoff_after_previous_owner_is_deactiva
 ):
     from ctf.exceptions import CTFStateError
     from ctf.models import CTFEventAuthorityTransition
-    from ctf.services.event import assign_event_staff, transfer_event_ownership
+    from ctf.services.event.staff import assign_event_staff, transfer_event_ownership
     from shared.authorization import AuthorizationProviderError, PolicyEffect, configured_authorization_provider
 
     subject = helper_organizer.identity_principal.uuid
@@ -91,7 +91,7 @@ def test_same_principal_can_recover_handoff_with_a_fresh_bounded_personal_proof(
     ctf_event, organizer_user, organizer_credential, helper_organizer, monkeypatch
 ):
     from ctf.exceptions import CTFStateError
-    from ctf.services.event import assign_event_staff, transfer_event_ownership
+    from ctf.services.event.staff import assign_event_staff, transfer_event_ownership
     from shared.api_tokens.models import ApiToken
     from shared.api_tokens.policy import personal_credential_for_token
     from shared.authorization import (
@@ -136,7 +136,7 @@ def test_ownership_handoff_recovers_admitted_source_revoke_without_replaying_it(
 
     from ctf.exceptions import CTFPermissionError, CTFStateError
     from ctf.models import CTFEventAuthorityTransition
-    from ctf.services.event import assign_event_staff, transfer_event_ownership
+    from ctf.services.event.staff import assign_event_staff, transfer_event_ownership
     from ctf.services.unified_authorization import require_event_action
     from management.models import PrincipalSession
     from shared.authorization import AuthorizationProviderError, PolicyEffect, configured_authorization_provider
@@ -409,7 +409,7 @@ def test_third_administrator_transfers_ownership_without_using_a_self_grant(
     settings,
     kind,
 ):
-    from ctf.services.event import assign_event_staff, transfer_event_ownership
+    from ctf.services.event.staff import assign_event_staff, transfer_event_ownership
     from shared.authorization import (
         ACTION_CATALOG,
         AdministrativeRoleChange,
@@ -454,7 +454,7 @@ def test_current_administrator_recovers_the_original_ownership_intent_after_cred
 
     from ctf.exceptions import CTFStateError
     from ctf.models import CTFEventAuthorityTransition
-    from ctf.services.event import assign_event_staff, transfer_event_ownership
+    from ctf.services.event.staff import assign_event_staff, transfer_event_ownership
     from management.models import PrincipalSession
     from shared.authorization import AuthorizationProviderError, configured_authorization_provider
 

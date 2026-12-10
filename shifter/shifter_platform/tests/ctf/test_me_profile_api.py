@@ -33,7 +33,7 @@ def me(ctf_event_active, participant_user, authenticated_participant_client):
 def isolated_me(ctf_event_active, organizer_credential, monkeypatch):
     """A participant on an isolated (#1206) account, logged in on a fresh client."""
     monkeypatch.setattr("ctf.services.participant.accounts.request_event_provisioning", lambda *_a, **_kw: None)
-    from ctf.services.participant import create_participant_accounts
+    from ctf.services.participant.accounts import create_participant_accounts
     from management.services import set_active_ctf_event
 
     participant = create_participant_accounts(ctf_event_active.id, count=1, actor=organizer_credential)[0]
@@ -98,7 +98,7 @@ class TestProfile:
 
     def test_service_refuses_another_actors_time_zone_write(self, me, organizer_user):
         from ctf.exceptions import CTFValidationError
-        from ctf.services.participant import update_own_profile
+        from ctf.services.participant.profile import update_own_profile
 
         participant, _client = me
         with pytest.raises(CTFValidationError):
@@ -120,7 +120,7 @@ class TestSelfUsername:
         self, isolated_me, ctf_event_active, organizer_credential, monkeypatch
     ):
         monkeypatch.setattr("ctf.services.participant.accounts.request_event_provisioning", lambda *_a, **_kw: None)
-        from ctf.services.participant import create_participant_accounts
+        from ctf.services.participant.accounts import create_participant_accounts
 
         other = create_participant_accounts(ctf_event_active.id, count=1, actor=organizer_credential)[0]
         _participant, client = isolated_me
@@ -152,7 +152,7 @@ def test_self_validation_response_excludes_exception_diagnostics(me, monkeypatch
     def reject(*args, **kwargs):
         raise DiagnosticError("Invalid profile request")
 
-    monkeypatch.setattr(f"ctf.services.participant.{service}", reject)
+    monkeypatch.setattr(f"ctf.api.participant_views.{service}", reject)
     _, client = me
     response = call_json(client, method, endpoint, body=payload)
     assert response.status_code == 400

@@ -6,6 +6,8 @@ import logging
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from ctf.services.bracket import list_brackets
+
 if TYPE_CHECKING:
     from ctf.models import (
         CTFBracket,
@@ -78,8 +80,6 @@ def _resolve_bracket_filter(
     Returns:
         Tuple of (brackets list, selected_bracket object or None, bracket_id UUID or None).
     """
-    from ctf.services.bracket import list_brackets
-
     brackets = list(list_brackets(event_id))
     selected_bracket = None
     bracket_id = None

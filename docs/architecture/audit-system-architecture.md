@@ -26,7 +26,7 @@ boundary and future evidence-store seam are documented in
 | Django persistence writer | `shared.audit_adapter` |
 | Verification command | `shared.management.commands.audit_verify` |
 | Export command | `shared.management.commands.audit_archive` |
-| Operator read access | Django admin and `shared.api.audit` |
+| Operator read access | `shared.api.audit` (`PolicyAuditLogViewSet`) |
 | Process health state | `shared.audit.health` |
 
 Emitters construct an `AuditEvent` through the helpers exported by
@@ -41,13 +41,11 @@ Audit rows contain operational and security evidence. The DRF endpoint is
 therefore deliberately narrow:
 
 - `/api/v1/audit/` supports list and retrieve only.
-- Authentication is a Django browser session.
-- The authenticated user must be staff or a superuser.
-- API tokens are not accepted and there is no audit-read token scope.
+- The caller's credential must hold `installation.read_audit` on the installation (`shared.audit.query.authorized_audit_events`).
+- Temporary CTF accounts receive a denial.
 - Denied reads emit an `access_denied` audit event.
 
-Django admin exposes the same rows as read-only records. Neither interface
-offers update or delete operations.
+The Django admin does not show audit rows. The API offers no update or delete operations.
 
 The API accepts filters for `entity_type`, `entity_id`, `action`, `actor_type`,
 `actor_id`, `actor_principal_uuid`, `request_id`, `from_date`, and `to_date`. Action and entity values
@@ -59,25 +57,27 @@ readable after the active vocabulary changes.
 The bound writer validates each `AuditEvent`, locks the singleton chain head in
 the same database transaction, and assigns the next sequence. Canonical JSON
 version 1 covers the stable event id, deployment scope, chain generation,
-sequence, recorded time, predecessor digest, target and actor attribution,
-request correlation, state summaries, context, source IP, and user agent. JSON
-object keys are sorted, timestamps are UTC with microsecond precision, NaN and
-non-JSON values are rejected, and the encoded bytes are hashed with SHA-256.
+sequence, recorded time, and predecessor digest. It also covers target and actor
+attribution, request correlation, state summaries, context, source IP, and user agent. JSON
+object keys are sorted, and timestamps are UTC with microsecond precision.
+NaN and non-JSON values are rejected. SHA-256 hashes the encoded bytes.
 
 Version 2 adds `actor_principal_uuid` to the hashed payload. Neutral credential
 mutations use `actor_type=principal`, a nonzero principal UUID and no integer
 actor ID. HTTP user/API-key attribution keeps its incumbent type and integer ID
 and supplements it with the authenticated principal UUID. System events cannot
-carry a principal UUID. This indexed field is validated by the writer, exported
-with each record, and available through the staff API and audit UI; it is never
-inferred from client-provided actor fields or buried in state summaries.
+carry a principal UUID.
+
+The writer validates this indexed field. Each exported
+record includes it, and the audit API and audit UI show it. It is never inferred
+from client-provided actor fields or buried in state summaries.
 
 The verifier supports historical v1 followed by v2 in the same chain, refuses
 version regression or unknown versions, and preserves the exact v1 byte profile.
 
-The event validator accepts only active vocabulary for new writes, bounded
-single-line context/reference fields, non-negative identifiers, recursively
-bounded JSON state, and no direct secret-bearing fields. Historical rows keep
+For new writes, the event validator accepts only active vocabulary, bounded
+single-line context/reference fields, and non-negative identifiers. It also
+requires recursively bounded JSON state and rejects direct secret-bearing fields. Historical rows keep
 their original vocabulary. UUID and other opaque target identities use
 `entity_ref`; the integer `entity_id` remains for v1 compatibility.
 
@@ -102,9 +102,11 @@ the chain head. Any mismatch exits non-zero. Verification never repairs rows,
 recalculates stored digests, or starts another genesis.
 
 PostgreSQL supplies the production concurrency and append-only guarantees.
-`portal_runtime` can read and insert audit rows and can advance the chain head;
-it cannot update or delete committed evidence, insert/delete a head, or advance
-the head by anything other than one matching record. AWS already separates its
+`portal_runtime` can read and insert audit rows and can advance the chain head.
+It cannot update or delete committed evidence or insert or delete a head.
+It can advance the head only by one matching record.
+
+AWS already separates its
 runtime and migration database principals. GCP now creates `portal_runtime`
 separately from the schema owner and runs migrations as a one-off hardened Job
 through the dedicated `migrator` workload identity. Long-lived portal and worker
@@ -120,8 +122,8 @@ the append-only trigger or rewrite committed evidence.
 ## Export and retention
 
 The `audit_archive` management command renders old rows as deterministic
-canonical JSONL, applies gzip with fixed metadata, uploads with a SHA-256
-checksum and create-only precondition, and uses a key bound to the sequence
+canonical JSONL and applies gzip with fixed metadata. It uploads with a SHA-256
+checksum and a create-only precondition. Its object key binds the sequence
 range and terminal chain digest. Operators choose the export cutoff and may use
 dry-run mode. The legacy `--no-delete` flag remains accepted as a compatibility
 no-op.
@@ -155,10 +157,11 @@ legacy row.
 
 Migration `shared.0029_principal_audit_attribution` adds the nullable, indexed
 actor UUID and advances only the head's future append profile to v2. It never
-rewrites historical rows or digests. The migration owner briefly changes the head
-under its exclusive lock inside the atomic migration and reinstates the same
-guard before commit; runtime privileges are unchanged. Downgrade refuses once
+rewrites historical rows or digests. Inside the atomic migration, the migration owner
+briefly changes the head under its exclusive lock. It reinstates the same guard
+before commit. Runtime privileges are unchanged. Downgrade refuses once
 any v2 record exists because dropping the UUID would destroy committed evidence.
+
 The corresponding workspace journal migration also refuses downgrade after
 principal attribution has been recorded in an authorization operation.
 This source ships under ADR-066's coordinated S8 cutover: old writers reject a

@@ -16,7 +16,7 @@ from executors.ssm_executor import (
     SSMExecutor,
     TimeoutError,
 )
-from orchestrators.setup_orchestrator import SetupError, SetupOrchestrator
+from orchestrators.setup.orchestrator import SetupError, SetupOrchestrator
 from plans.base import SetupStep
 from plans.dc_setup import DCSetupPlan
 

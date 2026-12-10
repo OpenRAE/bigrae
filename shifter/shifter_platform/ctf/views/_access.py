@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from shared.credential_delivery import credential_delivery_allowed
+
 
 def _check_credential_delivery_rate_limit(user_id: int | UUID, limit: int = 50, window: int = 3600) -> bool:
     """Return True if credential reset/delivery remains within its budget.
@@ -12,6 +14,4 @@ def _check_credential_delivery_rate_limit(user_id: int | UUID, limit: int = 50, 
     Note: with the default LocMemCache, limits are per-process. For cross-worker
     enforcement, configure a shared CACHES backend (e.g. Redis, Memcached).
     """
-    from shared.credential_delivery import credential_delivery_allowed
-
     return credential_delivery_allowed(user_id, limit=limit, window=window)

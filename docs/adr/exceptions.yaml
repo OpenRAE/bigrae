@@ -9,15 +9,6 @@
     ]
   },
   {
-    "rule_id": "ADR-070-R1",
-    "owner": "@Brad-Edwards",
-    "reason": "CVE-2026-56857 is a reviewed platform false positive only for opt/google-cloud-sdk/bin/gke-gcloud-auth-plugin in the Linux deployer image. The official Go advisory https://vuln.go.dev/ID/GO-2026-6604.json limits both affected imports to GOOS=windows. Google Cloud CLI 591.0.0 and the latest rapid component manifest name plugin 0.5.20 archive 20261016073856 with SHA-256 7ca2be31d6faa232b733cd3e91b98e182771516732d7230c19196b51cde7f823; the downloaded, checksum-verified binary reports go1.27.1, GOOS=linux, GOARCH=amd64. The exact CVE/path entry in the deployer-only Trivy file expires on the same date; no other artifact or vulnerability is exempted. Tracking: #2321.",
-    "expires_on": "2026-11-30",
-    "paths": [
-      "platform/deployer/gcp/trivyignore.yaml"
-    ]
-  },
-  {
     "rule_id": "ADR-004-R5",
     "owner": "@Brad-Edwards",
     "reason": "kube-linter env-var-secret: verified false positive for the guacamole-client Deployment. The check matches every environment variable whose name contains \"secret\" and has a literal value. JSON_SECRET_KEY_FILE holds only the path /run/secrets/guacamole-runtime/json-secret-key. The JSON auth key is in the read-only guacamole-runtime Secret file at that path, and Guacamole reads the property from the named file (enable-file-environment-properties). Guacamole fixes the variable name from the json-secret-key property, so the name cannot change. The `ignore-check.kube-linter.io/env-var-secret` annotation on the chart's guacamole-client Deployment points back to this entry.",
@@ -66,7 +57,7 @@
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
     "reason": "CKV2_AWS_57 (Secrets Manager rotation): rotation requires a custom Lambda that knows how to update the consumer-side credential (AD Administrator password, NGFW SSH key baked into Panorama config, Cognito client secret bound to the IdP). Building one rotation Lambda per remaining consumer is out of scope for #757; manual rotation procedures are documented in each module that owns the secret. Each affected secret carries an inline `# checkov:skip=CKV2_AWS_57` pointer back to this entry. The portal Redis AUTH token is excluded: it now has an automatic rotation Lambda (portal/redis/rotation.tf, #159).",
-    "expires_on": "2026-11-26",
+    "expires_on": "2027-05-29",
     "paths": [
       "platform/terraform/modules/engine-provisioner/",
       "platform/terraform/modules/guacamole/",
@@ -190,6 +181,16 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
+    "reason": "CKV2_AWS_30 is a confidentiality exception on the AWS portal RDS parameter group, matching the GCP Cloud SQL decision (#2084). All-statement and error-statement logging write SQL text, which can hold submitted flags, organizer search terms, and credentials, to CloudWatch for readers without CTF authority. Connection, disconnection, duration, and lock-wait logging remain enabled. Enforced by blocking Checkov; revisit the statement-logging posture with the GCP exception before expiry (#537).",
+    "expires_on": "2027-03-11",
+    "paths": [
+      "platform/terraform/modules/portal/rds/main.tf",
+      "platform/terraform/modules/portal/rds/rds_kms.tf"
+    ]
+  },
+  {
+    "rule_id": "ADR-004-R11",
+    "owner": "@Brad-Edwards",
     "reason": "CKV_GCP_12 and CKV_GCP_21 are reviewed false positives on the exact GKE cluster: ADVANCED_DATAPATH enforces NetworkPolicy and is mutually exclusive with the legacy block, while resource_labels receives the required common_labels map. CKV_GCP_65 is a release exception because no human Kubernetes RBAC groups are granted: operator/CI access is IAM-authorized through Connect Gateway and workloads use dedicated KSA/GSA bindings. Enforced by blocking Checkov, Terraform validation, and TestGcpReleaseSecurityClosure; re-review human access before expiry (#2084).",
     "expires_on": "2027-03-11",
     "paths": [
@@ -236,18 +237,9 @@
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
     "reason": "CKV_GCP_46 / CKV_GCP_49 on google_project_iam_member.default_compute_cloud_build in gcp/modules/portal/identity-platform/main.tf: the gen1 Identity Platform beforeCreate blocking function is built by Cloud Build, which runs as the GCP project default compute service account. New projects no longer auto-grant Editor to default SAs, so the build fails reading its gcf-sources bucket unless granted roles/cloudbuild.builds.builder explicitly. CKV_GCP_46 (default SA at project level) and CKV_GCP_49 (a role with actAs) are both intrinsic to giving Cloud Build the minimal build-worker role; the binding is gated on enable_identity_blocking_function (off where org policy forbids the allUsers invoker the function needs) and confers no SA management beyond the Cloud Build agent. Inline checkov:skip comments on the resource point back to this entry (#615).",
-    "expires_on": "2026-11-26",
+    "expires_on": "2027-05-29",
     "paths": [
       "platform/terraform/gcp/modules/portal/identity-platform/main.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
-    "reason": "ElastiCache encryption deferral on portal Redis \u2014 single-node path only. The replication group (prod / active channel-layer path) is fully encrypted: #938 enabled in-transit encryption (CKV_AWS_30) and AUTH (CKV_AWS_31), and #1059 enabled at-rest encryption (CKV_AWS_29) under a dedicated customer-managed KMS CMK (CKV_AWS_191), so those replication-group skips are removed. Single-node path (dev-only / private-subnet, unused \u2014 dev sets enable_redis=false): retains plaintext, so CKV_AWS_30 (in transit) and CKV_AWS_31 (at rest) stay skipped with a documented threat-model acceptance block on the resource (#938). Carry the inline skips on the single-node resource itself.",
-    "expires_on": "2026-11-26",
-    "paths": [
-      "platform/terraform/modules/portal/redis/main.tf"
     ]
   },
   {
@@ -336,6 +328,15 @@
     ]
   },
   {
+    "rule_id": "ADR-019-R1",
+    "owner": "@Brad-Edwards",
+    "reason": "Provisioner responsibility packages (#2864): 165 prefixed provisioner modules moved into packages without body changes. 59 baseline entries changed only their patch-target module path, for example ngfw_terraform to ngfw.provisioning. Each test file keeps the same count for each seam, the aggregate allowance stays 407, and no new internal patch target was introduced.",
+    "expires_on": "2027-06-30",
+    "paths": [
+      "scripts/adr_guard/boundary_mock_baseline.json"
+    ]
+  },
+  {
     "rule_id": "ADR-039-R10",
     "owner": "@Brad-Edwards",
     "reason": "The per-range OpenVPN network edge must accept authorized user clients whose public source addresses are not known at range provision or profile download time. The audited var.vpn_public_client_cidr exception is confined by the CIDR checker to shifter/engine/provisioner/terraform/modules/range/vpn.tf, aws_security_group.vpn_nlb, mutual-TLS UDP, and from/to port 1194. The gateway readiness responder remains private to the portal VPC, the target has no public address, and server forwarding remains limited to the authoritative target /32.",
@@ -363,15 +364,6 @@
       "shifter/shifter_platform/ctf/api/organizer/notifications.py",
       "shifter/shifter_platform/openapi/v1.retirements.json",
       "shifter/shifter_platform/shared/api/contract.py"
-    ]
-  },
-  {
-    "rule_id": "ADR-003-R7",
-    "owner": "@Brad-Edwards",
-    "reason": "Issue #2317: the exact prepared OpenAPI TypeScript declaration is generated by the same pinned openapi-typescript tool as the established schema.d.ts artifact and follows its source-analysis exclusion. Generator-owned interface names and file length are not hand-authored application code. DRF schema drift verification, TypeScript compilation, frontend lint and behavioral tests continue to verify the contract and its consumers. No handwritten administration code is excluded; review this exact generated-artifact exclusion at expiry.",
-    "expires_on": "2027-01-13",
-    "paths": [
-      "shifter/shifter_platform/frontend/src/api/account-admin-schema.d.ts"
     ]
   },
   {

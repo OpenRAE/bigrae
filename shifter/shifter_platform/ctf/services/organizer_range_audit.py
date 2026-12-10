@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ctf.services.audit import _entity_id_from_uuid
+from ctf.services._audit_attribution import _entity_id_from_uuid
 from shared.audit import (
     AuditAction,
     AuditEntityType,

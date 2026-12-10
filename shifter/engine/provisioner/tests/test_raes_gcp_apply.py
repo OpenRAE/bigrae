@@ -17,24 +17,24 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import raes_gcp_apply as apply_module
 from config import GCE_BOOTSTRAP_PRECONFIGURED_MACHINE_HOST, GCERangeCellConfig, GCERangeImageProfile
 from executors.base import CommandResult
 from executors.factory import GuestExecutionContext
-from raes_account_credentials import RaesAccountCredentialOps, install_instance_account_credentials
-from raes_active_directory import RaesDirectorySecretOps
-from raes_gcp_apply import (
+from realization.gcp import apply as apply_module
+from realization.gcp.apply import (
     RaesGceApplyOptions,
     RaesGceDestroyOptions,
     RaesGceSecretOps,
     apply_raes_range_cell,
     destroy_raes_range_cell,
 )
-from raes_gcp_composition import RaesGceCompositionError
-from raes_gcp_firewall import node_tag
-from raes_gcp_plan import RaesGcePlanError, build_raes_range_cell_plan
-from raes_gcp_vpn_plan import RaesGceVpnAccess, vpn_pool_firewall_name
-from raes_plan import (
+from realization.gcp.firewall import node_tag
+from realization.gcp.plan import RaesGcePlanError, build_raes_range_cell_plan
+from realization.gcp.vpn_plan import RaesGceVpnAccess, vpn_pool_firewall_name
+from realization.guest.account_credentials import RaesAccountCredentialOps, install_instance_account_credentials
+from realization.guest.active_directory import RaesDirectorySecretOps
+from realization.plan.bootstrap import RaesGceCompositionError
+from realization.plan.reader import (
     RaesPlan,
     RaesPlanAccount,
     RaesPlanContent,
@@ -57,7 +57,7 @@ def _fake_advisory_lock_database(monkeypatch):
     monkeypatch.setenv("DB_USER", "test")
     monkeypatch.setenv("DB_NAME", "test")
     monkeypatch.setenv("DB_PASSWORD", "test-only")
-    monkeypatch.setattr("provisioner_db.psycopg.connect", lambda **_kwargs: MagicMock())
+    monkeypatch.setattr("db.core.psycopg.connect", lambda **_kwargs: MagicMock())
 
 
 def _config(network_mode: str = "vpc-per-range") -> GCERangeCellConfig:
@@ -90,7 +90,7 @@ def _resolver(node):
 
 
 def test_plugin_failure_enters_resource_and_secret_cleanup_before_readiness():
-    from runtime_plugin_execution import RuntimePluginExecutionError
+    from runtime_plugin.execution import RuntimePluginExecutionError
 
     clients = _clients(exists=True)
     secrets, secret_calls = _secret_ops()
@@ -1181,8 +1181,8 @@ def test_normal_apply_path_realizes_both_account_auth_methods_without_output_exp
 
 
 def test_participant_projection_uses_only_the_selected_verified_account():
-    from raes_access import RealizedAccessBinding
-    from raes_gcp_apply import _publish_participant_access
+    from realization.gcp.apply import _publish_participant_access
+    from realization.plan.access import RealizedAccessBinding
 
     output = {
         "public_key": "management-public-key",
@@ -1197,7 +1197,7 @@ def test_participant_projection_uses_only_the_selected_verified_account():
 
 
 def test_undeclared_account_public_keys_are_not_published():
-    from raes_gcp_apply import _publish_participant_access
+    from realization.gcp.apply import _publish_participant_access
 
     output = {"public_key": "management-public-key", "_verified_account_public_keys": {"account.other": "other-key"}}
     _publish_participant_access(output, (), {"account.other": "other-secret-ref"})
@@ -1486,7 +1486,7 @@ class TestParticipantAccessRealization:
 
     @pytest.mark.parametrize("warm", [False, True])
     def test_participant_identity_readback_failure_prevents_readiness(self, monkeypatch, warm):
-        from raes_gcp_apply import realize_access_on_existing_cell
+        from realization.gcp.apply import realize_access_on_existing_cell
 
         clients = _clients()
         secret_ops, _ = _secret_ops()
@@ -1501,12 +1501,12 @@ class TestParticipantAccessRealization:
         context = MagicMock()
         context.wait_for_ready.return_value = True
         context.executor.run_command.return_value = CommandResult(False, 1, "", "")
-        from raes_participant_host_keys import observe_participant_host_keys
+        from realization.guest.participant_host_keys import observe_participant_host_keys
 
         def observe(instances):
             observe_participant_host_keys(instances, execution_builder=lambda *_args, **_kwargs: context)
 
-        module = "raes_gcp_activation_apply" if warm else "raes_gcp_verification"
+        module = "realization.gcp.activation.existing_cell" if warm else "realization.gcp.verification"
         monkeypatch.setattr(f"{module}.observe_participant_host_keys", observe, raising=False)
         apply = realize_access_on_existing_cell if warm else apply_raes_range_cell
 
@@ -1656,11 +1656,11 @@ class TestOpenVpnPoolAccess:
         assert not any("vpn" in name for name in inserted)
 
     def test_a_profile_that_cannot_be_minted_fails_and_cleans_up_by_name(self, monkeypatch):
-        import raes_gcp_apply
+        from realization.gcp import apply as gcp_apply
 
         cleanups = []
         monkeypatch.setattr(
-            raes_gcp_apply,
+            gcp_apply,
             "destroy_raes_range_cell",
             lambda *_args, **_kwargs: cleanups.append(_args[3].remote_access),
         )
@@ -1701,7 +1701,7 @@ class TestOpenVpnPoolAccess:
         assert vpn_pool_firewall_name(7) in deleted
 
     def test_inventory_counts_a_residual_pool_rule(self):
-        from raes_gcp_inventory import inventory_raes_range_cell
+        from realization.gcp.inventory import inventory_raes_range_cell
 
         def residual(remote_access, category):
             report = inventory_raes_range_cell(

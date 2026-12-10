@@ -2,7 +2,7 @@
 
 Per ADR-032 Shifter rides the RAES contract: the platform serializes the compiled
 ProvisioningPlan (``serialize_provisioning_plan``) and the provisioner reads it via
-``shifter/engine/provisioner/raes_plan.py`` (loaded standalone, since it is
+``shifter/engine/provisioner/realization/plan/reader.py`` (loaded standalone, since it is
 pure-stdlib). This test drives that boundary end to end using **only public RAES
 contract types** (``raes_contracts``) and the Shifter producer, and asserts the
 consumer extracts the expected Shifter-owned values and enforces the ADR-032-R7
@@ -10,7 +10,7 @@ transport version contract.
 
 The contract is asserted against public APIs and Shifter-owned fixtures only -- no
 private reference-backend helpers (ADR-032-R7 / issue #1522). This guards the
-*consumer's own* extraction against regression (editing ``raes_plan.py``'s accessors
+*consumer's own* extraction against regression (editing ``realization/plan/reader.py``'s accessors
 breaks these expectations). It is deliberately not a live differential oracle against
 the reference backend's *private* accessors -- those are not a public contract
 (ADR-032-R7). The consumer accepts the exact pinned ``raes==12.0.0`` producer
@@ -30,8 +30,8 @@ valid overlap where both must agree.
 
 from __future__ import annotations
 
+import importlib
 import importlib.metadata
-import importlib.util
 import sys
 import tomllib
 from pathlib import Path
@@ -46,23 +46,17 @@ from shared.raes.contracts import RAES_PROVISIONING_PLAN_CONTRACT_VERSION
 from shared.raes.manifest import create_shifter_backend_manifest
 from shared.raes.runtime_target import serialize_provisioning_plan
 
-_PROVISIONER_READER = Path(__file__).resolve().parents[4] / "engine" / "provisioner" / "raes_plan.py"
+_PROVISIONER_DIR = Path(__file__).resolve().parents[4] / "engine" / "provisioner"
 _SHIFTER_PLATFORM_PYPROJECT = Path(__file__).resolve().parents[3] / "pyproject.toml"
 
 
 def _load_provisioner_reader():
-    # raes_plan imports its sibling raes_composition, so the provisioner dir must be
-    # importable when the reader is loaded standalone.
-    provisioner_dir = str(_PROVISIONER_READER.parent)
+    # The reader lives in the provisioner's ``realization.plan`` package, so the
+    # provisioner dir must be importable when the reader is loaded standalone.
+    provisioner_dir = str(_PROVISIONER_DIR)
     if provisioner_dir not in sys.path:
         sys.path.insert(0, provisioner_dir)
-    spec = importlib.util.spec_from_file_location("raes_plan_provisioner", _PROVISIONER_READER)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return importlib.import_module("realization.plan.reader")
 
 
 def _exact_dependency_pin(package: str) -> str:

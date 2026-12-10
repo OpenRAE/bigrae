@@ -11,8 +11,8 @@ from __future__ import annotations
 from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy
 
 from config import GCERangeCellConfig, GCERangeImageProfile, gce_image_profile_fingerprint
-from gcp_range_cell_plan import range_telemetry_plan
-from gcp_range_cell_resources import (
+from gcp.range_cell.plan import range_telemetry_plan
+from gcp.range_cell.resources import (
     HOST_PUBLIC_KEY_METADATA_KEY,
     address_resource,
     firewall_resource,

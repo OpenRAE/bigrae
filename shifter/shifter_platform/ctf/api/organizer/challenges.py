@@ -10,6 +10,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import ctf.services as ctf_services
+import ctf.services.hint as hint_service
 from ctf.api._base import CTF_ORGANIZER_PERMISSIONS, _CtfApiError
 from ctf.api.organizer._audit import (
     audit_admin_event_mutation,
@@ -41,6 +43,11 @@ from ctf.api.serializers import (
     OrganizerChallengeDetailSerializer,
 )
 from ctf.enums import EventCapability
+from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
+from ctf.models import CTFFlag, CTFHint
+from ctf.services import list_challenges_for_event
+from ctf.services.challenge._flag_crud import add_flag, remove_flag
+from ctf.services.hint import get_hints
 from shared.audit import AuditAction
 
 if TYPE_CHECKING:
@@ -57,9 +64,6 @@ class ChallengeListView(APIView):
     @extend_schema(responses=ChallengeListResponseSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the challenges belonging to an owned event."""
-        from ctf.exceptions import CTFPermissionError
-        from ctf.services import list_challenges_for_event
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.CHALLENGES)
             try:
@@ -89,15 +93,14 @@ class ChallengeListView(APIView):
     @audit_admin_event_mutation("challenge.create", action=AuditAction.CREATE)
     def post(self, request: Request, event_id: UUID) -> Response:
         """Create a challenge under an owned event."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
-        from ctf.services import create_challenge
-
         try:
             _resolve_owned_event(request, event_id, capability=EventCapability.CHALLENGES)
             serializer = ChallengeWriteSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             try:
-                challenge = create_challenge(event_id, dict(serializer.validated_data), actor_id=_credential(request))
+                challenge = ctf_services.create_challenge(
+                    event_id, dict(serializer.validated_data), actor_id=_credential(request)
+                )
             except CTFPermissionError:
                 _raise_forbidden()
             except CTFNotFoundError:
@@ -137,15 +140,14 @@ class ChallengeDetailView(APIView):
     @audit_admin_event_mutation("challenge.update")
     def put(self, request: Request, challenge_id: UUID) -> Response:
         """Update mutable fields of an owned challenge."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
-        from ctf.services import update_challenge
-
         try:
             _resolve_owned_challenge(request, challenge_id)
             serializer = ChallengeWriteSerializer(data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
             try:
-                updated = update_challenge(challenge_id, dict(serializer.validated_data), actor_id=_credential(request))
+                updated = ctf_services.update_challenge(
+                    challenge_id, dict(serializer.validated_data), actor_id=_credential(request)
+                )
             except CTFPermissionError:
                 _raise_forbidden()
             except (CTFNotFoundError, CTFValidationError, CTFStateError):
@@ -165,13 +167,10 @@ class ChallengeDetailView(APIView):
     @audit_admin_event_mutation("challenge.delete", action=AuditAction.DELETE)
     def delete(self, request: Request, challenge_id: UUID) -> Response:
         """Delete an owned challenge."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError
-        from ctf.services import delete_challenge
-
         try:
             _resolve_owned_challenge(request, challenge_id)
             try:
-                delete_challenge(challenge_id, actor_id=_credential(request))
+                ctf_services.delete_challenge(challenge_id, actor_id=_credential(request))
             except CTFPermissionError:
                 _raise_forbidden()
             except (CTFNotFoundError, CTFStateError):
@@ -191,9 +190,6 @@ class AddFlagView(APIView):
     @audit_admin_event_mutation("flag.create", action=AuditAction.CREATE)
     def post(self, request: Request, challenge_id: UUID) -> Response:
         """Validate the flag body and create the flag record."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
-        from ctf.services.challenge import add_flag
-
         try:
             _resolve_owned_challenge(request, challenge_id)
             serializer = FlagWriteSerializer(data=request.data)
@@ -241,9 +237,6 @@ class RemoveFlagView(APIView):
     @extend_schema(request=None, responses=DeleteSuccessSerializer)
     def post(self, request: Request, flag_id: UUID) -> Response:
         """Resolve the flag, enforce ownership, and delete via the service."""
-        from ctf.models import CTFFlag
-        from ctf.services.challenge import remove_flag
-
         try:
             try:
                 flag_obj = CTFFlag.objects.select_related("challenge__event").get(pk=flag_id)
@@ -266,8 +259,6 @@ class ChallengeHintsView(APIView):
     @extend_schema(responses=HintListResponseSerializer)
     def get(self, request: Request, challenge_id: UUID) -> Response:
         """Return the hints for an owned challenge."""
-        from ctf.services.hint import get_hints
-
         try:
             _resolve_owned_challenge(request, challenge_id)
         except _CtfApiError as exc:
@@ -281,21 +272,25 @@ class ChallengeHintsView(APIView):
     @audit_admin_event_mutation("hint.create", action=AuditAction.CREATE)
     def post(self, request: Request, challenge_id: UUID) -> Response:
         """Add a hint to an owned challenge."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
-        from ctf.services.hint import add_hint
-
         try:
             _resolve_owned_challenge(request, challenge_id)
             serializer = HintWriteSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             try:
-                hint = add_hint(challenge_id, dict(serializer.validated_data), actor_id=_credential(request))
+                hint = hint_service.add_hint(
+                    challenge_id, dict(serializer.validated_data), actor_id=_credential(request)
+                )
             except CTFPermissionError:
                 _raise_forbidden()
             except (CTFNotFoundError, CTFStateError, CTFValidationError):
                 _raise_bad_request("Could not process hint request.")
             return Response(
-                {"id": str(hint.id), "text": hint.text, "penalty": hint.penalty, "order": hint.order},
+                {
+                    "id": str(hint.id),
+                    "text": hint.text,
+                    "penalty": hint.penalty,
+                    "order": hint.order,
+                },
                 status=status.HTTP_201_CREATED,
             )
         except _CtfApiError as exc:
@@ -312,10 +307,6 @@ class HintDeleteView(APIView):
     @audit_admin_event_mutation("hint.delete", action=AuditAction.DELETE)
     def post(self, request: Request, hint_id: UUID) -> Response:
         """Delete a hint, mapping service exceptions to the shared envelope."""
-        from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFStateError
-        from ctf.models import CTFHint
-        from ctf.services.hint import remove_hint
-
         try:
             # Resolve the hint's event so the platform-admin override is captured
             # for audit; the service re-checks authority as defense in depth.
@@ -325,7 +316,7 @@ class HintDeleteView(APIView):
             if not _actor_may_manage(request, hint.challenge.event, EventCapability.CHALLENGES):
                 _raise_forbidden()
             try:
-                remove_hint(hint_id, actor_id=_credential(request))
+                hint_service.remove_hint(hint_id, actor_id=_credential(request))
             except CTFPermissionError:
                 _raise_forbidden()
             except CTFNotFoundError:

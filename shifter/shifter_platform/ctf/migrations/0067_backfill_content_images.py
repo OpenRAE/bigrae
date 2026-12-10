@@ -10,13 +10,13 @@ import hashlib
 
 from django.db import migrations
 
+from ctf.content_images import extract_image_urls, is_admissible_image_url
+
 RESERVED_BRIEFING_SLUG = "briefing"
 ANNOUNCEMENT = "announcement"
 
 
 def _event_urls(apps, event) -> list[str]:
-    from ctf.content_images import extract_image_urls, is_admissible_image_url
-
     challenge = apps.get_model("ctf", "CTFChallenge")
     page = apps.get_model("ctf", "CTFEventPage")
     notification = apps.get_model("ctf", "CTFNotification")

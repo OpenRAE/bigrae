@@ -113,7 +113,7 @@ class AdrGuardTests(unittest.TestCase):
                 "semantics": "raes",
                 "producer_validation": "shared.raes",
                 "serialization": "shared.raes.runtime_target",
-                "cross_process_validation": "shifter.engine.provisioner.raes_plan",
+                "cross_process_validation": "shifter.engine.provisioner.realization.plan",
                 "payload_access": "standalone-versioned-reader",
                 "backend_policy": "shifter-provider-realization",
             },
@@ -996,6 +996,7 @@ class SymbolFacadeAllowlistTests(unittest.TestCase):
                 "config": {
                     "engine.services": [
                         "worker_credential_scope",
+                        "policy_admin_registrations",
                         "apply_identity_cutover_resources",
                         "identity_cutover_contract_gaps",
                         "identity_cutover_resource_disposition",

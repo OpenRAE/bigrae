@@ -14,16 +14,18 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from django.contrib.auth import get_user_model
+
 from ctf.communication_contracts import is_organizer_audience, validate_audience_spec
 from ctf.enums_communication import AudienceKind
 from ctf.exceptions import CTFCommunicationError, CTFError
-from ctf.models import CTFParticipant
-from ctf.services.participant.queries import viewing_participant_q
+from ctf.models import CTFEvent, CTFParticipant
+from ctf.models.participant_eligibility import viewing_participant_q
+from ctf.services.event._staff_policy import event_notification_organizers
+from ctf.services.unified_authorization import principals_holding_event_action
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
-
-    from ctf.models import CTFEvent
 
 
 def _as_uuids(values: list[str]) -> list[UUID]:
@@ -87,9 +89,6 @@ def prepare_organizer_recipients(campaign_audience: dict[str, Any]) -> frozenset
     """
     if not is_organizer_audience(campaign_audience):
         return None
-    from ctf.models import CTFEvent
-    from ctf.services.event.staff import event_notification_organizers
-    from ctf.services.unified_authorization import principals_holding_event_action
 
     spec = validate_audience_spec(campaign_audience, allow_organizer=True)
     event = CTFEvent.objects.filter(pk=spec["event_ids"][0]).first()
@@ -105,10 +104,6 @@ def prepare_organizer_recipients(campaign_audience: dict[str, Any]) -> frozenset
 
 def resolve_organizer_recipients(event: CTFEvent, allowed: frozenset[UUID]) -> list[OrganizerRecipient]:
     """Under the event lock, keep only prechecked principals that are still current candidates."""
-    from django.contrib.auth import get_user_model
-
-    from ctf.services.event.staff import event_notification_organizers
-
     current = {key: value for key, value in event_notification_organizers(event).items() if key in allowed}
     emails = dict(get_user_model().objects.filter(pk__in=current.values()).values_list("pk", "email"))
     return [

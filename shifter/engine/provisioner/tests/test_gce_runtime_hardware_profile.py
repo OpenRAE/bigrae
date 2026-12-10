@@ -9,10 +9,10 @@ import pytest
 from shared.runtime_plugin_binding import RuntimeTargetImageProfile
 
 from config import GCERangeImageProfile, gce_image_profile_fingerprint
-from gcp_range_cell_host_binding import GCEInstanceBindingError, assert_runtime_hardware_binding
-from gcp_range_cell_resources import instance_resource
-from raes_gce_image import resolve_gce_image, resolve_gce_image_from_runtime_profile
-from raes_plan import RaesPlanNode
+from gcp.range_cell.host_binding import GCEInstanceBindingError, assert_runtime_hardware_binding
+from gcp.range_cell.resources import instance_resource
+from realization.gcp.image import resolve_gce_image, resolve_gce_image_from_runtime_profile
+from realization.plan.reader import RaesPlanNode
 from tests.test_gcp_range_cell_resources import _config, _instance, _plan
 
 

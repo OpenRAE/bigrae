@@ -14,14 +14,25 @@ from typing import TYPE_CHECKING, Any
 from django.db import transaction
 from django.utils import timezone
 
+import ctf.bridges as ctf_bridges
+from ctf.bridges import (
+    cms_is_event_range_cleanup_verified_absent,
+    cms_range_egress_compatible_with_event,
+    cms_range_owner_reassignment_available,
+    cms_reassign_range_owner,
+)
 from ctf.enums import RecoveryFailureCategory, RecoveryPhase, SpareRangeStatus
 from ctf.exceptions import CTFRangeError
-from ctf.models import CTFParticipant, CTFRangeRecovery, CTFSpareRange
+from ctf.models import CTFEvent, CTFParticipant, CTFRangeLaunch, CTFRangeRecovery, CTFSpareRange
+from ctf.services.actors import event_actor_credential
 from ctf.services.audit import audit_range_recovery
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.range.launch_intents import assert_launch_replay, execute_launch, launch_parameters, reserve_launch
+from management.services import resolve_principal_uuid
 from shared.enums import ResourceStatus
+from workspaces.services import resource_scope_from_ids
 
 if TYPE_CHECKING:
-    from ctf.models import CTFEvent, CTFRangeLaunch
     from shared.credentials import CredentialContext
     from shared.identity_scope import ResourceScope
 
@@ -55,17 +66,6 @@ def _rebuild_replacement(
     credential: CredentialContext,
 ) -> tuple[int, UUID]:
     """Reserve and resume exactly one replacement UUID before invoking CMS."""
-    from ctf.models import CTFEvent, CTFRangeLaunch
-    from ctf.services.actors import event_actor_credential
-    from ctf.services.authorization import admit_event_actions, assert_event_action
-    from ctf.services.range.launch_intents import (
-        assert_launch_replay,
-        execute_launch,
-        launch_parameters,
-        reserve_launch,
-    )
-    from management.services import resolve_principal_uuid
-
     event = participant.event
     event_admission = admit_event_actions(credential, event, "event.manage_ranges")
     credential = event_actor_credential(event_admission)
@@ -123,12 +123,9 @@ def _claim_spare(participant: CTFParticipant, spare_range_instance_id: int | Non
     MUST run inside the caller's transaction (``select_for_update``);
     :func:`_ensure_spare_reserved` wraps this claim and the pointer write atomically.
     """
-    from ctf.models import CTFEvent
-
     event = CTFEvent.objects.select_for_update().get(pk=participant.event_id)
     if event.status == "cancelled":
         return None
-    from workspaces.services import resource_scope_from_ids
 
     event_scope = resource_scope_from_ids(
         kind=event.scope_kind,
@@ -163,8 +160,6 @@ def _ensure_spare_reserved(
     Records the claimed spare id (a resume reuses it). Raising (no spare) happens
     BEFORE teardown, so a missing spare never strands the participant (#1018).
     """
-    from ctf.models import CTFEvent, CTFRangeLaunch
-
     # Claim + record the pointer in ONE transaction: a crash between them rolls
     # both back, so a spare is never CONSUMED without a durable recovery pointer.
     # Event cancellation and a second recovery attempt take the same mutexes.
@@ -176,9 +171,6 @@ def _ensure_spare_reserved(
         recovery.replacement_range_instance_id = locked.replacement_range_instance_id
         recovery.replacement_request_id = locked.replacement_request_id
         if locked.replacement_range_instance_id is not None:
-            from ctf.bridges import cms_range_egress_compatible_with_event
-            from workspaces.services import resource_scope_from_ids
-
             spare = (
                 CTFSpareRange.objects.select_for_update()
                 .filter(
@@ -237,9 +229,6 @@ def _ensure_spare_attached(
 
     ``cms_reassign_range_owner`` is a no-op when already owned (resume safe).
     """
-    from ctf.bridges import cms_reassign_range_owner
-    from management.services import resolve_principal_uuid
-
     replacement_id = recovery.replacement_range_instance_id
     if replacement_id is None:
         raise _range_error(
@@ -285,12 +274,10 @@ def _ensure_old_range_blocked(
     found"), so the live status is checked first via
     ``ctf.bridges.cms_get_range_status`` before dispatching teardown.
     """
-    from ctf.bridges import cms_destroy_recovery_range, cms_get_range_status
-
-    current_status = cms_get_range_status(old_range_instance_id)
+    current_status = ctf_bridges.cms_get_range_status(old_range_instance_id)
     if current_status not in _OLD_RANGE_TERMINAL_STATUSES:
         try:
-            cms_destroy_recovery_range(credential, recovery.event_id, old_range_instance_id)
+            ctf_bridges.cms_destroy_recovery_range(credential, recovery.event_id, old_range_instance_id)
         except Exception as e:
             # Authored message only: this log line and the chained cause carry the detail.
             logger.exception("Failed to block old range %s", old_range_instance_id)
@@ -306,9 +293,6 @@ def _ensure_old_range_blocked(
 
 def _ensure_participant_repointed(participant: CTFParticipant, recovery: CTFRangeRecovery) -> None:
     """Bind the exact live replacement while cancellation holds the same event mutex."""
-    from ctf.bridges import cms_get_range_status
-    from ctf.models import CTFEvent, CTFRangeLaunch
-
     replacement_id = recovery.replacement_range_instance_id
     replacement_request = recovery.replacement_request_id
     if replacement_id is None or replacement_request is None:
@@ -320,13 +304,12 @@ def _ensure_participant_repointed(participant: CTFParticipant, recovery: CTFRang
         )
 
     expected_old = (recovery.old_range_instance_id, participant.range_request_id)
-    from ctf.bridges import cms_is_event_range_cleanup_verified_absent
 
     cleared_old = participant.range_request_id is not None and cms_is_event_range_cleanup_verified_absent(
         participant.event_id, recovery.old_range_instance_id, participant.range_request_id
     )
     replacement = (replacement_id, replacement_request)
-    replacement_status = cms_get_range_status(replacement_id)
+    replacement_status = ctf_bridges.cms_get_range_status(replacement_id)
     with transaction.atomic():
         event = CTFEvent.objects.select_for_update().get(pk=participant.event_id)
         locked = CTFRangeRecovery.objects.select_for_update().get(pk=recovery.pk, event=event, participant=participant)
@@ -374,13 +357,6 @@ def _complete_recovery(
 
 def _spare_generation_eligible(candidate: CTFSpareRange, event: CTFEvent, scope: ResourceScope) -> bool:
     """Require live journal identity, ready runtime, transferable owner and exact event egress."""
-    from ctf.bridges import (
-        cms_get_range_status,
-        cms_range_egress_compatible_with_event,
-        cms_range_owner_reassignment_available,
-    )
-    from ctf.models import CTFRangeLaunch
-
     if candidate.range_instance_id is None or candidate.request_id is None:
         return False
     if not CTFRangeLaunch.objects.filter(
@@ -392,7 +368,7 @@ def _spare_generation_eligible(candidate: CTFSpareRange, event: CTFEvent, scope:
     ).exists():
         return False
     ready = candidate.status == SpareRangeStatus.READY.value or (
-        cms_get_range_status(candidate.range_instance_id) == ResourceStatus.READY.value
+        ctf_bridges.cms_get_range_status(candidate.range_instance_id) == ResourceStatus.READY.value
     )
     return (
         ready

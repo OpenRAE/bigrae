@@ -7,13 +7,21 @@ from collections.abc import Iterable
 from typing import Any, cast
 
 from django.http import HttpResponse, JsonResponse
+from django.utils.cache import add_never_cache_headers
 from rest_framework import permissions
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ctf.bridges import get_user_role
-from ctf.services.participant import is_viewing_participant
+from ctf.exceptions import (
+    CTFCommunicationError,
+    CTFNotFoundError,
+    CTFPermissionError,
+    CTFStateError,
+    CTFValidationError,
+)
+from ctf.services.participant.queries import is_viewing_participant
 from shared.api.errors import api_error_response
 from shared.api.permissions import IsAuthenticatedSessionOrApiToken
 from shared.api.principals import active_actor_user, authenticated_credential
@@ -123,6 +131,10 @@ class HasCTFEndpointScope(permissions.BasePermission):
 
     message = "API token is missing the required scope."
 
+    def schema_scopes(self, view: APIView, method: str) -> tuple[str, ...]:
+        """Return the scopes this permission accepts for ``method``, for the OpenAPI contract."""
+        return tuple(_required_scopes_for_method(method, view))
+
     def has_permission(self, request: Request, view: APIView) -> bool:
         auth = getattr(request, "auth", None)
         if not isinstance(auth, ApiToken) and not (
@@ -131,6 +143,19 @@ class HasCTFEndpointScope(permissions.BasePermission):
             return True
         required = _required_scopes_for_method(request.method, view)
         return any(has_scope(auth.scopes, scope) for scope in required)
+
+
+class NeverCachedAPIView(APIView):
+    """API view whose every response, errors included, stays out of shared caches.
+
+    For views whose responses carry submitted flag values (CTF-1305).
+    """
+
+    def finalize_response(self, request: Request, response: Response, *args: object, **kwargs: object) -> Response:
+        """Add no-cache headers after DRF renders the response or the error."""
+        response = super().finalize_response(request, response, *args, **kwargs)
+        add_never_cache_headers(response)
+        return response
 
 
 CTF_AUTH_PERMISSIONS: list[PermissionClass] = [
@@ -195,14 +220,6 @@ def _error_code_for_status(status_code: int) -> str:
 
 def ctf_error_response(request: Request, exc: Exception) -> Response:
     """One authored, body-free CTF-to-platform error mapping."""
-    from ctf.exceptions import (
-        CTFCommunicationError,
-        CTFNotFoundError,
-        CTFPermissionError,
-        CTFStateError,
-        CTFValidationError,
-    )
-
     code, message, status_code = "dependency_unavailable", "Service unavailable", 503
     if isinstance(exc, CTFCommunicationError):
         domain_code = exc.code

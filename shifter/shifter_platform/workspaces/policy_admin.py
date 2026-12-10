@@ -1,4 +1,4 @@
-"""Dormant workspace admin inspection; all authoring uses policy service commands."""
+"""Scoped read-only workspace inspection; all authoring uses policy service commands."""
 
 from __future__ import annotations
 

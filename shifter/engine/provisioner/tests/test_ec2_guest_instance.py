@@ -8,8 +8,14 @@ from uuid import UUID
 
 import pytest
 
-from ec2_guest_instance import Ec2GuestError, Ec2GuestPlan, ensure_ec2_guest, guest_request, observe_ec2_guest
-from raes_ec2_image import Ec2HostContract, VerifiedEc2Image
+from realization.ec2.guest_instance import (
+    Ec2GuestError,
+    Ec2GuestPlan,
+    ensure_ec2_guest,
+    guest_request,
+    observe_ec2_guest,
+)
+from realization.ec2.image import Ec2HostContract, VerifiedEc2Image
 from utils.crypto import generate_ssh_host_keypair, generate_ssh_keypair
 
 

@@ -31,12 +31,11 @@ from ctf.models import (
     MessageRevision,
     RecipientSnapshot,
 )
-from ctf.services.communication.adapters import registered_channels
+from ctf.services.communication.adapters.registry import registered_channels
 from ctf.services.communication.admission import AdmissionActor
 from ctf.services.communication.audience import recipient_queryset
 from ctf.services.communication.backpressure import max_audience
 from ctf.services.communication.read_admission import authorized_campaign
-from ctf.services.communication.targets import list_target_options, list_targets
 
 # Upper bound on timeline rows per source; the console reports truncation.
 MAX_TIMELINE_ROWS = 100
@@ -412,8 +411,6 @@ __all__ = [
     "MAX_TIMELINE_ROWS",
     "activity_timeline",
     "delivery_report",
-    "list_target_options",
-    "list_targets",
     "preview",
     "recipient_rows",
     "trigger_projection",

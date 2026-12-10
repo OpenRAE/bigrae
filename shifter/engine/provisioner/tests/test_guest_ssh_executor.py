@@ -8,14 +8,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from executors.guest_ssh_executor import GuestSSHConnectionError, GuestSSHExecutor, TimeoutError
+from executors.guest_ssh.direct import GuestSSHConnectionError, GuestSSHExecutor, TimeoutError
 
 
 class TestGuestSSHExecutorRunCommand:
     """Tests for direct SSH command execution."""
 
     def test_linux_run_command_uses_bash_transport(self, mocker):
-        mock_run = mocker.patch("executors.guest_ssh_executor.subprocess.run")
+        mock_run = mocker.patch("executors.guest_ssh.direct.subprocess.run")
         mock_run.return_value = MagicMock(returncode=0, stdout=b"ok\n", stderr=b"")
 
         executor = GuestSSHExecutor(private_key="PRIVATE KEY", username="ubuntu")
@@ -62,7 +62,7 @@ class TestGuestSSHExecutorRunCommand:
         # D31: when the provisioner supplies the guest's host key, the executor
         # validates strictly against a single-entry known_hosts (no TOFU) and
         # pins ed25519 so the cloud-init-installed host key is the one matched.
-        mock_run = mocker.patch("executors.guest_ssh_executor.subprocess.run")
+        mock_run = mocker.patch("executors.guest_ssh.direct.subprocess.run")
         mock_run.return_value = MagicMock(returncode=0, stdout=b"ok\n", stderr=b"")
 
         host_pubkey = "ssh-ed25519 AAAAHOSTKEY guest"
@@ -92,7 +92,7 @@ class TestGuestSSHExecutorRunCommand:
         assert not os.path.exists(known_hosts_path)
 
     def test_windows_run_command_uses_powershell_transport(self, mocker):
-        mock_run = mocker.patch("executors.guest_ssh_executor.subprocess.run")
+        mock_run = mocker.patch("executors.guest_ssh.direct.subprocess.run")
         mock_run.return_value = MagicMock(returncode=0, stdout=b"ok\n", stderr=b"")
 
         executor = GuestSSHExecutor(private_key="PRIVATE KEY", username="Administrator")
@@ -125,7 +125,7 @@ class TestGuestSSHExecutorRunCommand:
         assert mock_run.call_args.kwargs["input"].decode("utf-8") == ""
 
     def test_windows_secret_stdin_is_separate_from_non_secret_encoded_source(self, mocker):
-        mock_run = mocker.patch("executors.guest_ssh_executor.subprocess.run")
+        mock_run = mocker.patch("executors.guest_ssh.direct.subprocess.run")
         mock_run.return_value = MagicMock(returncode=0, stdout=b"ok\n", stderr=b"")
         script = "$secret = [Console]::In.ReadToEnd(); Write-Output 'ok'"
         secret_input = "TOP-SECRET-RUNTIME-DATA\n"
@@ -149,7 +149,7 @@ class TestGuestSSHExecutorRunCommand:
         assert mock_run.call_args.kwargs["input"].decode("utf-8") == secret_input
 
     def test_linux_secret_stdin_is_separate_from_non_secret_encoded_source(self, mocker):
-        mock_run = mocker.patch("executors.guest_ssh_executor.subprocess.run")
+        mock_run = mocker.patch("executors.guest_ssh.direct.subprocess.run")
         mock_run.return_value = MagicMock(returncode=0, stdout=b"ok\n", stderr=b"")
         script = 'IFS= read -r secret; printf "received"'
         secret_input = "TOP-SECRET-RUNTIME-DATA\n"
@@ -173,7 +173,7 @@ class TestGuestSSHExecutorRunCommand:
 
     def test_timeout_maps_to_executor_timeout(self, mocker):
         mocker.patch(
-            "executors.guest_ssh_executor.subprocess.run",
+            "executors.guest_ssh.direct.subprocess.run",
             side_effect=subprocess.TimeoutExpired(cmd="ssh", timeout=5),
         )
 
@@ -189,7 +189,7 @@ class TestGuestSSHExecutorRunCommand:
             executor.close()
 
     def test_missing_ssh_binary_maps_to_connection_error(self, mocker):
-        mocker.patch("executors.guest_ssh_executor.subprocess.run", side_effect=FileNotFoundError("ssh"))
+        mocker.patch("executors.guest_ssh.direct.subprocess.run", side_effect=FileNotFoundError("ssh"))
 
         executor = GuestSSHExecutor(private_key="PRIVATE KEY", username="ubuntu")
         try:
@@ -215,7 +215,7 @@ class TestGuestSSHExecutorReadiness:
         assert executor._probe_ready.call_count == 3
 
     def test_probe_ready_captures_failure_detail(self, mocker):
-        mock_run = mocker.patch("executors.guest_ssh_executor.subprocess.run")
+        mock_run = mocker.patch("executors.guest_ssh.direct.subprocess.run")
         mock_run.return_value = MagicMock(returncode=255, stdout=b"", stderr=b"Host key verification failed.\n")
         executor = GuestSSHExecutor(private_key="PRIVATE KEY", username="ubuntu")
         try:
@@ -231,7 +231,7 @@ class TestGuestSSHExecutorReadiness:
         mocker.patch("time.sleep")
         # Logging timestamps records with time.time() too, so the clock stays past the deadline.
         mocker.patch("time.time", side_effect=itertools.chain([0.0, 0.0], itertools.repeat(100.0)))
-        mock_run = mocker.patch("executors.guest_ssh_executor.subprocess.run")
+        mock_run = mocker.patch("executors.guest_ssh.direct.subprocess.run")
         mock_run.return_value = MagicMock(returncode=255, stdout=b"", stderr=b"Host key verification failed.\n")
         executor = GuestSSHExecutor(private_key="PRIVATE KEY", username="ubuntu", poll_interval_seconds=0)
         try:
@@ -257,7 +257,7 @@ class TestGuestSSHExecutorReadiness:
         ],
     )
     def test_probe_failures_reduce_to_authored_categories(self, detail, category):
-        from executors.guest_ssh_executor import _probe_failure_category
+        from executors.guest_ssh.direct import _probe_failure_category
 
         assert _probe_failure_category(detail) == category
 
@@ -279,7 +279,7 @@ class TestGuestSSHExecutorProbeBranches:
     """Cover the probe success/exception branches and OSError mapping."""
 
     def test_probe_ready_returns_true_on_ready_output(self, mocker):
-        mock_run = mocker.patch("executors.guest_ssh_executor.subprocess.run")
+        mock_run = mocker.patch("executors.guest_ssh.direct.subprocess.run")
         mock_run.return_value = MagicMock(returncode=0, stdout=b"ready\n", stderr=b"")
         executor = GuestSSHExecutor(private_key="PRIVATE KEY", username="ubuntu")
         try:
@@ -299,7 +299,7 @@ class TestGuestSSHExecutorProbeBranches:
             executor.close()
 
     def test_os_error_maps_to_connection_error(self, mocker):
-        mocker.patch("executors.guest_ssh_executor.subprocess.run", side_effect=OSError("broken pipe"))
+        mocker.patch("executors.guest_ssh.direct.subprocess.run", side_effect=OSError("broken pipe"))
         executor = GuestSSHExecutor(private_key="PRIVATE KEY", username="ubuntu")
         try:
             with pytest.raises(GuestSSHConnectionError, match="SSH subprocess failed"):

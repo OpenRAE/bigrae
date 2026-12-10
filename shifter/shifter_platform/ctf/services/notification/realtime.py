@@ -17,14 +17,15 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from ctf.enums import LiveNotificationKind
+from ctf.exceptions import CTFError
+from ctf.models import CTFEvent
+from ctf.services.event_projection import authorize_event_projection
 from shared.credentials import CredentialContext
-
-if TYPE_CHECKING:
-    from ctf.models import CTFEvent
+from shared.notifications import notifications_enabled, publish_notification, register_notification_type
 
 logger = logging.getLogger(__name__)
 
@@ -42,10 +43,6 @@ def event_topic(event_id: object) -> str:
 
 def _topic_event(topic: str) -> CTFEvent | None:
     """Resolve a ``ctf:event:<uuid>`` topic to a live event, or None."""
-    from uuid import UUID
-
-    from ctf.models import CTFEvent
-
     try:
         event_id = UUID(topic.rsplit(":", 1)[-1])
     except ValueError:
@@ -55,9 +52,6 @@ def _topic_event(topic: str) -> CTFEvent | None:
 
 def _can_subscribe(credential: CredentialContext, topic: str) -> bool:
     """Authorize the actual current browser proof, never SQL owner/group flags."""
-    from ctf.exceptions import CTFError
-    from ctf.services.event_projection import authorize_event_projection
-
     if not isinstance(credential, CredentialContext) or credential.principal.kind != "human":
         return False
     event = _topic_event(topic)
@@ -91,10 +85,19 @@ def _communication_reference(payload: Mapping[str, Any]) -> dict[str, str]:
         return {"kind": "refresh"}
 
 
+def live_kind_enabled(event: CTFEvent, kind: LiveNotificationKind | str) -> bool:
+    """Return True when the deployment capability is on and the event selects ``kind``."""
+    return notifications_enabled() and LiveNotificationKind(kind).value in (event.live_notifications or [])
+
+
+def event_selects(event_id: UUID, kind: LiveNotificationKind) -> bool:
+    """Return True when the event row lists ``kind``; reads one column only."""
+    kinds = CTFEvent.objects.filter(pk=event_id).values_list("live_notifications", flat=True).first() or []
+    return kind.value in kinds
+
+
 def register_ctf_notifications() -> None:
     """Register the CTF notification type with the shared bus (idempotent)."""
-    from shared.notifications import register_notification_type
-
     register_notification_type(
         name=NOTIFICATION_TYPE,
         topic_prefix=TOPIC_PREFIX,
@@ -117,9 +120,6 @@ def publish_live_hint(
     collapse onto the event's identity. Returns the number of rows published; 0
     when the event does not select ``kind`` or there is no account recipient.
     """
-    from ctf.services.notification.live import live_kind_enabled
-    from shared.notifications import publish_notification
-
     kind = LiveNotificationKind(kind)
     if kind not in HINT_KINDS:
         raise ValueError("Unsupported live hint")
@@ -162,8 +162,6 @@ def publish_communication_wakeup(
     Returns True when a wake-up row was published, False when the subsystem is
     disabled or there is no account recipient to wake.
     """
-    from shared.notifications import notifications_enabled, publish_notification
-
     if not notifications_enabled() or recipient_user_id is None:
         return False
     # Idempotent re-registration (mirrors publish_live_hint): a registry

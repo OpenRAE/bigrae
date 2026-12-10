@@ -20,6 +20,7 @@ _MANAGE_PARTICIPANTS = "event.manage_participants"
 _MANAGE_RANGES = "event.manage_ranges"
 _MANAGE_SCORING = "event.manage_scoring"
 _MANAGE_STAFF = "event.manage_staff"
+_MANAGE_SUBMISSIONS = "event.manage_submissions"
 _DELETE_EVENT = "event.delete"
 _PARTICIPATE = "event.participate"
 
@@ -40,6 +41,7 @@ API_OPERATION_POLICY: dict[str, OperationPolicy] = {
     "ctf_challenges_prerequisites_create": OperationPolicy((_MANAGE_CHALLENGES,), "event", "challenge"),
     "ctf_challenges_rate_create": OperationPolicy((_PARTICIPATE,), "event", "challenge"),
     "ctf_challenges_submit_create": OperationPolicy((_PARTICIPATE,), "event", "challenge"),
+    "ctf_challenges_submissions_retrieve": OperationPolicy((_PARTICIPATE,), "event", "challenge"),
     "ctf_communications_list": OperationPolicy((_MANAGE_COMMUNICATIONS,), "event", "campaign_collection"),
     "ctf_communications_create": OperationPolicy((_MANAGE_COMMUNICATIONS,), "event", "campaign_collection"),
     "ctf_communications_retrieve": OperationPolicy((_MANAGE_COMMUNICATIONS,), "event", "campaign"),
@@ -70,6 +72,7 @@ API_OPERATION_POLICY: dict[str, OperationPolicy] = {
     "ctf_events_update": OperationPolicy((_MANAGE_CONFIG,), "event", "event"),
     "ctf_events_destroy": OperationPolicy((_DELETE_EVENT,), "event", "event"),
     "ctf_events_analytics_retrieve": OperationPolicy((_MANAGE_SCORING,), "event", "event"),
+    "ctf_events_submissions_search_create": OperationPolicy((_MANAGE_SUBMISSIONS,), "event", "event"),
     "ctf_events_challenges_retrieve": OperationPolicy((_MANAGE_CHALLENGES,), "event", "event"),
     "ctf_events_challenges_create": OperationPolicy((_MANAGE_CHALLENGES,), "event", "event"),
     "ctf_events_challenges_export_retrieve": OperationPolicy((_MANAGE_CHALLENGES,), "event", "event"),
@@ -238,6 +241,7 @@ NON_API_ROUTE_POLICY: dict[str, str] = {
             "admin_notification_list",
             "admin_notification_create",
             "admin_analytics",
+            "admin_event_submissions",
             "admin_communications",
             "admin_communication_detail",
             "admin_challenge_file_upload",
@@ -293,36 +297,4 @@ CTF_EXTERNAL_EFFECT_POLICY: dict[str, str] = {
     "webhook_delivery": "committed_event_effect_and_pinned_destination",
     "content_image_copy": "committed_content_reference_and_pinned_destination",
     "communication_delivery": "admitted_intent_and_claim_fence",
-}
-
-
-# Django admin is a separate, session-only maintenance surface. These are its
-# model and inline effect families; S8 must route each add/change/delete field
-# operation through the same CTF service decision or close that write path.
-CTF_DJANGO_ADMIN_POLICY: dict[str, OperationPolicy] = {
-    "CTFEvent": OperationPolicy(
-        (
-            "account.create_event",
-            "organization.create_event",
-            "workspace.create_event",
-            _MANAGE_CONFIG,
-            _MANAGE_LIFECYCLE,
-            "event.transfer_ownership",
-            _DELETE_EVENT,
-        ),
-        "event",
-        "event_or_parent",
-        selector="field_and_placement",
-    ),
-    "CTFChallenge": OperationPolicy((_MANAGE_CHALLENGES,), "event", "challenge"),
-    "CTFBracket": OperationPolicy((_MANAGE_PARTICIPANTS,), "event", "bracket"),
-    "CTFTeam": OperationPolicy(("event.manage_teams",), "event", "team"),
-    "CTFParticipant": OperationPolicy((_MANAGE_PARTICIPANTS,), "event", "participant"),
-    "CTFSubmission": OperationPolicy(("event.manage_submissions",), "event", "submission"),
-    "CTFAward": OperationPolicy((_MANAGE_AWARDS,), "event", "award"),
-    "CTFPublicRegistrationRequest": OperationPolicy((_MANAGE_PARTICIPANTS,), "event", "request"),
-    "CTFNotification": OperationPolicy((_MANAGE_COMMUNICATIONS,), "event", "notification"),
-    "CTFScheduledTask": OperationPolicy((_MANAGE_LIFECYCLE,), "event", "task"),
-    "CTFChallengeFile": OperationPolicy((_MANAGE_CHALLENGES,), "event", "file"),
-    "CTFChallengePrerequisite": OperationPolicy((_MANAGE_CHALLENGES,), "event", "prerequisite"),
 }

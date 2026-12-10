@@ -22,11 +22,11 @@ def _install_destroy_fakes(monkeypatch, *, status="ready", variables=None):
     mock_build_vars = MagicMock(return_value=variables or {})
     mock_update_status = MagicMock()
     mock_mark = MagicMock()
-    monkeypatch.setattr("terraform_ops.get_range_data_by_request_id", mock_get_data)
-    monkeypatch.setattr("terraform_ops.range_terraform_runner", mock_tf_runner)
-    monkeypatch.setattr("terraform_ops.build_range_variables", mock_build_vars)
-    monkeypatch.setattr("terraform_ops.update_range_status", mock_update_status)
-    monkeypatch.setattr("range_subnet_allocation.mark_range_instances_destroyed", mock_mark)
+    monkeypatch.setattr("range_terraform.ops.get_range_data_by_request_id", mock_get_data)
+    monkeypatch.setattr("range_terraform.ops.runner", mock_tf_runner)
+    monkeypatch.setattr("range_terraform.ops.build_range_variables", mock_build_vars)
+    monkeypatch.setattr("range_terraform.ops.update_range_status", mock_update_status)
+    monkeypatch.setattr("subnet_allocation.mark_range_instances_destroyed", mock_mark)
     return mock_get_data, mock_tf_runner, mock_build_vars, mock_update_status, mock_mark
 
 
@@ -35,7 +35,7 @@ class TestRunTerraformDestroySkipsOnlyDestroyed:
 
     def test_skips_destroyed_status(self, monkeypatch):
         """Destroyed ranges should be skipped."""
-        from terraform_ops import RangeOperation, _run_terraform_destroy
+        from range_terraform.ops import RangeOperation, _run_terraform_destroy
 
         _mock_get_data, mock_tf_runner, _mock_build_vars, mock_publish, _mock_mark = _install_destroy_fakes(
             monkeypatch, status="destroyed"
@@ -48,7 +48,7 @@ class TestRunTerraformDestroySkipsOnlyDestroyed:
 
     def test_does_not_skip_failed_status(self, monkeypatch):
         """Failed ranges should NOT be skipped - they may have orphaned resources."""
-        from terraform_ops import RangeOperation, _run_terraform_destroy
+        from range_terraform.ops import RangeOperation, _run_terraform_destroy
 
         _mock_get_data, mock_tf_runner, _mock_build_vars, mock_publish, _mock_mark = _install_destroy_fakes(
             monkeypatch, status="failed"
@@ -61,7 +61,7 @@ class TestRunTerraformDestroySkipsOnlyDestroyed:
 
     def test_proceeds_for_ready_status(self, monkeypatch):
         """Ready (active) ranges should proceed with destroy."""
-        from terraform_ops import RangeOperation, _run_terraform_destroy
+        from range_terraform.ops import RangeOperation, _run_terraform_destroy
 
         _mock_get_data, mock_tf_runner, _mock_build_vars, _mock_publish, _mock_mark = _install_destroy_fakes(
             monkeypatch, status="ready"
@@ -73,7 +73,7 @@ class TestRunTerraformDestroySkipsOnlyDestroyed:
 
     def test_destroy_passes_variables_to_destroy_range(self, monkeypatch):
         """_run_terraform_destroy must pass variables to destroy_range."""
-        from terraform_ops import RangeOperation, _run_terraform_destroy
+        from range_terraform.ops import RangeOperation, _run_terraform_destroy
 
         fake_vars = {"range_id": 80, "user_id": 20, "request_uuid": "req-1", "vpc_id": "vpc-123"}
         _mock_get_data, mock_tf_runner, _mock_build_vars, _mock_publish, _mock_mark = _install_destroy_fakes(
@@ -98,13 +98,13 @@ class TestAutoCleanupPassesVariables:
         hermeticity must not depend on ambient DB env being unset for
         _maybe_pause_user_ngfw / _post_destroy_cleanup to no-op.
         """
-        monkeypatch.setattr("terraform_ops._maybe_pause_user_ngfw", MagicMock())
-        monkeypatch.setattr("terraform_ops._post_destroy_cleanup", MagicMock())
+        monkeypatch.setattr("range_terraform.ops._maybe_pause_user_ngfw", MagicMock())
+        monkeypatch.setattr("range_terraform.ops._post_destroy_cleanup", MagicMock())
 
     def test_cleanup_passes_variables_to_destroy(self, monkeypatch):
         """Auto-cleanup should rebuild variables and pass them to destroy_range."""
-        from terraform_ops import run_range_terraform
-        from terraform_vars import RangeVariableContext
+        from range_terraform.ops import run_range_terraform
+        from range_terraform.variables import RangeVariableContext
 
         monkeypatch.setenv("CLOUD_PROVIDER", "aws")
         monkeypatch.delenv("GCP_RANGE_BACKEND", raising=False)
@@ -119,13 +119,13 @@ class TestAutoCleanupPassesVariables:
         mock_tf_runner = MagicMock()
         fake_vars = {"range_id": 80, "user_id": 20, "request_uuid": "req-1"}
         mock_build_vars = MagicMock(return_value=fake_vars)
-        monkeypatch.setattr("terraform_ops.get_range_data_by_request_id", mock_get_data)
+        monkeypatch.setattr("range_terraform.ops.get_range_data_by_request_id", mock_get_data)
         monkeypatch.setattr(
-            "terraform_ops._run_terraform_provision", MagicMock(side_effect=RuntimeError("NGFW config failed"))
+            "range_terraform.ops._run_terraform_provision", MagicMock(side_effect=RuntimeError("NGFW config failed"))
         )
-        monkeypatch.setattr("terraform_ops.range_terraform_runner", mock_tf_runner)
-        monkeypatch.setattr("terraform_ops.build_range_variables", mock_build_vars)
-        monkeypatch.setattr("terraform_ops.update_range_status", MagicMock())
+        monkeypatch.setattr("range_terraform.ops.runner", mock_tf_runner)
+        monkeypatch.setattr("range_terraform.ops.build_range_variables", mock_build_vars)
+        monkeypatch.setattr("range_terraform.ops.update_range_status", MagicMock())
 
         with pytest.raises(RuntimeError, match="NGFW config failed"):
             run_range_terraform("up", "req-1")
@@ -141,8 +141,8 @@ class TestAutoCleanupPassesVariables:
 
     def test_cleanup_forwards_the_pinned_none_egress_mode(self, monkeypatch):
         """The pinned per-range egress posture rides the cleanup path, not a hardcoded default."""
-        from terraform_ops import run_range_terraform
-        from terraform_vars import RangeVariableContext
+        from range_terraform.ops import run_range_terraform
+        from range_terraform.variables import RangeVariableContext
 
         monkeypatch.setenv("CLOUD_PROVIDER", "aws")
         monkeypatch.delenv("GCP_RANGE_BACKEND", raising=False)
@@ -158,13 +158,13 @@ class TestAutoCleanupPassesVariables:
         mock_tf_runner = MagicMock()
         fake_vars = {"range_id": 80, "user_id": 20, "request_uuid": "req-1"}
         mock_build_vars = MagicMock(return_value=fake_vars)
-        monkeypatch.setattr("terraform_ops.get_range_data_by_request_id", mock_get_data)
+        monkeypatch.setattr("range_terraform.ops.get_range_data_by_request_id", mock_get_data)
         monkeypatch.setattr(
-            "terraform_ops._run_terraform_provision", MagicMock(side_effect=RuntimeError("NGFW config failed"))
+            "range_terraform.ops._run_terraform_provision", MagicMock(side_effect=RuntimeError("NGFW config failed"))
         )
-        monkeypatch.setattr("terraform_ops.range_terraform_runner", mock_tf_runner)
-        monkeypatch.setattr("terraform_ops.build_range_variables", mock_build_vars)
-        monkeypatch.setattr("terraform_ops.update_range_status", MagicMock())
+        monkeypatch.setattr("range_terraform.ops.runner", mock_tf_runner)
+        monkeypatch.setattr("range_terraform.ops.build_range_variables", mock_build_vars)
+        monkeypatch.setattr("range_terraform.ops.update_range_status", MagicMock())
 
         with pytest.raises(RuntimeError, match="NGFW config failed"):
             run_range_terraform("up", "req-1")
@@ -177,13 +177,13 @@ class TestAutoCleanupPassesVariables:
         """When compensation fails, it is bounded-logged (error, no raw diagnostics), not swallowed."""
         import logging
 
-        from terraform_ops import run_range_terraform
+        from range_terraform.ops import run_range_terraform
 
         monkeypatch.setenv("CLOUD_PROVIDER", "aws")
         monkeypatch.delenv("GCP_RANGE_BACKEND", raising=False)
 
         monkeypatch.setattr(
-            "terraform_ops.get_range_data_by_request_id",
+            "range_terraform.ops.get_range_data_by_request_id",
             MagicMock(
                 return_value={
                     "range_id": 80,
@@ -193,15 +193,15 @@ class TestAutoCleanupPassesVariables:
             ),
         )
         monkeypatch.setattr(
-            "terraform_ops._run_terraform_provision",
+            "range_terraform.ops._run_terraform_provision",
             MagicMock(side_effect=RuntimeError("provision failed")),
         )
-        monkeypatch.setattr("terraform_ops.range_terraform_runner", MagicMock())
+        monkeypatch.setattr("range_terraform.ops.runner", MagicMock())
         monkeypatch.setattr(
-            "terraform_ops.build_range_variables",
+            "range_terraform.ops.build_range_variables",
             MagicMock(side_effect=ValueError("NGFW missing")),
         )
-        monkeypatch.setattr("terraform_ops.update_range_status", MagicMock())
+        monkeypatch.setattr("range_terraform.ops.update_range_status", MagicMock())
 
         with pytest.raises(RuntimeError, match="provision failed"), caplog.at_level(logging.ERROR):
             run_range_terraform("up", "req-1")
@@ -217,7 +217,7 @@ class TestAutoCleanupPassesVariables:
 
     def test_no_cleanup_on_destroy_failure(self, monkeypatch):
         """Auto-cleanup should only run for 'up' operations, not 'destroy'."""
-        from terraform_ops import run_range_terraform
+        from range_terraform.ops import run_range_terraform
 
         monkeypatch.setenv("CLOUD_PROVIDER", "aws")
         monkeypatch.delenv("GCP_RANGE_BACKEND", raising=False)
@@ -230,17 +230,17 @@ class TestAutoCleanupPassesVariables:
             }
         )
         mock_tf_runner = MagicMock()
-        monkeypatch.setattr("terraform_ops.get_range_data_by_request_id", mock_get_data)
-        monkeypatch.setattr("terraform_ops.range_terraform_runner", mock_tf_runner)
+        monkeypatch.setattr("range_terraform.ops.get_range_data_by_request_id", mock_get_data)
+        monkeypatch.setattr("range_terraform.ops.runner", mock_tf_runner)
         mock_destroy = MagicMock()
-        monkeypatch.setattr("terraform_ops._run_terraform_destroy", mock_destroy)
-        monkeypatch.setattr("terraform_ops.update_range_status", MagicMock())
+        monkeypatch.setattr("range_terraform.ops._run_terraform_destroy", mock_destroy)
+        monkeypatch.setattr("range_terraform.ops.update_range_status", MagicMock())
         mock_destroy.side_effect = RuntimeError("destroy failed")
 
         with pytest.raises(RuntimeError, match="destroy failed"):
             run_range_terraform("destroy", "req-1")
 
-        # destroy_range on the terraform_runner should NOT be called for cleanup
+        # destroy_range on the ngfw.terraform_runner should NOT be called for cleanup
         mock_tf_runner.destroy_range.assert_not_called()
 
 
@@ -276,15 +276,15 @@ def compensation_fakes(monkeypatch):
         post_destroy=MagicMock(),
         pause_ngfw=MagicMock(),
     )
-    monkeypatch.setattr("terraform_ops.get_range_data_by_request_id", mocks.get_data)
-    monkeypatch.setattr("terraform_ops._run_terraform_provision", mocks.provision)
-    monkeypatch.setattr("terraform_ops.range_terraform_runner", mocks.tf_runner)
-    monkeypatch.setattr("terraform_ops.build_range_variables", mocks.build_vars)
-    monkeypatch.setattr("terraform_ops.update_range_status", mocks.update_status)
-    monkeypatch.setattr("terraform_ops._realized_range_spec_for_destroy", mocks.realized)
-    monkeypatch.setattr("terraform_ops._remove_ngfw_attachments_for_destroy", mocks.ngfw_detach)
-    monkeypatch.setattr("terraform_ops._post_destroy_cleanup", mocks.post_destroy)
-    monkeypatch.setattr("terraform_ops._maybe_pause_user_ngfw", mocks.pause_ngfw)
+    monkeypatch.setattr("range_terraform.ops.get_range_data_by_request_id", mocks.get_data)
+    monkeypatch.setattr("range_terraform.ops._run_terraform_provision", mocks.provision)
+    monkeypatch.setattr("range_terraform.ops.runner", mocks.tf_runner)
+    monkeypatch.setattr("range_terraform.ops.build_range_variables", mocks.build_vars)
+    monkeypatch.setattr("range_terraform.ops.update_range_status", mocks.update_status)
+    monkeypatch.setattr("range_terraform.ops._realized_range_spec_for_destroy", mocks.realized)
+    monkeypatch.setattr("range_terraform.ops._remove_ngfw_attachments_for_destroy", mocks.ngfw_detach)
+    monkeypatch.setattr("range_terraform.ops._post_destroy_cleanup", mocks.post_destroy)
+    monkeypatch.setattr("range_terraform.ops._maybe_pause_user_ngfw", mocks.pause_ngfw)
     return mocks
 
 
@@ -293,7 +293,7 @@ class TestCompensationReusesCanonicalTeardown:
 
     def test_compensation_destroys_from_realized_cidrs(self, compensation_fakes):
         """Compensation destroys from the CIDRs the range actually holds, not authored intent."""
-        from terraform_ops import run_range_terraform
+        from range_terraform.ops import run_range_terraform
 
         with pytest.raises(RuntimeError, match="provision boom"):
             run_range_terraform("up", "req-1")
@@ -313,7 +313,7 @@ class TestCompensationReusesCanonicalTeardown:
         behind a confirmed destroy; asserting it is not called proves ownership
         is retained for retry.
         """
-        from terraform_ops import run_range_terraform
+        from range_terraform.ops import run_range_terraform
 
         compensation_fakes.tf_runner.destroy_range.side_effect = RuntimeError("destroy boom")
 
@@ -324,7 +324,7 @@ class TestCompensationReusesCanonicalTeardown:
 
     def test_compensation_completes_cleanup_on_success(self, compensation_fakes):
         """A successful compensation detaches NGFW and releases ownership via _post_destroy_cleanup."""
-        from terraform_ops import run_range_terraform
+        from range_terraform.ops import run_range_terraform
 
         with pytest.raises(RuntimeError, match="provision boom"):
             run_range_terraform("up", "req-1")
@@ -336,7 +336,7 @@ class TestCompensationReusesCanonicalTeardown:
         """A compensation destroy failure is bounded-logged: no raw provider output, no traceback."""
         import logging
 
-        from terraform_ops import run_range_terraform
+        from range_terraform.ops import run_range_terraform
 
         leak = "RAW_TF_STDERR_aws_access_key_LEAK"
         compensation_fakes.tf_runner.destroy_range.side_effect = RuntimeError(leak)
@@ -348,5 +348,8 @@ class TestCompensationReusesCanonicalTeardown:
             assert leak not in record.getMessage()
             assert leak not in (record.exc_text or "")
             # Compensation must not attach a raw-exception surface for its own failure.
-            if record.name.endswith("terraform_ops") and "compensation destroy failed" in record.getMessage().lower():
+            if (
+                record.name.endswith("range_terraform.ops")
+                and "compensation destroy failed" in record.getMessage().lower()
+            ):
                 assert record.exc_info is None

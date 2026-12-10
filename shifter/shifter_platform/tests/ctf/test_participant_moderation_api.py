@@ -6,7 +6,7 @@ import pytest
 from django.utils import timezone
 
 from ctf.models import CTFParticipant, CTFTeam
-from ctf.services.scoring import recompute_team_score
+from ctf.services.scoring._maintenance import recompute_team_score
 from tests.ctf._api_flow_helpers import call_json
 
 pytestmark = pytest.mark.django_db
@@ -152,7 +152,7 @@ class TestRoleAndHidden:
     def test_observer_role_blocks_competition_and_ranking(self, moderated, ctf_challenge_active):
         from ctf.exceptions import CTFPermissionError
         from ctf.services import submit_flag
-        from ctf.services.scoring import get_scoreboard
+        from ctf.services.scoring._read import get_scoreboard
 
         event, participant, organizer_client = moderated
         participant.cached_score = 50
@@ -183,7 +183,7 @@ class TestRoleAndHidden:
         assert resp.status_code == 400
 
     def test_hidden_leaves_play_but_drops_rankings(self, moderated):
-        from ctf.services.scoring import get_scoreboard
+        from ctf.services.scoring._read import get_scoreboard
 
         event, participant, organizer_client = moderated
         participant.cached_score = 75
@@ -221,7 +221,7 @@ class TestOrganizerRename:
         self, ctf_event_active, authenticated_organizer_client, organizer_credential, monkeypatch
     ):
         monkeypatch.setattr("ctf.services.participant.accounts.request_event_provisioning", lambda *_a, **_kw: None)
-        from ctf.services.participant import create_participant_accounts
+        from ctf.services.participant.accounts import create_participant_accounts
 
         participant = create_participant_accounts(ctf_event_active.id, count=1, actor=organizer_credential)[0]
         resp = _action(
@@ -234,7 +234,7 @@ class TestOrganizerRename:
         self, ctf_event_active, authenticated_organizer_client, organizer_credential, monkeypatch
     ):
         monkeypatch.setattr("ctf.services.participant.accounts.request_event_provisioning", lambda *_a, **_kw: None)
-        from ctf.services.participant import create_participant_accounts
+        from ctf.services.participant.accounts import create_participant_accounts
 
         participant = create_participant_accounts(ctf_event_active.id, count=1, actor=organizer_credential)[0]
         resp = _action(

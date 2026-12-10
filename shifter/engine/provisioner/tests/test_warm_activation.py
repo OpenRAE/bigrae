@@ -1,6 +1,6 @@
 """Warm-pool activation orchestration tests (#28).
 
-Pins the security-critical control flow of ``raes_gcp_activate.activate_raes_range_cell``
+Pins the security-critical control flow of ``realization.gcp.activation.activate.activate_raes_range_cell``
 with a fake :class:`ActivationOps`: scrub happens before realize, realized members
 are returned on success, and a failed negative verification fails closed (the
 generation is never handed over). The concrete GCE leaf composition is exercised
@@ -21,7 +21,7 @@ from shared.warm_pool.activation_input import (
     parse_activation_input,
 )
 
-from raes_gcp_activate import ActivationError, ActivationResult, activate_raes_range_cell
+from realization.gcp.activation.activate import ActivationError, ActivationResult, activate_raes_range_cell
 
 
 def _activation():

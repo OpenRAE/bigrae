@@ -185,7 +185,7 @@ def _apply_result(intent, step, payload):
 def _cleanup_provider(case):
     """Exercise the actual provisioner cleanup against mutable synthetic SDK state."""
     assert case.runtime.range_backend in {None, "ec2"}
-    path = Path(__file__).resolve().parents[4] / "engine/provisioner/ec2_range_cleanup.py"
+    path = Path(__file__).resolve().parents[4] / "engine/provisioner/realization/ec2/cleanup.py"
     spec = importlib.util.spec_from_file_location("synthetic_native_ec2_cleanup", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

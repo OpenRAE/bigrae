@@ -46,6 +46,10 @@ class ParticipantEventSerializer(serializers.Serializer):
     team_mode = serializers.BooleanField(read_only=True)
     scoring_mode = serializers.CharField(read_only=True)
     rating_visibility = serializers.CharField(read_only=True)
+    # Optional in the published v1 response (ADR-040-R3): an addition to an existing object.
+    submission_history_visible = serializers.BooleanField(
+        required=False, help_text="Whether participants can view their own submission history (CTF-1305)"
+    )
     attempt_limit_mode = serializers.CharField(read_only=True)
     scoreboard_visible = serializers.BooleanField(read_only=True)
     scoreboard_visibility = serializers.CharField(read_only=True)
@@ -342,6 +346,35 @@ class SubmissionListResponseSerializer(serializers.Serializer):
 
     submissions = SubmissionListItemSerializer(many=True, read_only=True)
     total = serializers.IntegerField(read_only=True)
+
+
+class ChallengeAttemptSerializer(serializers.Serializer):
+    """One of the requesting participant's own attempts on one challenge (CTF-1305)."""
+
+    id = serializers.CharField(read_only=True)
+    is_correct = serializers.BooleanField(read_only=True)
+    points_awarded = serializers.IntegerField(read_only=True)
+    attempt_number = serializers.IntegerField(read_only=True)
+    submitted_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    submitted_flag = serializers.CharField(read_only=True, help_text="The participant's own stored submitted value")
+
+
+class ChallengeAttemptQuerySerializer(serializers.Serializer):
+    """The page of own attempts to read, newest first."""
+
+    page = serializers.IntegerField(required=False, min_value=1, default=1)
+
+
+class ChallengeAttemptListResponseSerializer(serializers.Serializer):
+    """One page of own attempts on one challenge, the total count, and the challenge event's setting."""
+
+    submissions = ChallengeAttemptSerializer(many=True, read_only=True)
+    total = serializers.IntegerField(read_only=True)
+    page = serializers.IntegerField(read_only=True)
+    next_page = serializers.IntegerField(read_only=True, allow_null=True)
+    history_visible = serializers.BooleanField(
+        read_only=True, help_text="Whether the challenge's event lets participants see their own history"
+    )
 
 
 class _ProfileEventRefSerializer(serializers.Serializer):

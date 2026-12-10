@@ -1,5 +1,5 @@
 {
-  "current_operation_count": 311,
+  "current_operation_count": 313,
   "historical_baseline": {
     "commit": "8aee758331286293cdc837d94eb95fafa5674ae0",
     "operation_count": 220
@@ -1573,6 +1573,17 @@
         "scope": "sql:challenge",
         "target": "event"
       },
+      "disposition": "added",
+      "method": "GET",
+      "operation_id": "ctf_challenges_submissions_retrieve",
+      "path": "/api/v1/ctf/challenges/{challenge_id}/submissions/"
+    },
+    {
+      "authority": {
+        "decision": "event.participate",
+        "scope": "sql:challenge",
+        "target": "event"
+      },
       "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_challenges_submit_create",
@@ -2193,6 +2204,17 @@
       "method": "DELETE",
       "operation_id": "ctf_events_staff_destroy",
       "path": "/api/v1/ctf/events/{event_id}/staff/{user_id}/"
+    },
+    {
+      "authority": {
+        "decision": "event.manage_submissions",
+        "scope": "sql:event",
+        "target": "event"
+      },
+      "disposition": "added",
+      "method": "POST",
+      "operation_id": "ctf_events_submissions_search_create",
+      "path": "/api/v1/ctf/events/{event_id}/submissions/search/"
     },
     {
       "authority": {
@@ -3859,7 +3881,7 @@
   "non_http": [
     {
       "decision": "registered-action-readonly",
-      "disposition": "retained",
+      "disposition": "retired",
       "kind": "django-admin",
       "scope": "policy-admin-site",
       "surface": "ActivityLog",
@@ -3911,6 +3933,94 @@
       "kind": "django-admin",
       "scope": "explicit",
       "surface": "unregistered-model-writes",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "Range",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "SubnetAllocation",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CapacityDeclaration",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CapacityAssessment",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CapacityReservation",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CapacityDraw",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFEvent",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFChallenge",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFBracket",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFTeam",
+      "target": "model-resource"
+    },
+    {
+      "decision": "registered-action-readonly",
+      "disposition": "retained",
+      "kind": "django-admin",
+      "scope": "policy-admin-site",
+      "surface": "CTFScheduledTask",
       "target": "model-resource"
     },
     {

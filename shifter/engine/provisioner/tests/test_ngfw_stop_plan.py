@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from executors.aws_executor import AWSExecutor
+from executors.aws.api import AWSExecutor
 
 
 @dataclass
@@ -25,7 +25,7 @@ class TestNGFWStopPlanSteps:
     """The plan identifies itself and dispatches the lifecycle actions in order."""
 
     def test_named_steps_dispatch_expected_actions_in_order(self):
-        from plans.ngfw_stop import NGFWStopPlan
+        from plans.ngfw.stop import NGFWStopPlan
 
         plan = NGFWStopPlan()
 
@@ -41,7 +41,7 @@ class TestNGFWStopPlanContext:
 
     def test_get_context_returns_instance_id(self):
         """get_context should return instance_id."""
-        from plans.ngfw_stop import NGFWStopPlan
+        from plans.ngfw.stop import NGFWStopPlan
 
         plan = NGFWStopPlan()
         instance = MockNGFWInstance(instance_id="i-99999")
@@ -52,7 +52,7 @@ class TestNGFWStopPlanContext:
 
     def test_get_context_missing_instance_id_raises(self):
         """get_context should raise if instance_id is missing."""
-        from plans.ngfw_stop import NGFWStopPlan
+        from plans.ngfw.stop import NGFWStopPlan
 
         plan = NGFWStopPlan()
         instance = MockNGFWInstance()
@@ -72,7 +72,7 @@ class TestNGFWStopPlanExecution:
         call, so this runs offline and fails if a plan names an action the
         executor cannot dispatch (the allowlist is the single authority).
         """
-        from plans.ngfw_stop import NGFWStopPlan
+        from plans.ngfw.stop import NGFWStopPlan
 
         executor = AWSExecutor(region_name="us-east-2")
 

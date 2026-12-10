@@ -1,10 +1,10 @@
-/** Dormant S4 clients; DRF's prepared contract remains the type source. */
+/** Account administration clients; types come from the generated v1 contract. */
 import { useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { apiFetch, type QueryValue } from "./client";
-import type { components } from "./account-admin-schema";
+import type { components } from "./schema";
 
 export type AdministrationSchemas = components["schemas"];
 export type Account = AdministrationSchemas["AccountView"];

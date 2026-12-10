@@ -26,6 +26,8 @@ import type {
   CtfEventContentRefreshResult,
   CtfEventListResponse,
   CtfEventMutationResult,
+  CtfEventSubmissionPage,
+  CtfEventSubmissionSearch,
   CtfEventWrite,
   CtfFlagCreateResult,
   CtfFlagWrite,
@@ -552,6 +554,37 @@ export function useCtfScoreTimeline(participantId: string, enabled = true) {
     enabled: enabled && Boolean(participantId),
     queryFn: ({ signal }) =>
       apiFetch<CtfScoreTimelineResponse>(`${BASE}/participants/${participantId}/score-timeline/`, { signal }),
+  });
+}
+
+// --- Submission log (CTF-1305) --------------------------------------------
+
+/**
+ * One page of an event's submission log. A read-only POST carries the filters,
+ * so search text stays out of URLs. `revision` changes when the applied filters
+ * change; the key holds it instead of the search text. No data stays after unmount,
+ * and the rows are read again when the tab gets focus.
+ */
+export function useCtfEventSubmissions(
+  eventId: string,
+  filters: CtfEventSubmissionSearch,
+  revision: number,
+  enabled = true,
+) {
+  const page = filters.page ?? 1;
+  return useQuery({
+    queryKey: ctfKeys.eventSubmissions(eventId, revision, page),
+    enabled: enabled && Boolean(eventId),
+    queryFn: ({ signal }) =>
+      apiFetch<CtfEventSubmissionPage>(`${BASE}/events/${eventId}/submissions/search/`, {
+        method: "POST",
+        body: filters,
+        signal,
+      }),
+    staleTime: 0,
+    gcTime: 0,
+    // Read again when the tab returns, so a session change in another tab is seen.
+    refetchOnWindowFocus: "always",
   });
 }
 

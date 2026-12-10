@@ -8,6 +8,7 @@ An approved design does not establish production activation or live qualificatio
 
 | Subject | Explanation and applicability |
 | --- | --- |
+| Provisioner packages | [Responsibility-package preflight](provisioner-packages-preflight-2864.md) records import, deployment, contract, and security boundaries for #2864 |
 | Identity | [Integrated identity cutover](identity-cutover-2321-proposal.md) records S8 approval, integration corrections, and verification limits |
 | Provider identity | [AWS integration](aws-native-identity-integration-2313.md) and [GCP integration](gcp-native-identity-integration-2320.md) state their provider-specific evidence limits |
 | Content and range authority | [Authority proposal](content-range-authority-2319-proposal.md) and [gateway revalidation](guacamole-gateway-revalidation-2319-proposal.md) describe the approved boundaries |
@@ -21,6 +22,7 @@ An approved design does not establish production activation or live qualificatio
 | Challenge list boundaries | [Participant list preflight](ctf-challenge-list-preflight-2998.md) records filtering, ordering, solve-state views, and existing security boundaries before implementation |
 | Challenge list | [List views design](ctf-challenge-list-views-2998.md) adds browser-side search, sort, and grouping to the participant list |
 | Correct submissions | [Participant flag preflight](ctf-correct-submissions-preflight-3002.md) defines self-history disclosure, receipt redaction, and API boundaries for #3002; [correct flags design](ctf-correct-flags-3002.md) adds the flags to the **Account** page |
+| Submission history | [Attempt history preflight](ctf-submission-history-preflight-539.md) defines organizer search and participant access for #537; [history design](ctf-submission-history-537.md) adds the organizer log, challenge attempts, and the event setting |
 | Challenge layouts | [Layout preflight](ctf-challenge-layout-preflight-3012.md) separates cards, list, and table from grouping, with shared data and navigation boundaries; [layout design](ctf-challenge-list-layout-3012.md) adds the card, list, and table layouts |
 | Challenge navigation | [Navigation preflight](ctf-challenge-navigation-preflight-2999.md) records event scope, response boundaries, and challenge-specific browser state; [navigation design](ctf-challenge-navigation-2999.md) adds previous and next buttons in the list order |
 | Visual examples | [Design-system artifacts](design-system/README.md) describe the HTML/CSS reference examples and their limits |

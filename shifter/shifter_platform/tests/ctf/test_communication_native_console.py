@@ -6,7 +6,8 @@ import pytest
 from rest_framework.test import APIClient
 
 from ctf.exceptions import CTFCommunicationError
-from ctf.services.communication import AdmissionActor, reporting
+from ctf.services.communication import reporting
+from ctf.services.communication.admission import AdmissionActor
 from shared.authorization import AuthorizationDecision, DecisionKind, configured_authorization_provider
 from tests.ctf.test_communication_rest import URL, body
 

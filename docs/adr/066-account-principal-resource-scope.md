@@ -311,10 +311,11 @@ an installation principal-administration grant alone cannot redirect recovery.
 Standalone organization operation recovery derives its persisted account
 ancestry and retains the journal's current-effect authorization checks.
 
-The prepared OpenAPI TypeScript declaration follows the incumbent generated
-schema analysis exclusion under the exact, owned, time-bounded ADR-003-R7
-exception. DRF contract drift and TypeScript consumer checks remain mandatory;
-handwritten administration code retains the ordinary analysis gates.
+Account administration operations are part of the published v1 contract.
+The SPA takes their types from the generated `schema.d.ts`. Issue #3039 removed
+the separate prepared OpenAPI artifact, its TypeScript declaration, and their
+ADR-003-R7 exception. DRF contract drift and TypeScript consumer checks remain
+mandatory; handwritten administration code retains the ordinary analysis gates.
 
 S8 is also the published v1 hard-cut boundary. The retirement manifest records
 the removed user-keyed event staff, organization model-source-user, personal

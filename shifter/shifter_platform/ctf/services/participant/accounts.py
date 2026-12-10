@@ -6,13 +6,15 @@ import re
 import secrets
 from collections.abc import Callable
 from contextlib import suppress
+from datetime import timedelta
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.core.exceptions import ObjectDoesNotExist, ValidationError
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -20,8 +22,14 @@ from django.views.decorators.debug import sensitive_variables
 from ctf.enums import ParticipantStatus
 from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationError
 from ctf.models import CTFEvent, CTFParticipant, CTFTeam
-from ctf.services.range import request_event_provisioning
+from ctf.services._audit_attribution import _actor_fields
+from ctf.services.authorization import admit_event_actions, assert_event_action
+from ctf.services.communication.lifecycle import on_participant_removed
+from ctf.services.notification.delivery_milestones import send_registration_confirmation
+from ctf.services.range.tasks import request_event_provisioning
 from management.services import configure_temporary_ctf_account
+from shared.api_tokens.models import ApiToken
+from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.auth import CTF_PARTICIPANT_GROUP
 
 _EVENT_MANAGE_PARTICIPANTS = "event.manage_participants"
@@ -48,8 +56,6 @@ _PASSWORD_BYTES = 24
 @sensitive_variables("candidate")
 def _validate_participant_password(candidate: str, *, user: User | None = None) -> None:
     """Apply Django's canonical password policy and expose a stable domain error."""
-    from django.contrib.auth.password_validation import validate_password
-
     try:
         validate_password(candidate, user=user)
     except ValidationError as exc:
@@ -181,8 +187,6 @@ def provision_participant_seat(
     A seat with a delivery ``email`` also declares its registration confirmation
     in the caller's transaction, so a rolled-back seat sends nothing.
     """
-    from django.db import IntegrityError
-
     password = _password_for_new_participant(event)
     if username is not None:
         handle = normalize_participant_username(username)
@@ -210,8 +214,6 @@ def provision_participant_seat(
     )
     if email:
         # CTF-801: the confirmation commits with the seat (ADR-065-R5).
-        from ctf.services.notification import send_registration_confirmation
-
         send_registration_confirmation(participant.pk)
     return participant
 
@@ -227,7 +229,6 @@ def create_participant_accounts(
 ) -> list[CTFParticipant]:
     """Create isolated participant seats and enqueue canonical provisioning."""
     _validate_account_request(count, email)
-    from ctf.services.authorization import admit_event_actions, assert_event_action
 
     try:
         candidate = CTFEvent.objects.get(pk=event_id)
@@ -283,13 +284,6 @@ def _apply_username_rename(participant: CTFParticipant, normalized: str, actor: 
         participant.user.save(update_fields=["username"])
     except IntegrityError as exc:
         raise CTFValidationError("Username is already in use", code="CTF_DUPLICATE_USERNAME") from exc
-    from ctf.services.audit import _actor_fields
-    from shared.audit import (
-        AuditAction,
-        AuditEntityType,
-        AuditEvent,
-        audit_log,
-    )
 
     audit_log(
         AuditEvent(
@@ -312,10 +306,7 @@ def rename_participant_username(
     actor: object,
 ) -> CTFParticipant:
     """Rename a marked participant account (organizer or delegated moderator)."""
-    from ctf.services.authorization import assert_event_action
-
     normalized = normalize_participant_username(username)
-    from ctf.services.authorization import admit_event_actions
 
     try:
         candidate = CTFParticipant.objects.select_related("event").get(pk=participant_id)
@@ -410,7 +401,6 @@ def anonymize_participant_account(participant_id: UUID) -> bool:
         )
         participant.email = ""
         participant.save(update_fields=["email", "updated_at"])
-        from shared.api_tokens.models import ApiToken
 
         ApiToken.objects.filter(created_by=user, revoked_at__isnull=True).update(revoked_at=now)
     return True
@@ -424,10 +414,6 @@ def purge_expired_participant_accounts() -> int:
     deliverable communication behind (#2099, AC3). The communication hook is
     idempotent, so a participant later hard-removed re-runs it harmlessly.
     """
-    from datetime import timedelta
-
-    from ctf.services.communication import on_participant_removed
-
     retention = max(0, int(getattr(settings, "CTF_PARTICIPANT_ACCOUNT_RETENTION_HOURS", 24)))
     cutoff = timezone.now() - timedelta(hours=retention)
     participant_ids = list(
@@ -449,42 +435,3 @@ def purge_expired_participant_accounts() -> int:
                 if participant is not None:
                     on_participant_removed(participant)
     return purged
-
-
-def _eligible_ctf_user(user: User | AnonymousUser) -> User | None:
-    """Return a concrete user only when its account boundary is intact."""
-    eligible_user = None
-    profile = None
-    if isinstance(user, User) and user.is_active:
-        with suppress(AttributeError, ObjectDoesNotExist):
-            profile = user.profile
-        if profile is not None:
-            has_account_marker = profile.is_ctf_account and profile.user_type == "ctf_participant"
-            has_safe_permissions = not user.is_staff and not user.is_superuser
-            has_exact_group = set(user.groups.values_list("name", flat=True)) == {CTF_PARTICIPANT_GROUP}
-            if all((has_account_marker, has_safe_permissions, has_exact_group)):
-                eligible_user = user
-    return eligible_user
-
-
-def live_participant_for_user(user: User | AnonymousUser) -> CTFParticipant | None:
-    """Return the sole live participation admitted for a temporary account."""
-    concrete_user = _eligible_ctf_user(user)
-    if concrete_user is None:
-        return None
-
-    now = timezone.now()
-    matches = list(
-        CTFParticipant.objects.select_related("event")
-        .filter(
-            user=concrete_user,
-            deleted_at__isnull=True,
-            event__status__in=["active", "paused"],
-            event__event_start__lte=now,
-            event__event_end__gt=now,
-        )
-        # CTF-609: disqualified participants keep login (view-only access);
-        # CTF-605: banned participants lose event access entirely.
-        .exclude(status=ParticipantStatus.BANNED.value)[:2]
-    )
-    return matches[0] if len(matches) == 1 else None

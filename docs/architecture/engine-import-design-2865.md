@@ -51,13 +51,13 @@ So the layering must hold at package level, not only at module level.
 | models | `models` | Django models and choices |
 | primitives | `ecs`, `interpreter`, `launch_target`, `warm_activation_authz`, `worker_retention` | Provider task dispatch and model-level checks |
 | services | `services` | Service implementation and the public facade |
-| entry_points | `admin`, `apps`, `handlers`, `management`, `migrations` | Admin, startup, event handlers, worker commands, and migrations |
+| entry_points | `apps`, `handlers`, `management`, `migrations` | Startup, event handlers, worker commands, and migrations |
 
 ### `engine.services` layers
 
 | Layer | Members | Contents |
 | --- | --- | --- |
-| records | `_capacity`, `_common`, `_device_authority`, `_identity_cutover`, `_inventory_scope`, `_launch_interrupt`, `_operation_admission`, `_public_api`, `_queries`, `_subnet_coordination`, `operation_policy` | Records, queries, and helpers with no other service dependency |
+| records | `_admin`, `_capacity`, `_common`, `_device_authority`, `_identity_cutover`, `_inventory_scope`, `_launch_interrupt`, `_operation_admission`, `_public_api`, `_queries`, `_subnet_coordination`, `operation_policy` | Records, queries, and helpers with no other service dependency |
 | authority | `_authorization_inventory`, `_launch_authority`, `_range` | Range authority projections, binding digests, and launch authority |
 | operations | `_cleanup`, `_feature_artifacts`, `_gcp_project`, `_preparation`, `_principal`, `_raes`, `_runtime_plugin`, `_runtime_plugin_operations`, `_vpn`, `_worker` | Per-resource operation contracts that the launch kernel validates and authorizes |
 | launch | `_launch` | Operation inputs, admission checks, dispatch failure, outbox, intents, starters, and interrupt convergence |

@@ -38,6 +38,14 @@
         "id": "ADR-001-R5",
         "description": "All imports in shifter_platform/engine are at module level. Ruff PLC0415 rejects a function-local import under engine/**; the only exception is engine/apps.py, because Django imports the AppConfig module before the model registry is ready and AppConfig.ready() must defer its import. The engine packages form layers with no package cycle. The internal_layers section of scripts/check_layer_imports/layer_imports.yaml lists the layers of engine and engine.services from bottom to top; a member may import only members of its own or a lower layer, never a higher layer or its container package, and every direct child must be classified. check_layer_imports.py enforces the model, and the .importlinter acyclic_siblings contract rejects a package cycle inside one layer. The engine root package and the engine.services subpackage initializers export nothing; engine.services is the public interface.",
         "checks": []
+      },
+      {
+        "id": "ADR-001-R6",
+        "description": "Every CTF Python module imports its dependencies at module level, migrations included. CTF has no runtime import cycle. A runtime import of `a.b.c` also runs every ancestor package `__init__` that the importer is not inside, so the cycle check counts those implicit imports and excludes `TYPE_CHECKING` imports. Package facades (`ctf.services`, `ctf.models`, `ctf.validators`) serve callers outside the package; modules inside a package import the module that defines a name. The `ctf.services.<package>` sub-packages re-export nothing. CI runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf` in the platform lint job and the `acyclic_runtime_imports` Import Linter contract in `scripts/import_contracts.py` (#2866).",
+        "checks": [
+          "ctf-import-placement",
+          "ctf-acyclic-runtime-imports"
+        ]
       }
     ],
     "exceptions": [],
@@ -58,7 +66,9 @@
       "shifter/shifter_platform/management/management/commands/check_model_fks.py",
       "docs/_deprecated/architecture/mission-control-runtime-service-boundary-preflight-994.md",
       "shifter/shifter_platform/config/credential_scope.py",
-      "shifter/shifter_platform/engine/services/_worker_lifecycle/disposable.py"
+      "shifter/shifter_platform/engine/services/_worker_lifecycle/disposable.py",
+      "shifter/shifter_platform/scripts/import_contracts.py",
+      "docs/architecture/ctf-import-boundary-design-2866.md"
     ]
   },
   {
@@ -897,7 +907,7 @@
       "shifter/shifter_platform/ctf/services/submission.py",
       "shifter/shifter_platform/ctf/views.py",
       "shifter/engine/provisioner/main.py",
-      "shifter/engine/provisioner/orchestrators/setup_orchestrator.py"
+      "shifter/engine/provisioner/orchestrators/setup/orchestrator.py"
     ]
   },
   {
@@ -1299,7 +1309,7 @@
       "platform/terraform/modules/range/vpc/nat.tf",
       "platform/terraform/modules/range/vpc/outputs.tf",
       "shifter/engine/provisioner/config.py",
-      "shifter/engine/provisioner/terraform_vars.py",
+      "shifter/engine/provisioner/range_terraform/variables.py",
       "shifter/engine/provisioner/terraform/modules/range/main.tf",
       "docs/architecture/range-single-az-placement.md"
     ]
@@ -1542,7 +1552,7 @@
       "platform/terraform/modules/range/vpc/ssm-endpoints.tf",
       "shifter/engine/provisioner/terraform/modules/range/main.tf",
       "shifter/engine/provisioner/terraform/modules/range/variables.tf",
-      "shifter/engine/provisioner/terraform_vars.py",
+      "shifter/engine/provisioner/range_terraform/variables.py",
       "shifter/packer/README.md"
     ]
   },
@@ -1595,7 +1605,7 @@
     "title": "CTF participant solve history is semi-private (participant and organizer only)",
     "status": "accepted",
     "scope": "shifter_platform",
-    "decision": "The individual scoreboard (CTF-401) exposes aggregate ranking data -- rank, display name, total score, solve count, and last-solve time -- publicly to all participants. A participant's per-challenge solve history is semi-private: it is visible only to that participant and to the event organizer, unless the participant explicitly chooses to share it. This clarifies and supersedes the literal reading of CTF-401's \"Participants shall be able to click a row to see that participant's solve history\" clause, which would expose every participant's per-challenge history to all participants. Rationale: aggregate standing is inherently public on a scoreboard, but which specific challenges a participant solved reveals skill areas and progress and enables targeting or collusion inference -- it is nobody's business except the participant and the organizer. Concretely, scoreboard rows link to the solve-history drill-down only for the viewer's own row; the ctf:participant_solve_history view authorizes own-participant-or-event-organizer. Solve-history projections are correct-solves-only and exclude incorrect-attempt details and attempt source IP addresses. Amendment for issue #3002: an authenticated self-history response may disclose only the viewer's own correct stored submission value with its challenge identity. This does not authorize authored flag values, teammates' values, receipt credentials, or flag values in scoreboard or organizer drill-down projections. Signed receipts retain their existing stored redaction marker. Ranking and CTF-406 tie-breaking stay in ctf.services.scoring; presentation never re-ranks. Governing requirement: CTF-1404 (Solve History Visibility). Amendment (#3004): the published scoreboard also exposes a score progression for its leading rows. Each point is a time and a cumulative score. Score timing is public aggregate standing, even though a score step can imply a challenge by its point value. The progression never names a challenge or an award reason, and it follows the same publication, freeze, bracket, and eligibility rules as the rankings.",
+    "decision": "The individual scoreboard (CTF-401) exposes aggregate ranking data -- rank, display name, total score, solve count, and last-solve time -- publicly to all participants. A participant's per-challenge solve history is semi-private: it is visible only to that participant and to the event organizer, unless the participant explicitly chooses to share it. This clarifies and supersedes the literal reading of CTF-401's \"Participants shall be able to click a row to see that participant's solve history\" clause, which would expose every participant's per-challenge history to all participants. Rationale: aggregate standing is inherently public on a scoreboard, but which specific challenges a participant solved reveals skill areas and progress and enables targeting or collusion inference -- it is nobody's business except the participant and the organizer. Concretely, scoreboard rows link to the solve-history drill-down only for the viewer's own row; the ctf:participant_solve_history view authorizes own-participant-or-event-organizer. Solve-history projections are correct-solves-only and exclude incorrect-attempt details and attempt source IP addresses. Amendment for issue #3002: the unfiltered Account history response may disclose only the viewer's own correct stored submission value with its challenge identity. Issue #537 adds the separate event and personal challenge attempt reviews defined by ADR-028-R4. This does not authorize authored flag values, teammates' values, receipt credentials, or flag values in scoreboard or organizer drill-down projections. Signed receipts retain their existing stored redaction marker. Ranking and CTF-406 tie-breaking stay in ctf.services.scoring; presentation never re-ranks. Governing requirement: CTF-1404 (Solve History Visibility). Amendment (#3004): the published scoreboard also exposes a score progression for its leading rows. Each point is a time and a cumulative score. Score timing is public aggregate standing, even though a score step can imply a challenge by its point value. The progression never names a challenge or an award reason, and it follows the same publication, freeze, bracket, and eligibility rules as the rankings.",
     "rules": [
       {
         "id": "ADR-028-R1",
@@ -1604,12 +1614,17 @@
       },
       {
         "id": "ADR-028-R2",
-        "description": "Solve-history projections must be correct-solves-only and exclude incorrect-attempt details and attempt source IP addresses. Issue #3002 permits a self-history projection to disclose only the authenticated viewer's own correct CTFSubmission.submitted_flag value with its challenge identity, preserving signed-receipt redaction. Reuse ctf.services.submission.get_participant_submissions with exact participant/event scope and is_correct=True for that value projection; do not enumerate CTFFlag answers or teammates' submissions. Scoreboard and organizer drill-down projections remain free of submitted flag values. Existing attempt-history metadata and its published envelope are a separate contract; do not silently filter or replace them.",
+        "description": "Solve-history projections must be correct-solves-only and exclude incorrect-attempt details and attempt source IP addresses. Issue #3002 permits the unfiltered Account history projection to disclose only the authenticated viewer's own correct CTFSubmission.submitted_flag value with its challenge identity, preserving signed-receipt redaction. Reuse ctf.services.submission.get_participant_submissions with exact participant/event scope and is_correct=True for that value projection; do not enumerate CTFFlag answers or teammates' submissions. Scoreboard and organizer drill-down projections remain free of submitted flag values. Existing attempt-history metadata and its published envelope are a separate contract; do not silently filter or replace them.",
         "checks": []
       },
       {
         "id": "ADR-028-R3",
         "description": "A published score progression must contain only times and cumulative scores for at most ctf.services.scoring.PROGRESSION_LIMIT leading rows. It must not name a challenge or an award reason. It must use the same publication gate, freeze cutoff, bracket filter, and ranking eligibility as the rankings it accompanies. Build it only through ctf.services.scoring.get_score_progression.",
+        "checks": []
+      },
+      {
+        "id": "ADR-028-R4",
+        "description": "CTF-1305 permits an event-scoped attempt review for principals with event.manage_submissions on that event. It may show correct and incorrect stored submissions with participant and challenge identity and submission time. The event's personal-history setting gates both Account history and challenge attempt history. On participant surfaces, disclosure of incorrect stored values is limited to the admitted participant's own attempts on the selected non-deleted challenge. All attempt projections preserve signed-receipt redaction and exclude authored answers, receipt evidence and source IP. Scoreboard, score timeline and team attribution keep their existing disclosure rules.",
         "checks": []
       }
     ],
@@ -1621,12 +1636,14 @@
     "evidence": [
       "docs/_deprecated/architecture/ctf-scoreboard-contract-preflight-521.md",
       "docs/design/ctf-correct-submissions-preflight-3002.md",
-      "shifter/shifter_platform/ctf/views/participant.py",
+      "docs/design/ctf-submission-history-preflight-539.md",
+      "docs/design/ctf-submission-history-537.md",
+      "shifter/shifter_platform/ctf/api/participant_views.py",
+      "shifter/shifter_platform/ctf/api/organizer/submissions.py",
       "shifter/shifter_platform/ctf/services/submission.py",
-      "shifter/shifter_platform/templates/ctf/includes/scoreboard_table.html",
-      "shifter/shifter_platform/templates/ctf/participant/scoreboard.html",
-      "shifter/shifter_platform/tests/ctf/test_scoreboard_views.py",
-      "shifter/shifter_platform/tests/ctf/test_submission_service.py",
+      "shifter/shifter_platform/frontend/src/features/ctf/ScoreboardPage.tsx",
+      "shifter/shifter_platform/tests/ctf/test_participant_api.py",
+      "shifter/shifter_platform/tests/ctf/test_submission_history_api.py",
       "shifter/shifter_platform/ctf/services/scoring/_progression.py",
       "shifter/shifter_platform/tests/ctf/test_score_progression.py"
     ]
@@ -1724,9 +1741,9 @@
       "docs/_deprecated/architecture/gcp-range-cell-boundary-controls-preflight-1345.md",
       "docs/_deprecated/architecture/scenario-gcp-range-cell-contract-preflight-1344.md",
       "docs/_deprecated/architecture/gcp-normal-scenario-range-cell-migration-preflight-1350.md",
-      "shifter/engine/provisioner/range_terraform_runner.py",
-      "shifter/engine/provisioner/gdc_range_networks.py",
-      "shifter/engine/provisioner/gdc_vmruntime_assets.py",
+      "shifter/engine/provisioner/range_terraform/runner.py",
+      "shifter/engine/provisioner/gdc/networks.py",
+      "shifter/engine/provisioner/gdc/vm_runtime/assets.py",
       "docs/architecture/native-ec2-runtime.md"
     ]
   },
@@ -1830,7 +1847,7 @@
         "semantics": "raes",
         "producer_validation": "shared.raes",
         "serialization": "shared.raes.runtime_target",
-        "cross_process_validation": "shifter.engine.provisioner.raes_plan",
+        "cross_process_validation": "shifter.engine.provisioner.realization.plan",
         "payload_access": "standalone-versioned-reader",
         "backend_policy": "shifter-provider-realization"
       },
@@ -2469,7 +2486,7 @@
       "shifter/shifter_platform/engine/ecs.py",
       "shifter/shifter_platform/engine/services/_range_lifecycle/compatibility.py",
       "shifter/shifter_platform/engine/services/_range_lifecycle/pause_resume.py",
-      "shifter/engine/provisioner/range_terraform_runner.py",
+      "shifter/engine/provisioner/range_terraform/runner.py",
       "shifter/engine/provisioner/range_ops.py",
       "shifter/engine/provisioner/events.py",
       "shifter/engine/provisioner/log_redact.py"
@@ -2760,12 +2777,12 @@
       "shifter/shifter_platform/engine/models",
       "shifter/shifter_platform/engine/services",
       "shifter/shifter_platform/shared",
-      "shifter/engine/provisioner/provisioner_db.py",
+      "shifter/engine/provisioner/db/core.py",
       "shifter/engine/provisioner/state_helpers.py",
       "docs/architecture/native-ec2-runtime.md",
       "shifter/shifter_platform/shared/range_management.py",
       "shifter/shifter_platform/engine/services/_range_management.py",
-      "shifter/engine/provisioner/raes_range_members.py"
+      "shifter/engine/provisioner/realization/range/members.py"
     ]
   },
   {
@@ -3212,7 +3229,7 @@
     "title": "GCP range cells select a persisted multi-region placement zone at creation",
     "status": "accepted",
     "scope": "shifter_platform",
-    "decision": "GCP range-cell placement spreads a range fleet across regions because Compute CPU quota is enforced per project per region. RANGE_NETWORK_ZONES is an ordered, deployment-owned zone pool and is the single canonical operator input. A range's zone is selected from the pool once, in the range-create transaction (alongside subnet_index, via engine.services._range.placement), and persisted on the range row (mission_control_range.placement_zone, migration engine 0054). The provisioner is a pure reader: both the legacy gcp_range_cells and the RAES-native raes_range_ops apply/destroy lifecycles bind the range-cell config to the stored zone and never recompute from the pool. Deciding placement at creation makes it a durable property of the range, so teardown reconstructs the exact zone even if the pool is later reordered or resized, there is no apply-time race (creation is single and transactional), and an empty placement_zone unambiguously means a pre-#2029 single-zone range that stays on the scalar RANGE_NETWORK_ZONE. Cross-region cells keep an egress path: platform/terraform/gcp/modules/range/vpc provisions a Cloud Router + external address + Cloud NAT for every non-primary region a pooled zone lives in, and those NAT regions are derived from the same range_network_zones list (projected from the same RANGE_NETWORK_ZONES variable) so NAT coverage cannot diverge from where cells are placed. This reverses two boundaries the issue #2029 architecture preflight had set as non-goals (no new placement column; no regional NAT), which pre-push review showed documentation alone could not safely uphold.",
+    "decision": "GCP range-cell placement spreads a range fleet across regions because Compute CPU quota is enforced per project per region. RANGE_NETWORK_ZONES is an ordered, deployment-owned zone pool and is the single canonical operator input. A range's zone is selected from the pool once, in the range-create transaction (alongside subnet_index, via engine.services._range.placement), and persisted on the range row (mission_control_range.placement_zone, migration engine 0054). The provisioner is a pure reader: both the legacy gcp.range_cell.backend and the RAES-native realization.range.ops apply/destroy lifecycles bind the range-cell config to the stored zone and never recompute from the pool. Deciding placement at creation makes it a durable property of the range, so teardown reconstructs the exact zone even if the pool is later reordered or resized, there is no apply-time race (creation is single and transactional), and an empty placement_zone unambiguously means a pre-#2029 single-zone range that stays on the scalar RANGE_NETWORK_ZONE. Cross-region cells keep an egress path: platform/terraform/gcp/modules/range/vpc provisions a Cloud Router + external address + Cloud NAT for every non-primary region a pooled zone lives in, and those NAT regions are derived from the same range_network_zones list (projected from the same RANGE_NETWORK_ZONES variable) so NAT coverage cannot diverge from where cells are placed. This reverses two boundaries the issue #2029 architecture preflight had set as non-goals (no new placement column; no regional NAT), which pre-push review showed documentation alone could not safely uphold.",
     "rules": [
       {
         "id": "ADR-050-R1",
@@ -3231,7 +3248,7 @@
       "docs/_deprecated/architecture/gcp-range-cell-zone-pool-preflight-2029.md",
       "shifter/shifter_platform/engine/services/_range/placement.py",
       "shifter/shifter_platform/engine/migrations/0054_range_placement_zone.py",
-      "shifter/engine/provisioner/range_placement.py",
+      "shifter/engine/provisioner/gcp/range_cell/placement.py",
       "platform/terraform/gcp/modules/range/vpc/main.tf"
     ]
   },
@@ -3892,7 +3909,7 @@
       },
       {
         "id": "ADR-056-R5",
-        "description": "shared.range_cells, shared.range_instantiation_policy, the RAES contract, gcp_range_cell_plan/firewall/resources, shared.range_escape, existing cloud adapters/exceptions, sanitized logging, Engine operation persistence/reconciliation, and the IAM resource-scope checker remain canonical. Implementation may extend their closed values and tests but may not create a duplicate range DTO, egress vocabulary, firewall compiler, escape report, config loader, exception hierarchy, permission ledger, lifecycle, or workflow.",
+        "description": "shared.range_cells, shared.range_instantiation_policy, the RAES contract, gcp.range_cell.plan/firewall/resources, shared.range_escape, existing cloud adapters/exceptions, sanitized logging, Engine operation persistence/reconciliation, and the IAM resource-scope checker remain canonical. Implementation may extend their closed values and tests but may not create a duplicate range DTO, egress vocabulary, firewall compiler, escape report, config loader, exception hierarchy, permission ledger, lifecycle, or workflow.",
         "checks": []
       },
       {
@@ -3915,9 +3932,9 @@
       "https://github.com/Brad-Edwards/bigrae/issues/1295",
       "docs/architecture/gcp-range-cell-containment-threat-model.md",
       "docs/ops/range-escape-validation.md",
-      "shifter/engine/provisioner/gcp_range_cell_firewall.py",
-      "shifter/engine/provisioner/gcp_range_cell_plan.py",
-      "shifter/engine/provisioner/gcp_range_cell_resources.py",
+      "shifter/engine/provisioner/gcp/range_cell/firewall.py",
+      "shifter/engine/provisioner/gcp/range_cell/plan.py",
+      "shifter/engine/provisioner/gcp/range_cell/resources.py",
       "shifter/engine/provisioner/tests/test_gcp_range_cells.py",
       "shifter/shifter_platform/shared/range_cells.py",
       "shifter/shifter_platform/shared/range_escape.py",
@@ -4134,8 +4151,8 @@
       "docs/_deprecated/architecture/gcp-range-audit-telemetry-preflight-2535.md",
       "platform/terraform/gcp/modules/portal/iam/main.tf",
       "platform/terraform/gcp/modules/platform-core/main.tf",
-      "shifter/engine/provisioner/raes_gcp_plan.py",
-      "shifter/engine/provisioner/gcp_range_cell_scenario.py",
+      "shifter/engine/provisioner/realization/gcp/plan.py",
+      "shifter/engine/provisioner/gcp/range_cell/scenario.py",
       "shifter/engine/provisioner/tests/test_raes_gcp_plan.py",
       "scripts/check_tf_gcp_iam_resource_scope/check_tf_gcp_iam_resource_scope.py"
     ]

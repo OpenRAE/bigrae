@@ -22,9 +22,9 @@ from ctf.enums import (
 )
 from ctf.exceptions import CTFRateLimitError, CTFStateError, CTFValidationError
 from ctf.models import CTFChallenge, CTFEvent, CTFFlag, CTFHint, CTFParticipant, CTFSubmission
-from ctf.services.challenge import add_flag
+from ctf.services.challenge._flag_crud import add_flag
 from ctf.services.hint import use_hint
-from ctf.services.scoring import calculate_score
+from ctf.services.scoring._read import calculate_score
 from ctf.services.submission import submit_flag
 
 

@@ -106,7 +106,7 @@ def test_real_authority_plan_recovers_lost_ack_with_current_admin_and_inactive_s
 
     from ctf.exceptions import CTFStateError
     from ctf.models import CTFEvent, CTFEventAuthorityTransition
-    from ctf.services.event import assign_event_staff, transfer_event_ownership
+    from ctf.services.event.staff import assign_event_staff, transfer_event_ownership
     from management.models import Principal
     from shared.authorization import AuthorizationProviderError, AuthorizationRequest, port
     from shared.identity_scope import ResourceScope

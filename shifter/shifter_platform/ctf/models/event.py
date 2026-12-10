@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from django.conf import settings
@@ -19,7 +20,9 @@ from ctf.enums import (
     ScoreboardVisibility,
     ScoringMode,
 )
+from ctf.extensions import registered_scoring_modes
 from shared.field_encryption import EncryptedStringField
+from shared.principal_port import principal_for_user
 
 from ._base import CTFBaseModel, ImmutableFieldsMixin
 from ._event_defaults import default_reminder_hours
@@ -38,8 +41,6 @@ def _default_visible_os_types() -> list[str]:
 
 def _scoring_mode_choices() -> list[tuple[str, str]]:
     """Built-in scoring modes plus extension-registered ones (CTF-1401)."""
-    from ctf.extensions import registered_scoring_modes
-
     return ScoringMode.choices() + [(mode, mode.title()) for mode in sorted(registered_scoring_modes())]
 
 
@@ -152,7 +153,6 @@ class CTFEvent(ImmutableFieldsMixin, LiveNotificationsMixin, CTFBaseModel):
             creator = self.created_by
             if creator is None:
                 raise ValueError("Human attribution unavailable")
-            from shared.principal_port import principal_for_user
 
             principal_uuid = principal_for_user(creator).uuid
             self.creator_principal_uuid = self.creator_principal_uuid or principal_uuid
@@ -251,6 +251,10 @@ class CTFEvent(ImmutableFieldsMixin, LiveNotificationsMixin, CTFBaseModel):
             "attempts, and the first solver's display name). Organizers always see them. "
             "Defaults to off (CTF-407)."
         ),
+    )
+    submission_history_visible = models.BooleanField(
+        default=True,
+        help_text="Whether participants can view their own submission history (CTF-1305)",
     )
     scoring_mode = models.CharField(
         max_length=20,
@@ -472,14 +476,10 @@ class CTFEvent(ImmutableFieldsMixin, LiveNotificationsMixin, CTFBaseModel):
 
     def get_cleanup_time(self) -> datetime:
         """Calculate when range cleanup should occur."""
-        from datetime import timedelta
-
         return self.event_end + timedelta(hours=self.cleanup_delay_hours)
 
     def get_spinup_time(self) -> datetime:
         """Calculate when range provisioning should start."""
-        from datetime import timedelta
-
         return self.event_start - timedelta(minutes=self.range_spinup_minutes)
 
 

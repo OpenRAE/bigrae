@@ -24,7 +24,8 @@ def test_interrupted_event_initialization_remains_unavailable_and_recovers_via_c
 
     from ctf.models import CTFEvent
     from ctf.services.credential_scope import event_credential_scope
-    from ctf.services.event import create_event_for_credential, relationships
+    from ctf.services.event import relationships
+    from ctf.services.event._crud import create_event_for_credential
 
     publish = relationships.publish_event_relationships
 
@@ -228,8 +229,10 @@ def test_service_principal_creates_updates_and_delegates_event_without_human_pro
     from django.utils import timezone
 
     from ctf.enums import EventStaffRole
-    from ctf.services.event import assign_event_staff, create_event_for_credential, update_event
-    from ctf.services.event.staff import actions_for_role
+    from ctf.services.event._crud import create_event_for_credential
+    from ctf.services.event._staff_policy import actions_for_role
+    from ctf.services.event._update import update_event
+    from ctf.services.event.staff import assign_event_staff
     from management.services import create_service_principal
     from shared.authorization import port
     from workspaces.models import Organization
@@ -333,7 +336,7 @@ def test_event_relationship_publication_recovers_lost_acknowledgement(monkeypatc
 
     from django.utils import timezone
 
-    from ctf.services.event import create_event_for_credential
+    from ctf.services.event._crud import create_event_for_credential
     from shared.authorization import RelationshipState, port
     from workspaces.models import Organization
     from workspaces.services import create_account

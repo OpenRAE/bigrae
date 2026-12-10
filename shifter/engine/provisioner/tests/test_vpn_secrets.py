@@ -8,8 +8,8 @@ from uuid import uuid4
 
 import pytest
 
-from gcp_dynamic_secrets import DynamicSecretClass, DynamicSecretPublicationPending, canonical_secret_id
-from vpn_secrets import GCPVpnSecretOps, get_vpn_secret_ops, openvpn_access_enabled
+from gcp.dynamic_secrets import DynamicSecretClass, DynamicSecretPublicationPending, canonical_secret_id
+from vpn.secret_store import GCPVpnSecretOps, get_vpn_secret_ops, openvpn_access_enabled
 
 _ISSUER = "projects/platform-project/secrets/shifter-test-vpn-issuer"
 
@@ -113,7 +113,7 @@ def test_gcp_existing_profile_is_authoritative_over_repeated_payload(monkeypatch
 def test_gcp_vpn_waits_for_empty_legacy_container_before_canonical_create(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "gcp-dev")
     monkeypatch.setenv("GCP_DYNAMIC_SECRET_PROJECT_ID", "range-secrets")
-    monkeypatch.setattr("gcp_dynamic_secrets.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("gcp.dynamic_secrets.time.sleep", lambda _seconds: None)
     client = MagicMock()
     client.access_secret_version.side_effect = _NotFound()
     client.get_secret.return_value = object()
@@ -131,7 +131,7 @@ def test_gcp_vpn_waits_for_empty_legacy_container_before_canonical_create(monkey
 
 def test_gcp_existing_empty_container_fails_without_publishing_competing_profile(monkeypatch):
     monkeypatch.setenv("GCP_DYNAMIC_SECRET_PROJECT_ID", "range-secrets")
-    monkeypatch.setattr("gcp_dynamic_secrets.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("gcp.dynamic_secrets.time.sleep", lambda _seconds: None)
     client = MagicMock()
     client.access_secret_version.side_effect = _NotFound()
     client.get_secret.side_effect = _NotFound()

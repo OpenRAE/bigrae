@@ -25,17 +25,16 @@ from ctf.models import (
     MessageRevision,
     RecipientSnapshot,
 )
-from ctf.services.communication import (
-    AdmissionActor,
-    CampaignDraft,
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign
+from ctf.services.communication.lifecycle import (
     cancel_campaign,
-    create_campaign,
     on_event_cancelled,
     on_participant_removed,
     on_range_replaced,
-    purge_expired_communications,
-    release_campaign,
 )
+from ctf.services.communication.release import release_campaign
+from ctf.services.communication.retention import purge_expired_communications
 from tests.ctf._account_scope import individual_account_scope_fields, individual_account_uuid
 
 pytestmark = pytest.mark.django_db

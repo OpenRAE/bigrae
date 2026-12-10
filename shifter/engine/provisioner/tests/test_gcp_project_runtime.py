@@ -16,9 +16,9 @@ from shared.gcp_range_projects import (
 )
 from shared.gcp_runtime_plan import GcpProjectWork
 
-import gcp_project_runtime as runtime
-from gcp_project_readback import verify_project_setup
-from gcp_project_terraform import terraform_document
+from gcp.project import runtime
+from gcp.project.readback import verify_project_setup
+from gcp.project.terraform import terraform_document
 from tests.test_gcp_project_baselines import capture as capture
 from tests.test_gcp_project_baselines import lease
 from tests.test_gcp_project_baselines import run as capture_baseline

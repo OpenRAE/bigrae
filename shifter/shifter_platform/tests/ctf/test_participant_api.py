@@ -94,7 +94,7 @@ class TestParticipantChallengeList:
     def test_list_includes_tag_and_topic_labels(
         self, authenticated_participant_client, ctf_participant, participant_user, ctf_event, ctf_challenge
     ):
-        from ctf.services.challenge import update_challenge
+        from ctf.services.challenge._challenge_write import update_challenge
 
         _activate(participant_user, ctf_event)
         update_challenge(

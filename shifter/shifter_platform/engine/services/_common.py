@@ -219,7 +219,7 @@ def _resolve_dc_password(instance: dict[str, Any]) -> str | None:
 
     ``DC_DOMAIN_PASSWORD`` is the env-var contract shared with the engine
     provisioner (``shifter/engine/provisioner/main.py`` for AWS,
-    ``shifter/engine/provisioner/gdc_vmruntime_assets.py`` for GCP), so
+    ``shifter/engine/provisioner/gdc/vm_runtime/assets.py`` for GCP), so
     the portal reads the same env-var. The credential is deployment-scoped:
     the portal's own ``CLOUD_PROVIDER`` env identifies which provider's DC
     password lives in ``DC_DOMAIN_PASSWORD``. Returning that value for an

@@ -79,12 +79,11 @@ logger = logging.getLogger(__name__)
 
 def policy_admin_registrations() -> tuple[tuple[type[Model], type[ModelAdmin]], ...]:
     """Return management-owned read-only admin registrations to the composition root."""
-    from management.policy_admin import PolicyActivityLogAdmin, PolicyUserAdmin, PolicyUserProfileAdmin
+    from management.policy_admin import PolicyUserAdmin, PolicyUserProfileAdmin
 
     return (
         (get_user_model(), PolicyUserAdmin),
         (UserProfile, PolicyUserProfileAdmin),
-        (ActivityLog, PolicyActivityLogAdmin),
     )
 
 

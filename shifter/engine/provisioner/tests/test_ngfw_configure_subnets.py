@@ -9,7 +9,7 @@ Tests the PAN-OS command generation for:
 
 import pytest
 
-from plans.ngfw_configure_subnets import (
+from plans.ngfw.configure_subnets import (
     NGFWConfigureSubnetsPlan,
     NGFWRemoveSubnetsPlan,
     build_configure_input,

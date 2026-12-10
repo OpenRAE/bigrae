@@ -11,13 +11,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import raes_gcp_network_allocation
-from raes_gcp_network_allocation import (
+from realization.gcp import network_allocation
+from realization.gcp.network_allocation import (
     RaesRealizationError,
     allocated_networks_for_destroy,
     allocated_networks_for_provision,
 )
-from raes_plan import RaesPlan, RaesPlanNetwork, RaesPlanNode
+from realization.plan.reader import RaesPlan, RaesPlanNetwork, RaesPlanNode
 
 _REQUEST_ID = "11111111-1111-1111-1111-111111111111"
 _OPERATION_ID = "22222222-2222-2222-2222-222222222222"
@@ -43,10 +43,10 @@ def _config() -> SimpleNamespace:
 def allocation_fakes(monkeypatch):
     reserve = MagicMock(return_value=("10.50.2.0/24",))
     read = MagicMock(return_value=("10.50.2.0/24",))
-    monkeypatch.setattr(raes_gcp_network_allocation, "reserve_range_subnets", reserve)
-    monkeypatch.setattr(raes_gcp_network_allocation, "read_range_subnets", read)
+    monkeypatch.setattr(network_allocation, "reserve_range_subnets", reserve)
+    monkeypatch.setattr(network_allocation, "read_range_subnets", read)
     monkeypatch.setattr(
-        raes_gcp_network_allocation,
+        network_allocation,
         "load_range_network_config",
         lambda: SimpleNamespace(
             network_id="projects/range/global/networks/shared",

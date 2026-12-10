@@ -89,6 +89,11 @@ A repeated correct submission does not award the same solve twice.
 Open **Account** to see each flag that you submitted correctly and its challenge.
 The list shows only your own flags, not the flags of teammates.
 
+The **Your attempts** section of a challenge shows each value that you submitted for it, with the result and the time.
+It shows only your own attempts, 100 at a time. Use **Older** and **Newer** to move between pages.
+The organizer can turn off submission history for the event.
+Then the **Account** list and the **Your attempts** section show a note in place of your history.
+
 ## Hints
 
 Read the displayed cost before revealing a hint.

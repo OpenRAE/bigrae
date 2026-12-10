@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from config import GDCNetworkAccessConfig, GDCVMRuntimeConfig, GDCVMRuntimeProfile
-from gdc_vmruntime_assets import (
+from gdc.vm_runtime.assets import (
     _render_user_data,
     _resolve_image_source,
     apply_range_assets,
@@ -148,9 +148,9 @@ class TestRenderUserData:
 
 
 class TestApplyRangeAssets:
-    @patch("gdc_vmruntime_assets._build_kube_api_client", return_value=object())
-    @patch("gdc_vmruntime_assets.load_gdc_vmruntime_config")
-    @patch("gdc_vmruntime_assets.load_gdc_network_access_config")
+    @patch("gdc.vm_runtime.assets._build_kube_api_client", return_value=object())
+    @patch("gdc.vm_runtime.assets.load_gdc_vmruntime_config")
+    @patch("gdc.vm_runtime.assets.load_gdc_network_access_config")
     def test_apply_range_assets_creates_disk_and_vm_and_returns_guest_outputs(
         self,
         mock_access,
@@ -187,28 +187,28 @@ class TestApplyRangeAssets:
 
         with (
             patch(
-                "gdc_vmruntime_assets._import_kubernetes_modules",
+                "gdc.vm_runtime.assets._import_kubernetes_modules",
                 return_value=(None, fake_client_module, None, fake_api_exception),
             ),
-            patch("gdc_vmruntime_assets._ensure_gcs_image_secret", return_value="gdc-vm-image-gcs"),
+            patch("gdc.vm_runtime.assets._ensure_gcs_image_secret", return_value="gdc-vm-image-gcs"),
             patch(
-                "gdc_vmruntime_assets._ensure_ssh_secret",
+                "gdc.vm_runtime.assets._ensure_ssh_secret",
                 return_value=("projects/test/secrets/range-42-victim-ssh", "ssh-rsa AAAA"),
             ),
             patch(
-                "gdc_vmruntime_assets._ensure_rdp_password_secret",
+                "gdc.vm_runtime.assets._ensure_rdp_password_secret",
                 return_value=(
                     "projects/test/secrets/range-42-victim-rdp",
                     "PerInstanceP4ss!",
                 ),
             ),
-            patch("gdc_vmruntime_assets._render_user_data", return_value=("<powershell>userdata</powershell>", "")),
+            patch("gdc.vm_runtime.assets._render_user_data", return_value=("<powershell>userdata</powershell>", "")),
             # _ensure_cloudinit_secret runs for real against the MagicMock kube
             # client above; it create-or-patches the Secret and returns
             # "<vm_name>-cloudinit", asserted on the VM manifest's secretRef below.
-            patch("gdc_vmruntime_assets._wait_for_disk_ready"),
+            patch("gdc.vm_runtime.assets._wait_for_disk_ready"),
             patch(
-                "gdc_vmruntime_assets._wait_for_vm_ready",
+                "gdc.vm_runtime.assets._wait_for_vm_ready",
                 return_value={
                     "status": {
                         "state": "Running",
@@ -217,7 +217,7 @@ class TestApplyRangeAssets:
                 },
             ),
             patch(
-                "gdc_vmruntime_assets._collect_vmi_metadata",
+                "gdc.vm_runtime.assets._collect_vmi_metadata",
                 return_value={"gdc_vmi_name": "range-42-victims-victim-1234", "gdc_node_name": "cluster1-abm-w1-001"},
             ),
         ):
@@ -309,7 +309,7 @@ class TestEnsureCloudInitSecret:
         )
 
     def test_creates_secret_with_userdata_key(self):
-        from _gdc_vm_secrets import _ensure_cloudinit_secret
+        from gdc.vm_runtime._secrets import _ensure_cloudinit_secret
 
         core_api = MagicMock()
         api_exception = type("ApiException", (Exception,), {"status": 500})
@@ -330,7 +330,7 @@ class TestEnsureCloudInitSecret:
         assert body.metadata.name == "range-42-victims-victim-1234-cloudinit"
 
     def test_patches_existing_secret_on_conflict(self):
-        from _gdc_vm_secrets import _ensure_cloudinit_secret
+        from gdc.vm_runtime._secrets import _ensure_cloudinit_secret
 
         api_exception = type("ApiException", (Exception,), {"status": 409})
         core_api = MagicMock()
@@ -349,7 +349,7 @@ class TestEnsureCloudInitSecret:
         core_api.patch_namespaced_secret.assert_called_once()
 
     def test_reraises_non_conflict_errors(self):
-        from _gdc_vm_secrets import _ensure_cloudinit_secret
+        from gdc.vm_runtime._secrets import _ensure_cloudinit_secret
 
         api_exception = type("ApiException", (Exception,), {"status": 500})
         core_api = MagicMock()
@@ -368,9 +368,9 @@ class TestEnsureCloudInitSecret:
 
 
 class TestDestroyRangeAssets:
-    @patch("gdc_vmruntime_assets._build_kube_api_client", return_value=object())
-    @patch("gdc_vmruntime_assets.load_gdc_vmruntime_config")
-    @patch("gdc_vmruntime_assets.load_gdc_network_access_config")
+    @patch("gdc.vm_runtime.assets._build_kube_api_client", return_value=object())
+    @patch("gdc.vm_runtime.assets.load_gdc_vmruntime_config")
+    @patch("gdc.vm_runtime.assets.load_gdc_network_access_config")
     def test_destroy_range_assets_deletes_vms_disks_and_ssh_secrets(
         self,
         mock_access,
@@ -400,12 +400,12 @@ class TestDestroyRangeAssets:
 
         with (
             patch(
-                "gdc_vmruntime_assets._import_kubernetes_modules",
+                "gdc.vm_runtime.assets._import_kubernetes_modules",
                 return_value=(None, fake_client_module, None, fake_api_exception),
             ),
-            patch("gdc_vmruntime_assets._wait_for_deleted"),
-            patch("gdc_vmruntime_assets._delete_ssh_secret") as mock_delete_secret,
-            patch("gdc_vmruntime_assets._delete_rdp_password_secret") as mock_delete_rdp_secret,
+            patch("gdc.vm_runtime.assets._wait_for_deleted"),
+            patch("gdc.vm_runtime.assets._delete_ssh_secret") as mock_delete_secret,
+            patch("gdc.vm_runtime.assets._delete_rdp_password_secret") as mock_delete_rdp_secret,
         ):
             destroy_range_assets(
                 "req-123",
@@ -440,9 +440,9 @@ class TestDestroyRangeAssets:
         mock_delete_rdp_secret.assert_called_once()
         core_api.delete_namespaced_secret.assert_called_once_with(name="gdc-vm-image-gcs", namespace="range-42")
 
-    @patch("gdc_vmruntime_assets._build_kube_api_client", return_value=object())
-    @patch("gdc_vmruntime_assets.load_gdc_vmruntime_config")
-    @patch("gdc_vmruntime_assets.load_gdc_network_access_config")
+    @patch("gdc.vm_runtime.assets._build_kube_api_client", return_value=object())
+    @patch("gdc.vm_runtime.assets.load_gdc_vmruntime_config")
+    @patch("gdc.vm_runtime.assets.load_gdc_network_access_config")
     def test_apply_range_assets_ignores_scenario_pod_instances(
         self,
         mock_access,
@@ -473,10 +473,10 @@ class TestDestroyRangeAssets:
 
         with (
             patch(
-                "gdc_vmruntime_assets._import_kubernetes_modules",
+                "gdc.vm_runtime.assets._import_kubernetes_modules",
                 return_value=(None, fake_client_module, None, fake_api_exception),
             ),
-            patch("gdc_vmruntime_assets._ensure_gcs_image_secret", return_value="gdc-vm-image-gcs"),
+            patch("gdc.vm_runtime.assets._ensure_gcs_image_secret", return_value="gdc-vm-image-gcs"),
         ):
             result = apply_range_assets(
                 "req-123",
@@ -512,9 +512,9 @@ class TestDestroyRangeAssets:
         custom_api.create_namespaced_custom_object.assert_not_called()
 
 
-@patch("gdc_vmruntime_assets.subprocess.run")
-@patch("gdc_vmruntime_assets._build_kube_api_client", return_value=object())
-@patch("gdc_vmruntime_assets.load_gdc_network_access_config")
+@patch("gdc.vm_runtime.assets.subprocess.run")
+@patch("gdc.vm_runtime.assets._build_kube_api_client", return_value=object())
+@patch("gdc.vm_runtime.assets.load_gdc_network_access_config")
 def test_run_power_operation_starts_vm_and_waits_for_ready(mock_access, mock_client_builder, mock_run):
     custom_api = MagicMock()
     fake_client_module = SimpleNamespace(CustomObjectsApi=MagicMock(return_value=custom_api))
@@ -529,10 +529,10 @@ def test_run_power_operation_starts_vm_and_waits_for_ready(mock_access, mock_cli
 
     with (
         patch(
-            "gdc_vmruntime_assets._import_kubernetes_modules",
+            "gdc.vm_runtime.assets._import_kubernetes_modules",
             return_value=(None, fake_client_module, None, fake_api_exception),
         ),
-        patch("gdc_vmruntime_assets._wait_for_vm_ready") as mock_wait_ready,
+        patch("gdc.vm_runtime.assets._wait_for_vm_ready") as mock_wait_ready,
     ):
         run_power_operation(
             "start",
@@ -555,9 +555,9 @@ def test_run_power_operation_starts_vm_and_waits_for_ready(mock_access, mock_cli
     mock_wait_ready.assert_called_once_with(custom_api, "range-42", "range-42-victims-victim-1234", fake_api_exception)
 
 
-@patch("gdc_vmruntime_assets.subprocess.run")
-@patch("gdc_vmruntime_assets._build_kube_api_client", return_value=object())
-@patch("gdc_vmruntime_assets.load_gdc_network_access_config")
+@patch("gdc.vm_runtime.assets.subprocess.run")
+@patch("gdc.vm_runtime.assets._build_kube_api_client", return_value=object())
+@patch("gdc.vm_runtime.assets.load_gdc_network_access_config")
 def test_run_power_operation_stops_vm_and_waits_for_stopped(mock_access, mock_client_builder, mock_run):
     custom_api = MagicMock()
     fake_client_module = SimpleNamespace(CustomObjectsApi=MagicMock(return_value=custom_api))
@@ -572,10 +572,10 @@ def test_run_power_operation_stops_vm_and_waits_for_stopped(mock_access, mock_cl
 
     with (
         patch(
-            "gdc_vmruntime_assets._import_kubernetes_modules",
+            "gdc.vm_runtime.assets._import_kubernetes_modules",
             return_value=(None, fake_client_module, None, fake_api_exception),
         ),
-        patch("gdc_vmruntime_assets._wait_for_vm_stopped") as mock_wait_stopped,
+        patch("gdc.vm_runtime.assets._wait_for_vm_stopped") as mock_wait_stopped,
     ):
         run_power_operation(
             "stop",
@@ -601,7 +601,7 @@ def test_run_power_operation_stops_vm_and_waits_for_stopped(mock_access, mock_cl
 
 def test_build_vm_manifest_attaches_cloudinit_only_for_linux():
     """GDC forbids cloudInit on Windows VMs; Linux gets the NoCloud seed."""
-    from _gdc_vm_disks import _build_vm_manifest, _VMComputeSpec, _VMNetworkSpec
+    from gdc.vm_runtime._disks import _build_vm_manifest, _VMComputeSpec, _VMNetworkSpec
 
     network = _VMNetworkSpec(network_name="range-9-core", static_ip="10.200.0.10", subnet_cidr="10.200.0.0/28")
 

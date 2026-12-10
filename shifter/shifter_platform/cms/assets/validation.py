@@ -1,22 +1,16 @@
 """File validation for agent uploads.
 
 Thin domain-specific layer over `shared.uploads.inspection`. `ALLOWED_FORMATS`
-is the agent-installer registry; size and extension checks remain here because
-they depend on Django settings and Django UploadedFile semantics.
+is the agent-installer registry. The size and extension checks stay here because
+they depend on Django settings.
 """
-
-from typing import IO
 
 from django.conf import settings
 
 from shared.uploads.inspection import (
     FileFormat,
-    InspectionError,
     MagicSignature,
     get_file_extension,
-)
-from shared.uploads.inspection import (
-    validate_magic_bytes as _validate_magic_bytes_pure,
 )
 
 
@@ -94,9 +88,8 @@ def agent_max_file_size_bytes() -> int:
 def enforce_max_file_size_bytes(size: int) -> None:
     """Reject a byte count above the per-file ceiling.
 
-    The single ``size > limit`` comparison, shared by upload initiation,
-    finalization, and the legacy file-object validator. The exact limit is
-    allowed; one byte over is rejected.
+    The single ``size > limit`` comparison, shared by upload initiation and
+    finalization. The exact limit is allowed; one byte over is rejected.
 
     Raises:
         ValidationError: If ``size`` exceeds ``agent_max_file_size_bytes()``.
@@ -106,22 +99,6 @@ def enforce_max_file_size_bytes(size: int) -> None:
         raise ValidationError(
             f"File size ({size / 1024 / 1024:.1f} MB) exceeds maximum allowed ({settings.AGENT_MAX_FILE_SIZE_MB} MB)"
         )
-
-
-def validate_file_size(file_obj: IO[bytes]) -> None:
-    """Validate file size is within limits.
-
-    Raises:
-        ValidationError: If file exceeds `settings.AGENT_MAX_FILE_SIZE_MB`.
-    """
-    if hasattr(file_obj, "size"):
-        size = file_obj.size
-    else:
-        file_obj.seek(0, 2)
-        size = file_obj.tell()
-        file_obj.seek(0)
-
-    enforce_max_file_size_bytes(size)
 
 
 def validate_file_extension(filename: str) -> FileFormat:
@@ -135,44 +112,4 @@ def validate_file_extension(filename: str) -> FileFormat:
         allowed = ", ".join(get_allowed_extensions())
         raise ValidationError(f"Extension '{extension}' not allowed. Allowed: {allowed}")
 
-    return fmt
-
-
-def validate_magic_bytes(file_obj: IO[bytes], expected_format: FileFormat) -> None:
-    """Validate file content matches every magic-byte signature on the format.
-
-    Wraps the pure-bytes inspector in `shared.uploads.inspection` with the
-    file-object seek/read pattern Django UploadedFiles expect. Reads enough
-    bytes to evaluate the highest-offset signature on the format.
-    """
-    read_len = max(expected_format.min_header_bytes, 1)
-    file_obj.seek(0)
-    header = file_obj.read(read_len)
-    file_obj.seek(0)
-
-    try:
-        _validate_magic_bytes_pure(header, expected_format)
-    except InspectionError as exc:
-        message = str(exc)
-        if "too small to be a valid" in message:
-            raise ValidationError("File is too small to be a valid installer") from exc
-        if "does not match expected format" in message:
-            raise ValidationError(
-                f"File content does not match expected format ({expected_format.description}). "
-                "The file may be corrupted or mislabeled."
-            ) from exc
-        raise ValidationError(message) from exc
-
-
-def validate_agent_file(file_obj: IO[bytes], filename: str) -> FileFormat:
-    """Perform full validation of an agent upload file.
-
-    Order: size first (cheapest), then extension, then magic bytes.
-
-    Raises:
-        ValidationError: If any check fails.
-    """
-    validate_file_size(file_obj)
-    fmt = validate_file_extension(filename)
-    validate_magic_bytes(file_obj, fmt)
     return fmt

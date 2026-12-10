@@ -6,6 +6,7 @@ HTTP flag verification, and mixed flag type scenarios.
 
 from __future__ import annotations
 
+import http.client
 import socket
 from unittest.mock import MagicMock, patch
 
@@ -14,7 +15,8 @@ import pytest
 from ctf.enums import ChallengeCategory, ChallengeDifficulty
 from ctf.exceptions import CTFValidationError
 from ctf.models import CTFChallenge, CTFFlag
-from ctf.services.challenge import add_flag, verify_flag, verify_single_flag
+from ctf.services.challenge._flag_crud import add_flag
+from ctf.services.challenge._flag_verify import verify_flag, verify_single_flag
 from ctf.validators import (
     _VALIDATORS,
     get_validator,
@@ -41,7 +43,7 @@ def _patch_dns(*ips: str):
 
 
 def _patch_http_response(*, status: int = 200, body: bytes = b'{"valid": true}'):
-    """Patch the pinned-connection factory to return a deterministic response.
+    """Patch the stdlib HTTPS transport to return a deterministic response.
 
     Returns the patcher; entering its context yields a MagicMock for the
     connection object so individual tests can inspect call_args.
@@ -51,7 +53,10 @@ def _patch_http_response(*, status: int = 200, body: bytes = b'{"valid": true}')
     mock_resp.status = status
     mock_resp.read.return_value = body
     mock_conn.getresponse.return_value = mock_resp
-    return patch("ctf.validators._build_https_connection", return_value=mock_conn), mock_conn
+    transport = patch.multiple(
+        http.client.HTTPSConnection, request=mock_conn.request, getresponse=mock_conn.getresponse
+    )
+    return transport, mock_conn
 
 
 # ---------------------------------------------------------------------------
@@ -326,10 +331,7 @@ class TestHTTPFlagVerification:
         """HTTP validator returns False on timeout."""
         with (
             _patch_dns("8.8.8.8"),
-            patch(
-                "ctf.validators._build_https_connection",
-                side_effect=TimeoutError("timed out"),
-            ),
+            patch.object(http.client.HTTPSConnection, "request", side_effect=TimeoutError("timed out")),
         ):
             result = validate_http("my_flag", {"url": "https://example.com/check"}, "challenge-1")
 
@@ -339,10 +341,7 @@ class TestHTTPFlagVerification:
         """HTTP validator returns False on connection error."""
         with (
             _patch_dns("8.8.8.8"),
-            patch(
-                "ctf.validators._build_https_connection",
-                side_effect=OSError("connection refused"),
-            ),
+            patch.object(http.client.HTTPSConnection, "request", side_effect=OSError("connection refused")),
         ):
             result = validate_http("my_flag", {"url": "https://example.com/check"}, "challenge-1")
 
@@ -383,8 +382,8 @@ class TestHTTPFlagVerification:
 
     def test_validate_http_rejects_damaged_timeout_without_network_io(self):
         """Persisted invalid config fails closed instead of changing meaning."""
-        patcher, _ = _patch_http_response(status=200, body=b'{"valid": true}')
-        with _patch_dns("8.8.8.8"), patcher as mock_factory:
+        patcher, mock_conn = _patch_http_response(status=200, body=b'{"valid": true}')
+        with _patch_dns("8.8.8.8"), patcher:
             result = validate_http(
                 "flag",
                 {"url": "https://example.com/check", "timeout": 999},
@@ -392,7 +391,7 @@ class TestHTTPFlagVerification:
             )
 
         assert result is False
-        mock_factory.assert_not_called()
+        mock_conn.request.assert_not_called()
 
     def test_verify_single_flag_http(self, draft_challenge):
         """verify_single_flag dispatches to HTTP validator."""

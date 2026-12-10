@@ -131,7 +131,7 @@ class TestParseSerialNumber:
 
     def test_extracts_serial_from_system_info(self):
         """Extracts serial from PAN-OS show system info output."""
-        from ngfw_polling import parse_serial_number
+        from ngfw.polling import parse_serial_number
 
         system_info = """hostname: PA-VM
 serial: 007200001267
@@ -141,39 +141,39 @@ software-version: 11.1.0
 
     def test_extracts_serial_case_insensitive(self):
         """Handles case variations."""
-        from ngfw_polling import parse_serial_number
+        from ngfw.polling import parse_serial_number
 
         assert parse_serial_number("SERIAL: ABC123DEF456") == "ABC123DEF456"
 
     def test_extracts_serial_with_extra_whitespace(self):
         """Handles extra whitespace."""
-        from ngfw_polling import parse_serial_number
+        from ngfw.polling import parse_serial_number
 
         result = parse_serial_number("serial:   007200001267   ")
         assert result == "007200001267"
 
     def test_returns_none_when_not_found(self):
         """Returns None when serial not in output."""
-        from ngfw_polling import parse_serial_number
+        from ngfw.polling import parse_serial_number
 
         result = parse_serial_number("hostname: PA-VM\nsoftware-version: 11.1.0")
         assert result is None
 
     def test_returns_none_for_unknown_placeholder(self):
         """Returns None for 'unknown' placeholder."""
-        from ngfw_polling import parse_serial_number
+        from ngfw.polling import parse_serial_number
 
         assert parse_serial_number("serial: unknown") is None
 
     def test_returns_none_for_none_placeholder(self):
         """Returns None for 'none' placeholder."""
-        from ngfw_polling import parse_serial_number
+        from ngfw.polling import parse_serial_number
 
         assert parse_serial_number("serial: none") is None
 
     def test_returns_none_for_empty_output(self):
         """Returns None for empty output."""
-        from ngfw_polling import parse_serial_number
+        from ngfw.polling import parse_serial_number
 
         assert parse_serial_number("") is None
 
@@ -183,27 +183,27 @@ class TestParseDeviceCertificateStatus:
 
     def test_extracts_valid_cert_status(self):
         """Extracts 'Valid' certificate status."""
-        from ngfw_polling import parse_device_certificate_status
+        from ngfw.polling import parse_device_certificate_status
 
         system_info = "device-certificate-status: Valid"
         assert parse_device_certificate_status(system_info) == "Valid"
 
     def test_extracts_cert_status_case_insensitive(self):
         """Handles case variations in field name."""
-        from ngfw_polling import parse_device_certificate_status
+        from ngfw.polling import parse_device_certificate_status
 
         result = parse_device_certificate_status("DEVICE-CERTIFICATE-STATUS: Valid")
         assert result == "Valid"
 
     def test_returns_none_when_not_found(self):
         """Returns None when cert status not in output."""
-        from ngfw_polling import parse_device_certificate_status
+        from ngfw.polling import parse_device_certificate_status
 
         assert parse_device_certificate_status("serial: 12345") is None
 
     def test_returns_none_for_empty_output(self):
         """Returns None for empty output."""
-        from ngfw_polling import parse_device_certificate_status
+        from ngfw.polling import parse_device_certificate_status
 
         assert parse_device_certificate_status("") is None
 
@@ -494,7 +494,7 @@ class TestRangeStatePayloads:
             assert _get_cloud_provider() == "gcp"
 
     def test_write_provisioned_state_persists_gcp_metadata_blocks(self, monkeypatch):
-        from provisioner_db import write_provisioned_state
+        from db.core import write_provisioned_state
 
         mock_cursor = MagicMock()
         mock_cursor.rowcount = 1
@@ -537,7 +537,7 @@ class TestRangeStatePayloads:
         ]
 
         monkeypatch.setenv("CLOUD_PROVIDER", "gcp")
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
         with patch.dict("os.environ", {"CLOUD_PROVIDER": "gcp"}, clear=True):
             write_provisioned_state(range_id=42, subnets=subnets, instances=instances, ngfw_instance_id=None)
 
@@ -565,7 +565,7 @@ class TestRangeStatePayloads:
         assert provisioned_instances[0]["provider_metadata"]["gcp"]["vm_name"] == "vmrt-vm-1"
 
     def test_destroyed_range_clears_the_vpn_binding(self, monkeypatch):
-        from provisioner_db import mark_range_instances_destroyed
+        from db.core import mark_range_instances_destroyed
 
         mock_cursor = MagicMock()
         mock_cursor.rowcount = 1
@@ -574,7 +574,7 @@ class TestRangeStatePayloads:
         mock_conn.cursor.return_value.__exit__ = MagicMock(return_value=False)
         mock_conn.__enter__ = MagicMock(return_value=mock_conn)
         mock_conn.__exit__ = MagicMock(return_value=False)
-        monkeypatch.setattr("provisioner_db.get_db_connection", MagicMock(return_value=mock_conn))
+        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=mock_conn))
 
         mark_range_instances_destroyed(42)
 
@@ -593,7 +593,7 @@ class TestAuthoredFailureMessage:
 
         from cloud.exceptions import CloudStorageError
         from executors.base import GuestReadinessTimeoutError
-        from range_backend_resolution import prerequisite_error
+        from range_terraform.backend_resolution import prerequisite_error
         from state_helpers import _authored_failure_message
         from terraform_base import TerraformCommandError
 
@@ -624,8 +624,8 @@ class TestGdcProvisioning:
 
     def test_run_terraform_provision_runs_setup_and_writes_state_for_gdc_ranges(self, monkeypatch):
         from config import RangeNetworkConfig
-        from provisioner_db_appends import OperationRef
-        from terraform_ops import RangeOperation, _run_terraform_provision
+        from db.appends import OperationRef
+        from range_terraform.ops import RangeOperation, _run_terraform_provision
 
         range_spec = {
             "subnets": [
@@ -679,26 +679,26 @@ class TestGdcProvisioning:
 
         mock_setup = MagicMock()
         mock_write_state = MagicMock()
-        monkeypatch.setattr("terraform_ops.update_range_status", MagicMock())
+        monkeypatch.setattr("range_terraform.ops.update_range_status", MagicMock())
         monkeypatch.setattr(
-            "range_subnet_allocation.load_range_network_config",
+            "subnet_allocation.load_range_network_config",
             MagicMock(return_value=RangeNetworkConfig("cluster1", "10.200.0.0/24", "us-central1")),
         )
         monkeypatch.setattr(
-            "terraform_ops.build_range_variables",
+            "range_terraform.ops.build_range_variables",
             MagicMock(return_value={"range_id": 42, "subnets": range_spec["subnets"]}),
         )
         monkeypatch.setattr(
-            "terraform_ops.range_terraform_runner.apply_range",
+            "range_terraform.ops.runner.apply_range",
             MagicMock(return_value=terraform_output),
         )
-        monkeypatch.setattr("terraform_ops.run_instance_setup", mock_setup)
-        monkeypatch.setattr("terraform_ops.write_provisioned_state", mock_write_state)
+        monkeypatch.setattr("range_terraform.ops.run_instance_setup", mock_setup)
+        monkeypatch.setattr("range_terraform.ops.write_provisioned_state", mock_write_state)
         monkeypatch.setattr(
-            "terraform_ops.get_range_data_by_request_id",
+            "range_terraform.ops.get_range_data_by_request_id",
             MagicMock(return_value={"ngfw_instance_id": None}),
         )
-        monkeypatch.setattr("terraform_ops.update_range_status", MagicMock())
+        monkeypatch.setattr("range_terraform.ops.update_range_status", MagicMock())
         # Real request/operation identities: subnet reservation is fenced on both,
         # so a placeholder string would not reach the coordination boundary.
         request_id = str(uuid4())
@@ -720,12 +720,12 @@ class TestGdcProvisioning:
         )
 
     def test_run_instance_setup_skips_pod_backed_assets(self, monkeypatch):
-        from instance_orchestrator import run_instance_setup
+        from instances.orchestrator import run_instance_setup
 
         mock_dc_setup = MagicMock()
         mock_single_setup = MagicMock()
-        monkeypatch.setattr("instance_orchestrator._run_dc_setup", mock_dc_setup)
-        monkeypatch.setattr("instance_orchestrator._run_single_instance_setup", mock_single_setup)
+        monkeypatch.setattr("instances.orchestrator._run_dc_setup", mock_dc_setup)
+        monkeypatch.setattr("instances.orchestrator._run_single_instance_setup", mock_single_setup)
         run_instance_setup(
             instances_output=[
                 {
@@ -758,14 +758,14 @@ class TestGdcProvisioning:
         mock_single_setup.assert_not_called()
 
     def test_gcp_preconfigured_machine_host_skips_generic_guest_bootstrap(self, monkeypatch):
-        from instance_orchestrator import _setup_one_other_instance
+        from instances.orchestrator import _setup_one_other_instance
 
         setup = MagicMock()
         preconfigured_setup = MagicMock()
-        monkeypatch.setattr("instance_orchestrator.get_agent_presigned_url", MagicMock(return_value=""))
-        monkeypatch.setattr("instance_orchestrator._run_single_instance_setup", setup)
+        monkeypatch.setattr("instances.orchestrator.get_agent_presigned_url", MagicMock(return_value=""))
+        monkeypatch.setattr("instances.orchestrator._run_single_instance_setup", setup)
         monkeypatch.setattr(
-            "instance_orchestrator._run_preconfigured_machine_host_setup",
+            "instances.orchestrator._run_preconfigured_machine_host_setup",
             preconfigured_setup,
         )
 
@@ -792,7 +792,7 @@ class TestGdcProvisioning:
         preconfigured_setup.assert_called_once()
 
     def test_preconfigured_machine_host_installs_credential_before_participant_canary(self, monkeypatch):
-        from instance_orchestrator import _run_preconfigured_machine_host_setup
+        from instances.orchestrator import _run_preconfigured_machine_host_setup
 
         events = []
 
@@ -817,10 +817,12 @@ class TestGdcProvisioning:
                 events.extend(step.name for step in plan.steps)
                 return SimpleNamespace(success=True, error=None)
 
-        monkeypatch.setattr("instance_orchestrator.build_guest_execution_context", lambda *args, **kwargs: _Execution())
-        monkeypatch.setattr("instance_orchestrator.SetupOrchestrator", _Orchestrator)
         monkeypatch.setattr(
-            "instance_orchestrator._set_attacker_container_password_after_bootstrap",
+            "instances.orchestrator.build_guest_execution_context", lambda *args, **kwargs: _Execution()
+        )
+        monkeypatch.setattr("instances.orchestrator.SetupOrchestrator", _Orchestrator)
+        monkeypatch.setattr(
+            "instances.orchestrator._set_attacker_container_password_after_bootstrap",
             lambda **kwargs: events.append("participant-credential"),
         )
 
@@ -859,8 +861,8 @@ class TestGdcProvisioning:
         error_match,
         expected_credential_calls,
     ):
-        from instance_orchestrator import _run_preconfigured_machine_host_setup
-        from orchestrators.setup_orchestrator import SetupError
+        from instances.orchestrator import _run_preconfigured_machine_host_setup
+        from orchestrators.setup.orchestrator import SetupError
 
         results = iter(orchestration_results)
         closed = MagicMock()
@@ -885,10 +887,12 @@ class TestGdcProvisioning:
                 assert document_name == "AWS-RunShellScript"
                 return SimpleNamespace(success=next(results), error="canary failed")
 
-        monkeypatch.setattr("instance_orchestrator.build_guest_execution_context", lambda *args, **kwargs: _Execution())
-        monkeypatch.setattr("instance_orchestrator.SetupOrchestrator", _Orchestrator)
         monkeypatch.setattr(
-            "instance_orchestrator._set_attacker_container_password_after_bootstrap",
+            "instances.orchestrator.build_guest_execution_context", lambda *args, **kwargs: _Execution()
+        )
+        monkeypatch.setattr("instances.orchestrator.SetupOrchestrator", _Orchestrator)
+        monkeypatch.setattr(
+            "instances.orchestrator._set_attacker_container_password_after_bootstrap",
             install_credential,
         )
 
@@ -910,7 +914,7 @@ class TestGdcProvisioning:
         closed.assert_called_once_with()
 
     def test_build_range_terraform_variables_includes_gcp_ngfw_attachment(self):
-        from terraform_vars import _build_range_terraform_variables
+        from range_terraform.variables import _build_range_terraform_variables
 
         # GCP path uses GDC VM Runtime + GCP Secret Manager and does not
         # consume SECRETS_KMS_KEY_ARN — verify by omitting it from the env.
@@ -921,7 +925,7 @@ class TestGdcProvisioning:
             mp.setenv("RANGE_NETWORK_CIDR", "10.200.0.0/24")
             mp.setenv("RANGE_NETWORK_REGION", "us-central1")
             mp.setattr(
-                "terraform_vars.get_user_ngfw_data",
+                "range_terraform.variables.get_user_ngfw_data",
                 MagicMock(
                     return_value={
                         "cloud_provider": "gcp",
@@ -934,12 +938,12 @@ class TestGdcProvisioning:
                     }
                 ),
             )
-            mp.setattr("terraform_vars.generate_presigned_url", MagicMock(return_value=""))
-            mp.setattr("terraform_vars.get_range_availability_zone", MagicMock(return_value="us-central1-a"))
-            mp.setattr("terraform_vars._get_kali_instance_type", MagicMock(return_value="n2-standard-2"))
-            mp.setattr("terraform_vars._get_victim_instance_type", MagicMock(return_value="n2-standard-2"))
-            mp.setattr("terraform_vars._get_windows_instance_type", MagicMock(return_value="n2-standard-4"))
-            mp.setattr("terraform_vars._get_dc_instance_type", MagicMock(return_value="n2-standard-4"))
+            mp.setattr("range_terraform.variables.generate_presigned_url", MagicMock(return_value=""))
+            mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-central1-a"))
+            mp.setattr("range_terraform.variables._get_kali_instance_type", MagicMock(return_value="n2-standard-2"))
+            mp.setattr("range_terraform.variables._get_victim_instance_type", MagicMock(return_value="n2-standard-2"))
+            mp.setattr("range_terraform.variables._get_windows_instance_type", MagicMock(return_value="n2-standard-4"))
+            mp.setattr("range_terraform.variables._get_dc_instance_type", MagicMock(return_value="n2-standard-4"))
 
             variables = _build_range_terraform_variables(
                 request_id="req-123",
@@ -978,7 +982,7 @@ class TestGdcProvisioning:
         runtime range Terraform module's `aws_secretsmanager_secret.ssh_key`
         resource depends on this variable.
         """
-        from terraform_vars import _build_range_terraform_variables
+        from range_terraform.variables import _build_range_terraform_variables
 
         with pytest.MonkeyPatch.context() as mp:
             mp.setenv("CLOUD_PROVIDER", "aws")
@@ -986,7 +990,7 @@ class TestGdcProvisioning:
             mp.setenv("SECRETS_KMS_KEY_ARN", "arn:aws:kms:us-east-2:123456789012:key/abcd-1234")
             mp.setenv("RANGE_INSTANCE_PROFILE_NAME", "shifter-dev-range-profile")
             mp.setattr(
-                "terraform_vars.load_range_network_config",
+                "range_terraform.variables.load_range_network_config",
                 MagicMock(
                     return_value=SimpleNamespace(
                         network_id="vpc-test",
@@ -995,9 +999,9 @@ class TestGdcProvisioning:
                     )
                 ),
             )
-            mp.setattr("terraform_vars.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-            mp.setattr("terraform_vars.get_ami_id", MagicMock(return_value="ami-deadbeef"))
-            mp.setattr("terraform_vars.generate_presigned_url", MagicMock(return_value=""))
+            mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
+            mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
+            mp.setattr("range_terraform.variables.generate_presigned_url", MagicMock(return_value=""))
 
             variables = _build_range_terraform_variables(
                 request_id="req-aws-1",
@@ -1011,7 +1015,7 @@ class TestGdcProvisioning:
 
     def test_build_range_terraform_variables_aws_range_egress_mode_from_env(self):
         """AWS range tfvars carry range_egress_mode for the runtime module (#1171)."""
-        from terraform_vars import _build_range_terraform_variables
+        from range_terraform.variables import _build_range_terraform_variables
 
         with pytest.MonkeyPatch.context() as mp:
             mp.setenv("CLOUD_PROVIDER", "aws")
@@ -1021,7 +1025,7 @@ class TestGdcProvisioning:
             mp.setenv("RANGE_EGRESS_MODE", "none")
             mp.setenv("S3_ENDPOINT_ID", "vpce-s3-test")
             mp.setattr(
-                "terraform_vars.load_range_network_config",
+                "range_terraform.variables.load_range_network_config",
                 MagicMock(
                     return_value=SimpleNamespace(
                         network_id="vpc-test",
@@ -1030,9 +1034,12 @@ class TestGdcProvisioning:
                     )
                 ),
             )
-            mp.setattr("terraform_vars.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-            mp.setattr("terraform_vars.get_ami_id", MagicMock(return_value="ami-deadbeef"))
-            mp.setattr("terraform_vars.generate_presigned_url", MagicMock(return_value="https://signed.example/agent"))
+            mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
+            mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
+            mp.setattr(
+                "range_terraform.variables.generate_presigned_url",
+                MagicMock(return_value="https://signed.example/agent"),
+            )
 
             variables = _build_range_terraform_variables(
                 request_id="req-aws-none",
@@ -1065,7 +1072,7 @@ class TestGdcProvisioning:
 
     def test_build_range_terraform_variables_aws_raises_when_secrets_kms_key_arn_missing(self):
         """Fail-fast on missing SECRETS_KMS_KEY_ARN for AWS range path (#213)."""
-        from terraform_vars import _build_range_terraform_variables
+        from range_terraform.variables import _build_range_terraform_variables
 
         with pytest.MonkeyPatch.context() as mp:
             mp.setenv("CLOUD_PROVIDER", "aws")
@@ -1073,7 +1080,7 @@ class TestGdcProvisioning:
             mp.setenv("RANGE_INSTANCE_PROFILE_NAME", "shifter-dev-range-profile")
             mp.delenv("SECRETS_KMS_KEY_ARN", raising=False)
             mp.setattr(
-                "terraform_vars.load_range_network_config",
+                "range_terraform.variables.load_range_network_config",
                 MagicMock(
                     return_value=SimpleNamespace(
                         network_id="vpc-test",
@@ -1082,9 +1089,9 @@ class TestGdcProvisioning:
                     )
                 ),
             )
-            mp.setattr("terraform_vars.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-            mp.setattr("terraform_vars.get_ami_id", MagicMock(return_value="ami-deadbeef"))
-            mp.setattr("terraform_vars.generate_presigned_url", MagicMock(return_value=""))
+            mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
+            mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
+            mp.setattr("range_terraform.variables.generate_presigned_url", MagicMock(return_value=""))
 
             with pytest.raises(KeyError, match="SECRETS_KMS_KEY_ARN"):
                 _build_range_terraform_variables(
@@ -1117,9 +1124,9 @@ class TestGdcProvisioning:
 
     @staticmethod
     def _patch_aws_range_terraform_helpers(mp: pytest.MonkeyPatch) -> None:
-        """Common AWS-path mocks shared by the Example agent terraform_vars tests (#1377)."""
+        """Common AWS-path mocks shared by the Example agent range_terraform.variables tests (#1377)."""
         mp.setattr(
-            "terraform_vars.load_range_network_config",
+            "range_terraform.variables.load_range_network_config",
             MagicMock(
                 return_value=SimpleNamespace(
                     network_id="vpc-test",
@@ -1128,15 +1135,15 @@ class TestGdcProvisioning:
                 )
             ),
         )
-        mp.setattr("terraform_vars.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-        mp.setattr("terraform_vars.get_ami_id", MagicMock(return_value="ami-deadbeef"))
-        mp.setattr("terraform_vars.generate_presigned_url", MagicMock(return_value=""))
+        mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
+        mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
+        mp.setattr("range_terraform.variables.generate_presigned_url", MagicMock(return_value=""))
 
     def test_build_range_variables_gce_preserves_scenario_intent(self):
         """GCE carries scenario intent only inside the digest-bound artifact."""
         from shared.range_cells import build_scenario_artifact
 
-        from terraform_vars import RangeVariableContext, build_range_variables
+        from range_terraform.variables import RangeVariableContext, build_range_variables
 
         scenario_payload = {
             "scenario_id": "example",
@@ -1199,14 +1206,14 @@ class TestGdcProvisioning:
 
     def test_build_range_variables_aws_routes_to_terraform_vars(self):
         """Without the GCE backend, the dispatcher returns AWS Terraform variables."""
-        from terraform_vars import build_range_variables
+        from range_terraform.variables import build_range_variables
 
         with pytest.MonkeyPatch.context() as mp:
             mp.setenv("CLOUD_PROVIDER", "aws")
             mp.setenv("ENVIRONMENT", "dev")
             mp.setenv("SECRETS_KMS_KEY_ARN", "arn:aws:kms:us-east-2:123456789012:key/abcd-1234")
             mp.setattr(
-                "terraform_vars.load_range_network_config",
+                "range_terraform.variables.load_range_network_config",
                 MagicMock(
                     return_value=SimpleNamespace(
                         network_id="vpc-test",
@@ -1215,8 +1222,8 @@ class TestGdcProvisioning:
                     )
                 ),
             )
-            mp.setattr("terraform_vars.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
-            mp.setattr("terraform_vars.get_ami_id", MagicMock(return_value="ami-deadbeef"))
+            mp.setattr("range_terraform.variables.get_range_availability_zone", MagicMock(return_value="us-east-2a"))
+            mp.setattr("range_terraform.variables.get_ami_id", MagicMock(return_value="ami-deadbeef"))
 
             variables = build_range_variables(
                 "req-aws",
@@ -1230,14 +1237,14 @@ class TestGdcProvisioning:
         assert variables["kali_ami_id"] == "ami-deadbeef"
 
     def test_run_range_terraform_rejects_non_ready_gcp_ngfw(self, monkeypatch):
-        from terraform_ops import run_range_terraform
+        from range_terraform.ops import run_range_terraform
 
         monkeypatch.setattr(
-            "terraform_ops.get_range_data_by_request_id",
+            "range_terraform.ops.get_range_data_by_request_id",
             MagicMock(return_value={"range_id": 42, "user_id": 7, "spec": {"ngfw": True}}),
         )
         monkeypatch.setattr(
-            "terraform_ngfw_range.get_user_ngfw_data",
+            "range_terraform.ngfw.get_user_ngfw_data",
             MagicMock(
                 return_value={
                     "cloud_provider": "gcp",
@@ -1248,7 +1255,7 @@ class TestGdcProvisioning:
             ),
         )
         update_status = MagicMock()
-        monkeypatch.setattr("terraform_ops.update_range_status", update_status)
+        monkeypatch.setattr("range_terraform.ops.update_range_status", update_status)
 
         with pytest.raises(RuntimeError, match="already be in ready state"):
             run_range_terraform("up", "req-123")
@@ -1256,10 +1263,10 @@ class TestGdcProvisioning:
         update_status.assert_called_once()
 
     def test_record_and_remove_ngfw_range_attachment_updates_state(self, monkeypatch):
-        from provisioner_db_ngfw import _record_ngfw_range_attachment, _remove_ngfw_range_attachment
+        from db.ngfw import _record_ngfw_range_attachment, _remove_ngfw_range_attachment
 
         monkeypatch.setattr(
-            "provisioner_db_ngfw.get_ngfw_data_by_request_id",
+            "db.ngfw.get_ngfw_data_by_request_id",
             MagicMock(
                 side_effect=[
                     {"state": {"attached_ranges": [{"range_id": 10}]}},
@@ -1268,7 +1275,7 @@ class TestGdcProvisioning:
             ),
         )
         mock_update = MagicMock()
-        monkeypatch.setattr("ngfw_runtime.update_ngfw_attachment_state", mock_update)
+        monkeypatch.setattr("ngfw.runtime.update_ngfw_attachment_state", mock_update)
 
         attachment_record = {
             "range_id": 42,
@@ -1298,7 +1305,7 @@ class TestPollForSerialAndCert:
 
     def test_returns_serial_when_both_present(self, mocker):
         """Returns serial when both serial and cert are valid."""
-        from ngfw_polling import poll_for_serial_and_cert
+        from ngfw.polling import poll_for_serial_and_cert
 
         mock_ssh = MagicMock()
         mock_ssh.run_command.return_value = MagicMock(stdout="serial: 007200001267\ndevice-certificate-status: Valid")
@@ -1315,7 +1322,7 @@ class TestPollForSerialAndCert:
     def test_retries_until_both_present(self, mocker):
         """Retries when serial present but cert missing."""
         mocker.patch("time.sleep")
-        from ngfw_polling import poll_for_serial_and_cert
+        from ngfw.polling import poll_for_serial_and_cert
 
         mock_ssh = MagicMock()
         mock_ssh.run_command.side_effect = [
@@ -1336,7 +1343,7 @@ class TestPollForSerialAndCert:
     def test_raises_after_timeout(self, mocker):
         """Raises RuntimeError after timeout with details."""
         mocker.patch("time.sleep")
-        from ngfw_polling import poll_for_serial_and_cert
+        from ngfw.polling import poll_for_serial_and_cert
 
         mock_ssh = MagicMock()
         mock_ssh.run_command.return_value = MagicMock(stdout="serial: unknown")
@@ -1374,7 +1381,7 @@ class TestDcSetupRouting:
             assert _should_promote_dc_at_runtime("gcp") is False
 
     def test_run_dc_setup_keeps_prebaked_mode_for_aws(self, monkeypatch):
-        from dc_setup import _run_dc_setup
+        from instances.dc_setup import _run_dc_setup
 
         mock_execution = MagicMock()
         mock_execution.target = "i-1234567890"
@@ -1395,10 +1402,10 @@ class TestDcSetupRouting:
         }
 
         dc_plan_cls = MagicMock(return_value=mock_dc_plan)
-        monkeypatch.setattr("dc_setup.build_guest_execution_context", MagicMock(return_value=mock_execution))
-        monkeypatch.setattr("dc_setup.SetupOrchestrator", MagicMock(return_value=mock_orchestrator))
-        monkeypatch.setattr("dc_setup.DCSetupPlan", dc_plan_cls)
-        monkeypatch.setattr("dc_setup._should_promote_dc_at_runtime", MagicMock(return_value=False))
+        monkeypatch.setattr("instances.dc_setup.build_guest_execution_context", MagicMock(return_value=mock_execution))
+        monkeypatch.setattr("instances.dc_setup.SetupOrchestrator", MagicMock(return_value=mock_orchestrator))
+        monkeypatch.setattr("instances.dc_setup.DCSetupPlan", dc_plan_cls)
+        monkeypatch.setattr("instances.dc_setup._should_promote_dc_at_runtime", MagicMock(return_value=False))
         monkeypatch.setenv("DC_DOMAIN_PASSWORD", "Secret123!")
 
         _run_dc_setup(
@@ -1420,7 +1427,7 @@ class TestNgfwRuntimeOperations:
     """Tests for provider-aware NGFW runtime ops."""
 
     def test_run_ngfw_operation_runs_gdc_vmseries_power_operation(self, monkeypatch):
-        from ngfw_runtime_ops import run_ngfw_operation
+        from ngfw.runtime_ops import run_ngfw_operation
 
         state = {
             "cloud_provider": "gcp",
@@ -1435,7 +1442,7 @@ class TestNgfwRuntimeOperations:
             },
         }
         monkeypatch.setattr(
-            "ngfw_runtime_ops.get_ngfw_data_by_request_id",
+            "ngfw.runtime_ops.get_ngfw_data_by_request_id",
             MagicMock(
                 return_value={
                     "instance_id": "ngfw-inst-1",
@@ -1446,8 +1453,8 @@ class TestNgfwRuntimeOperations:
         )
         mock_update = MagicMock()
         mock_power = MagicMock()
-        monkeypatch.setattr("ngfw_runtime_ops.update_instance_state", mock_update)
-        monkeypatch.setattr("gdc_vmseries_ngfw.run_power_operation", mock_power)
+        monkeypatch.setattr("ngfw.runtime_ops.update_instance_state", mock_update)
+        monkeypatch.setattr("gdc.vmseries.lifecycle.run_power_operation", mock_power)
 
         run_ngfw_operation("start", "ngfw-req-1")
 

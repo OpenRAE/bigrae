@@ -20,7 +20,7 @@ def ctf_account_socket_standing(user: User) -> bool:
     check runs on every socket revalidation, so a ban or the event end closes an
     open terminal instead of only refusing the next connection (#2617).
     """
-    from ctf.services.participant.accounts import live_participant_for_user
+    from ctf.services.participant.queries import live_participant_for_user
     from management.services import is_ctf_password_change_required, is_temporary_ctf_account
 
     if not is_temporary_ctf_account(user):

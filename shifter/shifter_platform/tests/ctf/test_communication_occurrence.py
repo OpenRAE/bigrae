@@ -14,14 +14,10 @@ from django.utils import timezone
 from ctf.enums import EventStatus, ParticipantStatus
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import CommunicationIntent, CTFEvent, CTFParticipant, MessageRevision
-from ctf.services.communication import (
-    AdmissionActor,
-    CampaignDraft,
-    create_campaign,
-    release_campaign,
-    revise_message,
-    schedule_declaration,
-)
+from ctf.services.communication.admission import AdmissionActor
+from ctf.services.communication.campaigns import CampaignDraft, create_campaign, revise_message
+from ctf.services.communication.release import release_campaign
+from ctf.services.communication.scheduling import schedule_declaration
 from tests.ctf._account_scope import individual_account_uuid
 
 pytestmark = pytest.mark.django_db

@@ -7,11 +7,13 @@ from django.utils import timezone
 
 from ctf.enums import EVENT_TERMINAL_STATUSES
 from ctf.models import CTFEvent, CTFParticipant
-from ctf.services.participant import eligible_participant_q
+from ctf.models.participant_eligibility import eligible_participant_q, viewing_participant_q
+from ctf.services.participant.queries import live_participant_for_user
 from ctf.services.unified_authorization import require_event_action
+from management.services import is_ctf_password_change_required
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.authorization import TargetRef
-from shared.credentials import CredentialContext
+from shared.credentials import CredentialContext, resolve_current_credential
 from shared.identity_scope import PrincipalRef
 from shared.principal_port import resolve_principal
 
@@ -82,11 +84,6 @@ def participant_for_credential(credential: CredentialContext, event_uuid: UUID) 
 
 def viewing_participant_for_credential(credential: CredentialContext, event_uuid: UUID) -> CTFParticipant:
     """Admit exact participant reads, including disqualified and finished-event viewing."""
-    from ctf.services.participant import viewing_participant_q
-    from ctf.services.participant.accounts import live_participant_for_user
-    from management.services import is_ctf_password_change_required
-    from shared.credentials import resolve_current_credential
-
     credential = resolve_current_credential(credential)
     if not credential.ceiling.permits(_EVENT_PARTICIPATE, TargetRef("event", event_uuid)):
         raise ValueError(_PARTICIPATION_DENIED)

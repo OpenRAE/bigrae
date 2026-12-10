@@ -211,4 +211,5 @@ PUBLIC_API = (
     "upsert_raes_image_mapping",
     "verified_device_status_projection",
     "warm_capacity_scope_ref",
+    "policy_admin_registrations",
 )

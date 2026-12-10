@@ -9,7 +9,7 @@ from django.utils import timezone
 from ctf.enums import ScheduledTaskStatus, ScheduledTaskType
 from ctf.exceptions import CTFNotFoundError
 from ctf.models import CTFParticipant, CTFScheduledTask
-from ctf.services import range as range_service
+from ctf.services.range.tasks import get_provision_progress, request_event_provisioning
 
 
 @pytest.mark.django_db
@@ -25,7 +25,7 @@ class TestRequestEventProvisioning:
     def test_creates_due_now_task_when_none_exists(self, ctf_event, organizer_credential):
         before = timezone.now()
 
-        task = range_service.request_event_provisioning(ctf_event.id, source="manual", actor_id=organizer_credential)
+        task = request_event_provisioning(ctf_event.id, source="manual", actor_id=organizer_credential)
 
         assert task.task_type == ScheduledTaskType.SPIN_UP_RANGES.value
         assert task.status == ScheduledTaskStatus.PENDING.value
@@ -43,7 +43,7 @@ class TestRequestEventProvisioning:
             **credential_reference_fields(organizer_credential),
         )
 
-        task = range_service.request_event_provisioning(ctf_event.id, source="manual", actor_id=organizer_credential)
+        task = request_event_provisioning(ctf_event.id, source="manual", actor_id=organizer_credential)
 
         assert task.pk == existing.pk
         task.refresh_from_db()
@@ -63,7 +63,7 @@ class TestRequestEventProvisioning:
             **credential_reference_fields(organizer_credential),
         )
 
-        task = range_service.request_event_provisioning(ctf_event.id, actor_id=organizer_credential)
+        task = request_event_provisioning(ctf_event.id, actor_id=organizer_credential)
 
         assert task.pk == existing.pk
         assert task.status == ScheduledTaskStatus.RUNNING.value
@@ -72,7 +72,7 @@ class TestRequestEventProvisioning:
     def test_event_not_found_raises(self, organizer_credential):
         uuid4_2 = uuid4()
         with pytest.raises(CTFNotFoundError):
-            range_service.request_event_provisioning(uuid4_2, actor_id=organizer_credential)
+            request_event_provisioning(uuid4_2, actor_id=organizer_credential)
 
 
 @pytest.mark.django_db
@@ -103,7 +103,7 @@ class TestGetProvisionProgress:
             scheduled_for=timezone.now(),
         )
 
-        progress = range_service.get_provision_progress(ctf_event.id)
+        progress = get_provision_progress(ctf_event.id)
 
         counts = progress["counts"]
         assert counts["total"] == 4
@@ -115,7 +115,7 @@ class TestGetProvisionProgress:
         assert progress["task"]["status"] == ScheduledTaskStatus.PENDING.value
 
     def test_no_active_task(self, ctf_event):
-        progress = range_service.get_provision_progress(ctf_event.id)
+        progress = get_provision_progress(ctf_event.id)
 
         assert progress["task"] is None
         assert progress["counts"]["total"] == 0

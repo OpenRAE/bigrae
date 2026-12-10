@@ -5,8 +5,8 @@ from unittest.mock import Mock
 import pytest
 from shared.runtime_plugin_binding import RuntimeTargetImageProfile
 
-from raes_ec2_image import Ec2ImageError, resolve_ec2_image, verify_ec2_image
-from raes_plan import RaesPlanImage, RaesPlanNode
+from realization.ec2.image import Ec2ImageError, resolve_ec2_image, verify_ec2_image
+from realization.plan.reader import RaesPlanImage, RaesPlanNode
 
 
 def node(**extra):
@@ -223,7 +223,7 @@ def test_runtime_profile_cannot_mix_participant_and_domain_contracts():
 
 def test_prepromoted_image_must_match_the_authored_windows_domain():
     """#2528: a baked domain that contradicts the node fails before any mutation."""
-    from raes_ec2_image import Ec2HostContract, VerifiedEc2Image, assert_image_contract_matches_node
+    from realization.ec2.image import Ec2HostContract, VerifiedEc2Image, assert_image_contract_matches_node
 
     image = VerifiedEc2Image(
         "ami-0123456789abcdef0",

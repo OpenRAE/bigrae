@@ -126,6 +126,11 @@ acceptance.
 implemented slices. ADR-054's dedicated-customer model is superseded by ADR-066;
 it is not the current target for all installations.
 
+`/admin/` serves only the read-only `PolicyAdminSite`. It admits a human browser
+session that holds `installation.inspect_operations` on the installation. Engine and CTF
+supply their operator inspection registrations through their service facades.
+No module registers on Django's default admin site.
+
 Workspaces persists each new hierarchy parent edge before policy publication.
 Its bounded recovery command resumes the recorded intent without rebuilding
 objects.
@@ -493,7 +498,7 @@ Inside `engine`, imports are at module level and the package has no import cycle
 | `workspaces` | Account/organization/workspace ancestry and membership | `workspaces.services`; shared contracts |
 | `shared` | Neutral contracts, auth primitives, audit, cloud interfaces | Public contracts; no domain/model imports. Only `shared.raes` imports RAES |
 | `config` | Settings, provider adapters, root routing, composition | Explicit public composition seams; no domain model imports |
-| `shifter/engine/provisioner` | Independent provider/guest executor | Versioned immutable inputs/results and standalone plain-data RAES reader; no Django/domain ORM dependency |
+| `shifter/engine/provisioner` | Independent provider/guest executor, with one package for each responsibility | Versioned immutable inputs/results and standalone plain-data RAES reader; no Django/domain ORM dependency |
 | `shifter/environment-packs` | BigRAE-owned bootstrap and validation content | Current RAES packs registered through the same CMS validation boundary as external content |
 | `shifter/installation` | Root config, backend bundles, runtime inventories | Typed bundle validation/rendering; backend selection before mutation |
 | `shifter/shifter_client` | Native Google service transport | Renewable provider credentials and relative authenticated API calls; no application internals |
@@ -509,6 +514,10 @@ for example `engine.services._range` and `engine.services._range_lifecycle`.
 Each package initializer exports nothing; Engine code imports the owning leaf module.
 The leading underscore keeps these packages inside the private-module rule.
 `scripts/check_layer_imports/layer_imports.yaml` states the package layers (ADR-001-R5).
+
+Inside `ctf`, every import is at module level, and no CTF module can import itself again (ADR-001-R6).
+The `ctf.services.<package>` sub-packages re-export nothing; a module imports the module that defines a name.
+An Import Linter contract counts the parent-package `__init__` modules that Python runs before a submodule.
 
 The identity-cutover command composes the tenancy-owned hierarchy verifier
 directly through `workspaces.services.verify_identity_cutover_hierarchy`.
