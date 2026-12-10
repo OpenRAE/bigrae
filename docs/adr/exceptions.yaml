@@ -79,15 +79,6 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "aws-dev-runner-inline-ssm: CKV_AWS_288 on the GitHub runner SSM agent policy. The target AWS organization can deny iam:AttachRolePolicy, which prevents the runner role from attaching AmazonSSMManagedInstanceCore. The inline policy mirrors the AWS-managed SSM agent permissions; wildcard resources are required by the SSM, ssmmessages, and ec2messages agent APIs.",
-    "expires_on": "2027-01-09",
-    "paths": [
-      "platform/terraform/global/github-runner/main.tf"
-    ]
-  },
-  {
-    "rule_id": "ADR-004-R11",
-    "owner": "@Brad-Edwards",
     "reason": "CKV2_AWS_5 (Security Group unattached): SGs created here are attached at runtime by the engine provisioner (ECS task ENIs, range instances spawned by Pulumi), not statically by Terraform. Each unattached SG resource exports its ID via outputs.tf for the runtime consumer.",
     "expires_on": "2027-05-26",
     "paths": [
