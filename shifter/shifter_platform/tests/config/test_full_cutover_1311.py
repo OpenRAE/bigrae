@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from django.test import Client
 
-from cms.scenarios.inbox import SHIPPED_INBOX_MANIFEST, load_inbox_manifest
 from cms.scenarios.pack_validation import pack_digest, validate_pack
+from cms.services._inbox_catalog import SHIPPED_INBOX_MANIFEST, load_inbox_manifest
 
 pytestmark = pytest.mark.django_db
 

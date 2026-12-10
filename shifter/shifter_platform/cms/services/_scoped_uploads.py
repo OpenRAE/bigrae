@@ -6,16 +6,20 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
+from cms.assets.upload_token import generate_scoped_upload_token, verify_upload_token
+from cms.assets.validation import enforce_max_file_size_bytes, validate_file_extension
+from cms.content_authority import content_scope_fields, fence_content_scope, require_content_scope
 from cms.exceptions import CMSError
 from cms.models import AgentConfig, AgentUpload, AgentUploadBudget, NamedFileAsset
 from shared.audit import AuditAction, AuditEvent, audit_log, principal_actor_fields
+from shared.authorization.policy import scope_parent
 from shared.cloud import get_object_storage
 from shared.cloud.exceptions import ObjectPreconditionError
 from shared.operation_authority import (
@@ -24,8 +28,16 @@ from shared.operation_authority import (
     credential_reference_from_record,
 )
 from shared.s3 import sanitize_s3_filename
+from shared.uploads.inspection import validate_magic_bytes
 
-from ._content_authority import content_scope_fields, fence_content_scope, require_content_scope
+from ._file_asset_records import (
+    create_uploaded_file,
+    file_storage_used,
+    file_upload_metadata,
+    retained_files,
+    validate_file_object,
+)
+from ._scoped_agents import create_uploaded_installer
 from ._upload_cleanup import _cleanup_upload as _cleanup_upload
 from ._upload_cleanup import reconcile_upload_cleanup as reconcile_upload_cleanup
 from ._upload_scope import UploadOptions, _scope_digest, upload_entity, validated_installer_metadata
@@ -75,13 +87,10 @@ def _upload_values(
     options: UploadOptions = _DEFAULT_UPLOAD_OPTIONS,
 ) -> dict[str, Any]:
     """Validate bounded asset metadata and pin its original upload custody."""
-    from shared.authorization.policy import scope_parent
 
     current = require_content_scope(credential, scope, "manage_content")
     file_metadata = {}
     if options.kind == "file" and not agent_type:
-        from ._file_assets import file_upload_metadata
-
         file_metadata = file_upload_metadata(current, scope, name, filename, file_size, options)
         os_slug = ""
     elif options.kind == "agent" and options.replaces is None:
@@ -122,7 +131,6 @@ def _upload_values(
 
 def _reserve_upload(values: dict[str, Any], scope: ResourceScope) -> AgentUpload:
     """Reserve upload capacity and durable cleanup evidence together."""
-    from ._file_assets import file_storage_used, retained_files
 
     with transaction.atomic():
         AgentUploadBudget.objects.get_or_create(pk=values["scope_digest"])
@@ -164,7 +172,6 @@ def initiate_scoped_upload(
     options: UploadOptions = _DEFAULT_UPLOAD_OPTIONS,
 ) -> UploadInitiation:
     """Admit a bounded upload and issue its existing signed staging token."""
-    from cms.assets.upload_token import generate_scoped_upload_token
 
     if scope is None:
         raise CMSError(_CONTENT_UNAVAILABLE)
@@ -197,10 +204,6 @@ def initiate_scoped_upload(
 
 def _authorized_upload(credential: CredentialContext, token: str) -> _UploadAdmission:
     """Revalidate the signed upload reference and original credential authority."""
-    from uuid import UUID
-
-    from cms.assets.upload_token import verify_upload_token
-    from shared.operation_authority import credential_reference_from_record
 
     try:
         if not isinstance(token, str) or len(token) > 16384:
@@ -270,15 +273,11 @@ def _fence_upload(admission: _UploadAdmission, row: AgentUpload) -> None:
 
 def _validated_object(row: AgentUpload, storage: ObjectStorage) -> tuple[dict[str, Any], str]:
     """Verify the exact staged object before installing its bytes."""
-    from cms.assets.validation import enforce_max_file_size_bytes, validate_file_extension
-    from shared.uploads.inspection import validate_magic_bytes
 
     identity = storage.head_object(bucket=row.storage_bucket, key=row.staging_key)
     if type(identity.get("content_length")) is not int or identity["content_length"] != row.file_size:
         raise CMSError("Uploaded object size does not match")
     if row.asset_kind == "file":
-        from ._file_assets import validate_file_object
-
         return identity, validate_file_object(row, storage, identity)
     enforce_max_file_size_bytes(row.file_size)
     header = storage.read_object_header(
@@ -299,8 +298,6 @@ def _commit_asset(
     installed_identity: dict[str, Any] | None,
 ) -> AgentConfig | NamedFileAsset:
     """Commit a version only while its admitted custody and byte identity match."""
-    from ._file_assets import create_uploaded_file
-    from ._scoped_agents import create_uploaded_installer
 
     admission = _authorized_upload(credential, token)
     with transaction.atomic():
@@ -401,9 +398,6 @@ def complete_scoped_upload(
 
 def cancel_scoped_upload(credential: CredentialContext, token: str, *, asset_kind: str = "agent") -> None:
     """Cancel admitted upload work while preserving uncertain storage cleanup."""
-    from uuid import UUID
-
-    from cms.assets.upload_token import verify_upload_token
 
     try:
         if not isinstance(token, str) or len(token) > 16384:

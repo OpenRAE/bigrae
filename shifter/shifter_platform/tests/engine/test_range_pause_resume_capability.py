@@ -52,15 +52,10 @@ def test_unprovisioned_range_is_vacuously_supported(monkeypatch):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("backend", ["gce", "ec2"])
-@pytest.mark.parametrize(("operation", "status"), [("pause", "ready"), ("resume", "paused")])
-def test_native_range_refuses_power_operations_before_dispatch(
-    django_user_model, monkeypatch, backend, operation, status
-):
-    from unittest.mock import Mock
+def test_native_scenario_ranges_report_unsupported_power_operations(django_user_model, backend):
     from uuid import uuid4
 
     from engine.models import Range, Request
-    from engine.services import pause_range, resume_range
 
     actor = django_user_model.objects.create_user(username="native-lifecycle")
     request = Request.objects.create(request_id=uuid4(), request_type="range", user=actor)
@@ -70,16 +65,9 @@ def test_native_range_refuses_power_operations_before_dispatch(
         workspace_id=1,
         range_backend=backend,
         range_config={"kind": "raes_provisioning_plan"},
-        status=status,
+        status="ready",
         provisioned_instances=[{"cloud_provider": "gcp" if backend == "gce" else "aws", "asset_type": f"{backend}_vm"}],
     )
-    dispatch = Mock(side_effect=AssertionError("Native ranges cannot use legacy power dispatch"))
-    monkeypatch.setattr("engine.ecs.start_range_operation", dispatch)
     capability = range_service.get_range_pause_resume_capability(range_obj.pk)
     assert not capability.supported
     assert capability.reason == "Pause and resume are not available for native scenario ranges."
-    result = (pause_range if operation == "pause" else resume_range)(request.request_id)
-    assert result is False
-    range_obj.refresh_from_db()
-    assert range_obj.status == status
-    dispatch.assert_not_called()

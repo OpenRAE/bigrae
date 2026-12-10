@@ -15,14 +15,13 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from django.db import transaction
 
+from cms.content_authority import require_content_scope
 from cms.exceptions import RangeScopeAdminError
 from cms.models import RangeInstance
-from cms.models import Request as CmsRequest
 from engine.services import (
     RangeProjectionIntegrityError,
     RangeWorkspaceRebindOutcome,
@@ -38,38 +37,25 @@ from workspaces.services import (
     authorize_bound_workspace,
     authorize_range_rebind,
     authorize_workspace,
+    hierarchy_target_scope,
+    resolve_resource_scope,
 )
 
 from ._common import _validate_caller_user
+from ._range_scope_records import (
+    _PROJECTION_INCONSISTENT,
+    _RANGE_NOT_FOUND,
+    RangeRebindResult,
+    RangeScopeAuditContext,
+    _resolve_locked_range,
+)
+from ._scoped_range_scope import rebind_scoped_range_workspace
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
     from django.db.models import QuerySet
 
 logger = logging.getLogger(__name__)
-
-# Reused opaque outcome messages (Sonar S1192: no duplicated literals). Both are
-# deliberately non-enumerating.
-_RANGE_NOT_FOUND = "Range not found"
-_PROJECTION_INCONSISTENT = "Range projection is inconsistent"
-
-
-@dataclass(frozen=True, slots=True)
-class RangeScopeAuditContext:
-    """Request attribution for a scope-rebind audit event, supplied by the caller."""
-
-    actor_type: str
-    actor_id: int | None
-    request_id: str = ""
-    source_ip: str | None = None
-    user_agent: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class RangeRebindResult:
-    """Bounded, secret-free result of a range workspace scope reassignment."""
-
-    changed: bool
 
 
 def list_range_scope_bindings(
@@ -89,10 +75,6 @@ def list_range_scope_bindings(
             the actor may not administer its range scope.
     """
     if isinstance(actor, CredentialContext):
-        from workspaces.services import hierarchy_target_scope, resolve_resource_scope
-
-        from ._content_authority import require_content_scope
-
         try:
             scope = hierarchy_target_scope("workspace", uuid.UUID(str(workspace_uuid)))
             require_content_scope(actor, scope, "manage_range_scope")
@@ -128,32 +110,6 @@ def list_range_scope_bindings(
     )
 
 
-def _resolve_locked_range(request_id: uuid.UUID) -> tuple[RangeInstance, CmsRequest, int]:
-    """Lock and uniquely resolve the CMS range projection + request for ``request_id``.
-
-    Returns ``(range_instance, request, source_workspace_id)`` with both rows
-    locked ``FOR UPDATE`` and the source scope confirmed consistent between them.
-    Missing, duplicate, or disagreeing projections fail closed rather than let the
-    move guess which row to touch.
-    """
-    instances = list(RangeInstance.objects.select_for_update().filter(request__request_id=request_id))
-    if not instances:
-        raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _RANGE_NOT_FOUND)
-    if len(instances) > 1:
-        raise RangeScopeAdminError(RangeScopeAdminError.Kind.CONFLICT, _PROJECTION_INCONSISTENT)
-    instance = instances[0]
-
-    request = CmsRequest.objects.select_for_update().filter(request_id=request_id).first()
-    if request is None or instance.request_id != request.id:
-        raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _RANGE_NOT_FOUND)
-
-    source_workspace_id = instance.workspace_id
-    if request.workspace_id != source_workspace_id:
-        raise RangeScopeAdminError(RangeScopeAdminError.Kind.CONFLICT, "Range scope projections disagree")
-
-    return instance, request, source_workspace_id
-
-
 def rebind_range_workspace(
     actor: User | CredentialContext,
     *,
@@ -185,8 +141,6 @@ def rebind_range_workspace(
             outcome.
     """
     if isinstance(actor, CredentialContext):
-        from ._scoped_range_scope import rebind_scoped_range_workspace
-
         return rebind_scoped_range_workspace(
             actor, request_id=request_id, target_workspace_uuid=target_workspace_uuid, audit=audit
         )

@@ -7,7 +7,7 @@ import yaml
 
 from cms.models import RaesPackageSource
 from cms.scenarios.pack_validation import pack_digest
-from cms.scenarios.registry import _raes_launchable
+from cms.scenarios.source_entries import _raes_launchable
 from engine.models import GcpRangeProject, Range, RuntimePluginInstallation, RuntimePluginPackBinding
 from engine.services import (
     install_runtime_plugin,
@@ -264,7 +264,7 @@ def test_cms_launch_binds_the_selected_number_before_the_actual_native_planner(c
 
     # Only the side-effect port is replaced. Loading, native instantiation,
     # planning, validation, and the admitted administrator binding stay real.
-    monkeypatch.setattr("cms.raes.dispatch.CmsRaesDispatchPort", recording_port)
+    monkeypatch.setattr("cms.services._raes_dispatch.CmsRaesDispatchPort", recording_port)
     _launch_pack(
         uuid4(),
         actor.credential,

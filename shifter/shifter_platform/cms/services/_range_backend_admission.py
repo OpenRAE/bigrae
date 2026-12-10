@@ -1,4 +1,4 @@
-"""GCP range-backend admission gate for the RAES launch path.
+"""Range backend admission for the RAES launch path.
 
 Issue #1354 generalized the gate from "always live-fire" to a trusted
 instantiation purpose. The generic product facade still defaults to live-fire; a
@@ -9,13 +9,21 @@ opt in to the retained GDC plumbing (ADR-030-R3).
 from __future__ import annotations
 
 import logging
+import os
 from typing import TYPE_CHECKING
 
+from django.conf import settings
+
 from cms.exceptions import CMSError
-from shared.range_instantiation_policy import POLICY_DENIAL_CODE, InstantiationPurpose
+from shared.enums import RangeSource
+from shared.range_instantiation_policy import (
+    POLICY_DENIAL_CODE,
+    InstantiationPurpose,
+    evaluate_gcp_backend_admission,
+    evaluate_range_backend_admission,
+)
 
 if TYPE_CHECKING:
-    from shared.enums import RangeSource
     from shared.range_instantiation_policy import BackendAdmission
 
 logger = logging.getLogger(__name__)
@@ -41,11 +49,10 @@ def _assert_trusted_purpose(purpose: object, range_source: RangeSource | None) -
     participant/batch/spare/recovery/scheduler path live-fire regardless of
     argument (ADR-030-R1/R6).
     """
-    from shared.enums import RangeSource as _RangeSource
 
     if not isinstance(purpose, InstantiationPurpose):
         raise CMSError(_UNTRUSTED_PURPOSE, details={"code": POLICY_DENIAL_CODE})
-    if range_source is _RangeSource.CTF and purpose is not InstantiationPurpose.LIVE_FIRE:
+    if range_source is RangeSource.CTF and purpose is not InstantiationPurpose.LIVE_FIRE:
         logger.warning("create_range: non-user purpose refused for a CTF launch purpose=%s", purpose.value)
         raise CMSError(_CTF_IS_ALWAYS_LIVE_FIRE, details={"code": POLICY_DENIAL_CODE})
     return purpose
@@ -60,7 +67,7 @@ def assert_backend_admitted(
     Used by every product path (Mission Control, CTF participant/batch/spare/
     recovery, management commands, and direct service callers) that funnels
     through the RAES launch facade. It runs before DB reservation, dispatch, subnet
-    allocation, or any cloud mutation, and is a no-op for non-GCP providers.
+    allocation, or any cloud mutation.
 
     ``purpose`` is trusted workflow authority supplied by the calling server path,
     defaulting to live-fire. It is never derived from ``RangeSource``, scenario
@@ -69,15 +76,11 @@ def assert_backend_admitted(
     policy and its default-deny backend registry live in
     ``shared.range_instantiation_policy``.
 
-    Returns the admitted :class:`BackendAdmission` on GCP so the caller can carry
-    the trusted (backend, purpose) to Engine persistence beside the spec (#1666);
-    returns ``None`` for non-GCP providers. Raises ``CMSError`` on a denial.
+    Returns the EC2 policy result for AWS or the admitted GCP backend.
+    The caller can carry the trusted backend and purpose to Engine persistence
+    beside the spec (#1666). Other providers return ``None``.
+    Untrusted purposes and GCP policy denials raise ``CMSError``.
     """
-    import os
-
-    from django.conf import settings
-
-    from shared.range_instantiation_policy import evaluate_gcp_backend_admission, evaluate_range_backend_admission
 
     trusted_purpose = _assert_trusted_purpose(purpose, range_source)
     provider = str(getattr(settings, "CLOUD_PROVIDER", "")).strip().lower()
@@ -105,3 +108,19 @@ def assert_backend_admitted(
     # the SAME evaluated value (never a second env read, which could race a
     # selector flip -- #1666 / preflight).
     return admission
+
+
+def _assert_raes_adapter_supports(backend_admission: BackendAdmission | None) -> None:
+    """Refuse an RAES launch on an admitted backend that has no RAES adapter (#1354).
+
+    Policy admission and adapter availability are independent gates (ADR-030).
+    RAES can realize GCE and EC2 range cells.
+    A launch on any other admitted backend fails here before reservation and dispatch.
+    """
+    if backend_admission is None or backend_admission.backend in {"gce", "ec2"}:
+        return
+    raise CMSError(
+        f"RAES-native provisioning has no realization adapter for range backend "
+        f"'{backend_admission.backend}'; the GCE and EC2 VM range-cell backends are implemented.",
+        details={"code": "unsupported-capability"},
+    )

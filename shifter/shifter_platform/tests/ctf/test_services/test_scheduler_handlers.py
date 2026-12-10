@@ -84,17 +84,20 @@ class TestHandleEventEnd:
 
 
 @pytest.mark.django_db
-def test_legacy_cleanup_task_routes_through_shared_lease_reconciler(scheduled_task):
+def test_legacy_cleanup_task_routes_through_shared_lease_reconciler(scheduled_task, settings):
     from django.contrib.auth import get_user_model
     from django.utils import timezone
 
     from cms.models import RangeInstance
     from cms.models import Request as CMSRequest
     from ctf.management.commands.run_ctf_scheduler import _handle_cleanup_ranges
+    from engine.models import ProvisionerLaunchIntent
     from engine.models import Range as EngineRange
     from engine.models import Request as EngineRequest
     from shared.enums import RangeSource, RequestType, ResourceStatus
 
+    settings.ENGINE_TASK_CLUSTER = "test-namespace"
+    settings.ENGINE_TASK_DEFINITION = "test-provisioner:latest"
     user = get_user_model().objects.create_user(username="legacy-lease-cleanup@example.com")
     request_id = uuid4()
     cms_request = CMSRequest.objects.create(
@@ -133,6 +136,7 @@ def test_legacy_cleanup_task_routes_through_shared_lease_reconciler(scheduled_ta
     assert instance.status == ResourceStatus.DESTROYING.value
     assert instance.deleted_at is not None
     assert engine_range.status == ResourceStatus.DESTROYING.value
+    assert ProvisionerLaunchIntent.objects.get().payload["operation"] == "destroy"
 
 
 @pytest.mark.django_db

@@ -1,16 +1,19 @@
-"""Range query entrypoints; ``_common`` preserves runtime-IP overlays and late-bound CMS hooks."""
+"""Range query entrypoints; ``_common`` supplies the runtime-IP overlays."""
 
 from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
 from shared.constants import USER_CANNOT_BE_NONE
 from shared.credentials import CredentialContext
+from shared.enums import RangeSource, ResourceStatus
 from shared.identity_scope import ResourceScope
 from shared.log_sanitize import safe_log_value
+from shared.schemas import InstanceContext, RangeContext
 from workspaces.services import WorkspaceOperation
 
 from ._common import (
@@ -21,12 +24,15 @@ from ._common import (
 )
 from ._range_history import list_mission_control_range_history as list_mission_control_range_history
 from ._range_workspace import authorize_range_workspace, authorized_range_workspace_ids
+from ._scoped_range_queries import (
+    active_scoped_range,
+    get_scoped_range,
+    get_scoped_range_by_request,
+    list_scoped_ranges,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
-
-    from shared.enums import RangeSource
-    from shared.schemas.range import RangeContext
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +60,6 @@ def list_ranges(user: User | CredentialContext, *, scope: ResourceScope | None =
         ValueError: If user has no ID (unsaved)
     """
     if isinstance(user, CredentialContext):
-        from ._scoped_range_queries import list_scoped_ranges
-
         return list_scoped_ranges(user, scope)
     _validate_caller_user(user, "list_ranges")
 
@@ -116,8 +120,6 @@ def get_range(user: User | CredentialContext, range_id: int) -> RangeInstance:
         CMSError: If range not found or not owned by user
     """
     if isinstance(user, CredentialContext):
-        from ._scoped_range_queries import get_scoped_range
-
         return get_scoped_range(user, range_id)
     _validate_caller_user(user, "get_range")
 
@@ -233,10 +235,9 @@ def get_active_range(
         ValidationError: If RangeContext creation fails validation
         Exception: Database errors are logged and propagated
     """
-    from shared.enums import RangeSource as _RangeSource
 
     if range_source is None:
-        range_source = _RangeSource.MISSION_CONTROL
+        range_source = RangeSource.MISSION_CONTROL
 
     if isinstance(user, CredentialContext):
         return _active_scoped_range_context(user, scope, range_source)
@@ -267,15 +268,11 @@ def has_ready_active_range(
         TypeError: If user is None or an invalid type.
         ValueError: If user is unsaved (id is None).
     """
-    from shared.enums import RangeSource as _RangeSource
-    from shared.enums import ResourceStatus
 
     if range_source is None:
-        range_source = _RangeSource.MISSION_CONTROL
+        range_source = RangeSource.MISSION_CONTROL
 
     if isinstance(user, CredentialContext):
-        from ._scoped_range_queries import active_scoped_range
-
         instance = active_scoped_range(user, scope, range_source.value)
         return instance is not None and instance.status == ResourceStatus.READY.value
     _validate_caller_user(user, "has_ready_active_range")
@@ -314,12 +311,8 @@ def get_range_by_request_id(
         TypeError: If user is None or invalid type
         CMSError: If range not found or not owned by user
     """
-    from shared.enums import ResourceStatus
-    from shared.schemas import InstanceContext, RangeContext
 
     if isinstance(user, CredentialContext):
-        from ._scoped_range_queries import get_scoped_range_by_request
-
         return get_scoped_range_by_request(user, request_id, include_terminal=include_terminal)
     _validate_caller_user(user, "get_range_by_request_id")
     if not request_id:
@@ -373,7 +366,6 @@ def _active_scoped_range_context(
     user: CredentialContext, scope: ResourceScope | None, range_source: RangeSource
 ) -> RangeContext | None:
     """Project the selected scoped range only when its request identity remains available."""
-    from ._scoped_range_queries import active_scoped_range, get_scoped_range_by_request
 
     instance = active_scoped_range(user, scope, range_source.value)
     return (
@@ -385,8 +377,6 @@ def _active_scoped_range_context(
 
 def _get_active_legacy_range_context(user: User, range_source: RangeSource) -> RangeContext | None:
     """Project the current incumbent human-owned range after its workspace decision."""
-    from shared.enums import ResourceStatus
-    from shared.schemas import InstanceContext, RangeContext
 
     if user is None:
         logger.error("get_active_range called with None user")
@@ -433,7 +423,6 @@ def _get_active_legacy_range_context(user: User, range_source: RangeSource) -> R
         request_id = instance.request.request_id if instance.request else None
         if request_id is None:
             logger.warning("get_active_range: range_id=%s has no request FK", instance.range_id)
-            from uuid import uuid4
 
             request_id = uuid4()
 

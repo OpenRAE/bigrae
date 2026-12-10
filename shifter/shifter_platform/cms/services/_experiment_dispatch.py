@@ -25,6 +25,18 @@ from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 
 from cms.models import ExperimentEntry, ExperimentSnapshot
+from engine.services import (
+    acquire_worker_hold,
+    collect_worker_trial,
+    create_disposable_worker,
+    get_disposable_worker,
+    get_worker_trial,
+    list_worker_holds,
+    qualify_disposable_worker,
+    release_worker_hold,
+    retire_disposable_worker,
+    start_worker_trial,
+)
 from shared.cloud import get_object_storage
 from shared.disposable_workers import WorkerProfileBinding, WorkerProfileError
 from shared.exceptions import CMSError
@@ -110,7 +122,6 @@ def _create_worker(
     inputs: dict[str, Any],
 ) -> UUID:
     """Create or replay the attempt's worker from the batch's retained host profile."""
-    from engine.services import create_disposable_worker
 
     token = _attempt_token(row)
     worker_id = worker_id_for(token)
@@ -211,7 +222,6 @@ def stage_trial(
 
 def _hold_evidence(credential: CredentialContext, worker_id: UUID) -> None:
     """Hold the worker once for this coordinator."""
-    from engine.services import acquire_worker_hold, list_worker_holds
 
     if not any(hold.reason == _HOLD_REASON for hold in list_worker_holds(credential, worker_id)):
         acquire_worker_hold(credential, worker_id, reason=_HOLD_REASON)
@@ -219,7 +229,6 @@ def _hold_evidence(credential: CredentialContext, worker_id: UUID) -> None:
 
 def _worker_blocker(credential: CredentialContext, worker_id: UUID) -> str | None:
     """Return why the worker cannot start a trial yet; qualify a ready worker first."""
-    from engine.services import get_disposable_worker, qualify_disposable_worker
 
     worker = get_disposable_worker(credential, worker_id)
     blocker = None
@@ -241,7 +250,6 @@ def _start_trial(
     worker_id: UUID,
 ) -> str:
     """Qualify the worker, hold evidence, stage inputs and start the trial."""
-    from engine.services import collect_worker_trial, start_worker_trial
 
     if experiment_dispatch_stopped(organization_uuid, row.batch_id):
         return "stopped"
@@ -296,7 +304,6 @@ def _collect(
 
 def _retire(credential: CredentialContext, worker_id: UUID) -> str:
     """Release this coordinator's evidence holds, then retire the worker."""
-    from engine.services import list_worker_holds, release_worker_hold, retire_disposable_worker
 
     for hold in list_worker_holds(credential, worker_id):
         if hold.reason == _HOLD_REASON and not hold.released:
@@ -336,7 +343,6 @@ def _advance(
     collect_only: bool,
 ) -> tuple[str, WorkerTrialView | None]:
     """Advance one claimed entry by at most one step."""
-    from engine.services import get_disposable_worker, get_worker_trial
 
     if not row.worker_ref:
         action = "waiting" if collect_only else _create_and_report(credential, organization_uuid, scope, row, inputs)
@@ -411,7 +417,6 @@ def _advance_collection(
     trial: WorkerTrialView,
 ) -> str:
     """Collect a sealed run, or recover collection without starting another trial."""
-    from engine.services import collect_worker_trial
 
     if trial.state == "exited" and trial.archive is not None:
         action = _collect(credential, organization_uuid, inputs, row, trial.archive)
@@ -508,7 +513,6 @@ def stop_experiment_dispatch(
     credential: CredentialContext, organization_uuid: UUID, batch_id: UUID
 ) -> list[DispatchStep]:
     """Request a stop for each running trial; collection follows through reconcile."""
-    from engine.services import collect_worker_trial
 
     stop_experiment_batch(credential, organization_uuid, batch_id)
     steps = []

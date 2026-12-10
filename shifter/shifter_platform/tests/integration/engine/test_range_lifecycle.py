@@ -276,7 +276,7 @@ class TestDestroyRangeIntegration:
         )
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("engine.ecs.start_range_teardown", lambda *args: None)
+            mp.setattr("engine.ecs.start_range_teardown", lambda *args: "test-teardown-reference")
             result = destroy_range(context)
 
         assert result is True
@@ -623,7 +623,7 @@ class TestDestroyRangeByRequestIntegration:
         request_id = range_ready.request.request_id
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("engine.ecs.start_range_teardown", lambda *args: None)
+            mp.setattr("engine.ecs.start_range_teardown", lambda *args: "test-teardown-reference")
             result = destroy_range_by_request(request_id)
 
         assert result is True

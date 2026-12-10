@@ -12,12 +12,18 @@ if TYPE_CHECKING:
 
     from shared.identity_scope import ResourceScope
 
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
 from cms.models import App, Instance
+from engine.services import verified_device_status_projection
 from shared.enums import ResourceStatus
 from shared.log_sanitize import safe_log_value
 from shared.messages.envelope import parse_sns_message
 from shared.messages.events import EVENT_TYPE_NGFW
 from shared.messages.payloads import NGFWEventPayload
+from workspaces.services import resource_scope_from_ids
 
 logger = logging.getLogger(__name__)
 
@@ -72,9 +78,6 @@ def process_ngfw_event(message: str | dict) -> None:
 
 def _principal_device_event(payload: NGFWEventPayload) -> bool:
     """Mirror only an accepted native event for the same principal device custody."""
-    from django.db.models import Q
-
-    from engine.services import verified_device_status_projection
 
     event_id = safe_log_value(payload.get("event_id", "unknown"))
     try:
@@ -231,10 +234,6 @@ def _mirror_principal_device(
     candidates: QuerySet[Instance], payload: NGFWEventPayload, proof: tuple[UUID, UUID, UUID, ResourceScope]
 ) -> None:
     """Mirror only the accepted native status for unchanged CMS device custody."""
-    from django.db import transaction
-    from django.utils import timezone
-
-    from workspaces.services import resource_scope_from_ids
 
     with transaction.atomic():
         instance = candidates.select_for_update(of=("self",)).get(pk=str(payload["instance_id"]))

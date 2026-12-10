@@ -61,7 +61,7 @@ def test_portal_image_builds_django_artifacts_as_appuser() -> None:
 
 def test_portal_image_ships_exactly_the_bootstrap_manifest_packs() -> None:
     """Explicit pack copies agree with the in-box manifest; no other pack ships (#2550)."""
-    from cms.scenarios.inbox import SHIPPED_INBOX_MANIFEST, load_inbox_manifest
+    from cms.services._inbox_catalog import SHIPPED_INBOX_MANIFEST, load_inbox_manifest
     from tests._environment_packs import ENVIRONMENT_PACKS_ROOT, shipped_pack_copies
 
     copies = shipped_pack_copies()
@@ -84,7 +84,7 @@ def test_portal_image_ships_exactly_the_bootstrap_manifest_packs() -> None:
 
 def test_environment_packs_have_one_canonical_source() -> None:
     """Retired pack locations hold no maintained copies (#2550)."""
-    from cms.scenarios.inbox import SHIPPED_INBOX_MANIFEST
+    from cms.services._inbox_catalog import SHIPPED_INBOX_MANIFEST
 
     retired = [REPO_ROOT / "scenario-dev", *(path for path in SHIPPED_INBOX_MANIFEST.parent.iterdir() if path.is_dir())]
     assert [str(path.relative_to(REPO_ROOT)) for path in retired if path.exists()] == []

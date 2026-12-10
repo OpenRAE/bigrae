@@ -7,15 +7,26 @@ from uuid import UUID, uuid4
 
 from django.db import transaction
 
+from cms.content_authority import (
+    content_scope,
+    fence_content_scope,
+    require_content_scope,
+    require_native_content_credential,
+)
+from cms.models import RaesPackageSource
+from cms.scenarios.realizability import _trusted_scenario_path
+from cms.scenarios.registry import get_catalog_entry
+from engine.services import runtime_plugin_plan_parameters
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.credentials import CredentialContext, resolve_local_credential
 from shared.exceptions import ValidationError
 from shared.raes.pack_conformance import validate_pack_contract
+from shared.raes.project_parameters import required_project_parameters, select_project_parameters
+from shared.runtime_plugin_binding import RuntimePluginScope
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
-    from cms.models import RaesPackageSource
     from shared.identity_scope import ResourceScope
 
 
@@ -28,16 +39,6 @@ def validate_registered_pack_conformance(
     or a trusted report. The same check is usable after tenant setup for object
     packs. It creates no range, availability record, adapter or worker authority.
     """
-    from cms.models import RaesPackageSource
-    from cms.scenarios.realizability import _trusted_scenario_path
-    from cms.scenarios.registry import get_catalog_entry
-
-    from ._content_authority import (
-        content_scope,
-        fence_content_scope,
-        require_content_scope,
-        require_native_content_credential,
-    )
 
     user = require_native_content_credential(user)
     source = RaesPackageSource.objects.filter(scenario_id=scenario_id).first()
@@ -53,12 +54,8 @@ def validate_registered_pack_conformance(
         with _trusted_scenario_path(source) as (scenario_path, _):
             if scenario_path is None:
                 raise ValueError("pack integrity verification failed")
-            from shared.raes.project_parameters import required_project_parameters, select_project_parameters
 
             if required_project_parameters(scenario_path):
-                from engine.services import runtime_plugin_plan_parameters
-                from shared.runtime_plugin_binding import RuntimePluginScope
-
                 organization_uuid = source.organization_uuid or scope.organization_uuid
                 if organization_uuid is None:
                     raise ValueError("Target configuration required")
@@ -123,7 +120,6 @@ def _identity(source: RaesPackageSource) -> tuple[str, ...]:
 
 def _locked_unchanged(pk: UUID, identity: tuple[str, ...]) -> RaesPackageSource:
     """Lock the validated row, reauthorize, and require its identity unchanged (or present)."""
-    from cms.models import RaesPackageSource
 
     current = RaesPackageSource.objects.select_for_update().filter(pk=pk).first()
     if current is None:
@@ -137,7 +133,6 @@ def _fence_conformance_source(
     user: CredentialContext, scope: ResourceScope, current: RaesPackageSource, source: RaesPackageSource
 ) -> None:
     """Reject revoked proof or replaced native source custody at qualification commit."""
-    from ._content_authority import content_scope
 
     if (
         resolve_local_credential(user) != user

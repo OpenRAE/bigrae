@@ -1,13 +1,10 @@
-"""Immutable input, result and invocation-local admission for uniform ingestion."""
+"""Immutable input and result types for uniform ingestion."""
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
-from shared.credentials import CredentialContext
-from shared.identity_scope import ResourceScope
-
-from ._pack_registration_custody import RegistrationReferenceAdmission
+from shared.operation_envelope import canonical_payload_digest
 
 
 @dataclass(frozen=True)
@@ -50,18 +47,7 @@ class RegisteredPack:
     created: bool
 
 
-@dataclass(frozen=True, slots=True)
-class PackRegistrationAdmission:
-    """Freeze native authority and reference custody for one exact registration."""
-
-    credential: CredentialContext
-    scope: ResourceScope
-    request_digest: str
-    reference: RegistrationReferenceAdmission
-
-
 def _registration_digest(request: PackRegistrationRequest) -> str:
     """Bind preflight admission to every immutable registration input."""
-    from shared.operation_envelope import canonical_payload_digest
 
     return canonical_payload_digest(asdict(request))
