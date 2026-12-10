@@ -1,79 +1,37 @@
 # Manual Deployment
 
-Infrastructure stacks that are deployed manually (not via CI/CD).
+Each deployment runs from operator commands, not from CI/CD. This page lists
+the stacks that an operator applies before the first deploy.
 
-## Global Terraform Stacks
+## AWS foundation
 
-Located in `platform/terraform/global/`. These stacks manage cross-cutting infrastructure that must exist before CI/CD can run or that require careful manual control.
+`platform/terraform/global/iam` is the AWS foundation root. It creates the
+`shifter-<environment>-deploy` role, its permissions boundary, and its scoped
+deploy policies. Only the exact operator principals in
+`operator_principal_arns` can assume the role. An IAM user must sign in with
+MFA. The role has no GitHub trust (ADR-073).
 
-| Stack | Purpose |
-|-------|---------|
-| `iam/` | GitHub OIDC provider, CI/CD IAM roles |
-| `github-runner/` | Self-hosted GitHub Actions runner infrastructure |
-
-## IAM Stack
-
-GitHub OIDC authentication and IAM roles for CI/CD pipelines live in `platform/terraform/global/iam`. This stack is now applied by the bootstrap CLI, not by a manual `terraform apply`.
-
-**What it creates:**
-
-- GitHub OIDC identity provider
-- IAM roles for GitHub Actions (`github-actions-shifter-dev`, `github-actions-shifter-prod`)
-- Scoped IAM policies for infrastructure management
-
-**Deploy:**
-
-`scripts/bootstrap/deploy.py bootstrap` creates the S3 state backend (with native locking) and applies the `global/iam` stack (OIDC provider plus CI/CD roles) in one step:
+`deploy.py aws-foundation` applies the root with administrator credentials. It
+first creates the private, versioned, encrypted state and deployment config
+buckets and turns on EBS encryption by default:
 
 ```bash
-# Dev environment
-./scripts/bootstrap/deploy.py bootstrap --env dev --profile <dev account profile>
-
-# Prod environment
-./scripts/bootstrap/deploy.py bootstrap --env prod --profile <prod account profile>
+./scripts/bootstrap/deploy.py aws-foundation \
+  --environment <environment> --region <region> \
+  --state-bucket <state-bucket> --config-bucket <config-bucket> \
+  --operator-principal-arn <operator-arn> --profile <admin-profile>
 ```
 
-**After deployment:**
+The foundation state key is `<environment>/foundation/terraform.tfstate`.
 
-Add the role ARN to GitHub repository secrets. Read it with `terraform output -raw github_actions_role_arn` in `platform/terraform/global/iam`:
+## Deployment order
 
-- `AWS_ROLE_ARN_DEV` - Output from the dev bootstrap
-- `AWS_ROLE_ARN` - Output from the prod bootstrap
+1. **Foundation** - `deploy.py aws-foundation`, once for each deployment.
+2. **Bundle** - `deploy.py aws-config` publishes the deployment input bundle.
+3. **Deploy** - `deploy.py aws-deploy` applies the core, range, portal, and EKS
+   roots and rolls out the chart.
 
-## GitHub Runner Stack
-
-Self-hosted GitHub Actions runners. The current architecture is the `github-runner-network` module plus a persistent `aws_instance` runner fleet in `platform/terraform/global/github-runner`, provisioned and registered by the bootstrap CLI. The older `terraform-aws-github-runner` Lambda and webhook module is no longer used.
-
-**What it creates:**
-
-- A dedicated, isolated runner VPC (`github-runner-network` module)
-- Persistent EC2 runner instances
-- IAM roles and security groups
-
-**Prerequisite:**
-
-Run `scripts/bootstrap/deploy.py bootstrap --env <env>` first so the shared S3 state backend that the runner root reuses exists.
-
-**Deploy:**
-
-```bash
-./scripts/bootstrap/deploy.py runners --env dev --profile <dev account profile>
-```
-
-This provisions runner networking and instances. It creates one single-use token per runner, registers over SSM, and verifies each runner online through GitHub.
-
-**Reference:**
-
-The authoritative runbook for standup, network isolation, health monitoring, removal, and gotchas is [`aws-runner-provisioning-runbook.md`](../../dev/aws-runner-provisioning-runbook.md).
-
-## Deployment Order
-
-For a fresh environment:
-
-1. **Bootstrap (IAM + state backend)** - Must be first. `deploy.py bootstrap` creates the OIDC provider, CI/CD roles, and shared S3 state backend.
-2. **GitHub Runner** - Optional. Only needed for self-hosted runners (`deploy.py runners`).
-
-After bootstrap, CI/CD can manage all other infrastructure automatically.
+[Deploy BigRAE on AWS](../../dev/aws-deployment.md) gives each step.
 
 ## GCP
 

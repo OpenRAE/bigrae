@@ -299,9 +299,9 @@ variable "openfga_rotation_package" {
 }
 
 variable "openfga_rotation_schedule" {
-  description = "Create the OpenFGA datastore rotation schedules. The deploy sets true only after the provisioning Job has created the logins (#2313)."
+  description = "Create the database login rotation schedules (OpenFGA and Guacamole). Rotation is the steady state; a first install passes false until the provisioning Jobs have created the logins (#2313, #3032)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "cognito_user_pool_arn" {
@@ -322,5 +322,35 @@ variable "access_log_retention_days" {
   validation {
     condition     = var.access_log_retention_days >= 1
     error_message = "access_log_retention_days must be at least 1."
+  }
+}
+
+
+variable "provider_api_cidrs" {
+  description = "IPv4 CIDRs for provider APIs reached over public HTTPS."
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition = try(alltrue([
+      for cidr in var.provider_api_cidrs :
+      can(cidrnetmask(cidr)) && tonumber(split("/", cidr)[1]) > 0 && cidr == "${cidrhost(cidr, 0)}/${split("/", cidr)[1]}"
+    ]), false)
+    error_message = "Use canonical IPv4 CIDRs with nonzero prefixes."
+  }
+}
+
+
+variable "public_https_egress_cidrs" {
+  description = "IPv4 CIDRs for approved external node bootstrap, registry, and content destinations."
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition = try(alltrue([
+      for cidr in var.public_https_egress_cidrs :
+      can(cidrnetmask(cidr)) && tonumber(split("/", cidr)[1]) > 0 && cidr == "${cidrhost(cidr, 0)}/${split("/", cidr)[1]}"
+    ]), false)
+    error_message = "Use canonical IPv4 CIDRs with nonzero prefixes."
   }
 }

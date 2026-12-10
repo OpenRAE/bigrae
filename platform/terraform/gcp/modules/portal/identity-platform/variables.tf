@@ -39,7 +39,8 @@ variable "enable_identity_blocking_function" {
   EOT
 }
 
-variable "project_number" {
-  description = "Numeric project number; names the default compute service account that builds the blocking function."
+variable "deploy_service_account_email" {
   type        = string
+  default     = ""
+  description = "Email of the CI deploy service account that runs terraform apply for this stack. Granted actAs on the function build service account only. Empty disables the binding, for example when an operator identity with broad actAs applies the stack."
 }

@@ -14,11 +14,6 @@ from .._common import (
     Violation,
     is_guard_source_path,
 )
-from .._workflow_model import (
-    _CORE_WORKFLOW_PATH,
-    _PLATFORM_WORKFLOW_PATH,
-    _RANGE_WORKFLOW_PATH,
-)
 from ._deploy_workflow_text import (
     _active_line_contains,
     _extract_job_if,
@@ -83,9 +78,6 @@ def _deploy_plan_scope_relevant(files: list[str] | None) -> bool:
         return True
     relevant = {
         _DEPLOY_WORKFLOW_PATH,
-        _CORE_WORKFLOW_PATH,
-        _RANGE_WORKFLOW_PATH,
-        _PLATFORM_WORKFLOW_PATH,
         _QUALITY_WORKFLOW_PATH,
     }
     return any(
@@ -101,7 +93,7 @@ def _should_check_plan_scope_file(files: list[str] | None, path: str) -> bool:
 def _plan_scope_checks_deploy_and_platform(files: list[str] | None) -> bool:
     """True when the deploy and platform workflows are in scope for this run."""
     return files is None or any(
-        path in {_DEPLOY_WORKFLOW_PATH, _PLATFORM_WORKFLOW_PATH}
+        path == _DEPLOY_WORKFLOW_PATH
         or is_guard_source_path(path)
         or _is_environment_pack_routing_input(path)
         for path in files

@@ -12,6 +12,7 @@ from ._active_directory_scripts import (
     _PROMOTE,
     _PROVISION_OFFLINE_JOIN,
     _REALIZE_ACCOUNT,
+    _ROTATE_DSRM,
     _VERIFY_CONTROLLER,
     _VERIFY_MEMBER,
 )
@@ -268,3 +269,31 @@ class RaesDomainAccountPlan:
             "spn": self._context["spn"],
             "spn_b64": self._context["spn_b64"],
         }
+
+
+class RaesDomainDsrmPlan:
+    """Set a new Directory Services Restore Mode password on one controller."""
+
+    def __init__(self, *, dns_name: str, dsrm_password: str) -> None:
+        self._context = _context(dns_name=dns_name, dsrm_password=dsrm_password)
+
+    @property
+    def steps(self) -> list[SetupStep]:
+        """Return the one step that sets the DSRM password from a helper account."""
+        return [
+            SetupStep(
+                name="raes_ad_dsrm_rotate",
+                script=_ROTATE_DSRM,
+                stdin_input="{{ dns_name_b64 }}\n{{ dsrm_password_b64 }}\n",
+                timeout_seconds=300,
+            )
+        ]
+
+    @property
+    def verify_step(self) -> None:
+        """The step verifies its own ntdsutil result."""
+        return None
+
+    def get_context(self, _instance: object) -> dict[str, str]:
+        """Return the raw and base64 values for the step template."""
+        return dict(self._context)

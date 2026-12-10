@@ -38,11 +38,10 @@ Keep full plans and operational evidence private.
 
 ## Retained AWS surfaces
 
-The `platform/terraform/environments/prod` roots have owner @Brad-Edwards.
-Their callers are `scripts/bootstrap/deploy.py terraform|full --env prod --profile <profile>`
-and the EKS deployment lifecycle.
-AWS production is not a workflow deployment choice.
-Use the [AWS EKS bundle](../technical/platform_infrastructure/aws-eks-bundle.md) for application deployment.
+The AWS roots under `platform/terraform/environments/aws/` are parameterized.
+`scripts/bootstrap/deploy.py aws-deploy` supplies their values from the
+deployment input bundle (ADR-073). No GitHub workflow deploys AWS.
+Use [Deploy BigRAE on AWS](aws-deployment.md) for the procedure.
 
 The current portal roots contain no CTFd module or CTFd routing outputs.
 Use the exact earlier source and private state for recovery of historical CTFd resources.

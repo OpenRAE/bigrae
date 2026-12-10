@@ -75,6 +75,9 @@ There is also agent-specific wiring:
 
 Review controls:
 
+Ground Control rejects the retired `workflow.review_disposition` block and the
+`pre_push_cap` and `max_diff_bytes` keys under `workflow.codex_review`.
+
 The #2555 quality repair uses the existing path contract and workflow model.
 Ruff enables security rules for the guard, ownership tooling and smoke helpers.
 The integration branch's Bandit jobs also cover these tools and the three
@@ -369,9 +372,9 @@ The first slice intentionally stays small:
 - Django i18n/static artifact tests enforce ADR-016-R3. The owners are `tests/config/test_i18n_configuration.py` and `tests/platform/test_portal_dockerfile.py` under `shifter/shifter_platform/`. They require image builds to run `compilemessages` before `collectstatic`. They also prohibit runtime static-artifact rebuilding in `entrypoint.sh`.
 
 - `deploy-workflow-plan-scope`
-  Enforces ADR-003-R2 for the AWS deploy workflows. The `shifter_platform`
-  change filter in `.github/workflows/deploy.yml` must stay scoped to
-  Terraform-consumed platform files. Quality routing is separate and runs by
+  Enforces ADR-003-R2. The `shifter_platform` change filter in
+  `.github/workflows/deploy.yml` must stay scoped to Terraform-consumed platform
+  files; no GitHub workflow deploys AWS (ADR-073). Quality routing is separate and runs by
   exclusion: `.github/workflows/deploy.yml` must expose a `quality_relevant`
   output that runs Quality unless the diff is ordinary docs-only. That output
   also fails closed on an empty or undetermined changed-file set: `any_changed` is false when the PR-files API temporarily returns zero files. `quality_relevant` includes `any_changed != 'true'`, so an unclassifiable diff runs Quality instead of bypassing it (#2024). Guardrail
@@ -381,12 +384,11 @@ The first slice intentionally stays small:
   must reject a skipped Quality job unless `quality_relevant` is false.
   Commit-message or label-based test skips are not accepted. Portal application
   changes must also keep
-  reaching the portal image build/deploy path (#913): the check requires a `portal_image` filter covering `shifter/shifter_platform/**` and exposed by the `changes` job. The `shifter_platform` job condition must include it. The build job consumes it through `portal_image_changes`, so an application-only dispatch converges the image without Terraform. `deploy.yml` must pass literal `skip_tests: false` to `_quality.yml`. Commit-message parsing and dynamic outputs cannot select that value. Lint, architecture, and security jobs must remain independent of `inputs.skip_tests`. Other callers may skip unit tests explicitly; the deploy router never does (#760). Negative
+  reaching the stack smoke (#913): the check requires a `portal_image` filter covering `shifter/shifter_platform/**` and exposed by the `changes` job. `deploy.yml` must pass literal `skip_tests: false` to `_quality.yml`. Commit-message parsing and dynamic outputs cannot select that value. Lint, architecture, and security jobs must remain independent of `inputs.skip_tests`. Other callers may skip unit tests explicitly; the deploy router never does (#760). Negative
   fixtures in `scripts/adr_guard/tests/test_adr_guard.py` include a minimal
   `_quality.yml` stub so plan-scope tests isolate one violation at a time. The check
-  requires deploy concurrency to queue dispatch deploys (keyed per environment)
-  rather than cancel in-flight applies; PR cancellation may remain enabled. Core, range, and platform plan and saved-plan apply commands must include `-lock-timeout=5m`. Each apply job must create and execute its local saved `tfplan`. It must not upload raw binary plans or run a fresh unplanned apply. The platform Service Discovery
-  replacement check must inspect that same saved plan. Non-deploy support/test
+  requires deploy concurrency to queue dispatch runs rather than cancel them; PR
+  cancellation may remain enabled. Non-deploy support/test
   surfaces that are not under `shifter/**` or `mcp/**` must use the
   `quality_only` filter/output rather than being hidden in a deploy bucket:
   `scripts/stack-smoke/**` is a
@@ -398,16 +400,7 @@ The first slice intentionally stays small:
   `quality_only` and not in `portal_image`. Neither filter may route the whole
   collection. The `guardrail_docs` filter must include
   `shifter/environment-packs/**`, because pack Markdown is digest-covered
-  content. On apply workflows, `_shifter-platform.yml` pushes Guacamole ECR images before the platform plan. The Guacamole module resolves image digests through `aws_ecr_image` data sources during that plan. This ordering is
-  required for fresh AWS accounts where the repositories exist but the tags have
-  not been published yet.
-
-  `test_deploy_workflow.py` requires a hosted provisioner pytest gate in the Engine reusable workflow. Its image validation, build, and deployment jobs must depend on that gate. This keeps a deploy dispatch's Quality skip from bypassing
-  provisioner tests on the image that is pushed and deployed. The same suite pins the engine
-  `validate` image-shape job's runner placement (#1474): it uses the trusted self-hosted deploy runner class instead of `ubuntu-latest`. This prevents a hosted-runner acquisition stall from cancelling it before steps start and skipping the Platform stage. Because it is self-hosted it is
-  fail-closed on `pull_request` under the `deploy-workflow-runner-exposure`
-  (ADR-003-R5) invariant, keeps `contents: read` only, and carries a
-  `timeout-minutes` backstop (#1220).
+  content.
 
   `TestGcpPrivateControlPlaneAccess` keeps GCP deploy credentials on fleet
   Connect Gateway. Since #2571 the deploy command fetches them in
@@ -418,7 +411,10 @@ The first slice intentionally stays small:
   credentials would make the workload apply time out after successful
   Terraform and image-build stages (#1850).
 
-  `TestManualDeployDispatch` (#730) requires `workflow_dispatch` with a closed `environment` choice. Only `aws-dev` remains selectable after #2668. The environment step must use that input instead of a branch-name router. Push and pull-request events validate only, without run/apply flags.
+  `TestManualDeployDispatch` (#730) requires that no `workflow_dispatch` input
+  names a deployment target: AWS (#2573) and GCP (#2668) deploy from a release
+  with `deploy.py`. Push, pull-request, and dispatch events validate only,
+  without run/apply flags.
 
   The optional `gcp_reconcile_foundation_image_network` dispatch input is
   forwarded only to the selected tenant's reusable GCP deploy workflow. Its
@@ -453,18 +449,6 @@ The first slice intentionally stays small:
   guest images of the release manifest as native GCE images after they verify
   their build provenance (`scripts/bootstrap/gcp_base_images.py`, issues #2309,
   #2571, #2679, and #2668).
-
-- `portal-deploy-mode-source-of-truth`
-  Enforces ADR-003-R4 for the AWS portal deploy path. `_shifter-platform.yml`
-  must call `scripts/portal_deploy/portal_deploy.py resolve-topology` instead of reading `AWS_PORTAL_ENABLE_AUTOSCALING`. Both AWS portal roots must export `enable_autoscaling`. Single-instance deployment requires exactly one running tagged instance matching Terraform state. After ASG instance refresh, `verify-asg-image` must check every in-service instance for the new portal image tag.
-
-- `deploy-verification-fail-loud`
-  Enforces ADR-003-R3: required verification failures fail deployment.
-  AWS application workloads use EKS, Kubernetes rollout/readiness checks and
-  the shared Helm chart. The retained range-image path keeps its explicit
-  bootstrap input and existing failure behavior. GCP verifies the selected
-  environment's rendered workloads and authenticated application endpoints.
-  Older ECS portal rollout checks do not describe the current application path.
 
 - `workflow-action-sha-pinning`
   Enforces ADR-037-R1: every non-local `uses:` action in a cloud-credentialed
@@ -795,8 +779,8 @@ The first slice intentionally stays small:
   reintroduction. Enforces ADR-004-R16.
 
 - `rds-pending-modifications`
-  Post-`terraform apply` gate in `_shifter-platform.yml`. Reads the portal
-  Terraform outputs, then calls `aws rds describe-db-instances` for each
+  Post-`terraform apply` gate in `deploy.py aws-deploy`. It runs when the
+  bundle sets `db_apply_immediately`. Reads the portal Terraform outputs, then calls `aws rds describe-db-instances` for each
   `*_db_instance_id` output and fails the deploy job if any RDS instance
   still has non-empty `PendingModifiedValues` or non-`in-sync`/`applying`
   `DBParameterGroups[].ParameterApplyStatus`. Catches the failure mode
@@ -854,16 +838,6 @@ The first slice intentionally stays small:
   wildcard resource, and requiring the BigRAE ownership resource-tag
   conditions. The original gap was missing live-Terraform CI enforcement (#1846). Local hooks and a CI unit test alone could miss a regression after bypassed hooks. The live CI invocation closed that gap. The live CI invocation was added to
   close that gap.
-
-- `global-iam-drift-check`
-  The `global-iam-drift-check` ADR guard runs at fast and CI levels through `_registry.py`. It pins `.github/workflows/iam-drift-check.yml` for the out-of-band `platform/terraform/global/iam` root. That root owns the Actions OIDC deploy role. A merged configuration edit can remain unapplied, leaving the live role behind committed configuration (#247). The check
-  binds the workflow's contract on one designated plan job: a push-only trigger
-  (no `pull_request`/`pull_request_target`, per ADR-003-R5), a `{dev, main}`
-  branch allowlist, a `global/iam` path filter, and a real, global/iam-scoped,
-  non-swallowed `terraform plan -detailed-exitcode` so a drift plan fails the
-  build. The workflow runs `-refresh=false` (comparing committed config to the
-  last-applied state) and is read-only, so it needs no IAM introspection the
-  deploy role lacks. Enforces ADR-004-R26.
 
 - `dev-merge-queue`
   Enforces ADR-003-R9. The check runs at fast and CI levels. It reads the `dev` ruleset in `docs/adr/dev-ruleset.json` and the workflows as data.

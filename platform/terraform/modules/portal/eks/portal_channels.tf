@@ -3,8 +3,8 @@
 # The portal stack owns the ElastiCache channel layer and publishes its posture
 # to SSM Parameter Store. The EKS runtime env follows that posture, so portal,
 # scheduler, and worker pods share one Django Channels layer. The AUTH token
-# stays in Secrets Manager: the deploy tooling copies it into the EKS-owned
-# redis secret container, and entrypoint.sh hydrates it from REDIS_SECRET_ID.
+# stays in the portal Redis secret; entrypoint.sh hydrates it from
+# REDIS_SECRET_ID (#3032).
 
 data "aws_ssm_parameter" "portal_channel_layer_backend" {
   name = "/shifter/${var.environment}/portal/channel-layer-backend"
@@ -12,7 +12,12 @@ data "aws_ssm_parameter" "portal_channel_layer_backend" {
 
 locals {
   portal_redis_active = nonsensitive(data.aws_ssm_parameter.portal_channel_layer_backend.value) == "redis"
-  redis_secret_arn    = lookup({ for name, secret in aws_secretsmanager_secret.platform : name => secret.arn }, "redis", "")
+  redis_secret_arn    = lookup(local.secret_arns, "redis", "")
+}
+
+data "aws_ssm_parameter" "portal_redis_secret_arn" {
+  count = local.portal_redis_active ? 1 : 0
+  name  = "/shifter/${var.environment}/portal/redis-secret-arn"
 }
 
 # The portal stack writes these only when Redis is the active backend, and an
@@ -21,13 +26,6 @@ locals {
 data "aws_ssm_parameter" "portal_redis_endpoint" {
   count = local.portal_redis_active ? 1 : 0
   name  = "/shifter/${var.environment}/portal/redis-endpoint"
-
-  lifecycle {
-    precondition {
-      condition     = local.redis_secret_arn != ""
-      error_message = "An active portal Redis channel layer requires the EKS-owned redis secret container (secret_names must include \"redis\")."
-    }
-  }
 }
 
 data "aws_ssm_parameter" "portal_redis_tls" {

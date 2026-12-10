@@ -14,14 +14,13 @@ def _top_level_defs(path: Path) -> list[ast.AST]:
 
 def test_deploy_entrypoint_is_a_facade_over_focused_modules():
     expected_modules = {
-        "aws_bootstrap.py",
+        "aws_deploy.py",
+        "aws_rollout.py",
         "bootstrap_core.py",
         "cli.py",
         "gcp_control_plane.py",
         "gdc_cluster.py",
         "preflight.py",
-        "terraform_deploy.py",
-        "walkthrough.py",
     }
 
     missing = [name for name in sorted(expected_modules) if not (BOOTSTRAP_DIR / name).exists()]

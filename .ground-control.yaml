@@ -16,15 +16,6 @@ workflow:
   # every production path, so this only removes redundant local re-runs. A
   # developer may still run `pre-commit run --all-files` by hand.
   precommit_command: pre-commit run
-  codex_review:
-    pre_push_cap: 1
-    max_diff_bytes: 524288
-  review_disposition:
-    enabled: false
-    mode: shadow
-    max_auto_overrides: 0
-    judge:
-      enabled: false
 sonarcloud:
   project_key: Brad-Edwards_shifter
   organization: brad-edwards

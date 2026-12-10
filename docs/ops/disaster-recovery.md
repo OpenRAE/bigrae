@@ -131,7 +131,7 @@ It requires a separate lifecycle, KMS, and ADR decision.
 
 Application state lives in managed databases and object stores. Recreate failed cluster infrastructure through the isolated EKS root. Restore data and secret references before deploying workloads.
 
-Use attested image digests with the normal `eks-deploy` lifecycle. Verify migrations, readiness, workers and authenticated remote access after recovery. Do not use retired EC2 portal scripts for workload recovery.
+Run `deploy.py aws-deploy` with the release that the deployment last ran. Verify migrations, readiness, workers and authenticated remote access after recovery. Do not use retired EC2 portal scripts for workload recovery.
 
 Follow [EKS operations](portal-eks-operations.md) for deployment checks and rollback limits.
 

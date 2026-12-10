@@ -76,8 +76,8 @@ output "service_ipv4_cidr" {
 }
 
 output "secret_arns" {
-  description = "Secret-container ARNs keyed by logical name."
-  value       = { for name, secret in aws_secretsmanager_secret.platform : name => secret.arn }
+  description = "Canonical secret ARNs keyed by logical name."
+  value       = local.secret_arns
 }
 
 output "ingress_certificate_arn" {
@@ -112,8 +112,15 @@ output "openfga_datastore_secret_arns" {
 }
 
 output "openfga_rotation_scheduled" {
-  description = "Whether the OpenFGA datastore rotation schedules exist."
-  value       = length(aws_secretsmanager_secret_rotation.openfga_datastore) == length(local.openfga_duties)
+  description = "Whether the database login rotation schedules exist (OpenFGA and Guacamole)."
+  value = alltrue([
+    for rotations in [
+      aws_secretsmanager_secret_rotation.openfga_runtime,
+      aws_secretsmanager_secret_rotation.openfga_admin,
+      aws_secretsmanager_secret_rotation.openfga_migrator,
+      aws_secretsmanager_secret_rotation.guacamole_db,
+    ] : length(rotations) == 1
+  ])
 }
 
 output "operator_access_instance_id" {
@@ -129,4 +136,10 @@ output "service_token_issuer" {
 output "channel_runtime_env" {
   description = "Django Channels posture for the EKS runtime env, read from the portal stack's SSM parameters (ADR-018, ADR-072). Non-secret: the Redis AUTH token flows only as the REDIS_SECRET_ID reference."
   value       = local.channel_runtime_env
+}
+
+
+output "primary_group_egress" {
+  description = "Primary group and scoped rules that the deployer verifies before removing the EKS default."
+  value       = terraform_data.primary_group_egress.output
 }

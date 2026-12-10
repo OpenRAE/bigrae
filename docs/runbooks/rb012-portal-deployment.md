@@ -43,8 +43,8 @@ For installation, follow [Install on Google Cloud](../getting-started/install-gc
 Use a verified release that contains the deployer image.
 Releases through v4.1.1 do not contain that image.
 
-For a configured AWS contributor deployment, dispatch `.github/workflows/deploy.yml` from the approved revision.
-Select its permitted `aws-dev` target and protected environment.
+For an AWS deployment, run `deploy.py aws-deploy` with the approved release
+([Deploy BigRAE on AWS](../dev/aws-deployment.md)).
 Do not retag images or apply local Helm or Terraform for incident recovery.
 Verify rollout, running digests, managed certificate, `/health/`, worker heartbeats, and post-deploy smoke.
 
