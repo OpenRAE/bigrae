@@ -263,6 +263,7 @@ class TestCurrentRangeRaesProjection:
         assert projection is not None
         assert projection["status"] == "running"
         assert projection["status_label"] == "Operation running"
+        assert "status_reason" not in projection
         # The Shifter lifecycle status is untouched by the RAES projection.
         assert body["range"]["status"] == "ready"
 
