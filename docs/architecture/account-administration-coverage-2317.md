@@ -174,6 +174,13 @@ principal from the exact provider issuer and subject with the login principal.
 Use the existing email normalization in `workspaces/services/_invitations.py`.
 The verified email must match the invitation.
 
+The shared email helper lowercases the local part and uses the existing
+`idna` library for IDNA2008 domain encoding. Sign-in rules, stored invitations,
+delivery, recipient comparisons, and removal lookups use this representation.
+Lookups also recognize the Unicode form of a domain in historical rows.
+The delivery test distinguishes Unicode domains that full-address case folding
+would merge.
+
 Use `shared/auth.py::is_temporary_ctf_account` to reject a temporary recipient.
 In the Django user query for conflicting accounts, use the same durable marker.
 Reuse the `exclude(profile__is_ctf_account=True)` filter from `config/oidc.py`.

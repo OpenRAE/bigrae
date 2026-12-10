@@ -33,6 +33,7 @@ dependencies = [
     # AWS uses boto3/CloudWatch. Lazy-imported so AWS flows never load it.
     "google-cloud-monitoring",
     "gunicorn",
+    "idna>=3.18",
     "markdown",
     "mozilla-django-oidc",
     "paramiko",

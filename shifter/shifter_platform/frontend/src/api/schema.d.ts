@@ -8675,6 +8675,14 @@ export interface operations {
                     "application/json": components["schemas"]["PolicyInvitationPage"];
                 };
             };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Authentication failed. */
             401: {
                 headers: {
@@ -8874,6 +8882,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PolicyWorkspaceInvitation"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Authentication failed. */

@@ -91,23 +91,23 @@ def test_resend_requires_current_inviter_authority(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("email", "eligible"),
+    ("email", "eligible", "stored_email"),
     [
-        ("recipient@organization.example", True),
-        ("partner@other.example", True),
-        ("recipient@straße.example", True),
-        ("outside@other.example", False),
+        ("recipient@organization.example", True, "recipient@organization.example"),
+        ("partner@other.example", True, "partner@other.example"),
+        ("recipient@straße.example", True, "recipient@xn--strae-oqa.example"),
+        ("recipient@strasse.example", False, None),
+        ("outside@other.example", False, None),
     ],
 )
-def test_identity_platform_invitation_uses_login_email_policy(monkeypatch, settings, email, eligible):
+def test_identity_platform_invitation_uses_login_email_policy(monkeypatch, settings, email, eligible, stored_email):
     settings.AUTH_PROVIDER = "identity_platform"
     settings.IDENTITY_ALLOWED_EMAIL_DOMAIN = "organization.example"
     settings.IDENTITY_ALLOWED_EMAILS = ["partner@other.example", "recipient@straße.example"]
     assert is_allowed_identity_email(email) is eligible
-    assert is_allowed_identity_email(email.casefold()) is eligible
     workspace = create_account_workspace()
     if eligible:
-        assert create_policy_invitation(monkeypatch, workspace, email).email == email.casefold()
+        assert create_policy_invitation(monkeypatch, workspace, email).email == stored_email
     else:
         with pytest.raises(services.WorkspaceInvitationError) as caught:
             create_policy_invitation(monkeypatch, workspace, email)

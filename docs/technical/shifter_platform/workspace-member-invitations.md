@@ -55,8 +55,9 @@ The configured provider can use its existing single sign-on session.
 The invitation flow adds no provider prompt or authentication-age check.
 
 The exact, case-sensitive provider issuer and subject must resolve to the
-logged-in active human principal. Email is stripped and case-folded for
-comparison with the stored invitation email. A temporary CTF recipient fails
+logged-in active human principal. Email comparison trims whitespace, lowercases
+the local part, and encodes the domain with IDNA2008.
+A temporary CTF recipient fails
 the check. Another active non-temporary user with the invitation email also
 blocks acceptance, including a user without a profile.
 The recorded active human or service inviter must still have
@@ -102,8 +103,9 @@ Every lifecycle mutation writes strict invitation audit records.
 These records omit recipient email and signed credentials.
 
 When Identity Platform is configured, issue and resend apply its sign-in
-email rules. Login and invitation delivery compare addresses, allowlist
-entries, and the configured domain with Unicode case folding.
+email rules. Login and invitation delivery use the same domain-aware
+normalization. Unicode domains use their ASCII-compatible IDNA2008 form for
+delivery. Distinct domains remain distinct.
 They return HTTP 400 for ineligible addresses.
 
 A role-based invitation requires a fresh issue through the policy API.

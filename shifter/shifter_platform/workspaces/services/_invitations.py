@@ -13,7 +13,7 @@ from django.core import signing
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -21,6 +21,7 @@ from django.utils.translation import gettext as _
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.credential_delivery import credential_delivery_allowed
 from shared.email import render_template
+from shared.email_addresses import email_address_forms, normalized_email_address
 from shared.site_url import SiteUrlUnavailable, validated_site_url
 from shared.workspace_invitation_handoff import WorkspaceInvitationClaim
 from workspaces.models import Workspace, WorkspaceInvitation, WorkspaceInvitationRemovalFence
@@ -68,14 +69,23 @@ def _error(code: str, message: str) -> WorkspaceInvitationError:
 
 def _normalized_email(value: object) -> str:
     """Normalize and validate one invitation email address."""
-    email = str(value).strip().casefold()
-    if not email or len(email) > 254:
-        raise _error("invitation_invalid", _INVALID_INVITATION_MESSAGE)
     try:
+        email = normalized_email_address(str(value))
+        if len(email) > 254:
+            raise ValueError("Invalid email address")
         validate_email(email)
-    except ValidationError as exc:
+    except (ValueError, ValidationError) as exc:
         raise _error("invitation_invalid", _INVALID_INVITATION_MESSAGE) from exc
     return email
+
+
+def _email_query(email: str) -> Q:
+    """Match both domain representations without conflating distinct destinations."""
+    try:
+        canonical, unicode = email_address_forms(email)
+    except ValueError:
+        return Q(pk__in=[])
+    return Q(email__iexact=canonical) | Q(email__iexact=unicode)
 
 
 def _status(invitation: WorkspaceInvitation) -> str:
@@ -172,8 +182,7 @@ def _invalidate_removed_member_invitations(
             fence.through_invitation_id = latest
             fence.save(update_fields=["through_invitation_id"])
     if email:
-        matching = pending.select_for_update().filter(email__iexact=email.strip().casefold()).first()
-        if matching is not None:
+        for matching in pending.select_for_update().filter(_email_query(email)):
             _cancel_locked_invitation(matching, audit)
 
 
@@ -217,7 +226,15 @@ def _schedule_delivery(invitation: WorkspaceInvitation) -> None:
     """Render now (an unsafe origin fails the command) and send once after commit."""
     subject, html, text = _render_delivery(invitation)
     transaction.on_commit(
-        partial(deliver_invitation, invitation.pk, invitation.generation, invitation.email, subject, html, text)
+        partial(
+            deliver_invitation,
+            invitation.pk,
+            invitation.generation,
+            _normalized_email(invitation.email),
+            subject,
+            html,
+            text,
+        )
     )
 
 

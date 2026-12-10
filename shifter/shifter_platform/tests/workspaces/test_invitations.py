@@ -13,8 +13,14 @@ from django.db import transaction
 from django.utils import timezone
 
 from shared.audit import AuditAction, AuditEntityType
+from shared.identity_platform_email import is_allowed_identity_email
 from shared.models import AuditLog
-from tests.workspaces.policy_support import Provider, create_account_workspace, policy_actor
+from tests.workspaces.policy_support import (
+    Provider,
+    create_account_workspace,
+    create_invitation_recipient,
+    policy_actor,
+)
 from workspaces import services
 from workspaces.models import WorkspaceInvitation
 from workspaces.services._invitations import _token
@@ -66,6 +72,61 @@ def test_issue_uses_django_timestamp_signing_and_post_commit_email(invitation_ad
         action=AuditAction.CREATE,
         actor_principal_uuid=actor.principal.uuid,
     ).exists()
+
+
+def test_unicode_allowlist_keeps_the_actual_delivery_destination(invitation_admin, settings, recorded_workspace_email):
+    settings.AUTH_PROVIDER = "identity_platform"
+    settings.IDENTITY_ALLOWED_EMAIL_DOMAIN = "organization.example"
+    settings.IDENTITY_ALLOWED_EMAILS = ["recipient@straße.example"]
+    actor, provider, workspace = invitation_admin
+
+    projection = services.admin_issue_workspace_invitation(actor, provider, workspace.uuid, "recipient@straße.example")
+    assert projection.email == "recipient@xn--strae-oqa.example"
+    assert recorded_workspace_email.get(timeout=2).to == ["recipient@xn--strae-oqa.example"]
+    assert is_allowed_identity_email("recipient@straße.example")
+    assert is_allowed_identity_email("recipient@xn--strae-oqa.example")
+    assert not is_allowed_identity_email("recipient@strasse.example")
+
+    with pytest.raises(services.WorkspaceInvitationError) as caught:
+        services.admin_issue_workspace_invitation(actor, provider, workspace.uuid, "recipient@strasse.example")
+    assert caught.value.code == "invitation_email_invalid"
+    assert WorkspaceInvitation.objects.filter(workspace=workspace).count() == 1
+    assert recorded_workspace_email.empty()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_historical_unicode_domain_preserves_duplicate_and_recipient_checks(
+    invitation_admin, recorded_workspace_email, django_capture_on_commit_callbacks
+):
+    actor, provider, workspace = invitation_admin
+    with django_capture_on_commit_callbacks(execute=True):
+        projection = services.admin_issue_workspace_invitation(actor, provider, workspace.uuid, "recipient@é.example")
+    assert recorded_workspace_email.get(timeout=2).to == ["recipient@xn--9ca.example"]
+    row = WorkspaceInvitation.objects.get(public_id=projection.invitation_uuid)
+    row.email = "recipient@é.example"
+    row.save(update_fields=["email"])
+
+    with pytest.raises(services.WorkspaceInvitationError) as duplicate:
+        services.admin_issue_workspace_invitation(actor, provider, workspace.uuid, "recipient@xn--9ca.example")
+    assert duplicate.value.code == "invitation_exists"
+    with django_capture_on_commit_callbacks(execute=True):
+        services.admin_resend_workspace_invitation(actor, provider, workspace.uuid, row.public_id)
+    assert recorded_workspace_email.get(timeout=2).to == ["recipient@xn--9ca.example"]
+    row.refresh_from_db()
+    claim = services.stage_workspace_invitation_token(_token(row))
+    user, principal, identity = create_invitation_recipient("recipient@é.example")
+    conflict = get_user_model().objects.create_user(
+        username="canonical-email-conflict", email="recipient@xn--9ca.example"
+    )
+
+    with pytest.raises(services.WorkspaceInvitationError) as ambiguous:
+        services.policy_accept_workspace_invitation(user, identity, claim, provider)
+    assert ambiguous.value.code == "invitation_invalid"
+    conflict.is_active = False
+    conflict.save(update_fields=["is_active"])
+    assert services.policy_accept_workspace_invitation(user, identity, claim, provider) == workspace.uuid
+    row.refresh_from_db()
+    assert row.accepted_by_principal_uuid == principal.uuid
 
 
 @pytest.mark.parametrize(

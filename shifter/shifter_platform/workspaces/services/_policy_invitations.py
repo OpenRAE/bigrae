@@ -47,6 +47,7 @@ from ._invitations import (
     _cancel_locked_invitation,
     _committed_projection,
     _consume_delivery_budget,
+    _email_query,
     _normalized_email,
     _pending_policy_invitation,
     _projection,
@@ -186,15 +187,15 @@ def admin_issue_workspace_invitation(
         workspace = _locked_scope("workspace", scope)
         _fence_actor(actor)
         _require_workspace_eligible(workspace)
-        current = (
+        current = list(
             WorkspaceInvitation.objects.select_for_update()
-            .filter(workspace=workspace, email__iexact=email, accepted_at__isnull=True, revoked_at__isnull=True)
-            .first()
+            .filter(workspace=workspace, accepted_at__isnull=True, revoked_at__isnull=True)
+            .filter(_email_query(email))
         )
-        if current is not None:
-            if current.created_by_principal_uuid is not None:
-                raise WorkspaceInvitationError("invitation_exists", "A current invitation already exists")
-            _cancel_locked_invitation(current, attribution)
+        if any(invitation.created_by_principal_uuid is not None for invitation in current):
+            raise WorkspaceInvitationError("invitation_exists", "A current invitation already exists")
+        for invitation in current:
+            _cancel_locked_invitation(invitation, attribution)
         invitation = WorkspaceInvitation.objects.create(
             workspace=workspace,
             email=email,
@@ -297,9 +298,10 @@ def _verified_recipient(user: User, identity: VerifiedIdentity, invited_email: s
     current = accounts.select_related("profile").filter(pk=user.pk).first()
     if current is None or is_temporary_ctf_account(current):
         raise _unavailable()
+    invited_email = _normalized_email(invited_email)
     if identity.email_verified is not True or _normalized_email(identity.email) != invited_email:
         raise _unavailable()
-    if accounts.filter(email__iexact=invited_email).exclude(pk=user.pk).exclude(profile__is_ctf_account=True).exists():
+    if accounts.filter(_email_query(invited_email)).exclude(pk=user.pk).exclude(profile__is_ctf_account=True).exists():
         raise _unavailable()
     return recipient
 
