@@ -62,7 +62,6 @@ if TYPE_CHECKING:
 
     from cms.models import Request
     from shared.range_instantiation_policy import BackendAdmission
-    from shared.schemas.range import RangeContext
 
 logger = logging.getLogger(__name__)
 

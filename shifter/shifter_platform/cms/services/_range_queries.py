@@ -34,8 +34,6 @@ from ._scoped_range_queries import (
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
-    from shared.schemas.range import RangeContext
-
 logger = logging.getLogger(__name__)
 
 __all__ = [

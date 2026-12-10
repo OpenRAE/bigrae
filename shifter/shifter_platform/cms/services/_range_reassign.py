@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING
 
 from django.db import IntegrityError, transaction
 
@@ -37,36 +37,9 @@ from ._range_launch_common import _is_active_range_conflict
 from ._scoped_range_owner import reassign_scoped_range_owner
 
 if TYPE_CHECKING:
-    import uuid
-
     from django.contrib.auth.models import User
 
 logger = logging.getLogger(__name__)
-
-
-class _OwnershipCASArguments(TypedDict, total=False):
-    """Closed optional comparisons accepted by the existing Engine seam."""
-
-    expected_owner_id: int
-    expected_scope: tuple[str, int | None, int | None, int | None]
-
-
-def _engine_reassign_range_owner_call(
-    request_id: uuid.UUID,
-    new_user: User,
-    *,
-    expected_owner_id: int | None = None,
-    expected_scope: tuple[str, int | None, int | None, int | None] | None = None,
-) -> bool:  # NOSONAR
-    """Pass the ownership compare-and-swap arguments that the caller supplied."""
-
-    kwargs: _OwnershipCASArguments = {}
-    if expected_owner_id is not None:
-        kwargs["expected_owner_id"] = expected_owner_id
-    if expected_scope is not None:
-        kwargs["expected_scope"] = expected_scope
-    result: bool = engine_reassign_range_owner(request_id, new_user, **kwargs)
-    return result
 
 
 def range_owner_reassignment_available(range_instance_pk: int) -> bool:
@@ -344,7 +317,7 @@ def _reassign_range_owner_locked(
         _rehome_to_new_owner_workspace(instance, new_user)
 
     try:
-        accepted = _engine_reassign_range_owner_call(
+        accepted = engine_reassign_range_owner(
             request_id, new_user, expected_owner_id=expected_owner_id, expected_scope=expected_scope
         )
     except RangeOwnershipTransferBlocked as exc:

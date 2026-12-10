@@ -350,8 +350,8 @@ The first slice intentionally stays small:
 
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
-  The `acyclic_runtime_imports` contracts fail on a runtime import cycle that includes a CTF or CMS module (ADR-001-R6).
-  They count the ancestor package initializers that Python runs before a submodule and exclude `TYPE_CHECKING` imports.
+  The `acyclic_runtime_imports` contract fails on a runtime import cycle that includes a CTF or CMS module (ADR-001-R6).
+  It counts the ancestor package initializers that Python runs before a submodule and excludes `TYPE_CHECKING` imports.
   CMS forbidden contracts also reject imports from within the `cms`, `cms.services`, `cms.models`, and `cms.handlers` packages to their own initializers.
   The [CMS import design (#2867)](../../architecture/cms-import-design-2867.md) describes the layers.
 
