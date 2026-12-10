@@ -101,8 +101,13 @@ runs on every pull request that touches the platform:
   shipped types cannot diverge.
 - **Breaking-change gate.** A pinned, checksum-verified OpenAPI checker (`oasdiff`) compares the committed artifact with the base branch's published artifact.
   The trusted base commit supplies that artifact. The same pull request cannot rewrite it. A consumer-breaking change to `v1` fails the build
-  unless its exact removed elements are covered by accepted whole-feature
-  retirement metadata.
+  unless an accepted exception covers the exact change. Whole-feature retirements
+  use retirement metadata.
+
+Issue #3038 records one schema correction in `docs/adr/exceptions.yaml`.
+The v1 range scope listing already returns `null` for owners without a Django user ID.
+The comparator accepts only the new nullable `owner_id` in the listing's 200 response.
+Clients that use generated types must regenerate them to accept an integer or `null`.
 
 ## Scope of the current contract
 

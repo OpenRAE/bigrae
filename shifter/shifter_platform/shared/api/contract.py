@@ -38,6 +38,10 @@ _MAX_DIFF_LINES = 60
 # PATH. Not caller-configurable: the binary is provisioned by CI (ADR-037 pin +
 # checksum) so no external/untrusted value ever reaches the subprocess argv.
 _OASDIFF_BIN = "oasdiff"
+_RANGE_SCOPE_OWNER_CORRECTION = (
+    "GET /api/v1/cms/workspaces/{workspace_uuid}/range-scoping/ "
+    "the response property `results/items/owner_id` became nullable for the status `200`\n"
+)
 
 
 def artifact_path(major: str = API_MAJOR) -> Path:
@@ -341,7 +345,15 @@ def resolve_base_document(base_ref: str, major: str = API_MAJOR) -> str | None:
     return shown.stdout
 
 
-def check_breaking_changes(base_text: str, current_text: str) -> tuple[bool, str]:
+def _range_scope_owner_schema(document: str) -> object:
+    """Return the sole response property covered by the #3038 exception."""
+    schemas = json.loads(document).get("components", {}).get("schemas", {})
+    return schemas.get("RangeScopeBinding", {}).get("properties", {}).get("owner_id")
+
+
+def check_breaking_changes(
+    base_text: str, current_text: str, *, allow_range_scope_owner_correction: bool = False
+) -> tuple[bool, str]:
     """Compare two OpenAPI documents for consumer-breaking changes via oasdiff.
 
     Returns ``(is_compatible, detail)``. ``oasdiff breaking --fail-on ERR`` exits
@@ -361,8 +373,17 @@ def check_breaking_changes(base_text: str, current_text: str) -> tuple[bool, str
             handle.write(base_text)
         with revision_file.open("w", encoding="utf-8") as handle:
             handle.write(current_text)
+        command = [binary, "breaking", str(base_file), str(revision_file), "--fail-on", "ERR"]
+        if (
+            allow_range_scope_owner_correction
+            and _range_scope_owner_schema(base_text) == {"type": "integer"}
+            and _range_scope_owner_schema(current_text) == {"type": "integer", "nullable": True}
+        ):
+            approved = Path(tmp) / "range-scope-owner-correction.txt"
+            approved.write_text(_RANGE_SCOPE_OWNER_CORRECTION, encoding="utf-8")
+            command.extend(("--err-ignore", str(approved)))
         result = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, no shell; pinned oasdiff binary
-            [binary, "breaking", str(base_file), str(revision_file), "--fail-on", "ERR"],
+            command,
             capture_output=True,
             text=True,
             check=False,
@@ -385,4 +406,4 @@ def check_breaking_against(base_ref: str, major: str = API_MAJOR) -> tuple[bool,
         return False, f"Committed artifact is missing: {path}. Run `manage.py api_contract`."
     current_text = path.read_text(encoding="utf-8")
     projected_base = apply_accepted_retirements(base_text, current_text, major)
-    return check_breaking_changes(projected_base, current_text)
+    return check_breaking_changes(projected_base, current_text, allow_range_scope_owner_correction=major == "v1")
