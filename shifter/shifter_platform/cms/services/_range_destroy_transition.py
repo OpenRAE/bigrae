@@ -40,9 +40,8 @@ def _dispatch_compatibility_cleanup(
     with transaction.atomic():
         current = RangeInstance.all_objects.select_for_update().get(pk=instance.pk)
         if (
-            current.request_id != instance.request_id
-            or current.user_id != instance.user_id
-            or current.workspace_id != instance.workspace_id
+            (current.request_id, current.user_id, current.workspace_id)
+            != (instance.request_id, instance.user_id, instance.workspace_id)
             or current.owner_principal_uuid is not None
             or current.status == ResourceStatus.DESTROYED.value
             or not engine_destroy_range_by_request(request_id)
@@ -62,7 +61,7 @@ def _dispatch_compatibility_cleanup(
                 entity_id=audit_entity_id,
                 action=AuditAction.DEPROVISION,
                 actor_type=audit_actor_type,
-                actor_id=user.id if user is not None and audit_actor_type == AuditActorType.USER else None,
+                actor_id=getattr(user, "id", None) if audit_actor_type == AuditActorType.USER else None,
                 previous_state={"status": previous_status, "scenario": current.scenario_id},
                 new_state={"status": current.status},
                 request_id=str(request_id),

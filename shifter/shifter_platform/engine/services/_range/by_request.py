@@ -120,10 +120,12 @@ def _apply_destroy_by_request(
 
     if range_obj.status == ResourceStatus.DESTROYED.value:
         return False
+    operation_id = range_obj.provisioner_operation_id
     if (
         range_obj.status == ResourceStatus.DESTROYING.value
+        and operation_id is not None
         and ProvisionerLaunchIntent.objects.filter(
-            operation_id=range_obj.provisioner_operation_id,
+            operation_id=operation_id,
             payload__operation="provision",
         )
         .exclude(interrupt_state=InterruptState.NONE)
@@ -135,8 +137,9 @@ def _apply_destroy_by_request(
     update_fields = ["status", "updated_at"]
     if (
         range_obj.status == ResourceStatus.FAILED.value
+        and operation_id is not None
         and ProvisionerLaunchIntent.objects.filter(
-            operation_id=range_obj.provisioner_operation_id,
+            operation_id=operation_id,
             payload__operation="destroy",
             status=ProvisionerLaunchStatus.SUCCEEDED,
         ).exists()
@@ -147,11 +150,10 @@ def _apply_destroy_by_request(
     range_obj.status = ResourceStatus.DESTROYING.value
     range_obj.save(update_fields=update_fields)
     task_ref = start_range_teardown(request_id)
-    if not task_ref:
-        return False
-    revoke_receipt_verifier(request_id)
-    _persist_task_arn(range_obj, "destroy", task_ref)
-    return True
+    if task_ref:
+        revoke_receipt_verifier(request_id)
+        _persist_task_arn(range_obj, "destroy", task_ref)
+    return bool(task_ref)
 
 
 def cancel_range_by_request(request_id: UUID, *, credential: CredentialContext | None = None) -> bool:

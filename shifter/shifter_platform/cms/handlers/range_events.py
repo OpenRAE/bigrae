@@ -179,6 +179,13 @@ def process_range_event(message: str | dict) -> None:
     except ValueError:
         return
 
+    _apply_recorded_range_event(payload, request_uuid, range_id, new_status)
+
+
+def _apply_recorded_range_event(
+    payload: RangeStatusUpdatedPayload, request_uuid: UUID, range_id: int, new_status: str
+) -> None:
+    """Lock the CMS projection and apply a matching committed status observation."""
     rows = RangeInstance.objects.all()
     if new_status in _QUOTA_RELEASING_STATUSES:
         rows = RangeInstance.all_objects.all()
@@ -189,11 +196,9 @@ def process_range_event(message: str | dict) -> None:
             .filter(request__request_id=request_uuid)
             .first()
         )
-        if instance is None or (instance.range_id is not None and instance.range_id != range_id):
+        if instance is None:
             return
-        if instance.is_deleted and instance.status == ResourceStatus.DESTROYED.value:
-            return
-        if not _event_owns_instance(instance, payload, request_uuid):
+        if not _event_matches_instance(instance, payload, request_uuid, range_id):
             return
         extra_fields = None
         if instance.range_id is None:
@@ -202,7 +207,19 @@ def process_range_event(message: str | dict) -> None:
         apply_range_status(instance, new_status, extra_update_fields=extra_fields)
 
 
+def _event_matches_instance(
+    instance: RangeInstance, payload: RangeStatusUpdatedPayload, request_uuid: UUID, range_id: int
+) -> bool:
+    """Reject changed runtime bindings and events for a completed cleanup."""
+    if instance.range_id is not None and instance.range_id != range_id:
+        return False
+    if instance.is_deleted and instance.status == ResourceStatus.DESTROYED.value:
+        return False
+    return _event_owns_instance(instance, payload, request_uuid)
+
+
 def _event_owns_instance(instance: RangeInstance, event: RangeStatusUpdatedPayload, request_uuid: UUID) -> bool:
+    """Verify principal custody or retained range ownership before changing CMS state."""
     if instance.owner_principal_uuid is not None:
         return _principal_event_owns_instance(instance, event)
     return instance.user_id is not None and verify_retained_range_status(
