@@ -46,6 +46,14 @@ under issue `3044` and `ADR-074`. Use the existing contract retirement gate.
 Generated OpenAPI changes only by those removals and the two unreferenced
 response schemas. Regenerate the TypeScript contract.
 
+The maintainer also approved removal of provider-supplied `status_reason` from:
+
+- `results[].payload.status_reason` in the retained operation-status list response.
+- `raes_projection.status_reason` in the current-range response.
+
+Both objects use dictionary schemas. These field removals therefore do not
+change generated OpenAPI. This decision records them under ADR-040-R3.
+
 Mark both authorization inventory rows as `retired` with `not-mounted` authority,
 consistent with other retired rows. Preserve the historical baseline.
 
