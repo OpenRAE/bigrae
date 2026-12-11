@@ -8,6 +8,7 @@ AWS SDK (a real cloud boundary) so the presigned-URL and head-object calls are
 deterministic.
 """
 
+import io
 import json
 import time
 from unittest.mock import MagicMock, patch
@@ -41,10 +42,9 @@ def _s3_mock():
     """A boto3 client mock with deterministic presigned-URL + head-object."""
     client = MagicMock()
     client.generate_presigned_url.return_value = "https://s3.example/presigned"
-    client.head_object.return_value = {"ContentLength": 100, "ETag": '"abc123"'}
-    body = MagicMock()
-    body.read.return_value = bytes([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
-    client.get_object.return_value = {"Body": body}
+    client.head_object.return_value = {"ContentLength": 100, "ETag": '"abc123"', "VersionId": "synthetic-version"}
+    material = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 92
+    client.get_object.side_effect = lambda **kwargs: {"Body": io.BytesIO(material), "ETag": '"abc123"'}
     return client
 
 

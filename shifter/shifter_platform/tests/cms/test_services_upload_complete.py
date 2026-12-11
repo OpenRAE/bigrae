@@ -1,5 +1,7 @@
 """Native completion binds validation, immutable bytes, proof and durable cleanup."""
 
+import io
+
 import pytest
 from botocore.exceptions import ClientError
 
@@ -55,7 +57,10 @@ def test_native_completion_failure_never_installs_unverified_bytes_and_retains_c
     elif failure == "size":
         case.client.head_object.return_value["ContentLength"] = 999
     elif failure == "header":
-        case.client.get_object.return_value["Body"].read.return_value = b"PK\x03\x04SYNTHETIC_PRIVATE_HEADER"
+        case.client.get_object.side_effect = lambda **kwargs: {
+            "Body": io.BytesIO(b"PK\x03\x04SYNTHETIC_PRIVATE_HEADER".ljust(1000, b"\0")),
+            "ETag": '"synthetic-etag"',
+        }
     elif failure == "header-version":
         case.client.get_object.side_effect = error
     elif failure == "copy-version":
