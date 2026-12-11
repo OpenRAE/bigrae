@@ -5,9 +5,9 @@ import sys
 from types import ModuleType
 
 import pytest
-from jinja2 import Template
 
 from instances.agent_assets import get_agent_presigned_url
+from orchestrators.setup import SetupOrchestrator
 from plans.linux_xdr_agent_install import LinuxXDRAgentInstallPlan
 from plans.xdr_agent_install import XDRAgentInstallPlan
 
@@ -52,10 +52,9 @@ def test_linux_rejects_replaced_bytes_before_install(tmp_path):
             "agent_sha256": hashlib.sha256(b"approved").hexdigest(),
         }
     )
-    script = (
-        Template(LinuxXDRAgentInstallPlan.steps[0].script)
-        .render(ctx)
-        .replace("/var/lib/bigrae-installer", str(tmp_path / "private-stage"))
+    step = LinuxXDRAgentInstallPlan.steps[0]
+    script = SetupOrchestrator._render_script(step.script, ctx, step.name).replace(
+        "/var/lib/bigrae-installer", str(tmp_path / "private-stage")
     )
     result = subprocess.run(["/bin/bash", "-c", script], capture_output=True, text=True, timeout=10)  # noqa: S603
     assert result.returncode != 0
@@ -91,7 +90,8 @@ def test_linux_certificate_failure_does_not_accept_partial_download(tmp_path, mo
             "agent_sha256": "a" * 64,
         }
     )
-    script = Template(LinuxXDRAgentInstallPlan.steps[0].script).render(ctx)
+    step = LinuxXDRAgentInstallPlan.steps[0]
+    script = SetupOrchestrator._render_script(step.script, ctx, step.name)
     script = script.replace("/var/lib/bigrae-installer", str(tmp_path / "private-stage")).replace(
         "max_retries=5", "max_retries=1"
     )
