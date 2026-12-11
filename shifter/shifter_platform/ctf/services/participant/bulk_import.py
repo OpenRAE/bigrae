@@ -17,9 +17,9 @@ from uuid import UUID
 
 from django.db import transaction
 
-from ctf.exceptions import CTFNotFoundError, CTFPermissionError, CTFValidationError
+from ctf.exceptions import CTFPermissionError, CTFValidationError
 from ctf.models import CTFEvent, CTFParticipant
-from ctf.services.participant.accounts import provision_participant_seat
+from ctf.services.participant.accounts import lock_event_for_participant_management, provision_participant_seat
 from ctf.services.range.tasks import request_event_provisioning
 from shared.log_sanitize import safe_log_value
 
@@ -110,25 +110,15 @@ def bulk_import_participants(
     """
     logger.info("Bulk importing participants to event %s", safe_log_value(event_id))
 
-    try:
-        event = CTFEvent.objects.get(pk=event_id)
-    except CTFEvent.DoesNotExist:
-        raise CTFNotFoundError(
-            f"Event {event_id} not found",
-            details={"event_id": str(event_id)},
-        ) from None
-
     participants_data, errors = _parse_participants_csv(csv_content)
 
     created: list[CTFParticipant] = []
     with transaction.atomic():
+        event = lock_event_for_participant_management(event_id, actor)
         if participants_data:
             with suppress(CTFPermissionError):
                 request_event_provisioning(event.pk, source="participant_accounts", actor_id=actor, defer_if_busy=True)
                 # Participant-only delegates may import without gaining range authority.
-        # Lock the event so the capacity check and the inserts cannot race past
-        # max_participants under concurrent imports (#1145).
-        CTFEvent.objects.select_for_update().get(pk=event.pk)
         # CTF-601: emails already registered for this event are per-row skips,
         # resolved under the lock so a concurrent import cannot double-insert.
         existing_emails = set(

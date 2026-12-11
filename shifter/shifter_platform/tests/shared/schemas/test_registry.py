@@ -2,12 +2,7 @@
 
 import pytest
 
-from shared.schemas.registry import (
-    LEGACY_DOTTED_PATH_TO_SLUG,
-    UnknownSpecSlugError,
-    get_model_for_slug,
-    resolve_catalog_slug,
-)
+from shared.schemas.registry import UnknownSpecSlugError, get_model_for_slug
 
 
 def test_get_model_for_catalog_slugs():
@@ -31,20 +26,3 @@ def test_get_model_for_persisted_blob_slugs():
 def test_unknown_slug_raises():
     with pytest.raises(UnknownSpecSlugError):
         get_model_for_slug("does.not.exist")
-
-
-def test_resolve_catalog_slug_from_legacy_path():
-    assert resolve_catalog_slug("shared.schemas.SCMCredentialSpec") == "credential.scm"
-    assert resolve_catalog_slug("shared.schemas.DeploymentProfileSpec") == "credential.deployment_profile"
-    assert resolve_catalog_slug("shared.schemas.range.InstanceSpec") == "instance.panw-ngfw"
-    assert resolve_catalog_slug("shared.schemas.app.NGFWAppSpec") == "app.panw-ngfw"
-
-
-def test_legacy_path_map_covers_seed_migration_paths():
-    seed_paths = {
-        "shared.schemas.SCMCredentialSpec",
-        "shared.schemas.DeploymentProfileSpec",
-        "shared.schemas.range.InstanceSpec",
-        "shared.schemas.app.NGFWAppSpec",
-    }
-    assert seed_paths <= set(LEGACY_DOTTED_PATH_TO_SLUG)

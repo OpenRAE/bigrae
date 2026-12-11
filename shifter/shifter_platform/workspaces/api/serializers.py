@@ -10,7 +10,6 @@ from workspaces.models import (
     QUOTA_RESOURCE_CHOICES,
     InvitationDeliveryStatus,
 )
-from workspaces.roles import WorkspaceRole
 
 AUTHORIZATION_OPERATION_STATES = ("requested", "confirmed", "denied", "unresolved")
 
@@ -58,13 +57,12 @@ class OrganizationProfileUpdateSerializer(serializers.Serializer):
         return attrs
 
 
-class WorkspaceInvitationSerializer(serializers.Serializer):
-    """Public invitation projection; bearer credentials never cross this API."""
+class PolicyWorkspaceInvitationSerializer(serializers.Serializer):
+    """A membership invitation exposes no legacy role or implicit authority grant."""
 
     invitation_uuid = serializers.UUIDField(read_only=True)
     workspace_uuid = serializers.UUIDField(read_only=True)
     email = serializers.EmailField(read_only=True)
-    role = serializers.ChoiceField(read_only=True, choices=WorkspaceRole.choices)
     status = serializers.ChoiceField(read_only=True, choices=("pending", "expired", "accepted", "revoked"))
     delivery_status = serializers.ChoiceField(
         read_only=True,

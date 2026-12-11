@@ -2,6 +2,7 @@
 
 import uuid
 
+from shared.authorization import configured_authorization_provider
 from shared.workspace_invitation_handoff import (
     WorkspaceInvitationAcceptance,
     WorkspaceInvitationAcceptanceError,
@@ -10,29 +11,20 @@ from shared.workspace_invitation_handoff import (
 from workspaces import services
 
 
-def _accept(command: WorkspaceInvitationAcceptance) -> uuid.UUID:
-    """Accept a policy-issued invitation as a principal membership.
-
-    The policy acceptor refuses a role-bearing invitation from before the identity
-    cutover. Issuing a new invitation to the same address revokes the old one.
-    """
-    from shared.audit import RequestAudit
-    from shared.authorization import configured_authorization_provider
-
+def policy_accept_workspace_invitation_command(command: WorkspaceInvitationAcceptance) -> uuid.UUID:
+    """Accept the staged invitation through the principal-policy service."""
     try:
         return services.policy_accept_workspace_invitation(
             command.user,
             command.identity,
-            services.WorkspaceInvitationClaim(command.invitation_uuid, command.generation),
+            command.claim,
             configured_authorization_provider(),
-            audit=RequestAudit(
-                source_ip=command.source_ip, user_agent=command.user_agent, request_id=command.request_id
-            ),
+            audit=command.audit,
         )
-    except (services.WorkspaceInvitationError, services.AccountScopeError) as exc:
-        raise WorkspaceInvitationAcceptanceError(getattr(exc, "code", "invitation_invalid")) from exc
+    except (services.WorkspaceInvitationError, services.WorkspaceMembershipError) as exc:
+        raise WorkspaceInvitationAcceptanceError(exc.code) from exc
 
 
 def register_workspace_invitation_acceptor() -> None:
     """Bind the workspace acceptance adapter during app initialization."""
-    bind_workspace_invitation_acceptor(_accept)
+    bind_workspace_invitation_acceptor(policy_accept_workspace_invitation_command)

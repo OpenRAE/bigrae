@@ -116,15 +116,6 @@ class CTFRangeError(CTFError):
     default_code: str = "CTF_RANGE_ERROR"
 
 
-class CTFNotificationError(CTFError):
-    """Notification sending error.
-
-    Raised when email/notification sending fails.
-    """
-
-    default_code: str = "CTF_NOTIFICATION_ERROR"
-
-
 class CTFCommunicationError(CTFError):
     """Scoped-communication domain error (ADR-051, #2048).
 

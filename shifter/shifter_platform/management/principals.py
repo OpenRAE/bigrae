@@ -187,6 +187,15 @@ def resolve_principal_uuid(principal_uuid: UUID) -> PrincipalRef:
     return _principal_ref(principal)
 
 
+def human_principal_email(principal_uuid: UUID) -> str | None:
+    """Return the retained human account address for workspace removal."""
+    return (
+        Principal.objects.filter(uuid=principal_uuid, kind=Principal.Kind.HUMAN)
+        .values_list("user__email", flat=True)
+        .first()
+    )
+
+
 def human_principal_user_id(principal_ref: PrincipalRef) -> int:
     """Resolve the actual human account for business-policy facts, never a service contact."""
     principal_ref = resolve_principal(principal_ref)

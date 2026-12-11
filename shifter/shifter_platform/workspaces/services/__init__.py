@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from shared.workspace_invitation_handoff import WorkspaceInvitationClaim
 from workspaces.roles import WorkspaceOperation
 
 if TYPE_CHECKING:
@@ -150,9 +151,9 @@ from ._identity_cutover import (
 )
 from ._identity_cutover import apply_identity_cutover_sql as apply_identity_cutover_sql
 from ._invitations import (
+    WORKSPACE_INVITATION_DELIVERY_WINDOW_SECONDS,
     WORKSPACE_INVITATION_SIGNING_SALT,
     WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS,
-    WorkspaceInvitationClaim,
     WorkspaceInvitationError,
     WorkspaceInvitationProjection,
     stage_workspace_invitation_token,
@@ -247,6 +248,7 @@ def policy_admin_registrations() -> tuple[tuple[type[Model], type[ModelAdmin]], 
 
 __all__ = [
     "AUTHORIZATION_MUTATION_CONFIRMED",
+    "WORKSPACE_INVITATION_DELIVERY_WINDOW_SECONDS",
     "WORKSPACE_INVITATION_SIGNING_SALT",
     "WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS",
     "AccountAdminPage",

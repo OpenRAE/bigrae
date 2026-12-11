@@ -15,6 +15,9 @@ and lockfile. Check those files when upgrading; a historical page is not a
 second pin registry. Other dependencies in that manifest, such as the Markdown
 parser added for #2090, do not change these pins.
 
+Invitation delivery uses the manifest's direct `idna` dependency for
+internationalized email domains.
+
 Repository-wide maintenance can change this manifest without a change to the
 scenario contract. The 2026-10-25 dependency security refresh changed only
 supporting framework and tool dependencies. In that manifest, the 2026-10-28 logging and exception-handling cleanup (#2569) changed only Ruff lint rules. The 2026-11-29 CMS import cleanup (#2867) also changed only Ruff lint rules. The

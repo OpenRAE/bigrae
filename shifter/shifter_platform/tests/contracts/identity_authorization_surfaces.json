@@ -1,5 +1,5 @@
 {
-  "current_operation_count": 313,
+  "current_operation_count": 311,
   "historical_baseline": {
     "commit": "8aee758331286293cdc837d94eb95fafa5674ae0",
     "operation_count": 220
@@ -3043,22 +3043,22 @@
     },
     {
       "authority": {
-        "decision": "range.read",
-        "scope": "sql:range_request",
-        "target": "range"
+        "decision": "not-mounted",
+        "scope": "none",
+        "target": "none"
       },
-      "disposition": "retained",
+      "disposition": "retired",
       "method": "GET",
       "operation_id": "api_v1_mission_control_raes_participant_implementations_list",
       "path": "/api/v1/mission-control/range/{request_id}/raes/participant-implementations/"
     },
     {
       "authority": {
-        "decision": "range.read",
-        "scope": "sql:range_request",
-        "target": "range"
+        "decision": "not-mounted",
+        "scope": "none",
+        "target": "none"
       },
-      "disposition": "retained",
+      "disposition": "retired",
       "method": "GET",
       "operation_id": "api_v1_mission_control_raes_participant_runtimes_list",
       "path": "/api/v1/mission-control/range/{request_id}/raes/participant-runtimes/"

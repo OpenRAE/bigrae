@@ -62,6 +62,26 @@
             },
             "description": ""
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
           "401": {
             "content": {
               "application/json": {
@@ -140,6 +160,55 @@
             },
             "description": ""
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait before retrying.",
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
           "401": {
             "content": {
               "application/json": {
@@ -209,6 +278,55 @@
             },
             "description": ""
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait before retrying.",
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
           "401": {
             "content": {
               "application/json": {
@@ -273,6 +391,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PolicyWorkspaceInvitation"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
@@ -20291,126 +20429,6 @@
         }
       }
     },
-    "/api/v1/mission-control/range/{request_id}/raes/participant-implementations/": {
-      "get": {
-        "operationId": "api_v1_mission_control_raes_participant_implementations_list",
-        "description": "Return newest-first redacted records for the owned range's request_id.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "request_id",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true
-          }
-        ],
-        "tags": [
-          "mission-control"
-        ],
-        "security": [
-          {
-            "ApiTokenAuth": []
-          },
-          {
-            "cookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RaesParticipantRuntimeRecordListResponse"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Authentication failed."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Permission denied."
-          }
-        }
-      }
-    },
-    "/api/v1/mission-control/range/{request_id}/raes/participant-runtimes/": {
-      "get": {
-        "operationId": "api_v1_mission_control_raes_participant_runtimes_list",
-        "description": "Return newest-first redacted records for the owned range's request_id.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "request_id",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true
-          }
-        ],
-        "tags": [
-          "mission-control"
-        ],
-        "security": [
-          {
-            "ApiTokenAuth": []
-          },
-          {
-            "cookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RaesParticipantRuntimeRecordListResponse"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Authentication failed."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Permission denied."
-          }
-        }
-      }
-    },
     "/api/v1/mission-control/range/{request_id}/raes/snapshots/": {
       "get": {
         "operationId": "api_v1_mission_control_raes_runtime_snapshots_list",
@@ -27156,11 +27174,6 @@
             "additionalProperties": {},
             "nullable": true
           },
-          "raes_participant_runtime": {
-            "type": "object",
-            "additionalProperties": {},
-            "nullable": true
-          },
           "lifecycle": {
             "allOf": [
               {
@@ -27181,7 +27194,6 @@
           "connection_urls",
           "has_range",
           "lifecycle",
-          "raes_participant_runtime",
           "raes_projection",
           "range",
           "scenario_name",
@@ -32948,129 +32960,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RaesOperationRecord"
-            }
-          }
-        },
-        "required": [
-          "record_kind",
-          "request_id",
-          "results"
-        ]
-      },
-      "RaesParticipantRuntimeRecord": {
-        "type": "object",
-        "description": "Read-only projection of one RAES participant-runtime sidecar record (#1288).\n\nSerializes an ``RaesParticipantRuntimeRecordProjection`` (already redacted\nby the shared read seam); it never touches the raw model ``payload``.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "readOnly": true
-          },
-          "request_id": {
-            "type": "string",
-            "format": "uuid",
-            "readOnly": true
-          },
-          "range_id": {
-            "type": "string",
-            "format": "uuid",
-            "readOnly": true,
-            "nullable": true
-          },
-          "range_instance_id": {
-            "type": "string",
-            "format": "uuid",
-            "readOnly": true,
-            "nullable": true
-          },
-          "participant_ref": {
-            "type": "string",
-            "readOnly": true
-          },
-          "record_kind": {
-            "type": "string",
-            "readOnly": true
-          },
-          "contract_kind": {
-            "type": "string",
-            "readOnly": true
-          },
-          "contract_version": {
-            "type": "string",
-            "readOnly": true
-          },
-          "contract_profile": {
-            "type": "string",
-            "readOnly": true
-          },
-          "participant_runtime_profile": {
-            "type": "string",
-            "readOnly": true
-          },
-          "source_timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
-          },
-          "payload_digest": {
-            "type": "string",
-            "readOnly": true
-          },
-          "payload": {
-            "type": "object",
-            "additionalProperties": {},
-            "readOnly": true
-          },
-          "diagnostic_refs": {
-            "type": "object",
-            "additionalProperties": {},
-            "readOnly": true
-          }
-        },
-        "required": [
-          "contract_kind",
-          "contract_profile",
-          "contract_version",
-          "created_at",
-          "diagnostic_refs",
-          "id",
-          "participant_ref",
-          "participant_runtime_profile",
-          "payload",
-          "payload_digest",
-          "range_id",
-          "range_instance_id",
-          "record_kind",
-          "request_id",
-          "source_timestamp",
-          "updated_at"
-        ]
-      },
-      "RaesParticipantRuntimeRecordListResponse": {
-        "type": "object",
-        "description": "Response body shared by ``mission_control.api.raes_participant`` list endpoints.",
-        "properties": {
-          "request_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "record_kind": {
-            "type": "string"
-          },
-          "results": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RaesParticipantRuntimeRecord"
             }
           }
         },

@@ -465,10 +465,8 @@ def _indeterminate(reason: str, exc: BaseException) -> CapabilityAssessment:
     """Build the single-gap INDETERMINATE result for an unassessable scenario.
 
     Only the failure *class* qualifies the reason, never the exception text.
-    RAES load/plan errors embed the absolute scenario path and can echo SDL
-    fragments or authored values, and this message reaches the browser -- so
-    this follows :func:`shared.raes.sdl_validation.validate_sdl_document`, which
-    returns the error class for exactly that reason.
+    The browser receives this message. RAES load and plan errors can contain
+    absolute paths, SDL fragments, or authored values.
     """
     return CapabilityAssessment(
         outcome=RealizabilityOutcome.INDETERMINATE,

@@ -391,16 +391,6 @@ class CTFEvent(ImmutableFieldsMixin, LiveNotificationsMixin, CTFBaseModel):
         return self.status == EventStatus.ACTIVE.value
 
     @property
-    def is_upcoming(self) -> bool:
-        """Return True if event is in registration but not started."""
-        return self.status == EventStatus.REGISTRATION.value and self.event_start > timezone.now()
-
-    @property
-    def is_paused(self) -> bool:
-        """Return True if event is currently paused."""
-        return self.status == EventStatus.PAUSED.value
-
-    @property
     def scoreboard_visible(self) -> bool:
         """Compatibility bit for pre-CTF-404 callers: True unless hidden.
 

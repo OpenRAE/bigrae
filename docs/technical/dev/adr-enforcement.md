@@ -80,6 +80,7 @@ There is also agent-specific wiring:
 
 Review controls:
 
+Ground Control schema version 1 accepts the optional `workflow.codex_review.timeout_ms` setting.
 Ground Control rejects the retired `workflow.review_disposition` block and the
 `pre_push_cap` and `max_diff_bytes` keys under `workflow.codex_review`.
 Its publish gate requires a review record and maintainer approval for the exact commit.
