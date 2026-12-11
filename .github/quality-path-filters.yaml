@@ -376,13 +376,12 @@ exclusions:
 
   - type: metadata
     reason: >-
-      Repository and agent metadata / tooling configuration (editor, agent,
-      and spec harness settings). Not product or infrastructure source.
+      Repository and agent metadata / tooling configuration (editor and
+      agent settings). Not product or infrastructure source.
     paths:
       - .claude/**
       - .cursor/**
       - .gemini/**
-      - .specify/**
       - .github/CODEOWNERS
       - .github/actionlint.yaml
       - .github/codeql/**
@@ -449,7 +448,6 @@ exclusions:
       - scripts/smoke-test-windows.sh
       - scripts/smoke-test.sh
       - scripts/smoke-test-gcp.sh
-      - scripts/update-coverage-readme.py
       # Operator display for a live CTF event; shellcheck covers refresh.sh.
       - tools/ctf-leaderboard/**
 

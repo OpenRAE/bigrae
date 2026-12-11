@@ -117,8 +117,6 @@ live event role change in `ctf/services/participant/moderation.py::set_participa
 Trace links must name present code that implements the stated requirement.
 
 Remove the old audit helper from the [Management reference](../technical/shifter_platform/management.md).
-Point the audit obligation in `.specify/memory/constitution.md` to `shared.audit`.
-Keep its existing oversight and audit requirements.
 
 Update current communications references to point to
 `ctf/services/communication/targets.py` for target discovery and
