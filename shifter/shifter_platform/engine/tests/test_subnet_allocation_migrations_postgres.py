@@ -235,16 +235,17 @@ def _reset_database(container_name: str) -> None:
 
 
 _ORIG_LOADER_SNIPPET = (
-    "from django.db import connection; "
-    "from django.db.migrations.executor import MigrationExecutor; "
-    "from django.db.migrations.loader import MigrationLoader; "
+    "from django.db import connection\n"
+    "from django.db.migrations.executor import MigrationExecutor\n"
+    "from django.db.migrations.loader import MigrationLoader\n"
     "class _L(MigrationLoader):\n"
     "  def load_disk(self):\n"
     "    super().load_disk()\n"
     "    for k, m in list(self.disk_migrations.items()):\n"
     "      if m.replaces and k[0] in {'shared','management','mission_control','workspaces','cms','ctf','engine'}:\n"
     "        self.disk_migrations.pop(k, None)\n"
-    "ex = MigrationExecutor(connection); ex.loader = _L(connection, replace_migrations=False); "
+    "ex = MigrationExecutor(connection)\n"
+    "ex.loader = _L(connection, replace_migrations=False)\n"
 )
 
 
