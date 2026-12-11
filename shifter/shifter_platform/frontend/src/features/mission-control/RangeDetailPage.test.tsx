@@ -45,7 +45,6 @@ const CURRENT_RANGE: CurrentRangeResponse = {
   range: activeRange(),
   connection_urls: [],
   raes_projection: null,
-  raes_participant_runtime: null,
   lifecycle: {
     expires_at: "2026-08-18T12:00:00Z",
     maximum_expires_at: "2027-07-19T12:00:00Z",
@@ -61,7 +60,6 @@ const EMPTY_CURRENT_RANGE: CurrentRangeResponse = {
   range: null,
   connection_urls: [],
   raes_projection: null,
-  raes_participant_runtime: null,
   lifecycle: null,
   vpn_profile_available: false,
   scenario_name: null,
