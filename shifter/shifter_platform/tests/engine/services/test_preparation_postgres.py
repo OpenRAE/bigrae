@@ -25,7 +25,9 @@ def _single_slot_adapters(administrator, grant):
     grant.configuration = configuration.model_dump(mode="json")
     grant.configuration_digest = configuration.digest
     grant.save()
-    first = install_preparation_adapter(administrator, grant.pk, manifest_payload())
+    from tests.engine.services._preparation_fixtures import native_credential
+
+    first = install_preparation_adapter(native_credential(administrator), grant.pk, manifest_payload())
     replacement = PreparationGrantConfiguration.model_validate(dict(grant.configuration, max_duration_seconds=1800))
     second_grant = PreparationGrant.objects.create(
         scope_digest=replacement.scope_digest,
@@ -33,7 +35,9 @@ def _single_slot_adapters(administrator, grant):
         configuration=replacement.model_dump(mode="json"),
         active=True,
     )
-    second = install_preparation_adapter(administrator, second_grant.pk, dict(manifest_payload(), version="2"))
+    second = install_preparation_adapter(
+        native_credential(administrator), second_grant.pk, dict(manifest_payload(), version="2")
+    )
     assert first.grant_id != second.grant_id
     assert first.scope_digest == second.scope_digest
     return first, second
