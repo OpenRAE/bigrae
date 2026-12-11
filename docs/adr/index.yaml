@@ -2787,7 +2787,7 @@
     "title": "Platform control-plane workloads use one backend-neutral Helm package",
     "status": "accepted",
     "scope": "platform_packaging",
-    "decision": "The Shifter Helm chart is the canonical control-plane workload package for supported Kubernetes backends. Root-selected backend bundles provision provider prerequisites and render validated identity, edge, network, image, runtime, and secret-reference values into the one chart. New AWS deployments use EKS plus Helm; existing ECS/ASG platform deployments remain a documented compatibility path with separate state and controlled cutover. Platform packaging, task delivery, range-substrate lifecycle, cloud backend selection, and user identity remain distinct concerns.",
+    "decision": "The Shifter Helm chart is the canonical control-plane workload package for supported Kubernetes backends. Root-selected backend bundles provision provider prerequisites and render validated identity, edge, network, image, runtime, and secret-reference values into the one chart. AWS platform deployments use EKS plus Helm; the legacy ECS/EC2/ASG portal runtime and its compatibility path are retired. Platform packaging, task delivery, range-substrate lifecycle, cloud backend selection, and user identity remain distinct concerns. Issue #3051 records removal boundaries for the remaining legacy operator surface.",
     "rules": [
       {
         "id": "ADR-044-R1",
@@ -2814,7 +2814,7 @@
       },
       {
         "id": "ADR-044-R5",
-        "description": "EKS infrastructure and legacy ECS/ASG infrastructure retain separate Terraform state and ownership. Compatibility migration must prevent both control planes from acting as concurrent active schedulers, queue consumers, outbox drainers, migration runners, or range launchers; cutover and rollback are explicit and must not rename, import, destroy, or silently adopt legacy resources.",
+        "description": "[Retired with the legacy ECS/EC2 AWS portal runtime; clarified by #3051.] This rule governed separate-state compatibility migration between ECS/ASG and EKS. It does not authorize a legacy portal deployment or rollback path. EKS does not adopt or destroy legacy state, and retirement does not authorize concurrent control-plane writers or changes to range-substrate ownership.",
         "checks": []
       },
       {
@@ -2838,6 +2838,7 @@
     "evidence": [
       "https://github.com/Brad-Edwards/bigrae/issues/1324",
       "docs/_deprecated/architecture/aws-eks-helm-packaging-preflight-1324.md",
+      "docs/architecture/aws-retired-portal-ops-design-3051.md",
       "docs/architecture/root-configured-backend-bundles.md",
       "docs/architecture/branch-routing-provider-coupling-inventory.md",
       "platform/charts/shifter/Chart.yaml",

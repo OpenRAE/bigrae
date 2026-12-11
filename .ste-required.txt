@@ -30,8 +30,6 @@ docs/dev/gcp-ci-adapter.md
 docs/dev/gcp-contributor-deploy.md
 docs/dev/gcp-range-cell-deploy.md
 docs/dev/secrets-rotation-runbook.md
-docs/dev/service-discovery-forcenew.md
-docs/how-to/aws-ecs-to-eks-migration.md
 docs/how-to/bigrae-rename-cutover.md
 docs/how-to/manage-raes-image-registry.md
 docs/how-to/ngfw-demo.md

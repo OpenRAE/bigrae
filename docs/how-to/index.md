@@ -25,7 +25,6 @@ Operators own these procedures:
 - [Install on Google Cloud](../getting-started/install-gcp.md).
 - [Register GCP range projects](register-gcp-range-projects.md).
 - [Set up an NGFW demo](ngfw-demo.md).
-- [Migrate AWS from ECS to EKS](aws-ecs-to-eks-migration.md).
 - [BigRAE rename cutover](bigrae-rename-cutover.md).
 - [Operations runbooks](../runbooks/index.md).
 
