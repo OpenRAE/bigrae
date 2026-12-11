@@ -146,7 +146,7 @@ class DocumentationToolsTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
 
     def test_corpus_report_keeps_hidden_prose_and_preserves_native_errors(self) -> None:
-        for name in (".guide/page with spaces.md", "CHANGELOG.md"):
+        for name in (".guide/page with spaces.md", "changelog.d/example.md", "CHANGELOG.md"):
             path = self.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("Read this guide.\n")
@@ -160,6 +160,7 @@ class DocumentationToolsTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         for call in calls:
             self.assertIn("./.guide/page with spaces.md", call["args"])
+            self.assertIn("./changelog.d/example.md", call["args"])
             self.assertNotIn("./CHANGELOG.md", call["args"])
         self.assertIn("--no-exit", calls[0]["args"])
         self.assertEqual(calls[1]["args"][:3], ["--fail-over", "-1", "--summary"])

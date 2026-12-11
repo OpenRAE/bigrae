@@ -281,31 +281,6 @@ The first slice intentionally stays small:
 - `cross-layer-model-imports`
   Fails on direct cross-layer model imports inside service layers. The current tree already satisfies this rule, so it is part of the default guard.
 
-- `python-complexity-gate`
-  Enforces ADR-012-R1: each canonical Python `pyproject.toml` must enable Ruff `C901` in `[tool.ruff.lint].select`. `[tool.ruff.lint.mccabe].max-complexity` must match `PYTHON_COMPLEXITY_THRESHOLD` in `scripts/adr_guard/_guard/checks/complexity.py`. The current threshold is `15`, matching SonarCloud's default cognitive-complexity threshold. `ignore`, `extend-ignore`, and `per-file-ignores` must not silently disable the rule. The check also
-  cross-verifies that `PYTHON_COMPLEXITY_GATE_PYPROJECTS` matches the
-  `id: ruff` hook working directories in `.pre-commit-config.yaml`, so
-  a new lint surface cannot be added in one place without the other.
-  Standalone verifier scripts under `scripts/` that ship their own
-  `pyproject.toml` (for example the post-apply deploy checks such as
-  `scripts/assert_portal_inspection`, added for issue #932) are gated
-  surfaces too: registering one means adding its directory to both
-  `.pre-commit-config.yaml` and `PYTHON_COMPLEXITY_GATE_PYPROJECTS` in
-  the same change.
-  The complexity computation itself is Ruff's job; this check is the
-  config-shape backstop against silent gate removal. Existing
-  high-complexity functions carry per-function `# noqa: C901`
-  exemptions; the function-level backlog (one row per exemption with
-  current complexity) lives at `docs/adr/complexity-backlog.md`. The
-  threshold ratchets down as that backlog shrinks; a ratchet edit
-  updates `PYTHON_COMPLEXITY_THRESHOLD`, every canonical
-  `pyproject.toml`, and the backlog rows in a single PR. Runs in both
-  `fast` and `ci` levels.
-  `scripts/adr_guard/tests/test_adr_guard.py` exercises silent bypass and prefix-selector cases through `subTest()` loops. A new bypass shape, such as an `extend-select` variant, adds a row to the case tuple instead of another test method.
-  The `uat/event-load-harness` UAT load harness (#926) is a registered
-  package under this gate, with matching `Lint`/`SAST`/`Tests
-  (event-load-harness)` jobs in `.github/workflows/_quality.yml`.
-
 - `boundary-mock-policy`
   Enforces ADR-019-R1: new Python tests may patch real process, network,
   cloud, and framework transport boundaries, but must not add new
@@ -364,6 +339,11 @@ The first slice intentionally stays small:
   It counts the ancestor package initializers that Python runs before a submodule and excludes `TYPE_CHECKING` imports.
   CMS forbidden contracts also reject imports from within the `cms`, `cms.services`, `cms.models`, and `cms.handlers` packages to their own initializers.
   The [CMS import design (#2867)](../../architecture/cms-import-design-2867.md) describes the layers.
+
+- Ruff `C901`
+  Enforces ADR-012-R1. The repository-root `ruff.toml` enables the rule and sets the McCabe limit to 15.
+  Each package that uses the shared policy extends this file in its `pyproject.toml` and states only its differences.
+  Ruff runs in CI for each package. A change to the root file runs the full quality matrix.
 
 - Ruff `PLC0415`
   Enforces ADR-001-R5: every import in `shifter_platform/engine` is at module level.
@@ -951,7 +931,7 @@ It does not repeat retained source excerpts.
 Later rewrites add full pages to `.ste-required.txt` after both checks pass.
 No baseline or second inventory is introduced.
 
-The narrow file exclusions preserve generated root and provisioner changelogs, retained release fragments, Contributor Covenant text, and one vendored README.
+The narrow file exclusions preserve generated root and provisioner changelogs, Contributor Covenant text, and one vendored README.
 `.vale.ini` records their reasons. `make docs-report` uses the same exclusions.
 Preserve exact quotations and evidence with supported inline checker directives when needed.
 Document the reason beside each directive.

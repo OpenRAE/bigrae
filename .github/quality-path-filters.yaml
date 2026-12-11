@@ -47,6 +47,8 @@ force_full_matrix:
   # Local composite actions are CI control plane called by the workflows.
   - .github/actions/**
   - .github/quality-path-filters.yaml
+  # The Python packages extend this shared Ruff policy (ADR-012).
+  - ruff.toml
 
 quality_units:
   - id: guacamole_authority

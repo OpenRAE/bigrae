@@ -61,8 +61,8 @@ def is_guard_source_path(path: str) -> bool:
     The check logic and its governing constants now live across the package
     (``checks/*`` plus ``_common`` / ``_workflow_model`` / ``_registry`` /
     ``_cli``), so a change to any package module - not only the ``adr_guard.py``
-    facade - is relevant to the tool's self-validating checks (complexity,
-    deploy-plan-scope, action-pinning). Test files are excluded; they never
+    facade - is relevant to the tool's self-validating checks
+    (deploy-plan-scope, action-pinning). Test files are excluded; they never
     carry check configuration.
     """
     return path.startswith("scripts/adr_guard/") and path.endswith(".py") and "/tests/" not in path
