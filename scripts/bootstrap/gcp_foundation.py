@@ -38,16 +38,15 @@ from gcp_image_network import (
 from gcp_process import ProcessRunner, scoped_environment
 from gcp_terraform import transient_cause
 
-# A destroy workflow rejects every other dispatch ref before auth; the
-# cicd-oidc purpose_contexts validation enforces the same set.
-DESTROY_PROTECTED_REFS = ("refs/heads/dev", "refs/heads/main")
-# Purposes whose GitHub Environments the bootstrap writes (#2668).
+# Purposes whose GitHub Environments the bootstrap writes (#2668, #2672, ADR-070).
+# Only guest-image build and validation projects federate with GitHub Actions;
+# tenant lifecycle purposes use GitHub-less impersonation_principals.
 IMAGE_PURPOSES = ("build", "validate")
 # packer-gcp.yml binds these Environments and calls the validation workflow,
 # so both purposes run under its workflow ref on a protected branch.
 IMAGE_ENVIRONMENTS = {"build": "gcp-image-build", "validate": "gcp-image-validate"}
 IMAGE_WORKFLOW = "packer-gcp.yml"
-IMAGE_PROTECTED_REFS = DESTROY_PROTECTED_REFS
+IMAGE_PROTECTED_REFS = ("refs/heads/dev", "refs/heads/main")
 # Service-account ID suffix of each purpose identity (modules/cicd-oidc-identity).
 _SERVICE_ACCOUNT_SUFFIXES = {
     "build": "packer",
@@ -90,17 +89,6 @@ _GITHUB_LESS_INPUTS = frozenset({"impersonation_principals", "deployment_config_
 IMPERSONATED_PURPOSES = ("deploy", "release_scan", "destroy")
 
 
-def _require_protected_destroy_refs(purpose_contexts: dict[str, list[dict[str, str]]]) -> None:
-    """Reject destroy tuples that a protected-ref destroy guard can never satisfy."""
-    for context in purpose_contexts.get("destroy", []):
-        ref = context.get("ref")
-        if ref not in DESTROY_PROTECTED_REFS or not str(context.get("workflow_ref", "")).endswith(f"@{ref}"):
-            raise ValueError(
-                f"Destroy purpose tuple must bind {' or '.join(DESTROY_PROTECTED_REFS)} "
-                f"(the destroy guard rejects other dispatch refs); got ref={ref!r}"
-            )
-
-
 def _require_image_context(purpose: str, context: object, workflows: str) -> None:
     """Require the fixed Environment, a protected branch, and the packer-gcp.yml workflow ref."""
     if not isinstance(context, dict):
@@ -115,8 +103,17 @@ def _require_image_context(purpose: str, context: object, workflows: str) -> Non
 
 
 def _require_image_contexts(inputs: dict[str, object]) -> None:
-    """Check the contexts and buckets that the image workflows need (#2668)."""
-    contexts = inputs["purpose_contexts"]
+    """Check the contexts and buckets that the image workflows need (#2668, #2672, ADR-070)."""
+    contexts: dict[str, object] = inputs["purpose_contexts"]  # type: ignore[assignment]
+    retired = sorted(set(contexts) - set(IMAGE_PURPOSES))
+    if retired:
+        raise ValueError(
+            "Foundation input purpose_contexts supports only image purposes (build, validate); "
+            "retired or lifecycle purposes must use GitHub-less impersonation_principals (ADR-070): "
+            + ", ".join(retired)
+        )
+    if any(not isinstance(items, list) or not items for items in contexts.values()):
+        raise ValueError("Foundation input purpose_contexts entries must be non-empty lists")
     workflows = f"{inputs['github_org']}/{inputs['github_repo']}/.github/workflows/{IMAGE_WORKFLOW}"
     for purpose in IMAGE_PURPOSES:
         for context in contexts.get(purpose, []):  # type: ignore[union-attr]
@@ -230,15 +227,17 @@ def bootstrap_gcp_foundation(inputs_path: str, *, dry_run: bool = False) -> None
     path = Path(inputs_path).resolve(strict=True)
     inputs = _load_inputs(path)
     github_mode = bool(inputs.get("purpose_contexts"))
-    if github_mode:
-        _require_inputs(inputs, _COMMON_INPUTS | _GITHUB_INPUTS | {"purpose_contexts"})
-        _require_protected_destroy_refs(inputs["purpose_contexts"])  # type: ignore[arg-type]
-        _require_image_contexts(inputs)
-    else:
-        _validate_github_less(inputs)
+    _require_inputs(
+        inputs,
+        _COMMON_INPUTS | (_GITHUB_INPUTS | {"purpose_contexts"} if github_mode else _GITHUB_LESS_INPUTS),
+    )
     project = _require_gcp_name("project_id", inputs["project_id"], _PROJECT_ID_RE)
     bucket = _require_gcp_name("terraform_state_bucket_name", inputs["terraform_state_bucket_name"], _BUCKET_NAME_RE)
     region = _require_gcp_name("region", inputs.get("region", "us-central1"), _REGION_RE)
+    if github_mode:
+        _require_image_contexts(inputs)
+    else:
+        _validate_github_less(inputs)
     with tempfile.TemporaryDirectory(prefix="shifter-gcp-foundation-") as staging:
         # Terraform, its gcs backend, and the Google client libraries run as the
         # caller's ADC. Pin the quota project to the foundation project, so a stale

@@ -165,7 +165,7 @@ Put these tools on `PATH`: `gcloud`, `gke-gcloud-auth-plugin`, `terraform`,
 `kubectl`, `helm`, `oras`, `trivy`, `git`, and `uv`.
 The command stops before any change when one is missing.
 
-Use Helm 3. The deployer image and retained CI adapter pin `v3.22.1`. Helm 4 is a separate major release without chart qualification here.
+Use Helm 3. The deployer image pins `v3.22.1`. Helm 4 is a separate major release without chart qualification here.
 
 `kubectl`, `helm`, and `oras` install as static binaries into a `PATH` directory
 without root.

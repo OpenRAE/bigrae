@@ -480,29 +480,19 @@ class TestGcpPurposeIdentityWorkflows:
         assert secret_name in workflow
         assert "secrets.GCP_SERVICE_ACCOUNT" not in workflow
 
-    def test_reusable_deploy_and_caller_use_deploy_identity(self):
-        reusable = (WORKFLOWS_DIR / "_gcp-dev.yml").read_text()
+    def test_deploy_workflow_has_no_gcp_tenant_deploy_caller(self):
+        assert not (WORKFLOWS_DIR / "_gcp-dev.yml").exists()
         caller = (WORKFLOWS_DIR / "deploy.yml").read_text()
-        for workflow in (reusable, caller):
-            assert "GCP_DEPLOY_SERVICE_ACCOUNT" in workflow
-            assert "secrets.GCP_SERVICE_ACCOUNT" not in workflow
-        assert "vars.GCP_SERVICE_ACCOUNT" in reusable
-        assert "vars.GCP_WIF_PROVIDER" in reusable
+        assert "GCP_DEPLOY_SERVICE_ACCOUNT" not in caller
+        assert "GCP_RELEASE_SCAN_SERVICE_ACCOUNT" not in caller
+        assert "secrets.GCP_SERVICE_ACCOUNT" not in caller
 
-    def test_reusable_release_scan_uses_its_narrow_identity(self):
-        reusable = (WORKFLOWS_DIR / "_gcp-dev.yml").read_text()
-        caller = (WORKFLOWS_DIR / "deploy.yml").read_text()
-        for workflow in (reusable, caller):
-            assert "GCP_RELEASE_SCAN_SERVICE_ACCOUNT" in workflow
-        assert "environment: ${{ inputs.release_scan_github_environment }}" in reusable
-        assert (
-            "release_scan_github_environment: "
-            "${{ needs.changes.outputs.gcp_release_scan_github_environment }}" in caller
-        )
-        assert "vars.GCP_SERVICE_ACCOUNT" in reusable
-        assert "vars.GCP_WIF_PROVIDER" in reusable
-        assert "needs: [validate, prepare, release_scan]" in reusable
-        assert "TRIVY_ARCHIVE_SHA256" in reusable
+    def test_release_workflow_uses_release_environment_and_no_cloud_identity(self):
+        release = (WORKFLOWS_DIR / "release-gcp.yml").read_text()
+        assert "environment: gcp-release" in release
+        assert "GCP_DEPLOY_SERVICE_ACCOUNT" not in release
+        assert "GCP_RELEASE_SCAN_SERVICE_ACCOUNT" not in release
+        assert "TRIVY_SHA256" in release
 
     def test_builder_has_no_selectable_guest_identity_fallback(self):
         build = (WORKFLOWS_DIR / "packer-gcp.yml").read_text()
@@ -535,11 +525,11 @@ class TestGcpPurposeIdentityWorkflows:
 
     def test_bucket_access_is_terraform_owned(self):
         identity = (REPO_ROOT / "platform/terraform/gcp/modules/cicd-oidc-identity/main.tf").read_text()
-        deploy = (WORKFLOWS_DIR / "_gcp-dev.yml").read_text()
         assert 'resource "google_storage_bucket_iam_member" "packer_build_reader"' in identity
         assert 'resource "google_storage_bucket_iam_member" "deploy_state_object_admin"' in identity
         assert 'resource "google_storage_bucket_iam_member" "destroy_state_object_admin"' in identity
-        assert '--member="serviceAccount:${GCP_DEPLOY_SERVICE_ACCOUNT}"' not in deploy
+        for wf in WORKFLOWS_DIR.glob("*.yml"):
+            assert '--member="serviceAccount:${GCP_DEPLOY_SERVICE_ACCOUNT}"' not in wf.read_text()
 
     def test_validator_checks_free_form_image_name_before_candidate_lookup(self):
         validate = (WORKFLOWS_DIR / "packer-gcp-validate.yml").read_text()

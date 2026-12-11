@@ -116,10 +116,8 @@ One command stands up and updates a GCP deployment:
 `scripts/bootstrap/deploy.py gcp-deploy` (ADR-070). `gcp-install` orchestrates initial setup, including the first `gcp-deploy`.
 Updates use `gcp-deploy` and the same Helm renderer. An operator runs the
 deployer image of a published release
-([Install on Google Cloud](../../getting-started/install-gcp.md)). The
-[handbook](../handbook/gcp-github-less-deployment.md#what-the-deploy-does)
-lists the deploy stages. The retained GitHub CI adapter runs the same command
-([Retained GCP CI deploy adapter](../../dev/gcp-ci-adapter.md)).
+([Install on Google Cloud](../../getting-started/install-gcp.md)). The [handbook](../handbook/gcp-github-less-deployment.md#what-the-deploy-does)
+lists the deploy stages.
 
 The deploy command expects and enforces:
 
@@ -173,5 +171,4 @@ If `email_backend` is set without `email_from_address` (or without `email_sender
 - [Networking](networking.md) - VPC/network architecture (AWS section)
 - [Secrets](../dev/secrets.md) - Secret management across clouds
 - [CI/CD](../dev/ci-cd.md) - Full CI/CD documentation including GCP workflows
-- [Retained GCP CI deploy adapter](../../dev/gcp-ci-adapter.md) - GitHub CI inputs for GCP
 - [Terraform](../dev/terraform.md) - Terraform conventions and GCP module patterns

@@ -205,6 +205,7 @@ class _DwScenario:
     """
 
     results: Mapping[str, str] | None = None
+    outputs: Mapping[tuple[str, str], str] | None = None
     event_name: str = "workflow_dispatch"
     ref: str = "refs/heads/aws-dev"
     base_ref: str = ""
@@ -222,9 +223,14 @@ def _dw_resolve_needs(parts: list[str], scenario: _DwScenario) -> str:
     if len(parts) < 3:
         raise _DwExprError(f"unresolvable operand: {'.'.join(parts)}")
     job, field = parts[1], parts[2]
+    resolved = "success"
     if field == "result":
-        return (scenario.results or {}).get(job, "success")
-    return "true" if field == "outputs" else "success"
+        resolved = (scenario.results or {}).get(job, "success")
+    elif field == "outputs":
+        resolved = "true"
+        if len(parts) >= 4 and scenario.outputs is not None:
+            resolved = scenario.outputs.get((job, parts[3]), "true")
+    return resolved
 
 
 def _dw_head_repo_full_name(scenario: _DwScenario) -> str:

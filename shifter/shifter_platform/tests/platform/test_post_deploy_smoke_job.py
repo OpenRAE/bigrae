@@ -33,19 +33,8 @@ def test_gcp_smoke_uses_an_ephemeral_job_instead_of_remote_exec() -> None:
     assert "kubectl -n shifter-platform exec" not in text
 
 
-def test_gcp_dev_workflow_declares_post_deploy_smoke_job() -> None:
-    workflow = yaml.safe_load(GCP_DEV_WORKFLOW.read_text(encoding="utf-8"))
-    job = workflow["jobs"]["post-deploy-smoke"]
-    assert job["continue-on-error"] is True
-    smoke = next(step for step in job["steps"] if step.get("id") == "smoke")
-    # The CI job runs the same command as an operator; the command runs the script (#2571).
-    assert "deploy.py gcp-smoke" in smoke["run"]
-    assert smoke["env"]["SMOKE_TEST_USER_EMAIL"] == "${{ secrets.SMOKE_TEST_USER_EMAIL }}"
+def test_gcp_smoke_command_invokes_canonical_script() -> None:
     assert '"scripts" / "smoke-test-gcp.sh"' in GCP_SMOKE_COMMAND.read_text(encoding="utf-8")
-    assert job["needs"] in ("deploy", ["deploy"])
-    assert "needs.deploy.result == 'success'" in job["if"]
-    assert "inputs.deploy_changes" in job["if"]
-    assert "github.event_name != 'pull_request'" in job["if"]
 
 
 def test_gcp_migration_job_applies_and_waits_for_the_canonical_bootstrap_manifest() -> None:
@@ -59,9 +48,10 @@ def test_gcp_migration_job_applies_and_waits_for_the_canonical_bootstrap_manifes
     assert "from installation.gcp_migrations import render_migration_job" in text
 
 
-def test_deploy_workflow_forwards_smoke_secret_to_gcp_dev() -> None:
+def test_deploy_workflow_has_no_github_tenant_deploy_jobs() -> None:
+    assert not GCP_DEV_WORKFLOW.exists()
+    workflow = yaml.safe_load(DEPLOY_WORKFLOW.read_text(encoding="utf-8"))
+    assert "gcp-dev" not in workflow["jobs"]
     text = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
-    start = text.index("\n  gcp-dev:")
-    block = text[start:]
-    assert "SMOKE_TEST_USER_EMAIL" in block
-    assert "issues: write" in block
+    assert "SMOKE_TEST_USER_EMAIL" not in text
+    assert "issues: write" not in text

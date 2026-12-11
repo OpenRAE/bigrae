@@ -124,11 +124,10 @@ SNS, SQS, and DynamoDB.
 ## Fresh GCP Account Order
 
 GCP standup follows the same order: apply the foundation first, then prepare the
-inputs and images, then deploy. A deployment without GitHub follows
+inputs and images, then deploy. Follow
 [Install on Google Cloud](../../docs/getting-started/install-gcp.md) and the
 [GCP deployment handbook](../../docs/technical/handbook/gcp-github-less-deployment.md),
-which also gives the project and Vertex AI model prerequisites. The retained CI
-adapter follows [Retained GCP CI deploy adapter](../../docs/dev/gcp-ci-adapter.md).
+which also gives the project and Vertex AI model prerequisites.
 
 No secret payload belongs in a foundation inputs file.
 

@@ -24,12 +24,12 @@ and manual dispatch run validation only.
 | Pull request | Quality only; no deploy |
 | Merge group in the `dev` merge queue | `CodeQL`, `Lint PR title`, `GitGuardian scan`, and PR Gate with Quality; no deploy |
 | Push to `dev` / `main` | Quality only; no deploy |
-| Manual dispatch of `deploy.py` | Full validation; no deploy |
+| Manual dispatch of `deploy.yml` | Full validation; no deploy |
 | Release Please release on `main` | GCP release (`release-gcp.yml`) for the tagged commit; no deploy |
 | Manual dispatch of `packer-gcp.yml` on `dev` or `main` | Build, validate, and publish one GCP guest image; no deploy |
 
-The GCP deploy jobs stay in `deploy.yml`, but no input selects them; #2672
-decides the future of that path. `dev` is the integration branch (Quality only).
+No GitHub Actions workflow deploys an AWS (ADR-073) or GCP (ADR-070, #2672)
+tenant. `dev` is the integration branch (Quality only).
 
 ## Merge Queue
 
@@ -72,9 +72,8 @@ Remove the classic `dev` protection after the ruleset is active.
 
 ```
 .github/workflows/
-├── deploy.yml              # Main orchestrator
+├── deploy.yml              # Main validation orchestrator
 ├── _quality.yml            # Linting, tests, Checkov
-├── _gcp-dev.yml            # GCP CI wrapper over the gcp-deploy commands
 ├── packer-gcp.yml          # GCP guest image build, validation call, and publication
 ├── packer-gcp-validate.yml # GCP guest candidate-boot validation (packer-gcp.yml calls it)
 └── release-gcp.yml         # GCP release images and deployer image (release-please.yml calls it)
@@ -227,24 +226,20 @@ Manual dispatch                → Full validation only
 
 - `dev`/`main` are integration branches: they run the quality gate but never plan/apply infrastructure or deploy workloads.
 - No workflow input or branch name selects a deployment target.
-- The GCP control plane is deployed through the Helm chart in `platform/charts/shifter` by `scripts/bootstrap/deploy.py gcp-deploy`, with generated values layered on top of the profile values. CI and an operator without GitHub run the same command (ADR-070).
+- The GCP control plane is deployed through the Helm chart in `platform/charts/shifter` by `scripts/bootstrap/deploy.py gcp-deploy`, with generated values layered on top of the profile values (ADR-070).
 - The GCP portal auth contract is FirebaseUI/browser-side Identity Platform auth plus server-side verified-token exchange. Do not add Django credential handling to recreate Cognito semantics.
 - Multi-cloud work enters through the shared cloud adapter layers rather than provider-specific calls in domain services.
 
-## Manual Deploy Inputs
+## Manual Dispatch
 
-`deploy.yml` runs on `workflow_dispatch` for full validation. It has no
-deployment target input. The retained GCP flags are strict by default:
-
-- `gcp_require_active_certificate` (default `true`): require the GKE ManagedCertificate to be Active for the public hostname. Set `false` only for first-time GCP bootstrap, before DNS for the hostname has been pointed at the ingress IP.
+`deploy.yml` runs on `workflow_dispatch` for full validation. It accepts no
+deployment target or provider deploy inputs.
 
 ## Runner Policy
 
-Workflows choose one runner class per job. Portable quality jobs run on
-`ubuntu-latest`, as do the GCP image jobs. The retained GCP deploy jobs run on
-the GCP self-hosted runner whose label is the deployment name. AWS has no
-self-hosted runner. GitHub Actions does
-not provide native fallback between those runner classes.
+Workflows choose one runner class per job. Portable quality jobs, release jobs,
+and GCP image jobs run on `ubuntu-latest`. No GitHub workflow uses a
+self-hosted runner on AWS (#2573) or GCP (#2672).
 
 ## Viewing Logs
 
@@ -285,15 +280,13 @@ Only redacted summaries belong in public review records.
 
 ### GCP Deploy Fails
 
-No GCP workflow target is currently selectable.
-Use [RB023](../../runbooks/rb023-gcp-deployment.md) for the release-driven deployment path.
-The following points describe the retained CI adapter if an authorized target is added.
-- Verify each purpose Environment has its explicit `GCP_*_SERVICE_ACCOUNT` and `GCP_WORKLOAD_IDENTITY_PROVIDER` secrets set
-- Check the `Render deployment inputs` step: the CI adapter stops when a required input is missing or when a GitHub value conflicts with the root config
-- Check the `Run the infrastructure stage` step for IAM or bucket-name conflicts on the GCS backend bucket. The step log shows each command that ran and the error of the command that failed
-- The command keeps the Terraform outputs, the runtime env, and the generated Helm values in a private temporary directory, not in the workflow log. Review the ingress resources and the `BackendConfig` resources if hostname, DNS, certificate, or Cloud Armor behavior is wrong
-- Review the `guacamole-runtime` Secret sync in the `Run the rollout stage` step if the Guacamole client pods stay in `ContainerCreating` with a `FailedMount` event
-- If portal authentication fails, verify `public_hostname` and `managed_tls_enabled=true` in the Terraform outputs.
-  Check Identity Platform, its blocking function, and MFA configuration.
-  Confirm that bootstrap operator credentials were supplied and the managed certificate reaches `Active`.
+No GitHub Actions workflow deploys a GCP tenant (#2672, ADR-070).
+Use [RB023](../../runbooks/rb023-gcp-deployment.md) for the release-driven `deploy.py gcp-deploy` path:
+
+- Check `deploy.py preflight --cloud gcp --env <environment> --store gs://<bucket>` before applying changes
+- Verify that the operator principal holds `roles/iam.serviceAccountTokenCreator` on the `deploy`, `scan`, and `destroy` service accounts
+- Check the `infrastructure` stage output for IAM or bucket-name errors on the GCS backend bucket
+- `gcp-deploy` keeps Terraform outputs, runtime environment values, and generated Helm values in a private temporary directory. Inspect the ingress and `BackendConfig` resources if hostname, DNS, certificate, or Cloud Armor behavior is wrong
+- Inspect the `guacamole-runtime` Secret sync in the `rollout` stage if Guacamole client pods stay in `ContainerCreating` with `FailedMount`
+- If portal authentication fails, verify `public_hostname` and `managed_tls_enabled=true` in the Terraform outputs. Check Identity Platform, its blocking function, and MFA configuration. Confirm that `settings.operator_bootstrap` credentials exist in Secret Manager and the managed certificate reaches `Active`
 - Check `kubectl rollout status` output for the specific control-plane deployment that stalled

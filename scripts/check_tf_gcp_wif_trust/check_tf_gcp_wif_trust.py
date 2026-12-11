@@ -17,8 +17,8 @@ if __package__:
 else:
     from _resolved_plan import check_resolved_plan as check_resolved_plan
 
-# The promote purpose is retired with packer-gcp-promote.yml (#2668).
-PURPOSES = ("build", "validate", "release_scan", "deploy", "destroy")
+# Only guest-image build and validation projects may federate with GitHub Actions (#2668, #2672, ADR-070).
+PURPOSES = ("build", "validate")
 # Purposes that operators may impersonate without GitHub (ADR-070).
 IMPERSONATION_PURPOSES = ("release_scan", "deploy", "destroy")
 # The scanner needs project quota consumption, but no project-wide data access.
@@ -47,6 +47,8 @@ IMPERSONATION_BINDING = (
 )
 IMPERSONATION_PURPOSE_RULE = 'contains(["release_scan", "deploy", "destroy"], purpose) && length(members) > 0'
 IMPERSONATION_MEMBER_RULE = 'can(regex("^(user|group|serviceAccount):'
+FEDERATED_PURPOSE_RULE = 'contains(["build", "validate"], purpose) && length(contexts) > 0'
+ALLOWED_WIF_RESOURCES = frozenset({"packer_build_wif", "validate_wif"})
 # Build may act as itself for the image export; no other self or cross grant exists.
 BUILD_SELF_GRANTS = frozenset({"packer_build_act_as_self", "packer_build_token_creator_self"})
 
@@ -82,7 +84,7 @@ def check_generic_source(path: Path, text: str) -> list[Violation]:
     subject_prefix = 'subject_prefix = var.github_subject_format == "immutable" ? "repo:${var.github_org}@${var.github_owner_id}/${var.github_repo}@${var.github_repository_id}" : "repo:${var.github_org}/${var.github_repo}"'
     if _compact(subject_prefix) not in _compact(clean):
         errors.append("Subject prefix must derive from the reviewed format and immutable repository IDs")
-    subject_map = '''for purpose in ["build", "validate", "release_scan", "deploy", "destroy"] :
+    subject_map = '''for purpose in ["build", "validate"] :
     purpose => distinct([for context in lookup(var.purpose_contexts, purpose, []) : "${local.subject_prefix}:environment:${context.environment}"])'''
     if _compact(subject_map) not in _compact(clean):
         errors.append("All purpose subjects must derive from the validated context mapping")
@@ -98,6 +100,11 @@ def check_generic_source(path: Path, text: str) -> list[Violation]:
             'role = "roles/iam.workloadIdentityUser"', "member = each.value",
         ]):
             errors.append(f"{purpose} must bind only its own subjects and service account")
+    for name, body in SA_IAM_MEMBER_RE.findall(clean):
+        if 'role = "roles/iam.workloadIdentityUser"' in _compact(body) and name not in ALLOWED_WIF_RESOURCES:
+            errors.append(
+                f"{name}: only image purposes (build, validate) may bind Workload Identity Federation (ADR-070)"
+            )
     for match in re.finditer(r'resource "google_project_iam_(?:member|custom_role)" "[^\"]+" \{(.*?)\n\}', clean, re.S):
         if "project = var.project_id" not in _compact(match[1]):
             errors.append("CI capabilities must target the configured deployment project")
@@ -131,6 +138,8 @@ def check_trust_variables(path: Path, text: str) -> list[Violation]:
         body = _compact("\n".join(block))
         if name in NO_DEFAULT_TRUST_VARIABLES and re.search(r"\bdefault\s*=", body):
             errors.append(f"{name} must have no default; a deployment without GitHub sets it explicitly (ADR-069)")
+        if name == "purpose_contexts" and FEDERATED_PURPOSE_RULE not in body:
+            errors.append("purpose_contexts must admit only build and validate image purposes (ADR-070)")
         if name == "impersonation_principals" and path.parent.name == "cicd-oidc-identity" and not (
             IMPERSONATION_PURPOSE_RULE in body and IMPERSONATION_MEMBER_RULE in body
         ):

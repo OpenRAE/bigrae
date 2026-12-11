@@ -221,8 +221,8 @@ from the deployment config bucket or a local directory.
 GCP uses one Terraform execution root with separate environment values and state metadata.
 
 See [deployment configuration](../dev/deployment-configuration.md) for selection and recovery.
-A GCP deployment runs from a published release. Operators use the
-`deploy.py gcp-deploy` command, which reads the deployment input bundle from the
+A GCP deployment runs from a published release with no GitHub Actions deploy-to-tenant workflow (#2672).
+Operators use the `deploy.py gcp-deploy` command, which reads the deployment input bundle from the
 deployment config bucket or a local directory.
 
 Secret values stay in Secret

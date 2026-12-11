@@ -1,6 +1,8 @@
 # GitHub-less GCP deployment design (#2571, ADR-070)
 
-Status: implementation design. Date: 2026-10-28.
+Status: implementation design. Date: 2026-10-28. Amended 2026-12-11 by
+[GitHub tenant deployment retirement design (#2672)](deploy-to-tenant-retirement-design-2672.md),
+which retires `.github/workflows/_gcp-dev.yml` and `scripts/gcp/render_ci_deployment_inputs.py`.
 
 This design records the decisions for issue #2571. An operator can stand up,
 update, and tear down a GCP deployment with no dependency on GitHub. Live

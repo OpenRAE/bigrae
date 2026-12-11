@@ -16,16 +16,15 @@ pods report schema mismatch.
    state, migration Job name, and target database.
 2. Inspect the dedicated migration Job, its events and bounded logs. Long-lived
    web and worker pods set `SKIP_MIGRATIONS=1`; they must not race the migrator.
-3. Confirm the dedicated migrator service account and database duty. Check the release image digest and the deployment-selected provider renderer. On GCP, `gcp-deploy` renders and runs `platform-migrate` before the Helm upgrade. The CI adapter uses the same command.
+3. Confirm the dedicated migrator service account and database duty. Check the release image digest and the deployment-selected provider renderer. On GCP, `gcp-deploy` renders and runs `platform-migrate` before the Helm upgrade.
 4. Check database health, locks, available storage, statement runtime, backward
    compatibility, and whether application rollout began.
 
 ## Resolution
 
-Repair the migration or dependency in source and rerun the protected deployment
-workflow, which renders and executes the single migration Job before rollout. A
-GCP deployment without GitHub reruns `gcp-deploy` with the deployer image of the
-fixed release ([GitHub-less GCP deployment guide](../technical/handbook/gcp-github-less-deployment.md)).
+Repair the migration or dependency in source and publish a fixed release. Then
+rerun `aws-deploy` on AWS or `gcp-deploy` with the deployer image of the fixed
+release on GCP ([GitHub-less GCP deployment guide](../technical/handbook/gcp-github-less-deployment.md)).
 Do not run `manage.py migrate` from a web/worker pod, use runtime credentials,
 or start concurrent migration Jobs. Roll back application code only when the
 schema remains compatible; data/schema rollback requires an approved recovery

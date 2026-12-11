@@ -1,8 +1,8 @@
 # Exact-release image scan — exposure-management policy
 # ---------------------------------------------------------------------------
-# Consumed by the exact-release Trivy gate (`deploy.py gcp-release-scan` and
-# `gcp-deploy`, scripts/bootstrap/gcp_release_scan.py; CI runs it in the
-# release_scan job of `.github/workflows/_gcp-dev.yml`) via `--ignorefile`.
+# Consumed by the exact-release Trivy gate (`deploy.py gcp-release-scan`,
+# `gcp-deploy`, and `aws-deploy`, scripts/bootstrap/gcp_release_scan.py) via
+# `--ignorefile`.
 # The GCP deployer image has its own file,
 # platform/deployer/gcp/trivyignore.yaml. This file is the ONLY
 # sanctioned way to accept a HIGH/CRITICAL finding the gate would otherwise

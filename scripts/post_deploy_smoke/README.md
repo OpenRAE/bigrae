@@ -54,8 +54,6 @@ A contributor with an approved cluster context can invoke the wrapper directly:
 bash scripts/smoke-test-gcp.sh --variant linux
 ```
 
-The retained `_gcp-dev.yml` adapter invokes the same smoke after deployment.
-No GCP target is selectable in the current `deploy.yml`.
 An empty `settings.post_deploy_smoke.user_email` skips release smoke and supplies no range evidence.
 
 Do not substitute a direct provisioner/backend call: accepted evidence must

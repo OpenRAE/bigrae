@@ -11,9 +11,9 @@ locals {
   # only for a federated build purpose or a foundation image-build network.
   builder_enabled      = local.build_enabled || var.image_builder_enabled
   validate_enabled     = contains(keys(var.purpose_contexts), "validate")
-  release_scan_enabled = contains(keys(var.purpose_contexts), "release_scan") || contains(keys(var.impersonation_principals), "release_scan")
-  deploy_enabled       = contains(keys(var.purpose_contexts), "deploy") || contains(keys(var.impersonation_principals), "deploy")
-  destroy_enabled      = contains(keys(var.purpose_contexts), "destroy") || contains(keys(var.impersonation_principals), "destroy")
+  release_scan_enabled = contains(keys(var.impersonation_principals), "release_scan")
+  deploy_enabled       = contains(keys(var.impersonation_principals), "deploy")
+  destroy_enabled      = contains(keys(var.impersonation_principals), "destroy")
 
   service_account_ids = {
     build        = "${replace(var.name_prefix, "-", "")}-packer"
@@ -30,7 +30,7 @@ locals {
   }
   subject_prefix = var.github_subject_format == "immutable" ? "repo:${var.github_org}@${var.github_owner_id}/${var.github_repo}@${var.github_repository_id}" : "repo:${var.github_org}/${var.github_repo}"
   purpose_subjects = {
-    for purpose in ["build", "validate", "release_scan", "deploy", "destroy"] :
+    for purpose in ["build", "validate"] :
     purpose => distinct([for context in lookup(var.purpose_contexts, purpose, []) : "${local.subject_prefix}:environment:${context.environment}"])
   }
   federated_subjects = toset(flatten(values(local.purpose_subjects)))
@@ -177,30 +177,6 @@ resource "google_service_account_iam_member" "validate_wif" {
   depends_on         = [google_service_account.validate, google_iam_workload_identity_pool_provider.github]
   for_each           = local.purpose_subject_principals.validate
   service_account_id = local.service_account_names.validate
-  role               = "roles/iam.workloadIdentityUser"
-  member             = each.value
-}
-
-resource "google_service_account_iam_member" "deploy_wif" {
-  depends_on         = [google_service_account.deploy, google_iam_workload_identity_pool_provider.github]
-  for_each           = local.purpose_subject_principals.deploy
-  service_account_id = local.service_account_names.deploy
-  role               = "roles/iam.workloadIdentityUser"
-  member             = each.value
-}
-
-resource "google_service_account_iam_member" "release_scan_wif" {
-  depends_on         = [google_service_account.release_scan, google_iam_workload_identity_pool_provider.github]
-  for_each           = local.purpose_subject_principals.release_scan
-  service_account_id = local.service_account_names.release_scan
-  role               = "roles/iam.workloadIdentityUser"
-  member             = each.value
-}
-
-resource "google_service_account_iam_member" "destroy_wif" {
-  depends_on         = [google_service_account.destroy, google_iam_workload_identity_pool_provider.github]
-  for_each           = local.purpose_subject_principals.destroy
-  service_account_id = local.service_account_names.destroy
   role               = "roles/iam.workloadIdentityUser"
   member             = each.value
 }

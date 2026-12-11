@@ -34,13 +34,20 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 | Where are visual examples explained? | [Design explanations](../design/README.md), including maintained HTML/CSS artifact descriptions |
 | How should old instructions be read? | [Internal notes](../technical/notes/README.md), [plans](../technical/plans/README.md), and [deprecated documentation](../_deprecated/README.md) |
 
-## Find implementation history
+## Dedicated on-premises design
 
 The [on-prem deployment preflight (#3083)](on-prem-deployment-preflight-3083.md)
 records deployment boundaries, required decisions, and existing contracts before design agreement.
 The [dedicated design](on-prem-deployment-design-3083.md) defines the supplied stack that the maintainer accepted.
 The [delivery plan](on-prem-deployment-delivery-3083.md) lists one-PR implementation boundaries and dependencies.
 [ADR-075](../adr/075-dedicated-on-premises-deployment.md) records agreement on the complete design.
+
+## Find implementation history
+
+The [GitHub tenant deployment preflight (#2672)](deploy-to-tenant-preflight-2672.md)
+records the existing AWS/GCP boundaries and conditions for the pending deployment decision.
+The [GitHub tenant deployment retirement design (#2672)](deploy-to-tenant-retirement-design-2672.md)
+records the decision to retire GitHub Actions tenant deployment on both clouds.
 
 The [release fragment retirement preflight (#3048)](release-fragment-retirement-3048.md) records the release evidence and documentation boundaries for fragment removal.
 The [User branch removal preflight (#3042)](dead-user-branches-preflight-3042.md)

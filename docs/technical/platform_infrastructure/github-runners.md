@@ -1,9 +1,10 @@
 # GitHub Actions Self-Hosted Runners
 
-Only GCP has self-hosted runners. A configured GCP CI tenant uses its own
-deployment label and runner fleet. AWS has no runner: an AWS deployment runs
-from `deploy.py aws-deploy` without GitHub (ADR-073). #2573 removed the AWS
-runner root, its network module, and its health alarms.
+No GitHub Actions workflow deploys an AWS (#2573, ADR-073) or GCP (#2668, #2672,
+ADR-070) tenant. AWS removed its runner root, network module, and health alarms
+in #2573. GCP retains the optional `global/github-runner/` root for dedicated
+private runner hosts if a repository explicitly provisions one, while every
+current workflow runs on GitHub-hosted `ubuntu-latest`.
 
 ## Scheduling policy
 
@@ -11,19 +12,15 @@ GitHub Actions does not provide native fallback from `ubuntu-latest` to
 self-hosted runners or a priority order across those runner classes.
 Workflow jobs must choose a concrete scheduling target.
 
-Portable quality jobs and the GCP image jobs run on `ubuntu-latest`. The
-retained GCP deploy jobs run on the GCP runner whose label is the deployment
-name.
+Every quality, release, and guest-image job in `.github/workflows/` runs on
+`ubuntu-latest`.
 
-## GCP-native runners (dev-tenant containment)
+## GCP-native runners (optional isolated runner root)
 
-GCP-dev CI historically ran on an AWS fleet, so a GCP dev tenant could not stand
-up without an AWS one. Issue #1546 added GCP-native runners. This is the
-dev-tenant amendment to the runner-isolation rule (ADR-053-R3, carried from
-ADR-033-R2).
+Issue #1546 added an isolated GCP-native runner root (`ADR-053-R3`, carried from
+`ADR-033-R2`).
 
-The runner serves only the GCP deployments that GitHub CI deploys. A GCP
-deployment that runs without GitHub needs no runner. An operator runs the
+A GCP tenant deployment runs without GitHub and needs no runner. An operator runs the
 deployer image of a published release (ADR-070, see the
 [GitHub-less GCP deployment guide](../handbook/gcp-github-less-deployment.md)).
 
@@ -59,18 +56,15 @@ out-of-band IAP path.
 
 ### Isolation and scheduling
 
-- Each GCP deployment label keeps its CI off every other tenant's runner. `_gcp-dev.yml` selects the allowlisted deployment
-  input as `runs-on`. No CI-deployed GCP tenant exists after #2668, so no
-  deployment label is in use.
-- The ADR-003-R5 exposure checker treats the dynamic GCP deployment selector as
-  self-hosted-class, so the cut-over jobs keep their pull-request-reachability
-  gate (no fork PR can reach a self-hosted runner). New dynamic self-hosted
-  selectors must be added to that checker.
+- No GitHub Actions workflow deploys an AWS (#2573) or GCP (#2668, #2672)
+  tenant, so no self-hosted runner label is in use.
+- The ADR-003-R5 exposure checker and ADR-037-R1 SHA-pinning checker evaluate
+  every workflow in `.github/workflows/`. Any non-GitHub-hosted or computed
+  `runs-on` selector fails closed as self-hosted-class.
 - Network isolation is pinned by `check-tf-gcp-runner-network` (ADR-008-R8):
   a dedicated custom VPC (never the default network) with IAP-only SSH.
 
 ### Custom actionlint label
 
-Literal custom labels are declared in `.github/actionlint.yaml`. The reusable GCP
-workflow selects its label through an expression, which actionlint validates as
-an expression rather than a literal runner label.
+Literal custom labels are declared in `.github/actionlint.yaml`. No custom
+label is currently configured.

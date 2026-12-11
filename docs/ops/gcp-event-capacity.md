@@ -74,11 +74,9 @@ request increases ahead of the event:
      --projection desired-state --output /tmp/shifter-event-capacity.json
    ```
 
-3. Deploy the changed `bigrae.yaml` through the normal GCP deploy. Without
-   GitHub, publish it with `scripts/bootstrap/deploy.py gcp-config publish`
-   and run `gcp-deploy`. A CI-deployed environment updates the
-   `SHIFTER_CONFIG_GCP_DEV` secret and dispatches `deploy.yml`. The deploy
-   renders the Terraform bridge itself. It applies the profile's pod counts,
+3. Deploy the changed `bigrae.yaml` through the normal GCP deploy. Publish it
+   with `scripts/bootstrap/deploy.py gcp-config publish` and run `gcp-deploy`.
+   The deploy renders the Terraform bridge itself. It applies the profile's pod counts,
    resources, autoscaler bounds, and Guacamole connection ceiling, so a tier
    change takes full effect. Do not edit a node pool, Deployment, HPA,
    BackendConfig, Cloud SQL instance, or Redis instance by hand. The p30
