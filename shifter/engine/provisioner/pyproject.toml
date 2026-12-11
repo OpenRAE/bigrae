@@ -55,26 +55,11 @@ dev = [
 pythonpath = ["../..", "../../shifter_platform"]
 
 [tool.ruff]
-target-version = "py312"
-line-length = 120
-exclude = [".venv", "__pycache__"]
-
-[tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "C4", "UP", "S", "T20", "SIM", "RUF", "C901", "BLE", "G", "LOG", "TRY401"]
-ignore = ["S101"]
-
-# Per-function McCabe complexity limit (ADR-012). Existing offenders carry
-# `# noqa: C901`; threshold ratchets down as the backlog shrinks.
-[tool.ruff.lint.mccabe]
-max-complexity = 15
+extend = "../../../ruff.toml"
 
 [tool.ruff.lint.per-file-ignores]
-# S101: assert, S105/S106: hardcoded passwords in tests, S701: jinja2 autoescape (templates are shell scripts, not HTML)
-"tests/**/*.py" = ["S101", "S105", "S106", "S701"]
-
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
+# S701: jinja2 autoescape (templates are shell scripts, not HTML)
+"tests/**/*.py" = ["S105", "S106", "S701"]
 
 [tool.coverage.run]
 # Production-only coverage (#1529 / REV1 Q6). CI measures this package with

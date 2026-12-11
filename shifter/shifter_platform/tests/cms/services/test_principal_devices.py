@@ -13,6 +13,27 @@ pytestmark = [pytest.mark.django_db]
 __all__ = ["_ngfw_catalog", "content_actor"]
 
 
+def _original_history_apps(connection, target):
+    from django.db.migrations.loader import MigrationLoader
+
+    class _OriginalLoader(MigrationLoader):
+        def load_disk(self):
+            super().load_disk()
+            for key, mig in list(self.disk_migrations.items()):
+                if mig.replaces and key[0] in {
+                    "shared",
+                    "management",
+                    "mission_control",
+                    "workspaces",
+                    "cms",
+                    "ctf",
+                    "engine",
+                }:
+                    self.disk_migrations.pop(key, None)
+
+    return _OriginalLoader(connection, replace_migrations=False).project_state(target).apps
+
+
 @pytest.fixture
 def device_actor(content_actor):
     from management.models import Principal, ProviderBinding, ServiceCredentialAdmission
@@ -334,7 +355,6 @@ def test_nested_secret_migration_encrypts_retained_and_retired_cms_specs(provisi
     from types import SimpleNamespace
 
     from django.db import connection
-    from django.db.migrations.executor import MigrationExecutor
 
     instance = provisioned_device.app.instance
     if retired:
@@ -343,7 +363,7 @@ def test_nested_secret_migration_encrypts_retained_and_retired_cms_specs(provisi
     plain = {"ngfw_app": {"authcode": "MIGRATION_AUTH", "items": [{"otp_value": "MIGRATION_OTP"}]}}
     with connection.cursor() as cursor:
         cursor.execute("UPDATE cms_instance SET data = %s WHERE id = %s", [json.dumps(plain), instance.pk])
-    historical = MigrationExecutor(connection).loader.project_state([("cms", "0064_device_custody_guards")]).apps
+    historical = _original_history_apps(connection, [("cms", "0064_device_custody_guards")])
     migration = importlib.import_module("cms.migrations.0065_encrypt_nested_device_secrets")
     migration.encrypt_retained_specs(historical, SimpleNamespace(connection=connection))
     with connection.cursor() as cursor:
@@ -363,7 +383,6 @@ def test_native_secret_migration_preserves_nested_specs_and_is_idempotent(provis
     from types import SimpleNamespace
 
     from django.db import connection
-    from django.db.migrations.executor import MigrationExecutor
 
     native = provisioned_device.native
     app = native.apps.get()
@@ -381,7 +400,7 @@ def test_native_secret_migration_preserves_nested_specs_and_is_idempotent(provis
     with connection.cursor() as cursor:
         for table, row in tables:
             cursor.execute(f"UPDATE {table} SET spec = %s WHERE id = %s", [json.dumps(plain), row.pk])  # nosec B608
-    historical = MigrationExecutor(connection).loader.project_state([("engine", "0113_device_request_scope")]).apps
+    historical = _original_history_apps(connection, [("engine", "0113_device_request_scope")])
     migration = importlib.import_module("engine.migrations.0114_device_request_custody_guards")
     migration.encrypt_native_specs(historical, SimpleNamespace(connection=connection))
     with connection.cursor() as cursor:

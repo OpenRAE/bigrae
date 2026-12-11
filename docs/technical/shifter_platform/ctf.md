@@ -445,8 +445,7 @@ Two management commands operate the event runtime:
 - CTF reaches the range system through CMS/engine **service calls**, consistent with
   ADR-001 (cross-layer access goes through service boundaries). `ctf` is one of the
   recognized layers in the import policy.
-- Per-function complexity stays under the Ruff C901 gate (ADR-012); existing
-  high-complexity CTF functions carry tracked exemptions.
+- Per-function complexity stays under the Ruff C901 gate (ADR-012).
 
 ## See Also
 

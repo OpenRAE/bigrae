@@ -24,3 +24,6 @@ secret:
     - "scripts/check_layer_imports/tests/**"
     # Legacy path (may appear in git history)
     - "pulumi-provisioner/tests/**"
+    # Django squashed migrations contain (app, migration_name) replaces tuples
+    # and Django field choices tuples that trip the generic Authentication Tuple detector
+    - "shifter/shifter_platform/*/migrations/*_squashed_*.py"

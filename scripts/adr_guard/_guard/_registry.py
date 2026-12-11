@@ -14,9 +14,6 @@ from .checks.cloud_identifiers import (
     check_no_live_cloud_identifiers,
     check_no_terraform_operational_placeholders,
 )
-from .checks.complexity import (
-    check_python_complexity_gate,
-)
 from .checks.deploy_workflow import (
     check_deploy_runner_exposure,
     check_deploy_workflow_plan_scope,
@@ -77,7 +74,6 @@ CHECKS = {
     "no-populated-secret-env-files": check_no_populated_secret_env_files,
     "mcp-ops-tls-strict": check_mcp_ops_tls_strict,
     "boundary-mock-policy": check_boundary_mock_policy,
-    "python-complexity-gate": check_python_complexity_gate,
     "deploy-workflow-plan-scope": check_deploy_workflow_plan_scope,
     "deploy-workflow-runner-exposure": check_deploy_runner_exposure,
     "workflow-action-sha-pinning": check_workflow_action_sha_pinning,
@@ -111,7 +107,6 @@ CHECK_LEVELS = {
         "no-populated-secret-env-files",
         "mcp-ops-tls-strict",
         "boundary-mock-policy",
-        "python-complexity-gate",
         "deploy-workflow-plan-scope",
         "deploy-workflow-runner-exposure",
         "workflow-action-sha-pinning",
@@ -145,7 +140,6 @@ CHECK_LEVELS = {
         "no-populated-secret-env-files",
         "mcp-ops-tls-strict",
         "boundary-mock-policy",
-        "python-complexity-gate",
         "deploy-workflow-plan-scope",
         "deploy-workflow-runner-exposure",
         "workflow-action-sha-pinning",

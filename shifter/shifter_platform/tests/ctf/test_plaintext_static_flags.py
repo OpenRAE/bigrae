@@ -66,11 +66,32 @@ BEFORE = [("ctf", "0063_ctfparticipant_principal_uuid")]
 AFTER = [("ctf", "0064_ctfflag_plaintext_value")]
 
 
+def _original_executor(conn):
+    from django.db.migrations.loader import MigrationLoader
+
+    class _OriginalLoader(MigrationLoader):
+        def load_disk(self):
+            super().load_disk()
+            for key, mig in list(self.disk_migrations.items()):
+                if mig.replaces and key[0] in {
+                    "shared",
+                    "management",
+                    "mission_control",
+                    "workspaces",
+                    "cms",
+                    "ctf",
+                    "engine",
+                }:
+                    self.disk_migrations.pop(key, None)
+
+    executor = MigrationExecutor(conn)
+    executor.loader = _OriginalLoader(conn, replace_migrations=False)
+    return executor
+
+
 def _migrate(targets):
-    executor = MigrationExecutor(connection)
-    executor.loader.build_graph()
+    executor = _original_executor(connection)
     executor.migrate(targets)
-    executor.loader.build_graph()
     return executor.loader.project_state(targets).apps
 
 
@@ -86,9 +107,9 @@ def at_before():
             cursor.execute("DELETE FROM ctf_challenge")
             cursor.execute("DELETE FROM ctf_event")
             cursor.execute("DELETE FROM auth_user WHERE username = 'mig-plaintext-owner'")
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
+        executor = _original_executor(connection)
         executor.migrate(executor.loader.graph.leaf_nodes())
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 
 @pytest.mark.django_db(transaction=True)

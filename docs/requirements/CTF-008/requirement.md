@@ -42,7 +42,6 @@ Communication keeps participants informed and engaged before, during, and after 
 - IMPLEMENTS → CODE `shifter/shifter_platform/ctf/migrations/0065_communication_attribution.py` (Revision author and cancellation attribution with revision-1 backfill (#2052))
 - IMPLEMENTS → CODE `shifter/shifter_platform/frontend/src/features/ctf/admin/communications/` (Multi-event communications console: compose, preview, send or schedule, report, recipients, activity, cancel (#2052))
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_communication_console_api.py` (Role matrix, preview without effects, reviewed-revision release, delivery aggregates, recipient rows, timeline (#2052))
-- TESTS → TEST `shifter/shifter_platform/tests/ctf/test_communication_attribution_migration.py` (Revision-author backfill on the historical schema (#2052))
 - TESTS → TEST `shifter/shifter_platform/frontend/src/features/ctf/admin/communications/CommunicationsConsole.test.tsx` (Console keyboard flow, preview, release retry, delivery state, cancel confirmation (#2052))
 - IMPLEMENTS → GITHUB_ISSUE `2052` (Issue #2052 - multi-event admin and organizer communications API and console)
 - IMPLEMENTS → CODE `shifter/shifter_platform/ctf/services/communication/read_admission.py` (Native console admission after S8)

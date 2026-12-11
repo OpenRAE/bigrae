@@ -5,6 +5,10 @@ Decision rationale remains in the linked ADR explanations.
 The registry records each decision's status, rules, evidence, and supersession.
 An accepted decision defines policy; it does not prove implementation or live qualification.
 
+The [#3053 migration squash preflight](../design/django-migration-squash-preflight-3053.md)
+applies existing persistence, audit, identity, import, and deployment boundaries.
+It adds no ADR rule, checker, exception, or tenant qualification claim.
+
 Current architecture is explained in the [handbook](../technical/architecture.md).
 [ADR-070](070-github-less-gcp-deployment.md) and [ADR-073](073-github-less-aws-deployment.md) are accepted deployment decisions.
 [ADR-067](067-model-access-enforcement-optional.md) is superseded by [ADR-068](068-model-access-broker-parked.md).
@@ -13,6 +17,8 @@ A document's status and amendments determine its authority, including decisions 
 ADR-044 retires the legacy AWS portal compatibility path.
 The [#3051 preflight](../architecture/aws-retired-portal-ops-design-3051.md) records operator-tool dependencies and existing security boundaries.
 It adds no executable check or exception and does not qualify replacement diagnostics.
+
+The [#3054 design](../architecture/root-ruff-config-design-3054.md) explains the shared Ruff configuration that enforces ADR-012.
 
 Source review: 2026-11-09 at `5954ab13763deaba52a257d4ed8bde5bb1402ea6`.
 Historical verification notes below retain their original evidence.

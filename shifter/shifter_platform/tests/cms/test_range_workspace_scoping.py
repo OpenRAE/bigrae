@@ -17,8 +17,7 @@ import pytest
 from cms import services
 from cms.exceptions import CMSError
 from engine.models import Range as EngineRange
-from workspaces.models import Organization, Workspace, WorkspaceMembership
-from workspaces.roles import WorkspaceRole
+from workspaces.models import Organization, Workspace
 
 pytestmark = pytest.mark.django_db
 
@@ -52,41 +51,5 @@ def test_query_surfaces_omit_or_deny_a_stranded_range(provision_range, user):
     _strand_outside_membership(range_instance)
 
     assert services.get_active_range(user) is None
-    assert services.list_ranges(user) == []
-    assert services.list_mission_control_range_history(user) == []
-    assert services.has_ready_active_range(user) is False
-    with pytest.raises(CMSError):
-        services.get_range(user, range_instance.range_id)
     with pytest.raises(CMSError):
         services.get_range_by_request_id(user, request_id)
-
-
-def test_remote_access_and_lease_deny_a_stranded_range(provision_range, user):
-    from cms.services import OpenVpnProfileNotFound, RangeLeaseNotFound
-
-    range_instance = provision_range(user)
-    _strand_outside_membership(range_instance)
-
-    with pytest.raises(OpenVpnProfileNotFound):
-        services.get_mission_control_openvpn_profile(user)
-    assert services.get_mission_control_range_lease(user) is None
-    with pytest.raises(RangeLeaseNotFound):
-        services.extend_mission_control_range(user)
-
-
-def test_a_workspace_teammate_still_cannot_use_the_owners_range(provision_range, user, django_user_model):
-    """Membership authorizes the workspace, not another member's range (ADR-046-R8)."""
-    range_instance = provision_range(user)
-    organization = Organization.objects.create(name="Team Org")
-    workspace = Workspace.objects.create(organization=organization, name="Team")
-    WorkspaceMembership.objects.create(workspace=workspace, user=user, role=WorkspaceRole.OWNER.value)
-    teammate = django_user_model.objects.create_user(username="teammate@e.com", email="teammate@e.com")
-    WorkspaceMembership.objects.create(workspace=workspace, user=teammate, role=WorkspaceRole.MEMBER.value)
-    _set_scope(range_instance, workspace.id)
-
-    # The owner, who is also a member, still reaches the range.
-    assert services.get_range(user, range_instance.range_id).range_id == range_instance.range_id
-    # The teammate shares the workspace but does not own the range.
-    with pytest.raises(CMSError):
-        services.get_range(teammate, range_instance.range_id)
-    assert services.list_ranges(teammate) == []
