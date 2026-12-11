@@ -18287,59 +18287,6 @@
         ]
       }
     },
-    "/api/v1/ctf/range/access/": {
-      "post": {
-        "operationId": "ctf_range_access_create",
-        "description": "Return the Guacamole RDP endpoint pointer (deprecated; see class docstring).",
-        "tags": [
-          "ctf"
-        ],
-        "security": [
-          {
-            "ApiTokenAuth": []
-          },
-          {
-            "cookieAuth": []
-          }
-        ],
-        "deprecated": true,
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RangeAccessResponse"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Authentication failed."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Permission denied."
-          }
-        },
-        "x-required-scopes": [
-          "ctf:play:read"
-        ]
-      }
-    },
     "/api/v1/ctf/range/status/": {
       "get": {
         "operationId": "ctf_range_status_retrieve",
@@ -32967,24 +32914,6 @@
           "record_kind",
           "request_id",
           "results"
-        ]
-      },
-      "RangeAccessResponse": {
-        "type": "object",
-        "description": "Redirect pointer to the mission_control Guacamole RDP endpoint.",
-        "properties": {
-          "redirect": {
-            "type": "string",
-            "readOnly": true
-          },
-          "message": {
-            "type": "string",
-            "readOnly": true
-          }
-        },
-        "required": [
-          "message",
-          "redirect"
         ]
       },
       "RangeCleanupOutcomeResponse": {

@@ -16,7 +16,6 @@ import type {
   ContentScopeOption,
   CtfAssignBracketResult,
   CtfAward,
-  CtfAwardListResponse,
   CtfChallengeFileListResponse,
   CtfChallengeFileUploadResult,
   CtfChallengeListResponse,
@@ -397,15 +396,6 @@ export function useImportCtfParticipants(eventId: string) {
         body: { participants },
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.participants(eventId) }),
-  });
-}
-
-export function useCtfParticipantAwards(participantId: string, enabled = true) {
-  return useQuery({
-    queryKey: ctfKeys.awards(participantId),
-    enabled: enabled && Boolean(participantId),
-    queryFn: ({ signal }) =>
-      apiFetch<CtfAwardListResponse>(`${BASE}/participants/${participantId}/awards/`, { signal }),
   });
 }
 
