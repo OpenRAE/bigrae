@@ -79,8 +79,26 @@ and membership. CMS owns content and desired lifecycle; Engine owns realized
 resources and operation state. CTF adds event and participant authority through
 CMS services.
 
+The shared principal directory binds management-owned callbacks during startup.
+It validates all incoming callbacks before assignment and rejects conflicting
+registrations. Repeated registration of the same callbacks is safe. Omitting an
+optional callback preserves its earlier binding.
+
 Event membership, organization/workspace membership, range
 ownership, application administration and cloud administration remain distinct.
+
+After provider login, the shared invitation handoff calls the workspace policy
+acceptor. Staging and login use the same typed invitation claim.
+Workspaces checks the recipient's verified identity and the inviter's
+current authority. It then commits the membership and invitation consumption in
+one transaction. If the recipient already has membership, the invitation is
+still consumed.
+
+The policy administration routes issue invitations. A resend requires the
+original inviter to retain authority. Workspace membership removal revokes
+matching invitations and prevents the removed principal from using earlier
+invitations.
+See [workspace member invitations](shifter_platform/workspace-member-invitations.md).
 
 Disposable trial workers reuse Engine's native lifecycle and capacity ledger.
 A trial archive carries a LilRAE trial record or a partial RAES run record under the SDK's `TrialSeal`.

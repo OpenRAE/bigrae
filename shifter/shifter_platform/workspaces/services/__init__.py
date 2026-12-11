@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from shared.workspace_invitation_handoff import WorkspaceInvitationClaim
 from workspaces.roles import WorkspaceOperation
 
 if TYPE_CHECKING:
@@ -158,16 +159,11 @@ from ._identity_cutover import (
 )
 from ._identity_cutover import apply_identity_cutover_sql as apply_identity_cutover_sql
 from ._invitations import (
+    WORKSPACE_INVITATION_DELIVERY_WINDOW_SECONDS,
     WORKSPACE_INVITATION_SIGNING_SALT,
     WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS,
-    WorkspaceInvitationClaim,
     WorkspaceInvitationError,
     WorkspaceInvitationProjection,
-    accept_workspace_invitation,
-    issue_workspace_invitation,
-    list_workspace_invitations,
-    resend_workspace_invitation,
-    revoke_workspace_invitation,
     stage_workspace_invitation_token,
 )
 from ._lifecycle import (
@@ -279,6 +275,7 @@ def policy_admin_registrations() -> tuple[tuple[type[Model], type[ModelAdmin]], 
 
 __all__ = [
     "AUTHORIZATION_MUTATION_CONFIRMED",
+    "WORKSPACE_INVITATION_DELIVERY_WINDOW_SECONDS",
     "WORKSPACE_INVITATION_SIGNING_SALT",
     "WORKSPACE_INVITATION_TOKEN_MAX_AGE_SECONDS",
     "AccountAdminPage",
@@ -344,7 +341,6 @@ __all__ = [
     "WorkspaceQuotaRejected",
     "WorkspaceResourceUsage",
     "WorkspaceView",
-    "accept_workspace_invitation",
     "activate_identity_cutover",
     "active_workspace_ids_for_organization",
     "add_account_member",
@@ -425,7 +421,6 @@ __all__ = [
     "identity_cutover_relationships",
     "identity_cutover_resource_mappings",
     "individual_account_scope",
-    "issue_workspace_invitation",
     "leave_workspace",
     "list_actor_workspace_contexts",
     "list_administrable_organizations",
@@ -433,7 +428,6 @@ __all__ = [
     "list_authorization_policies",
     "list_content_scope_options",
     "list_launch_workspace_options",
-    "list_workspace_invitations",
     "list_workspace_memberships",
     "list_workspaces",
     "lock_policy_range_rebind",
@@ -458,7 +452,6 @@ __all__ = [
     "release_workspace_concurrent_range",
     "remove_workspace_member",
     "rename_workspace",
-    "resend_workspace_invitation",
     "reserve_workspace_concurrent_range",
     "resolve_administrable_organization",
     "resolve_personal_workspace",
@@ -467,7 +460,6 @@ __all__ = [
     "resource_scope_from_ids",
     "resource_scope_parent_name",
     "restore_workspace",
-    "revoke_workspace_invitation",
     "scope_has_principal_member",
     "set_workspace_egress_policy",
     "set_workspace_quota_policy",

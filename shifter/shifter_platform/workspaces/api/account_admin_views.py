@@ -15,7 +15,11 @@ from shared.api.permissions import IsAuthenticatedSessionOrApiToken
 from shared.api.principals import authenticated_credential
 from shared.api.strict_json import ClosedJSONParser
 from shared.audit import request_audit
-from shared.authorization import AuthorizationProviderBindingError, configured_authorization_provider
+from shared.authorization import (
+    AuthorizationProviderBindingError,
+    AuthorizationUnavailable,
+    configured_authorization_provider,
+)
 from shared.identity_scope import PrincipalRef
 from shared.principal_port import PrincipalResolutionError
 from workspaces import services
@@ -88,6 +92,14 @@ class _AccountAPIView(APIView):
 
     permission_classes = [IsAuthenticatedSessionOrApiToken]
     parser_classes = [ClosedJSONParser, FormParser, MultiPartParser]
+    _INVITATION_STATUS_BY_CODE = {
+        "invitation_invalid": 400,
+        "invitation_email_invalid": 400,
+        "invitation_exists": 409,
+        "invitation_requires_reissue": 409,
+        "invitation_throttled": 429,
+        "invitation_delivery_unavailable": 503,
+    }
 
     def handle_exception(self, exc: Exception) -> Response:
         """Map known administration failures while preserving unexpected DRF exceptions."""
@@ -104,15 +116,17 @@ class _AccountAPIView(APIView):
             )
         if isinstance(exc, (services.AccountScopeError, PrincipalResolutionError, ValueError)):
             code, message, status_code = "account_access_denied", "Account access denied", 403
-        elif isinstance(exc, AuthorizationProviderBindingError):
+        elif isinstance(exc, (AuthorizationProviderBindingError, AuthorizationUnavailable)):
             code, message, status_code = "authorization_unavailable", "Authorization unavailable", 503
+        elif isinstance(exc, services.WorkspaceInvitationError):
+            code, message = exc.code, exc.message
+            status_code = self._INVITATION_STATUS_BY_CODE.get(code, 403)
         elif isinstance(
             exc,
             (
                 services.WorkspaceQuotaError,
                 services.WorkspaceLifecycleError,
                 services.WorkspaceMembershipError,
-                services.WorkspaceInvitationError,
             ),
         ):
             code, message = exc.code, exc.message
@@ -121,7 +135,10 @@ class _AccountAPIView(APIView):
             code, message, status_code = "invalid_profile", "Invalid organization profile", 400
         else:
             return super().handle_exception(exc)
-        return api_error_response(code=code, message=message, status_code=status_code, request=self.request)
+        response = api_error_response(code=code, message=message, status_code=status_code, request=self.request)
+        if code == "invitation_throttled":
+            response["Retry-After"] = str(services.WORKSPACE_INVITATION_DELIVERY_WINDOW_SECONDS)
+        return response
 
 
 class IntegrationOrganizationCollectionView(_AccountAPIView):

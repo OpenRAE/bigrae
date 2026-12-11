@@ -36,6 +36,7 @@ class ManagementConfig(AppConfig):
             services.resolve_verified_principal,
             services.principal_identity_for_user,
             services.principal_identity_for_uuid,
+            services.human_principal_email,
         )
         bind_credential_principal_resolver(services.resolve_principal)
 
