@@ -7,6 +7,11 @@ Issue #2808 is the delivery contract. No formal requirement is attached.
 The prerequisite #2804 merged through PR #2854 at this revision.
 This note records design boundaries. It is not an implementation plan or delivery evidence.
 
+The [#3050 retirement preflight](design-record-retirement-boundary-3050.md) defines the boundary for removing retired design records.
+This note is amended by #3050: remove records whose behavior and decisions are wholly retired or superseded.
+Git history and owning issues preserve those removed records.
+Retain records of current or planned behavior, including dated preflights with applicability notes.
+
 ## Authority and reader purpose
 
 Apply the [shared documentation boundary](documentation-tool-adoption-2804.md)
@@ -50,7 +55,7 @@ Mixed families need narrower entries for their different records.
 | --- | --- |
 | Architecture and domain ownership | Use `docs/adr/index.yaml`, `.importlinter`, and `scripts/check_layer_imports/layer_imports.yaml` together. Check actual owning services, shared contracts, and deployment configuration. Do not infer ownership from directory names or old diagrams. |
 | Machine-read records | `scripts/adr_guard/_guard/checks/adr_registry.py` and its contract helpers own registry validation. The `.yaml` registries use JSON syntax. Preserve their shapes, typed fields, rule IDs, and evidence paths. Ground Control requirement files remain the requirement record; do not create a parallel status database. |
-| Examples and schemas | Tests consume `docs/architecture/model-access/example-policy.*.json` and the canonicalization and allocation vectors. Preserve those contracts. Their descriptions need review, but their data is not free prose. Published schemas stay with their existing generators and validators. |
+| Examples and schemas | Published schemas stay with their existing generators and validators. Tracked source has no test consumers for the retired model-access broker examples and vectors removed in #3050. |
 | Coverage and drift | `docs/adr/documentation-coverage.yaml` and `_documentation_drift.py` own feature discoverability and source-to-handbook pairing. Preserve their schema, base comparisons, and index links. This manifest is not the historical-document inventory or rewrite completion list. |
 | Writing configuration | Reuse `.vale.ini`, `tools/install-vale.sh`, and doc-tools v0.1.0 through the existing Makefile targets. Its `.ste.yml` owns the three selected STE checks. Keep dictionary and remote analyzer features disabled. Human review still establishes meaning and Diataxis purpose. |
 | Authentication and workflow policy | `.github/workflows/vale.yml` and `docs.yml` keep PR checks under `contents: read`. Preserve action pins, credential-free prose checks, separate Pages permissions, and existing publication conditions. No application or cloud identity is needed. |
@@ -97,13 +102,11 @@ Passing coverage does not establish publication or route integrity; do not chang
 The inspected `frontend/e2e/a11y/matrix.ts` and `axe.spec.ts` cover SPA routes.
 They do not establish site or design-system accessibility. Record the actual rendered checks and manual keyboard results.
 
-The design-system [README](../design/design-system/README.md) and HTML explanations are maintained prose, including claims about consumers and accessibility.
 HTML, CSS, JavaScript, Mermaid syntax, JSON values, and frontmatter also carry executable or machine-read meaning.
 Markdown checks do not establish coverage for those contents.
 Review their maintained descriptions and diagram labels without changing selectors, tokens, contracts, or literal evidence for style.
 
-Check actual consumers before repeating the README's claim that product surfaces consume its foundation assets.
-The inspected source search did not establish that claim.
+Check actual consumers before claiming that product surfaces consume example foundation assets.
 Preserve diagram sources and add accurate text alternatives without exposing private evidence.
 Avoid a new HTML extractor, checker, dictionary pipeline, or diagram renderer.
 

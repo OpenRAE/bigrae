@@ -13,14 +13,9 @@ import { BASE_AMI_TYPES, GCE_IMAGE_TYPES } from "./lib.js";
 // SonarCloud S1192: extracted duplicated string literals.
 export const CMD_DESCRIBE_INSTANCES = "describe-instances";
 export const ARG_INSTANCE_IDS = "--instance-ids";
-export const FILTER_RUNNING_INSTANCES =
-  "Name=instance-state-name,Values=running";
-export const QUERY_FIRST_INSTANCE_ID =
-  "Reservations[0].Instances[0].InstanceId";
 export const ARG_LOG_GROUP_NAME = "--log-group-name";
 export const DESC_COMPONENT = "Component shorthand or full log group path";
 export const DESC_EC2_INSTANCE_ID = "EC2 instance ID";
-export const DESC_ECS_CLUSTER = "ECS cluster name (defaults to {env}-portal)";
 export const MSG_INVALID_CHARACTERS = "Contains invalid characters";
 
 export const EnvSchema = z

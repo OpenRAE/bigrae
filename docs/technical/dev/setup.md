@@ -184,7 +184,6 @@ ingress, and deployment checks.
 | [Portal on EKS operations](../../ops/portal-eks-operations.md) | You monitor, scale, deploy, troubleshoot, or roll back the portal on EKS. |
 | [AWS native identity](../../ops/aws-native-identity.md) | You enable the AWS policy service, admit an AWS service principal, open operator access, or rotate the datastore. |
 | [Secrets rotation](../../dev/secrets-rotation-runbook.md) | You force, check, or recover a secret or range credential rotation. |
-| [Service Discovery ForceNew](../../dev/service-discovery-forcenew.md) | You hit a Service Discovery replacement. |
 | [Disaster recovery](../../ops/disaster-recovery.md) | You recover the AWS portal stack after a failure. |
 | [AWS environment teardown](../../dev/aws-teardown-runbook.md) | You tear down an AWS environment. |
 

@@ -48,7 +48,6 @@ Programmatic API access enables scripts, integrations, and automation workflows 
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/api_tokens/permissions.py`
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/config/policy_admin_site.py` (Read-only token metadata in the policy admin site)
 - IMPLEMENTS → CONFIG `shifter/shifter_platform/config/settings.py`
-- DOCUMENTS → DOCUMENTATION `docs/architecture/api-token-authentication-677.md` (Historical verifier decision superseded by #2316)
 - TESTS → TEST `shifter/shifter_platform/tests/shared/test_api_tokens_model.py`
 - TESTS → TEST `shifter/shifter_platform/tests/shared/test_api_tokens_auth.py`
 - TESTS → TEST `shifter/shifter_platform/tests/shared/test_api_tokens_scopes.py`
