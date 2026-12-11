@@ -275,7 +275,6 @@ GCP_BUNDLE = BackendBundle(
         kubernetes=(SHIFTER_CHART_PATH,),
         scripts=("scripts/gcp", "scripts/bootstrap"),
         workflows=(
-            ".github/workflows/_gcp-dev.yml",
             ".github/workflows/release-gcp.yml",
             ".github/workflows/packer-gcp.yml",
             ".github/workflows/packer-gcp-validate.yml",

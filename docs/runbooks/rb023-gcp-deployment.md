@@ -7,8 +7,7 @@ The procedures are in the
 [GitHub-less GCP deployment guide](../technical/handbook/gcp-github-less-deployment.md).
 This runbook covers a failed `gcp-deploy`, `gcp-release-scan`, `gcp-smoke`,
 `gcp-destroy`, or `gcp-cmek-migrate` run, and a bucket key failure in
-`gcp-foundation`. A CI deployment runs the same commands. Its job log shows the
-same messages.
+`gcp-foundation`.
 
 Use the [shared operating contract](index.md#shared-operating-contract) before investigation or recovery.
 
@@ -82,8 +81,8 @@ gcloud auth application-default print-access-token > /dev/null
    ./scripts/bootstrap/deploy.py gcp-config show --store gs://<bucket>
    ```
 
-2. For a held lock, read the holder. Find out if that command still runs, for
-   example in a CI run or in the shell of another operator.
+2. For a held lock, read the holder. Find out if that command still runs in
+   another operator session.
 
    Read-only command:
 
@@ -344,8 +343,7 @@ fails at the node-pool timeout.
 
 Publish the new type in the bundle and run the
 deploy again; Terraform replaces the pool. Set it in the bundle's Terraform values (`terraform.tfvars`
-or `terraform.tfvars.json`). The retained CI adapter sets it in its committed
-`environments/<environment>/terraform.tfvars`.
+or `terraform.tfvars.json`).
 
 There is no node-zone tfvar. Pinning GKE node zones requires a reviewed module change, not an operator override.
 

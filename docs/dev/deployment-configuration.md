@@ -3,7 +3,7 @@
 ## GCP source and state
 
 The platform has one Terraform execution root: `platform/terraform/gcp/environments/platform`.
-The `gcp-deploy` command runs it for the CI path and for the path without GitHub (ADR-070).
+The `gcp-deploy` command runs it from a published release and an external deployment input bundle (ADR-070).
 It writes these var files into a private directory and passes them in this order:
 
 1. `terraform.tfvars`, then `terraform.tfvars.json`, from the deployment input bundle;
@@ -13,8 +13,7 @@ It writes these var files into a private directory and passes them in this order
 A later file wins, so the values that `bigrae.yaml` owns win over a conflicting operator value.
 The command uses a private `TF_DATA_DIR` for each run.
 
-A deployment without GitHub keeps its bundle in its deployment config bucket, not in this repository.
-The retained CI adapter value files and state-selection syntax are in [Retained GCP CI deploy adapter](gcp-ci-adapter.md).
+Each deployment keeps its bundle in its deployment config bucket, not in this repository.
 
 The state location remains the existing bucket and `shifter/<environment>/platform-core` prefix.
 Module names, resource addresses, provider locks and outputs are unchanged.

@@ -251,3 +251,10 @@ class TestGcpValidationChecks:
         assert "platform/charts/shifter/values-gcp-dev.yaml" in checks["helm-template"]
         assert "platform/charts/shifter" in checks["kube-linter"]
         assert _gcp().owned_files.kubernetes == ("platform/charts/shifter",)
+
+    def test_owned_workflows_exclude_retired_ci_deploy_adapter(self):
+        assert _gcp().owned_files.workflows == (
+            ".github/workflows/release-gcp.yml",
+            ".github/workflows/packer-gcp.yml",
+            ".github/workflows/packer-gcp-validate.yml",
+        )

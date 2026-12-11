@@ -3,43 +3,36 @@
 Part of the BigRAE deploy and operations docs; start at the [documentation home](../index.md).
 
 This file lists the GitHub secrets and variables of the retained workflows:
-the GCP CI adapter, the GCP guest image builds, and the quality gate. No
-GitHub workflow deploys AWS. An AWS deployment keeps its values in its
-deployment input bundle and in Secrets Manager; see
-[Deploy BigRAE on AWS](aws-deployment.md) (ADR-073).
+the GCP guest image builds and the quality gate. No GitHub workflow deploys
+AWS (ADR-073) or GCP (ADR-070, #2672).
 
-A GCP deployment without GitHub keeps its values in its deployment config
-bucket and in Secret Manager. See
-[GCP deployment inputs without GitHub](#gcp-deployment-inputs-without-github)
+An AWS deployment keeps its values in its deployment input bundle and in
+Secrets Manager. See [Deploy BigRAE on AWS](aws-deployment.md). A GCP
+deployment keeps its values in its deployment config bucket and in Secret
+Manager. See [GCP deployment inputs without GitHub](#gcp-deployment-inputs-without-github)
 and the [GitHub-less GCP deployment guide](../technical/handbook/gcp-github-less-deployment.md).
-The retained GCP CI adapter keeps its values in GitHub. Its CI adapter renders
-them into the same deployment input bundle, and the jobs run the same deploy
-commands. See [Retained GCP CI deploy adapter](gcp-ci-adapter.md).
 
 Set values under **Settings → Secrets and variables → Actions**, separated by:
 
 - **Secrets**: sensitive values.
 - **Variables**: non-sensitive parameters.
 
-The shared deploy preflight (`scripts/bootstrap/preflight.py`) checks the
-retained GCP CI values before any Terraform apply. Validate a deployment at any
-time without making changes:
+Validate deployment prerequisites at any time without making changes:
 
 ```bash
 ./scripts/bootstrap/deploy.py preflight --cloud aws --env <environment>
 ./scripts/bootstrap/deploy.py preflight --cloud gcp --env <environment> --store gs://<deployment-config-bucket>
 ```
 
-For GCP, the local preflight checks the tools and validates the deployment
-input bundle. The CI preflight checks the GitHub values. The retained CI preflight requires first-operator credentials unless its explicit skip setting is enabled. The skip is logged. Release-driven deployment uses `settings.operator_bootstrap` instead.
+The local preflight checks operator CLI tools and validates the deployment
+input bundle. Release-driven GCP deployments seed the first operator from
+`settings.operator_bootstrap`.
 
 ## Repository-wide secrets
 
 | Secret | Populated by | Notes |
 |---|---|---|
 | `SONAR_TOKEN` | manual | SonarCloud analysis token for the PR quality gate. The project key and organization come from repository variables: see [SonarCloud project identity](#sonarcloud-project-identity). |
-| `PLATFORM_BOOTSTRAP_STAFF_EMAILS` | manual | Comma-separated emails elevated to Django `is_staff` on first sign-in, for the retained GCP CI adapter. |
-| `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS` | manual | Comma-separated emails elevated to `is_superuser`, for the retained GCP CI adapter. |
 
 ## SonarCloud project identity
 
@@ -83,18 +76,13 @@ input bundle in the deployment config bucket, and Secret Manager. See
 [Create the initial secrets](../technical/handbook/gcp-github-less-deployment.md#create-the-initial-secrets),
 and the [installation config reference](../technical/dev/installation-config.md).
 
-## GCP (gcp-dev)
-
-The retained GCP CI adapter inputs are in
-[Retained GCP CI deploy adapter](gcp-ci-adapter.md).
-
 ## GitHub Actions WIF trust (ADR-004-R23)
 
-This procedure applies to a foundation with GitHub federation, which after #2668
-is a developer build project. A deployment without GitHub sets an empty
-`purpose_contexts`, so the module creates no Workload Identity pool or provider.
-Its operators impersonate the purpose identities instead (see the
-[GitHub-less GCP deployment guide](../technical/handbook/gcp-github-less-deployment.md#prerequisites-and-roles)).
+This procedure applies to a foundation with GitHub federation, which after
+#2668 and #2672 is a developer guest-image build project. A GCP tenant
+deployment sets an empty `purpose_contexts`, so the module creates no Workload
+Identity pool or provider. Its operators impersonate the purpose identities
+instead (see the [GitHub-less GCP deployment guide](../technical/handbook/gcp-github-less-deployment.md#prerequisites-and-roles)).
 
 The `cicd-oidc-identity` module federates GitHub Actions into GCP with an
 **exact-subject** trust. The provider `attribute_condition` admits only this
@@ -213,12 +201,10 @@ scan and deployment verdicts
 to their raw evidence; CI uploads no deploy verdict artifact. The image
 validation verdict stays a redacted Actions artifact.
 
-## GCP range (`gcp-dev`)
+## GCP range settings
 
-The range egress allowlist and the GCE range-cell settings, with their CI
-variable names, are in the
+The range egress allowlist and the GCE range-cell settings are in the
 [GCP GCE range-cell deploy runbook](gcp-range-cell-deploy.md#range-egress-allowlist).
-The CI adapter inputs are in [Retained GCP CI deploy adapter](gcp-ci-adapter.md).
 
 ## Local development
 

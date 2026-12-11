@@ -5,8 +5,8 @@ Where secrets live and how to manage them.
 ## Principles
 
 1. **Never in code** - No secrets in source files or environment configs
-2. **Deployment inputs outside GitHub** - An AWS or GCP deployment keeps its inputs in its deployment config bucket (ADR-070, ADR-073). The cloud secret manager holds the secret values. Only the retained GCP CI adapter and the image workflows read GitHub secrets; see [deploy-secrets.md](../../dev/deploy-secrets.md)
-3. **Cloud secret manager for runtime** - AWS Secrets Manager today, GCP Secret Manager for `gcp-dev`
+2. **Deployment inputs outside GitHub** - An AWS or GCP deployment keeps its inputs in its deployment config bucket (ADR-070, ADR-073). The cloud secret manager holds the secret values. Only the developer guest-image workflows read GitHub secrets; see [deploy-secrets.md](../../dev/deploy-secrets.md)
+3. **Cloud secret manager for runtime** - AWS Secrets Manager on AWS, GCP Secret Manager on GCP
 4. **Explicit, not default** - No silent fallbacks; fail if secret missing
 5. **No committed deployment values** - The AWS roots commit no tfvars. The deploy command writes them from the bundle (ADR-073).
 6. **Every product secret rotates** - See the [secrets rotation strategy](../../architecture/secrets-rotation-strategy.md).
@@ -17,21 +17,14 @@ These must be configured in repository Settings > Secrets and variables > Action
 
 | Secret | Purpose |
 |--------|---------|
-| `GCP_DEPLOY_SERVICE_ACCOUNT` | GitHub Actions deploy service account email in the deployment Environment of a CI-deployed GCP tenant (none exists after #2668) |
 | `GCP_PACKER_BUILD_SERVICE_ACCOUNT` | Image build service account in `gcp-image-build`; the foundation bootstrap writes it |
 | `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT` | Image validation service account in `gcp-image-validate`; the foundation bootstrap writes it |
-| `GCP_RELEASE_SCAN_SERVICE_ACCOUNT` | Exact-release scanner service account in `gcp-release-scan-<deployment suffix>` |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | GitHub Actions workload identity provider resource of the GCP project that the Environment uses |
-| `GCP_BOOTSTRAP_ADMIN_EMAIL` | Optional first GCP operator email for Identity Platform bootstrap |
-| `GCP_BOOTSTRAP_ADMIN_PASSWORD` | Optional first GCP operator password for Identity Platform bootstrap |
-| `PLATFORM_BOOTSTRAP_STAFF_EMAILS` | Optional comma-separated runtime staff bootstrap emails for production auth providers |
-| `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS` | Optional comma-separated runtime superuser bootstrap emails for production auth providers |
-| `SHIFTER_CONFIG_GCP_DEV` | Deployment `bigrae.yaml` of a CI-deployed GCP environment; the CI adapter renders it into the deployment input bundle |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | GitHub Actions workload identity provider resource of the developer image-build GCP project |
 
 AWS has no GitHub trust: only named operator principals assume the deploy role
-(ADR-073). A CI-deployed GCP environment uses Google workload identity
-federation. A GCP deployment that runs without GitHub
-uses service-account impersonation by named principals instead. No static
+(ADR-073). GCP tenant deployments also run without GitHub and use
+service-account impersonation by named principals (ADR-070, #2672). Developer
+guest-image build projects use Google Workload Identity Federation. No static
 access keys are required.
 
 **Deployment inputs**: publish AWS inputs with
@@ -62,23 +55,23 @@ logs, only in Secrets Manager and in restricted Terraform state.
 
 ## GCP Secret Manager
 
-`gcp-dev` stages parallel runtime secret bundles with the same shapes the portal
-already expects at startup:
+A GCP deployment stages runtime secret bundles with the same shapes the portal
+expects at startup (using `<env>` for the deployment name):
 
 | Secret Name | Contains |
 |-------------|----------|
-| `shifter-gcp-dev-app` | Django `SECRET_KEY`, field encryption key |
-| `shifter-gcp-dev-db` | Database connection JSON bundle |
-| `shifter-gcp-dev-guacamole-db` | Guacamole PostgreSQL connection JSON bundle |
-| `shifter-gcp-dev-guacamole-json-auth` | Guacamole JSON auth signing key |
+| `shifter-<env>-app` | Django `SECRET_KEY`, field encryption key |
+| `shifter-<env>-db` | Database connection JSON bundle |
+| `shifter-<env>-guacamole-db` | Guacamole PostgreSQL connection JSON bundle |
+| `shifter-<env>-guacamole-json-auth` | Guacamole JSON auth signing key |
 
 Current rollout behavior:
 
-- `shifter-gcp-dev-app` and `shifter-gcp-dev-db` are seeded by Terraform for the first deployable control-plane slice
-- `shifter-gcp-dev-guacamole-db` and `shifter-gcp-dev-guacamole-json-auth` are seeded by Terraform and synced into the `guacamole-runtime` Kubernetes Secret **out of band** during deploy (`kubectl apply` from Secret Manager, before the Helm release). Secret Manager and the Kubernetes Secret are the only runtime copies: these values are never placed in Helm chart values or Helm release history. The chart references the `guacamole-runtime` Secret by name only and mounts its keys as read-only files in the `guacamole-client` container.
+- `shifter-<env>-app` and `shifter-<env>-db` are seeded by Terraform for the control-plane slice
+- `shifter-<env>-guacamole-db` and `shifter-<env>-guacamole-json-auth` are seeded by Terraform and synced into the `guacamole-runtime` Kubernetes Secret **out of band** during deploy (`kubectl apply` from Secret Manager, before the Helm release). Secret Manager and the Kubernetes Secret are the only runtime copies: these values are never placed in Helm chart values or Helm release history. The chart references the `guacamole-runtime` Secret by name only and mounts its keys as read-only files in the `guacamole-client` container.
 - Identity Platform is provisioned by Terraform for the secure GCP portal login path
-- `gcp-deploy` seeds the first GCP operator from `settings.operator_bootstrap`: the `admin_email`, and the password in the Secret Manager secret that `admin_password_secret_ref` names. CI supplies `GCP_BOOTSTRAP_ADMIN_EMAIL` through the CI adapter and passes `GCP_BOOTSTRAP_ADMIN_PASSWORD` through `--operator-password-env`. The password never enters Terraform, the deployment input bundle, or a command argument
-- Bootstrap operator elevation comes from `settings.operator_bootstrap.staff_emails` / `superuser_emails`, which the deploy renders into `PLATFORM_BOOTSTRAP_STAFF_EMAILS` / `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS`. CI maps those GitHub secrets onto the settings. These values must stay out of committed source
+- `gcp-deploy` seeds the first GCP operator from `settings.operator_bootstrap`: `admin_email` and the password stored in the Secret Manager secret that `admin_password_secret_ref` names. The password never enters Terraform, the deployment input bundle, or a command argument
+- Bootstrap operator elevation comes from `settings.operator_bootstrap.staff_emails` / `superuser_emails`, which the deploy renders into `PLATFORM_BOOTSTRAP_STAFF_EMAILS` / `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS`. These values stay out of committed source
 - The same `PLATFORM_BOOTSTRAP_STAFF_EMAILS` / `PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS` contract is applied by the AWS/Cognito OIDC backend and the GCP Identity Platform backend on user login. These settings identify which authenticated users receive Django `is_staff` / `is_superuser`; they are not Django passwords and do not bypass the configured identity provider.
 - GCP corporate users authenticate in the browser through Identity Platform's FirebaseUI/SDK flow. Django only accepts verified Google identity tokens and creates the application session after email-verification and MFA checks pass.
 - The GCP deploy command assumes the secure portal posture. It sets the public hostname from `deployment.domain` and always enables managed TLS

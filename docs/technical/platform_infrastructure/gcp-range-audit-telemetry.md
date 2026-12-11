@@ -21,9 +21,8 @@ in `(0, 1]`. The installation package ships it through the
 | Provisioner Job | `engine.ecs._env`, the chart provisioner-Job admission policy | Forwarded literal env value |
 | Provisioner config | `config.GCERangeCellConfig.range_telemetry` | Parsed policy. Unset means default-on. Blank or invalid fails before any Compute call. |
 
-`gcp-deploy` runs both projections from the same `bigrae.yaml`, for an
-operator and for `_gcp-dev.yml`. Terraform therefore cannot apply one policy
-while the provisioner applies another.
+`gcp-deploy` runs both projections from the same `bigrae.yaml`. Terraform
+therefore cannot apply one policy while the provisioner applies another.
 
 ## Resource ownership
 
@@ -88,8 +87,7 @@ of `gcp-deploy`, after Terraform apply.
 
 It uses `settings.range_cells.project_id`
 as the range-cell project, or the deployment project when that setting is
-empty. The `prepare` job in `_gcp-dev.yml` runs the same stage; its CI adapter
-maps `vars.GCP_RANGE_CELL_PROJECT_ID` onto that setting. The deploy identity
+empty. The deploy identity
 reads the platform project through `roles/resourcemanager.projectIamAdmin` and
 `roles/compute.networkAdmin`.
 

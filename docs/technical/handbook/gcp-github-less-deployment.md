@@ -17,10 +17,7 @@ See the [deployment compatibility reference](../platform_infrastructure/deployme
 An operator installs with one bundle and one command, `gcp-install`
 ([Install](#install)), and updates with `gcp-deploy`
 ([Update and roll back](#update-and-roll-back)).
-
-The retained CI adapter (`_gcp-dev.yml`) uses the same commands.
-`deploy.yml` currently has no selectable GCP target.
-Its inputs are in [Retained GCP CI deploy adapter](../../dev/gcp-ci-adapter.md).
+No GitHub Actions workflow deploys a GCP tenant (#2672).
 When a command fails, use [RB023](../../runbooks/rb023-gcp-deployment.md).
 
 ## Terms
@@ -104,9 +101,9 @@ change, so check the DNS record.
 
 Each lifecycle command reads a deployment input bundle from `--store
 gs://<bucket>[/<prefix>]` or `--inputs <dir>`. By default, the command
-impersonates the purpose identity of each stage (`--identity impersonate`). CI
-uses `--identity ambient`, because the job credentials already are that
-identity.
+impersonates the purpose identity of each stage (`--identity impersonate`).
+`--identity ambient` uses ambient credentials when the caller already runs as
+that purpose identity.
 
 ## Publish a release
 
@@ -269,10 +266,40 @@ The deploy and destroy identities can read the config bucket. They can change
 only the `locks/` prefix. Deploy principals can write the bundle; destroy-only
 principals can read it.
 
-Releases publish to the public registry with the workflow token, so the
-`cicd-oidc` root no longer accepts a `release` purpose context. A foundation
-applied before that change must remove its `release` contexts from
-`purpose_contexts` before its next `gcp-foundation` run.
+Only developer guest-image build projects use `purpose_contexts`, which accepts
+only `build` and `validate` (#2668, #2672). The `cicd-oidc` root rejects
+`release`, `promote`, `deploy`, `release_scan`, and `destroy` in
+`purpose_contexts`.
+
+### Migrate a legacy federated project to GitHub-less mode
+
+Repository changes do not remove live cloud bindings. If a project previously
+enabled GitHub federation for `deploy`, `release_scan`, or `destroy`, migrate
+its foundation state and verify the live IAM policy:
+
+1. Prepare GitHub-less foundation inputs with `impersonation_principals` and no
+   `purpose_contexts` or `github_*` fields.
+2. Apply the updated foundation:
+
+   ```bash
+   ./scripts/bootstrap/deploy.py gcp-foundation --inputs /path/to/foundation.json
+   ```
+
+3. Verify that no active Workload Identity pool remains in the tenant project:
+
+   ```bash
+   gcloud iam workload-identity-pools list --location=global --project=<project>
+   ```
+
+4. Verify that `deploy`, `scan`, and `destroy` service accounts hold zero
+   `roles/iam.workloadIdentityUser` bindings:
+
+   ```bash
+   for suffix in deploy scan destroy; do
+     SA="${PREFIX_NO_DASHES}-${suffix}@<project>.iam.gserviceaccount.com"
+     gcloud iam service-accounts get-iam-policy "$SA" --project=<project> --format=json
+   done
+   ```
 
 ## Create the initial secrets
 

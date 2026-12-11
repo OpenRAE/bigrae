@@ -7,8 +7,8 @@ The runtime smoke test (`TestDockerfileRuntimeSmoke`) opts in via the
 `RUN_DOCKER_TESTS=1` environment variable. It builds the image and verifies
 the actual UID/HOME/cache directories — closing the gap between "Dockerfile
 declares non-root" and "the running container is non-root". Default pytest
-runs (and pre-commit) skip it; CI's `_gcp-dev.yml` build step is the
-canonical production gate that exercises the real build.
+runs (and pre-commit) skip it; `release-gcp.yml` and `_quality.yml`'s container
+image checks exercise the real build in CI.
 """
 
 from __future__ import annotations

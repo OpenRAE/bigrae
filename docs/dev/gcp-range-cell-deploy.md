@@ -13,8 +13,7 @@ For the backend design see
 ## Backend selection
 
 `settings.range_cells.backend` in `bigrae.yaml` selects the GCP range backend.
-The deploy renders it as the runtime key `GCP_RANGE_BACKEND`. A CI deployment
-sets the `GCP_RANGE_BACKEND` variable instead. The values are:
+The deploy renders it as the runtime key `GCP_RANGE_BACKEND`. The values are:
 
 - `gce` (default): provision each range as an isolated GCE range cell. This is
   the only approved GCP **live-fire** backend (ADR-030).
@@ -124,7 +123,7 @@ Do not disable admission or remove the suffix.
 Set the GCE range-cell inputs in the deployment input bundle:
 `settings.range_cells` in `bigrae.yaml` and the image roles in
 `range-images.json`
-([GitHub-less GCP deployment guide](../technical/handbook/gcp-github-less-deployment.md#author-and-publish-the-deployment-input-bundle)). [GCE range-cell settings](#gce-range-cell-settings) lists each setting and its CI variable. The GCE deploy precondition requires `settings.range_cells.zone` and the `linux` image role.
+([GitHub-less GCP deployment guide](../technical/handbook/gcp-github-less-deployment.md#author-and-publish-the-deployment-input-bundle)). [GCE range-cell settings](#gce-range-cell-settings) lists each setting and its rendered runtime key. The GCE deploy precondition requires `settings.range_cells.zone` and the `linux` image role.
 Add other roles when the selected scenario needs them.
 
 Add the other guest
@@ -158,23 +157,20 @@ The range backend then targets the real range project.
 
 ### GCE range-cell settings
 
-The GCP range backend is `gce` (GCE range cells). A deployment without GitHub
-sets these non-secret inputs in `bigrae.yaml` (`settings.range_cells` and
-`settings.participant_openvpn`) and in `range-images.json`. A CI deployment
-sets them as GitHub Actions repository or environment **variables** (`vars.*`);
-the CI adapter projects each one onto the same setting. `gcp-deploy` passes them
-to the generated runtime config. Unset values fall back to the code defaults in
-`config.py`. The CI adapter is described in [Retained GCP CI deploy adapter](gcp-ci-adapter.md).
+The GCP range backend is `gce` (GCE range cells). A deployment sets these
+non-secret inputs in `bigrae.yaml` (`settings.range_cells` and
+`settings.participant_openvpn`) and in `range-images.json`. `gcp-deploy` passes
+them to the generated runtime config. Unset values fall back to the code
+defaults in `config.py`.
 
 `./scripts/bootstrap/deploy.py gcp-images --project-id <project> --store
 gs://<bucket>` verifies the Kali, Ubuntu, and DC images that the release
 selects, imports or reuses them, and writes their exact references to
-`range-images.json`. Without `--store`, it prints the references; a CI
-deployment sets the `GCP_RANGE_*_IMAGE` variables to them. The command needs no
-`GCP_GCE_BASE_IMAGE_BUCKET`. Set these values by hand only to pin a specific
-image outside that flow.
+`range-images.json`. Without `--store`, it prints the references. The command
+needs no `GCP_GCE_BASE_IMAGE_BUCKET`. Set these values by hand only to pin a
+specific image outside that flow.
 
-| Setting | CI variable | Required | Notes |
+| Setting | Runtime key | Required | Notes |
 |---|---|---|---|
 | `settings.range_cells.backend` | `GCP_RANGE_BACKEND` | no | `gce` (default), the supported native GCE range-cell backend. The legacy `gdc` VM Runtime backend is retired and removed root-and-branch in #2311. |
 | `settings.range_cells.project_id` | `GCP_RANGE_CELL_PROJECT_ID` | no | Project the range cells provision into. Defaults to the project parsed from the range VPC self-link (`range_network_id`), so it is correct even while the control-plane `GCP_PROJECT_ID` is a deploy-overlay placeholder. |
@@ -184,7 +180,7 @@ image outside that flow.
 | None | `DC_DOMAIN_PASSWORD` | DC scenarios | **Sensitive.** Domain Administrator password the provisioner sets on the pre-promoted DC (`set_admin_password`). Must match the password baked into the DC image by `a2_setup.ps1` at bake time (its `-AdminPassword` default). Supply the GCP deployment config reference. The renderer forwards it to the provisioner Job through `_GCP_PROVISIONER_ENV_KEYS`. Missing configuration prevents DC password setup. |
 | `kali` role in `range-images.json` | `GCP_RANGE_KALI_IMAGE` | scenario | Default unkeyed Kali image. Keyed guests use the structured map below. |
 | `windows` role in `range-images.json` | `GCP_RANGE_WINDOWS_IMAGE` | scenario | Generic Windows guest image. |
-| `settings.range_cells.image_key_profiles` | `GCP_RANGE_IMAGE_KEY_PROFILES_JSON` | keyed scenarios | Optional compact JSON map from exact `(linux|kali|windows|dc, ami_key)` to a complete GCE profile. Normal images use `source_image`, sizing, disk policy, and a typed capability. Preconfigured hosts use an exact `source_machine_image`, machine type, host login, participant container/account, the closed `participant-readiness/v1` contract, and a lowercase SHA-256 readiness-manifest digest. Any profile may opt into public TCP 80/443 with `allow_public_web_egress` (default false). Maximum 32,768 bytes and 64 entries. Unknown keys, unsupported capabilities, and malformed profiles fail before cloud mutation. Use an Actions environment secret when resource names or logical selectors are confidential; the deploy workflow prefers that secret over the repository variable. The value is runtime configuration, not a credential, and is emitted into the private platform ConfigMap. See `docs/dev/gcp-range-cell-deploy.md`. |
+| `settings.range_cells.image_key_profiles` | `GCP_RANGE_IMAGE_KEY_PROFILES_JSON` | keyed scenarios | Optional compact JSON map from exact `(linux|kali|windows|dc, ami_key)` to a complete GCE profile. Normal images use `source_image`, sizing, disk policy, and a typed capability. Preconfigured hosts use an exact `source_machine_image`, machine type, host login, participant container/account, the closed `participant-readiness/v1` contract, and a lowercase SHA-256 readiness-manifest digest. Any profile may opt into public TCP 80/443 with `allow_public_web_egress` (default false). Maximum 32,768 bytes and 64 entries. Unknown keys, unsupported capabilities, and malformed profiles fail before cloud mutation. Keep the bundle in the private deployment config bucket when resource names or logical selectors are confidential. The value is runtime configuration, not a credential, and is emitted into the private platform ConfigMap. See `docs/dev/gcp-range-cell-deploy.md`. |
 | None | `GCP_RANGE_HOST_SERVICE_ACCOUNT_EMAIL` | not read | Keyless guest identity provides default-on direct Vertex access (ADR-064). It combines a predict-only role with host telemetry and uses Workload Identity without key material. The deploy takes it from the Terraform output `range_host_service_account_email`; set no variable. When the model broker is the guest path (`MODEL_BROKER_GUEST_VIP` set) guests stay identity-less instead. |
 | `settings.range_cells.host_identity_pool_size` | `GCP_RANGE_HOST_IDENTITY_POOL_SIZE` | machine-image hosts | Number of Terraform-created `sh-range-host-<slot>` identities. Must equal `range_host_identity_pool_size`; zero disables preconfigured machine-image hosts. |
 | `settings.range_cells.private_google_access` | `GCP_RANGE_PRIVATE_GOOGLE_ACCESS` | no | Set `true` so no-external-IP guests reach approved Google APIs (including Vertex for default-on model access) over Private Google Access. Leave it `false` when the model broker is enabled: broker-enrolled ranges refuse to provision with Private Google Access on. |
@@ -258,15 +254,13 @@ The committed `terraform.tfvars` baseline sets `range_egress_mode =
 `settings.range_egress` in `bigrae.yaml`; the deploy renders it into the
 private var file that loads after the operator's values.
 
-- **CI (`_gcp-dev.yml`)** renders the bundle from `SHIFTER_CONFIG_GCP_DEV`;
+- **Release deployment** keeps `bigrae.yaml` in the deployment config bucket;
   `gcp-deploy` renders the egress variables.
-- **A deployment without GitHub** keeps `bigrae.yaml` in its config bucket;
-  `gcp-deploy` renders the same variables.
 - **Local `terraform` runs** use the operator workflow in
   `docs/architecture/range-egress-ip-allowlist.md` (run `bigrae-config render`
   by hand, then `terraform apply`).
 
-`bigrae.yaml` contains secret references, not values. It remains the authoritative deployment configuration. Store it as the protected CI payload rather than maintaining a second allowlist. Do **not** also set
+`bigrae.yaml` contains secret references, not values. It remains the authoritative deployment configuration. Do **not** also set
 `range_egress_mode` / `range_egress_allowed_cidrs` in the Terraform values;
 that re-introduces the drift this flow removes.
 
@@ -317,7 +311,7 @@ of four approved image profiles by role and OS (`GCERangeCellConfig.get_profile`
 | Everything else (Linux host) | linux | `GCP_RANGE_LINUX_IMAGE` |
 
 The deploy sets each runtime key from the role of the same name in
-`range-images.json`. A CI deployment sets the key as a variable.
+`range-images.json`.
 
 Instances without an `ami_key` continue to use those four defaults. An instance
 with an `ami_key` requires an exact entry in
@@ -502,8 +496,7 @@ Enable it per deployment:
    ```
 
 2. Set `settings.participant_openvpn.enabled: true` in `bigrae.yaml` (default
-   `false`), publish the bundle, then run `gcp-deploy`. A CI deployment sets the variable
-   `RANGE_OPENVPN_ENABLED=true` and runs the CI deploy. The deploy creates the
+   `false`), publish the bundle, then run `gcp-deploy`. The deploy creates the
    pool, the tenant OpenVPN CA, the pool server certificate, and its release
    record. It records the scanned digest and starts the servers. Every server
    must become healthy behind the load balancer. It renders the pool wiring into
@@ -519,9 +512,8 @@ from `settings.participant_openvpn.enabled`. Launches stay safe either way: the
 runtime switch is off unless the deploy renders `RANGE_OPENVPN_ENABLED=true`,
 and that render fails if no pool exists.
 
-Each deploy scans the pool image of its release and records its digest. A CI
-deploy builds that image in the same run. A deployment without GitHub uses the
-image that its release built. When the digest or the server certificate
+Each deploy scans the pool image of its published release and records its
+digest. When the digest or the server certificate
 changes, the deploy replaces the servers by surging new ones in before old ones
 leave. Connected participants reconnect once, like browser sessions during the
 control-plane restart. The

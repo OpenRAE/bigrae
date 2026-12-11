@@ -12,11 +12,17 @@ run "renamed_canonical_reusable_workflow" {
     github_org  = "example-org"
     github_repo = "example-repo"
     purpose_contexts = {
-      for purpose, workflow in { deploy = "deploy.yml", destroy = "gcp-dev-destroy.yml" } : purpose => [{
-        environment           = "customer-${purpose}"
+      build = [{
+        environment           = "gcp-image-build"
         ref                   = "refs/heads/main"
-        workflow_ref          = "example-org/example-repo/.github/workflows/${workflow}@refs/heads/main"
-        reusable_workflow_ref = purpose == "deploy" ? "example-org/example-repo/.github/workflows/_gcp-dev.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" : ""
+        workflow_ref          = "example-org/example-repo/.github/workflows/packer-gcp.yml@refs/heads/main"
+        reusable_workflow_ref = ""
+      }]
+      validate = [{
+        environment           = "gcp-image-validate"
+        ref                   = "refs/heads/main"
+        workflow_ref          = "example-org/example-repo/.github/workflows/packer-gcp.yml@refs/heads/main"
+        reusable_workflow_ref = "example-org/example-repo/.github/workflows/_packer-gcp-validate.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }]
     }
   }
@@ -26,11 +32,11 @@ run "foreign_reusable_workflow_rejected" {
   command = plan
   variables {
     purpose_contexts = {
-      for purpose, workflow in { deploy = "deploy.yml", destroy = "gcp-dev-destroy.yml" } : purpose => [{
-        environment           = "customer-${purpose}"
+      validate = [{
+        environment           = "gcp-image-validate"
         ref                   = "refs/heads/main"
-        workflow_ref          = "example/product/.github/workflows/${workflow}@refs/heads/main"
-        reusable_workflow_ref = purpose == "deploy" ? "example/foreign/.github/workflows/_gcp-dev.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" : ""
+        workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
+        reusable_workflow_ref = "example/foreign/.github/workflows/_packer-gcp-validate.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }]
     }
   }
@@ -50,27 +56,21 @@ variables {
   release_evidence_bucket_name = "example-customer-evidence"
   terraform_state_bucket_name  = "example-platform-state"
   purpose_contexts = {
-    deploy = [{
-      environment           = "customer-deploy"
+    build = [{
+      environment           = "gcp-image-build"
       ref                   = "refs/heads/main"
-      workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/main"
-      reusable_workflow_ref = ""
-    }]
-    destroy = [{
-      environment           = "customer-destroy"
-      ref                   = "refs/heads/main"
-      workflow_ref          = "example/product/.github/workflows/gcp-dev-destroy.yml@refs/heads/main"
+      workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
       reusable_workflow_ref = ""
     }]
   }
 }
 
-run "unseen_deployment" {
+run "build_only_project" {
   command = plan
 
   assert {
-    condition     = output.packer_validate_service_account_email == null && output.image_export_bucket_name == ""
-    error_message = "Deploy onboarding must not enable image purposes."
+    condition     = output.packer_validate_service_account_email == null && output.deploy_service_account_email == null && output.destroy_service_account_email == null && output.release_scan_service_account_email == null
+    error_message = "A build-only federation root must not enable validation or lifecycle identities."
   }
 }
 
@@ -78,16 +78,16 @@ run "overlapping_purpose_subjects" {
   command = plan
   variables {
     purpose_contexts = {
-      deploy = [{
+      build = [{
         environment           = "shared"
         ref                   = "refs/heads/main"
-        workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/main"
+        workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
         reusable_workflow_ref = ""
       }]
-      destroy = [{
+      validate = [{
         environment           = "shared"
         ref                   = "refs/heads/main"
-        workflow_ref          = "example/product/.github/workflows/gcp-dev-destroy.yml@refs/heads/main"
+        workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
         reusable_workflow_ref = ""
       }]
     }
@@ -95,17 +95,16 @@ run "overlapping_purpose_subjects" {
   expect_failures = [var.purpose_contexts]
 }
 
-run "all_purposes_first_plan" {
+run "all_supported_image_purposes_first_plan" {
   command = plan
   variables {
     purpose_contexts = {
-      for purpose, workflow in {
-        build        = "packer-gcp.yml", validate = "packer-gcp-validate.yml",
-        release_scan = "packer-gcp-release-scan.yml", deploy = "deploy.yml", destroy = "destroy.yml"
+      for purpose, environment in {
+        build = "gcp-image-build", validate = "gcp-image-validate"
         } : purpose => [{
-          environment           = "customer-${replace(purpose, "_", "-")}"
+          environment           = environment
           ref                   = "refs/heads/main"
-          workflow_ref          = "example/product/.github/workflows/${workflow}@refs/heads/main"
+          workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
           reusable_workflow_ref = ""
       }]
     }
@@ -116,16 +115,16 @@ run "case_insensitive_environment_ownership" {
   command = plan
   variables {
     purpose_contexts = {
-      deploy = [{
+      build = [{
         environment           = "Shared"
         ref                   = "refs/heads/main"
-        workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/main"
+        workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
         reusable_workflow_ref = ""
       }]
-      destroy = [{
+      validate = [{
         environment           = "shared"
         ref                   = "refs/heads/main"
-        workflow_ref          = "example/product/.github/workflows/destroy.yml@refs/heads/main"
+        workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
         reusable_workflow_ref = ""
       }]
     }
@@ -133,42 +132,59 @@ run "case_insensitive_environment_ownership" {
   expect_failures = [var.purpose_contexts]
 }
 
-# A destroy workflow rejects every dispatch ref except protected dev/main before
-# auth, so a destroy tuple on the tenant deploy branch can never be satisfied.
-run "destroy_on_protected_dev_with_tenant_deploy_branch" {
+run "unprotected_image_branch_rejected" {
   command = plan
   variables {
     purpose_contexts = {
-      deploy = [{
-        environment           = "customer"
-        ref                   = "refs/heads/customer"
-        workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/customer"
-        reusable_workflow_ref = ""
-      }]
-      destroy = [{
-        environment           = "customer-destroy"
-        ref                   = "refs/heads/dev"
-        workflow_ref          = "example/product/.github/workflows/gcp-dev-destroy.yml@refs/heads/dev"
+      build = [{
+        environment           = "gcp-image-build"
+        ref                   = "refs/heads/feature"
+        workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/feature"
         reusable_workflow_ref = ""
       }]
     }
   }
+  expect_failures = [var.purpose_contexts]
 }
 
-run "destroy_on_tenant_branch" {
+run "retired_deploy_purpose_rejected" {
   command = plan
   variables {
     purpose_contexts = {
       deploy = [{
-        environment           = "customer"
-        ref                   = "refs/heads/customer"
-        workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/customer"
+        environment           = "customer-deploy"
+        ref                   = "refs/heads/main"
+        workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/main"
         reusable_workflow_ref = ""
       }]
+    }
+  }
+  expect_failures = [var.purpose_contexts]
+}
+
+run "retired_release_scan_purpose_rejected" {
+  command = plan
+  variables {
+    purpose_contexts = {
+      release_scan = [{
+        environment           = "customer-scan"
+        ref                   = "refs/heads/main"
+        workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/main"
+        reusable_workflow_ref = ""
+      }]
+    }
+  }
+  expect_failures = [var.purpose_contexts]
+}
+
+run "retired_destroy_purpose_rejected" {
+  command = plan
+  variables {
+    purpose_contexts = {
       destroy = [{
         environment           = "customer-destroy"
-        ref                   = "refs/heads/customer"
-        workflow_ref          = "example/product/.github/workflows/gcp-dev-destroy.yml@refs/heads/customer"
+        ref                   = "refs/heads/main"
+        workflow_ref          = "example/product/.github/workflows/gcp-dev-destroy.yml@refs/heads/main"
         reusable_workflow_ref = ""
       }]
     }
