@@ -103,8 +103,8 @@ provider boundary. Only the worker crosses the provider boundary.
 - `openapi/v1.retirements.json` records the retired
   `/api/v1/ctf/events/{event_id}/email-templates/{notification_type}/` path under
   ADR-051, issue 580.
-- `tests/contracts/identity_authorization_surfaces.json` and
-  `ctf/api/operation_policy.py` drop the retired operations.
+- `tests/contracts/identity_authorization_surfaces.json` drops the retired
+  operations.
 - Import boundaries do not change. `shared.email` does not import CTF code.
 - No setting, secret, service, or deployment change is necessary.
 

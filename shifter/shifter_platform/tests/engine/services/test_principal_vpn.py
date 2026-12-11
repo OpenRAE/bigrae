@@ -754,3 +754,22 @@ def test_failed_native_issuance_retires_profile_and_keeps_cleanup_evidence(vpn_r
     assert row.state == "revoked"
     assert row.revoked_at is not None
     assert row.issuance_operation_id is not None
+
+
+def test_policy_denial_refuses_connection_and_creates_no_session(vpn_range, monkeypatch):
+    from types import SimpleNamespace
+
+    from engine.models import VpnSession
+    from engine.services import VpnSessionDenied
+    from shared.authorization import AuthorizationDecision, DecisionKind, port
+
+    row = profile(vpn_range)
+    monkeypatch.setattr(
+        port,
+        "_provider_factory",
+        lambda: SimpleNamespace(check=lambda _request: AuthorizationDecision(DecisionKind.DENIED, "policy_denied")),
+    )
+    with pytest.raises(VpnSessionDenied) as denied:
+        connect(row)
+    assert denied.value.code == "vpn.access_revoked"
+    assert not VpnSession.objects.exists()

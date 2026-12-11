@@ -43,10 +43,11 @@ The existing email adapter links every participant kind to `ctf:participant_even
 `live_participant_for_user` admits password login only during active/paused event
 time. Registration, cancellation and post-event results therefore cannot assume
 that a recipient can log in immediately. Put essential confirmation/cancellation
-facts in the message; make schedule/timezone and access timing explicit. Verify
-results-link usability through the existing read-access contract; do not weaken
-authentication, publish private event pages, or add signed login tokens to make
-a link work. A reachable results projection is a separate access concern if the
+facts in the message; make schedule/timezone and access timing explicit.
+
+Verify results-link usability through the existing read-access contract. Do not
+weaken authentication, publish private event pages, or add signed login tokens to
+make a link work. A reachable results projection is a separate access concern if the
 current contract cannot provide it.
 
 ## Durable handoff and failure isolation
@@ -77,17 +78,19 @@ must not be disguised as a successful durable handoff. A notification error caug
 inside an atomic block needs its own savepoint; never continue a broken transaction.
 If a committed lifecycle transition can outlive a refused declaration, retain
 retryable intent in its existing durable task owner, as organizer lifecycle alerts
-do; a catch-and-log or `on_commit` callback alone cannot guarantee recovery.
+do. A catch-and-log or `on_commit` callback alone cannot guarantee recovery.
 
 Use stable server-derived identity for the milestone and qualifying participation.
 Registration keys must not use a range ID: a later range allocation must not send
 another registration confirmation. A new participation UUID is a new enrollment.
 Retry a scheduled declaration with its persisted due instant, not a newly computed
 `now` (the replay validator rejects changed meaning). Preserve pinned revisions,
-snapshot identity and command idempotency keys. Range notices need a real current
-generation binding, not merely a range ID embedded in a campaign UUID:
-`participant_notice` currently does not set `CommunicationIntent.range_generation_ref`,
-and worker preflight does not compare a released generation with the live range.
+snapshot identity and command idempotency keys.
+
+Range notices need a real current generation binding, not merely a range ID
+embedded in a campaign UUID. `participant_notice` currently does not set
+`CommunicationIntent.range_generation_ref`. Worker preflight does not compare a
+released generation with the live range.
 Do not advertise stale-range fencing from occurrence naming alone.
 
 When email is unavailable, preserve the email declaration and truthful
@@ -132,7 +135,7 @@ Until #662 satisfies these obligations, cancellation email remains a known gap.
 | Authentication and authority | Existing organizer controllers, `ctf.services.authorization`/`unified_authorization`, native `CredentialContext`, exact token action ceilings, session CSRF and `admin_external_audit`. Admit participant-management/lifecycle actions through their existing policy. A participant manager need not gain `event.manage_communications` to cause an automatic fixed confirmation. `AdmissionActor(system=True)` is internal proven lifecycle execution only; missing actor, event creator attribution, workspace role or email never supplies authority. Keep remote policy outside row locks. Public approval currently locks the request before nested participant work; reconcile that order with canonical event-first locking rather than copying it into another callback. |
 | Parent/scope shapes | `workspaces.services.resource_scope_from_ids`/`resolve_resource_scope`, communication admission and immutable target sets. Preserve exact account/organization/workspace placement; support existing account-scoped events as well as workspace events. Do not add a workspace-only shortcut or import Workspaces/CMS/Engine models. Current native contracts supersede historical legacy-user/workspace preflights. |
 | Input, domain and database validation | Existing registration/participant serializers, `ClosedSerializer` and `CommunicationJSONParser` for communication APIs, `ctf.communication_contracts`, `CTFBaseModel.full_clean`, model immutability and database constraints. Keep transport fields and system kind out of public input. New presentation kinds extend `NoticeKind`, the model choices and check-constraint migration together; values must fit `notice_kind.max_length=16` (for example `registration` and `event_cancelled`). Queryset/bulk writes bypass model validation. No duplicate DTO/schema, email regex or exception family. |
-| Persistence/concurrency | Django ORM and existing campaign/revision/intent/snapshot/attempt models, `release`, `scheduling`, `materialize`, `backpressure`, `delivery` and `disposition`. Event-first deterministic locks, uniqueness, skip-locked claims, lease tokens, one aggregate derivation, bounded budgets, no locks across mail I/O. No new repository layer, outbox or broker. |
+| Persistence/concurrency | Django ORM and existing campaign/revision/intent/snapshot/attempt models, `release`, `scheduling`, `materialize`, `backpressure`, `delivery` and `disposition`. Event-first deterministic locks, uniqueness, skip-locked claims, lease tokens, one aggregate derivation and bounded budgets. No locks across mail I/O. No new repository layer, outbox or broker. |
 | Recipient privacy/lifecycle | `audience.recipient_queryset`, `viewing_participant_q`, `recipient_fence`, `on_participant_removed`, account purge and `retention`. Viewing eligibility differs from competing/ranking eligibility; never copy a status tuple. Resolve the participant's contact email, not the isolated user's intentionally empty email. `EncryptedStringField` stores only the captured coordinate; only the email adapter decrypts its bound snapshot. Removal/purge erases it and retries never retarget. |
 | Content, URLs and MIME | `validate_message_content`, immutable `MessageRevision`, `NoticeKind`, trusted `templates/ctf/email/notice/` pairs and `EmailAdapter`. Reuse bounded subject/Markdown, scalar context, HTML autoescape and inert plain text; no stored template overrides, `mark_safe`, organizer HTML or template compilation. Use snapshot-event facts and existing timezone formatting. `shared.site_url.validated_site_url` supplies the origin, never request Host or the legacy unvalidated login URL builder. Subject folding and Django header/address validation remain at the existing adapter/transport seams. One recipient per message. |
 | Transport/errors | `shared.email.attempt_email`, `email_classification`, `email_deadline` and `DeliveryOutcome` already provide one real bounded attempt, closed outcomes/reasons and validated optional receipts. Existing worker owns retry/backoff/shutdown. Reuse `CTFCommunicationError`, `ctf_error_response`, `shared.api.errors`/`shared.errors` for public envelopes; never expose address, rejected content, provider response, traceback or exception cause. |
@@ -140,7 +143,7 @@ Until #662 satisfies these obligations, cancellation email remains a known gap.
 | Secrets and host/OS exposure | `entrypoint.sh`/`entrypoint-lib.sh` hydrate field keys and optional `EMAIL_API_KEY_SECRET_ID` JSON (`api_key`) via the established secret-store/stdin boundary. Stable field keys are required across retries/redeploys. AWS uses workload IAM; configured GCP ESP credentials stay in runtime environment, never argv, URLs, task metadata, logs, manifests, generated config or Terraform state. No new destination/provider/service is authorized. No shell/CLI invocation or secret loading belongs in CTF milestone code. |
 | Deployed runtime | Existing `run_ctf_scheduler`, `drain_ctf_communication_deliveries`, chart worker Deployment, `values.schema.json`, security/proxy/tmp helpers, worker service account, database duties, NetworkPolicy and provider IAM. Adding a producer needs no new deployment. Existing configuration is not proof of working mail: worker identity must have coordinate-key access, database access, selected-backend egress and send permission. Keep non-root restrictions, digest-pinned images, heartbeat/shutdown/deadline relationships and provisioner privilege separation. |
 | Observability and evidence | `communication.metrics`, `reporting`, `disposition`, `shared.audit`, `RequestIDMiddleware`, `shared.log_sanitize` and `config.logging.ECSFormatter`. Log IDs plus closed channel/status/reason and supported correlation fields; metrics use bounded labels. `safe_log_value` prevents log injection but does not redact PII; existing lifecycle `logger.exception` calls are not a safe precedent for provider errors. Strict audit is body-free evidence, never a queue. Metrics/log publication failure cannot cause resend. |
-| Repository/API workflow | `.ground-control.yaml` owns repository identity; `.importlinter`, ADR registry/exceptions, `.gc/plan-rules.md`, `.pre-commit-config.yaml` and `.github/quality-path-filters.yaml` retain enforcement ownership. No new route or public schema is necessary. If an API shape changes, use `manage.py api_contract` and `npm --prefix frontend run gen:api`, ADR-040 compatibility and existing operation-policy/scope inventories; never hand-edit generated contracts. Requirement traceability must describe actual ledger code/evidence and keep legacy rows historical. |
+| Repository/API workflow | `.ground-control.yaml` owns repository identity; `.importlinter`, ADR registry/exceptions, `.gc/plan-rules.md`, `.pre-commit-config.yaml` and `.github/quality-path-filters.yaml` retain enforcement ownership. No new route or public schema is necessary. If an API shape changes, use `manage.py api_contract` and `npm --prefix frontend run gen:api`, ADR-040 compatibility, `tests/contracts/identity_authorization_surfaces.json` and existing scope inventories. Never hand-edit generated contracts. Requirement traceability must describe actual ledger code/evidence and keep legacy rows historical. |
 
 ## Extension seam, evidence and non-goals
 
@@ -157,22 +160,38 @@ Implementation evidence should extend existing `tests/ctf/test_participant_accou
 `test_public_registration_organizer_api.py`, `test_services/test_participant.py`,
 `test_notification_wave.py` and `test_communication_{email_adapter,scheduling,
 lifecycle_wiring,admission_postgres,delivery_postgres,email_restart_postgres}.py`.
-Exercise real services/transactions, substituting external email only: approval
-versus anonymous submission; all seat paths; rollback and nested-commit crash;
-replay/concurrent registration; no-address/unsafe content; no transport on the
-request path; cancellation fences and removal races; retry/restart and unavailable
-backend; ready signal before polling and no polling; final-score order/access;
-bounded failures without PII in errors/logs. Existing mock-only callback tests
+Exercise real services/transactions, and substitute external email only. Cover
+these cases:
+
+- approval versus anonymous submission
+- all seat paths
+- rollback and nested-commit crash
+- replay/concurrent registration
+- no-address/unsafe content
+- no transport on the request path
+- cancellation fences and removal races
+- retry/restart and unavailable backend
+- ready signal before polling and no polling
+- final-score order/access
+- bounded failures without PII in errors/logs
+
+Existing mock-only callback tests
 do not establish durable producer coverage. Reuse shared email/config tests and
 runtime/chart contracts if those boundaries change. Run the full ADR guard;
 Python changes also need Ruff/import-linter and appropriate service/PostgreSQL
 tests, with chart/Terraform/workflow checks only when touched.
 
-Non-goals: implementing CTF-801 in this preflight; reviving `CTFNotification`,
-`SEND_NOTIFICATION`, `_send_email`, `send_announcement` or credential resend;
-workspace invitation/reset email semantics (ADR-071 deliberately uses a different
-synchronous contract there); password/token delivery or retention; new organizer
-alerts, signup flows, public results/access policy, template editors, localization
-systems, attachments, provider/bounce/open tracking, mailbox guarantees, or a
-general notification framework. #664 must not silently absorb #662 or declare
-range/results gaps solved by registration-only evidence.
+Non-goals:
+
+- implementing CTF-801 in this preflight
+- reviving `CTFNotification`, `SEND_NOTIFICATION`, `_send_email`,
+  `send_announcement` or credential resend
+- workspace invitation/reset email semantics (ADR-071 deliberately uses a
+  different synchronous contract there)
+- password/token delivery or retention
+- new organizer alerts, signup flows or public results/access policy
+- template editors, localization systems or attachments
+- provider/bounce/open tracking or mailbox guarantees
+- a general notification framework
+
+Issue #664 must not silently absorb #662 or declare range/results gaps solved by registration-only evidence.

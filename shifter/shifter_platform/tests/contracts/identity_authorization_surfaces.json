@@ -1,9 +1,4 @@
 {
-  "current_operation_count": 311,
-  "historical_baseline": {
-    "commit": "8aee758331286293cdc837d94eb95fafa5674ae0",
-    "operation_count": 220
-  },
   "http": [
     {
       "authority": {
@@ -11,7 +6,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "api_v1_workspace_invitations_list",
       "path": "/api/v1/account-workspaces/{workspace_uuid}/invitations/"
@@ -22,7 +16,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_workspace_invitations_issue",
       "path": "/api/v1/account-workspaces/{workspace_uuid}/invitations/"
@@ -33,7 +26,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_workspace_invitations_resend",
       "path": "/api/v1/account-workspaces/{workspace_uuid}/invitations/{invitation_uuid}/resend/"
@@ -44,7 +36,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_workspace_invitations_revoke",
       "path": "/api/v1/account-workspaces/{workspace_uuid}/invitations/{invitation_uuid}/revoke/"
@@ -55,7 +46,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "api_v1_workspace_membership_self",
       "path": "/api/v1/account-workspaces/{workspace_uuid}/membership/"
@@ -66,7 +56,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_workspace_memberships_leave",
       "path": "/api/v1/account-workspaces/{workspace_uuid}/memberships/leave/"
@@ -77,7 +66,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_workspace_transfer_ownership",
       "path": "/api/v1/account-workspaces/{workspace_uuid}/ownership/transfer/"
@@ -88,7 +76,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "prepared_accounts_list",
       "path": "/api/v1/accounts/"
@@ -99,7 +86,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_create",
       "path": "/api/v1/accounts/"
@@ -110,7 +96,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_context_retrieve",
       "path": "/api/v1/accounts/context/"
@@ -121,7 +106,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_current_retrieve",
       "path": "/api/v1/accounts/current/"
@@ -132,7 +116,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_retrieve",
       "path": "/api/v1/accounts/{account_uuid}/"
@@ -143,7 +126,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "PATCH",
       "operation_id": "accounts_partial_update",
       "path": "/api/v1/accounts/{account_uuid}/"
@@ -154,7 +136,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_memberships_retrieve",
       "path": "/api/v1/accounts/{account_uuid}/memberships/"
@@ -165,7 +146,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_memberships_create",
       "path": "/api/v1/accounts/{account_uuid}/memberships/"
@@ -176,7 +156,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "DELETE",
       "operation_id": "accounts_memberships_destroy",
       "path": "/api/v1/accounts/{account_uuid}/memberships/{principal_uuid}/"
@@ -187,7 +166,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "prepared_organizations_list",
       "path": "/api/v1/accounts/{account_uuid}/organizations/"
@@ -198,7 +176,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/"
@@ -209,7 +186,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_organizations_retrieve",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/"
@@ -220,7 +196,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "PATCH",
       "operation_id": "accounts_organizations_partial_update",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/"
@@ -231,7 +206,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "prepared_workspaces_list",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/workspaces/"
@@ -242,7 +216,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_workspaces_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/workspaces/"
@@ -253,7 +226,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_organizations_workspaces_retrieve",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/workspaces/{workspace_uuid}/"
@@ -264,7 +236,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_authorization_direct_assignments_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/direct-assignments/"
@@ -275,7 +246,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_organizations_authorization_groups_list",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/groups/"
@@ -286,7 +256,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_authorization_groups_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/groups/"
@@ -297,7 +266,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_authorization_groups_memberships_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/groups/{group_uuid}/memberships/"
@@ -308,7 +276,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_organizations_authorization_operations_retrieve",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/operations/{operation_uuid}/"
@@ -319,7 +286,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_authorization_operations_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/operations/{operation_uuid}/"
@@ -330,7 +296,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_organizations_authorization_policies_list",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/"
@@ -341,7 +306,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_authorization_policies_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/"
@@ -352,7 +316,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_authorization_policies_actions_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/{policy_uuid}/actions/"
@@ -363,7 +326,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_authorization_policies_assignments_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/{policy_uuid}/assignments/"
@@ -374,7 +336,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_organizations_authorization_predefined_assignments_create",
       "path": "/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/predefined-assignments/"
@@ -385,7 +346,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_authorization_direct_assignments_create",
       "path": "/api/v1/accounts/{target_uuid}/authorization/direct-assignments/"
@@ -396,7 +356,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_authorization_groups_list",
       "path": "/api/v1/accounts/{target_uuid}/authorization/groups/"
@@ -407,7 +366,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_authorization_groups_create",
       "path": "/api/v1/accounts/{target_uuid}/authorization/groups/"
@@ -418,7 +376,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_authorization_groups_memberships_create",
       "path": "/api/v1/accounts/{target_uuid}/authorization/groups/{group_uuid}/memberships/"
@@ -429,7 +386,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_authorization_operations_retrieve",
       "path": "/api/v1/accounts/{target_uuid}/authorization/operations/{operation_uuid}/"
@@ -440,7 +396,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_authorization_operations_create",
       "path": "/api/v1/accounts/{target_uuid}/authorization/operations/{operation_uuid}/"
@@ -451,7 +406,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "accounts_authorization_policies_list",
       "path": "/api/v1/accounts/{target_uuid}/authorization/policies/"
@@ -462,7 +416,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_authorization_policies_create",
       "path": "/api/v1/accounts/{target_uuid}/authorization/policies/"
@@ -473,7 +426,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_authorization_policies_actions_create",
       "path": "/api/v1/accounts/{target_uuid}/authorization/policies/{policy_uuid}/actions/"
@@ -484,7 +436,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_authorization_policies_assignments_create",
       "path": "/api/v1/accounts/{target_uuid}/authorization/policies/{policy_uuid}/assignments/"
@@ -495,7 +446,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "accounts_authorization_predefined_assignments_create",
       "path": "/api/v1/accounts/{target_uuid}/authorization/predefined-assignments/"
@@ -506,7 +456,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "administer_authorization_direct_assignments_create",
       "path": "/api/v1/administer/authorization/direct-assignments/"
@@ -517,7 +466,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "administer_authorization_groups_list",
       "path": "/api/v1/administer/authorization/groups/"
@@ -528,7 +476,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "administer_authorization_groups_create",
       "path": "/api/v1/administer/authorization/groups/"
@@ -539,7 +486,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "administer_authorization_groups_memberships_create",
       "path": "/api/v1/administer/authorization/groups/{group_uuid}/memberships/"
@@ -550,7 +496,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "administer_authorization_operations_retrieve",
       "path": "/api/v1/administer/authorization/operations/{operation_uuid}/"
@@ -561,7 +506,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "administer_authorization_operations_create",
       "path": "/api/v1/administer/authorization/operations/{operation_uuid}/"
@@ -572,7 +516,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "administer_authorization_policies_list",
       "path": "/api/v1/administer/authorization/policies/"
@@ -583,7 +526,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "administer_authorization_policies_create",
       "path": "/api/v1/administer/authorization/policies/"
@@ -594,7 +536,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "administer_authorization_policies_actions_create",
       "path": "/api/v1/administer/authorization/policies/{policy_uuid}/actions/"
@@ -605,7 +546,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "administer_authorization_policies_assignments_create",
       "path": "/api/v1/administer/authorization/policies/{policy_uuid}/assignments/"
@@ -616,7 +556,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "administer_authorization_predefined_assignments_create",
       "path": "/api/v1/administer/authorization/predefined-assignments/"
@@ -627,7 +566,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "administer_credentials_personal_revoke_create",
       "path": "/api/v1/administer/credentials/personal/{credential_uuid}/revoke/"
@@ -638,7 +576,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_administer_mission_control_lease_policy_retrieve",
       "path": "/api/v1/administer/mission-control/lease-policy/"
@@ -649,7 +586,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "PUT",
       "operation_id": "api_v1_administer_mission_control_lease_policy_group_replace",
       "path": "/api/v1/administer/mission-control/lease-policy/groups/{group_id}/"
@@ -660,7 +596,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_administer_mission_control_lease_policy_group_reset",
       "path": "/api/v1/administer/mission-control/lease-policy/groups/{group_id}/reset/"
@@ -671,7 +606,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "PUT",
       "operation_id": "api_v1_administer_mission_control_lease_policy_tenant_replace",
       "path": "/api/v1/administer/mission-control/lease-policy/tenant/"
@@ -682,7 +616,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_administer_mission_control_lease_policy_tenant_reset",
       "path": "/api/v1/administer/mission-control/lease-policy/tenant/reset/"
@@ -693,7 +626,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "prepared_integration_organizations_list",
       "path": "/api/v1/administer/organizations/"
@@ -704,7 +636,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_administer_principals_event_creation_grants",
       "path": "/api/v1/administer/principals/{principal_uuid}/event-creation-grants/"
@@ -715,7 +646,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "administer_principals_personal_credentials_retrieve",
       "path": "/api/v1/administer/principals/{principal_uuid}/personal-credentials/"
@@ -726,7 +656,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "administer_scopes_retrieve",
       "path": "/api/v1/administer/scopes/"
@@ -737,7 +666,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_administer_users_list",
       "path": "/api/v1/administer/users/"
@@ -748,7 +676,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_administer_users_retrieve",
       "path": "/api/v1/administer/users/{id}/"
@@ -759,7 +686,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "PATCH",
       "operation_id": "api_v1_administer_users_update",
       "path": "/api/v1/administer/users/{id}/"
@@ -770,21 +696,9 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_administer_users_soft_delete",
       "path": "/api/v1/administer/users/{id}/delete/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_administer_users_grant_organizer",
-      "path": "/api/v1/administer/users/{id}/grant-organizer/"
     },
     {
       "authority": {
@@ -792,7 +706,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_administer_users_lifecycle",
       "path": "/api/v1/administer/users/{id}/lifecycle/"
@@ -803,7 +716,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_administer_users_reset_password",
       "path": "/api/v1/administer/users/{id}/reset-password/"
@@ -814,7 +726,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_administer_users_set_active",
       "path": "/api/v1/administer/users/{id}/set-active/"
@@ -825,7 +736,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_administer_users_transfer_ownership",
       "path": "/api/v1/administer/users/{id}/transfer-ownership/"
@@ -836,7 +746,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "audit_list",
       "path": "/api/v1/audit/"
@@ -847,7 +756,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "audit_retrieve",
       "path": "/api/v1/audit/{id}/"
@@ -858,7 +766,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_bootstrap_retrieve",
       "path": "/api/v1/bootstrap/"
@@ -869,7 +776,6 @@
         "scope": "sql:preparation_parent;selector=validated_parent",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_artifact_preparation_create",
       "path": "/api/v1/cms/artifact-preparation/"
@@ -880,7 +786,6 @@
         "scope": "sql:preparation_operation",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_artifact_preparation_retrieve",
       "path": "/api/v1/cms/artifact-preparation/{operation_id}/"
@@ -891,7 +796,6 @@
         "scope": "sql:preparation_operation",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_artifact_preparation_cancel_create",
       "path": "/api/v1/cms/artifact-preparation/{operation_id}/cancel/"
@@ -902,7 +806,6 @@
         "scope": "sql:preparation_operation",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_artifact_preparation_retry_create",
       "path": "/api/v1/cms/artifact-preparation/{operation_id}/retry/"
@@ -913,7 +816,6 @@
         "scope": "sql:catalog_collection;selector=private_scope_or_explicit_publication",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_catalog_list",
       "path": "/api/v1/cms/catalog/"
@@ -924,7 +826,6 @@
         "scope": "sql:content_parent;selector=validated_parent",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_catalog_packs_create",
       "path": "/api/v1/cms/catalog/packs/"
@@ -935,7 +836,6 @@
         "scope": "sql:catalog_entry;selector=persisted_source_scope",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_catalog_retrieve",
       "path": "/api/v1/cms/catalog/{scenario_id}/"
@@ -946,7 +846,6 @@
         "scope": "sql:content_scope_collection;selector=policy_filtered_ancestry",
         "target": "scope"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "cms_content_scopes_retrieve",
       "path": "/api/v1/cms/content-scopes/"
@@ -957,7 +856,6 @@
         "scope": "sql:gcp_range_project_registry",
         "target": "installation"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "cms_gcp_range_projects_retrieve",
       "path": "/api/v1/cms/gcp-range-projects/"
@@ -968,7 +866,6 @@
         "scope": "sql:gcp_range_project_registry",
         "target": "installation"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "cms_gcp_range_projects_create",
       "path": "/api/v1/cms/gcp-range-projects/"
@@ -979,7 +876,6 @@
         "scope": "sql:gcp_range_project",
         "target": "installation"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "cms_gcp_range_projects_disable_create",
       "path": "/api/v1/cms/gcp-range-projects/{registration_id}/disable/"
@@ -990,98 +886,9 @@
         "scope": "sql:gcp_range_project",
         "target": "installation"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "cms_gcp_range_projects_retry_create",
       "path": "/api/v1/cms/gcp-range-projects/{registration_id}/retry/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_model_source_options_retrieve",
-      "path": "/api/v1/cms/model-source-options/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_organizations_model_ranges_retrieve",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-ranges/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_organizations_model_source_users_retrieve",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-source-users/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_organizations_model_sources_retrieve",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "cms_organizations_model_sources_create",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_organizations_model_sources_available_retrieve",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/available/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PUT",
-      "operation_id": "cms_organizations_model_sources_update",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/{source_id}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "cms_organizations_model_sources_retire_credentials_create",
-      "path": "/api/v1/cms/organizations/{organization_uuid}/model-sources/{source_id}/retire-credentials/"
     },
     {
       "authority": {
@@ -1089,7 +896,6 @@
         "scope": "sql:organization",
         "target": "organization"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_organizations_packs_create",
       "path": "/api/v1/cms/organizations/{organization_uuid}/packs/"
@@ -1100,7 +906,6 @@
         "scope": "sql:organization_pack;selector=persisted_source_scope",
         "target": "organization"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "cms_organizations_packs_removal_create",
       "path": "/api/v1/cms/organizations/{organization_uuid}/packs/{pack_id}/removal/"
@@ -1111,7 +916,6 @@
         "scope": "sql:organization_plugin_collection",
         "target": "organization"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_organizations_plugin_packs_list",
       "path": "/api/v1/cms/organizations/{organization_uuid}/plugin-packs/"
@@ -1122,7 +926,6 @@
         "scope": "sql:plugin_pack",
         "target": "organization"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_organizations_plugin_packs_retrieve",
       "path": "/api/v1/cms/organizations/{organization_uuid}/plugin-packs/{pack_id}/"
@@ -1133,7 +936,6 @@
         "scope": "sql:plugin_pack",
         "target": "organization"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_organizations_plugin_packs_create",
       "path": "/api/v1/cms/organizations/{organization_uuid}/plugin-packs/{pack_id}/"
@@ -1144,7 +946,6 @@
         "scope": "sql:organization_plugin_collection",
         "target": "organization"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_organizations_plugins_retrieve",
       "path": "/api/v1/cms/organizations/{organization_uuid}/plugins/"
@@ -1155,7 +956,6 @@
         "scope": "sql:organization",
         "target": "organization"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_organizations_plugins_create",
       "path": "/api/v1/cms/organizations/{organization_uuid}/plugins/"
@@ -1166,7 +966,6 @@
         "scope": "sql:plugin_installation",
         "target": "organization"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_organizations_plugins_actions_create",
       "path": "/api/v1/cms/organizations/{organization_uuid}/plugins/{plugin_id}/actions/"
@@ -1177,7 +976,6 @@
         "scope": "sql:adapter_grants",
         "target": "installation"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_preparation_adapter_grants_list",
       "path": "/api/v1/cms/preparation-adapter-grants/"
@@ -1188,7 +986,6 @@
         "scope": "sql:adapter_catalog",
         "target": "installation"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_preparation_adapters_list",
       "path": "/api/v1/cms/preparation-adapters/"
@@ -1199,7 +996,6 @@
         "scope": "sql:adapter_catalog",
         "target": "installation"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_preparation_adapters_create",
       "path": "/api/v1/cms/preparation-adapters/"
@@ -1210,7 +1006,6 @@
         "scope": "sql:adapter",
         "target": "installation"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_preparation_adapters_state_create",
       "path": "/api/v1/cms/preparation-adapters/{adapter_id}/state/"
@@ -1221,7 +1016,6 @@
         "scope": "sql:image_catalog",
         "target": "installation"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_raes_image_mappings_list",
       "path": "/api/v1/cms/raes-image-mappings/"
@@ -1232,7 +1026,6 @@
         "scope": "sql:image_catalog",
         "target": "installation"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_raes_image_mappings_create",
       "path": "/api/v1/cms/raes-image-mappings/"
@@ -1243,32 +1036,9 @@
         "scope": "sql:image_mapping",
         "target": "installation"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "cms_raes_image_mappings_disable_create",
       "path": "/api/v1/cms/raes-image-mappings/disable/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "cms_ranges_model_sources_retrieve",
-      "path": "/api/v1/cms/ranges/{request_id}/model-sources/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PUT",
-      "operation_id": "cms_ranges_model_sources_update",
-      "path": "/api/v1/cms/ranges/{request_id}/model-sources/"
     },
     {
       "authority": {
@@ -1276,21 +1046,9 @@
         "scope": "sql:range_source_and_destination;selector=both_scopes",
         "target": "scope"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_cms_range_workspace_rebind",
       "path": "/api/v1/cms/ranges/{request_id}/scope/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_cms_range_workspace_rebind",
-      "path": "/api/v1/cms/ranges/{request_id}/workspace/"
     },
     {
       "authority": {
@@ -1298,7 +1056,6 @@
         "scope": "sql:catalog_entry;selector=persisted_source_scope",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_scenarios_retrieve",
       "path": "/api/v1/cms/scenarios/{scenario_id}/"
@@ -1309,7 +1066,6 @@
         "scope": "sql:catalog_entry;selector=persisted_source_scope",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "PATCH",
       "operation_id": "cms_scenarios_metadata_partial_update",
       "path": "/api/v1/cms/scenarios/{scenario_id}/metadata/"
@@ -1320,7 +1076,6 @@
         "scope": "sql:catalog_entry;selector=persisted_source_scope",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "cms_scenarios_realizability_retrieve",
       "path": "/api/v1/cms/scenarios/{scenario_id}/realizability/"
@@ -1331,7 +1086,6 @@
         "scope": "sql:workspace_range_collection",
         "target": "workspace"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_cms_workspace_range_scope_list",
       "path": "/api/v1/cms/workspaces/{workspace_uuid}/range-scoping/"
@@ -1342,7 +1096,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "credentials_personal_retrieve",
       "path": "/api/v1/credentials/personal/"
@@ -1353,7 +1106,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "credentials_personal_create",
       "path": "/api/v1/credentials/personal/"
@@ -1364,7 +1116,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "credentials_personal_revoke_create",
       "path": "/api/v1/credentials/personal/{credential_uuid}/revoke/"
@@ -1375,7 +1126,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "credentials_personal_rotate_create",
       "path": "/api/v1/credentials/personal/{credential_uuid}/rotate/"
@@ -1386,7 +1136,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "credentials_services_retrieve",
       "path": "/api/v1/credentials/services/"
@@ -1397,7 +1146,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "credentials_services_create",
       "path": "/api/v1/credentials/services/"
@@ -1408,7 +1156,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "credentials_services_principals_create",
       "path": "/api/v1/credentials/services/principals/{principal_uuid}/"
@@ -1419,7 +1166,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "credentials_services_disable_create",
       "path": "/api/v1/credentials/services/{credential_uuid}/disable/"
@@ -1430,7 +1176,6 @@
         "scope": "sql:award",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_awards_delete_create",
       "path": "/api/v1/ctf/awards/{award_id}/delete/"
@@ -1441,7 +1186,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "DELETE",
       "operation_id": "ctf_challenges_destroy",
       "path": "/api/v1/ctf/challenges/{challenge_id}/"
@@ -1452,7 +1196,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_challenges_retrieve",
       "path": "/api/v1/ctf/challenges/{challenge_id}/"
@@ -1463,7 +1206,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "PUT",
       "operation_id": "ctf_challenges_update",
       "path": "/api/v1/ctf/challenges/{challenge_id}/"
@@ -1474,7 +1216,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_challenges_files_retrieve",
       "path": "/api/v1/ctf/challenges/{challenge_id}/files/"
@@ -1485,7 +1226,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_challenges_files_create",
       "path": "/api/v1/ctf/challenges/{challenge_id}/files/"
@@ -1496,7 +1236,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_challenges_flags_add_create",
       "path": "/api/v1/ctf/challenges/{challenge_id}/flags/add/"
@@ -1507,7 +1246,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_challenges_hint_create",
       "path": "/api/v1/ctf/challenges/{challenge_id}/hint/"
@@ -1518,7 +1256,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_challenges_hints_retrieve",
       "path": "/api/v1/ctf/challenges/{challenge_id}/hints/"
@@ -1529,7 +1266,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_challenges_hints_create",
       "path": "/api/v1/ctf/challenges/{challenge_id}/hints/"
@@ -1540,7 +1276,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_challenges_prerequisites_retrieve",
       "path": "/api/v1/ctf/challenges/{challenge_id}/prerequisites/"
@@ -1551,7 +1286,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_challenges_prerequisites_create",
       "path": "/api/v1/ctf/challenges/{challenge_id}/prerequisites/"
@@ -1562,7 +1296,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_challenges_rate_create",
       "path": "/api/v1/ctf/challenges/{challenge_id}/rate/"
@@ -1573,7 +1306,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_challenges_submissions_retrieve",
       "path": "/api/v1/ctf/challenges/{challenge_id}/submissions/"
@@ -1584,7 +1316,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_challenges_submit_create",
       "path": "/api/v1/ctf/challenges/{challenge_id}/submit/"
@@ -1595,7 +1326,6 @@
         "scope": "sql:campaign_collection",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_communications_list",
       "path": "/api/v1/ctf/communications/"
@@ -1606,7 +1336,6 @@
         "scope": "sql:campaign_collection",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_communications_create",
       "path": "/api/v1/ctf/communications/"
@@ -1617,7 +1346,6 @@
         "scope": "sql:campaign_collection",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_communications_target_options_list",
       "path": "/api/v1/ctf/communications/target-options/"
@@ -1628,7 +1356,6 @@
         "scope": "sql:campaign_collection",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_communications_targets_list",
       "path": "/api/v1/ctf/communications/targets/"
@@ -1639,7 +1366,6 @@
         "scope": "sql:campaign",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_communications_retrieve",
       "path": "/api/v1/ctf/communications/{campaign_id}/"
@@ -1650,7 +1376,6 @@
         "scope": "sql:campaign",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_communications_activity_retrieve",
       "path": "/api/v1/ctf/communications/{campaign_id}/activity/"
@@ -1661,7 +1386,6 @@
         "scope": "sql:campaign",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_communications_cancel_create",
       "path": "/api/v1/ctf/communications/{campaign_id}/cancel/"
@@ -1672,7 +1396,6 @@
         "scope": "sql:campaign",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_communications_delivery_retrieve",
       "path": "/api/v1/ctf/communications/{campaign_id}/delivery/"
@@ -1683,7 +1406,6 @@
         "scope": "sql:campaign",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_communications_preview_retrieve",
       "path": "/api/v1/ctf/communications/{campaign_id}/preview/"
@@ -1694,7 +1416,6 @@
         "scope": "sql:campaign;selector=campaign_recipient_details",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_communications_recipients_list",
       "path": "/api/v1/ctf/communications/{campaign_id}/recipients/"
@@ -1705,7 +1426,6 @@
         "scope": "sql:campaign",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_communications_release_create",
       "path": "/api/v1/ctf/communications/{campaign_id}/release/"
@@ -1716,7 +1436,6 @@
         "scope": "sql:campaign",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_communications_revisions_create",
       "path": "/api/v1/ctf/communications/{campaign_id}/revisions/"
@@ -1727,7 +1446,6 @@
         "scope": "sql:content_image;selector=content_image_audience",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_content_images_retrieve",
       "path": "/api/v1/ctf/content-images/{image_id}/"
@@ -1738,7 +1456,6 @@
         "scope": "sql:event_discovery",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_list",
       "path": "/api/v1/ctf/events/"
@@ -1749,7 +1466,6 @@
         "scope": "sql:parent;selector=validated_parent_placement",
         "target": "parent"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_create",
       "path": "/api/v1/ctf/events/"
@@ -1760,7 +1476,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "DELETE",
       "operation_id": "ctf_events_destroy",
       "path": "/api/v1/ctf/events/{event_id}/"
@@ -1771,7 +1486,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/"
@@ -1782,7 +1496,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "PUT",
       "operation_id": "ctf_events_update",
       "path": "/api/v1/ctf/events/{event_id}/"
@@ -1793,7 +1506,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_analytics_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/analytics/"
@@ -1804,7 +1516,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_challenges_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/challenges/"
@@ -1815,7 +1526,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_challenges_create",
       "path": "/api/v1/ctf/events/{event_id}/challenges/"
@@ -1826,7 +1536,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_challenges_export_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/challenges/export/"
@@ -1837,7 +1546,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_challenges_import_pack_create",
       "path": "/api/v1/ctf/events/{event_id}/challenges/import-pack/"
@@ -1848,7 +1556,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_cleanup_create",
       "path": "/api/v1/ctf/events/{event_id}/cleanup/"
@@ -1859,7 +1566,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_events_content_images_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/content-images/"
@@ -1870,43 +1576,9 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_content_refresh_create",
       "path": "/api/v1/ctf/events/{event_id}/content/refresh/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "DELETE",
-      "operation_id": "ctf_events_email_templates_destroy",
-      "path": "/api/v1/ctf/events/{event_id}/email-templates/{notification_type}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "ctf_events_email_templates_retrieve",
-      "path": "/api/v1/ctf/events/{event_id}/email-templates/{notification_type}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PUT",
-      "operation_id": "ctf_events_email_templates_update",
-      "path": "/api/v1/ctf/events/{event_id}/email-templates/{notification_type}/"
     },
     {
       "authority": {
@@ -1914,7 +1586,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_force_delete_create",
       "path": "/api/v1/ctf/events/{event_id}/force-delete/"
@@ -1925,7 +1596,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_lifecycle_create",
       "path": "/api/v1/ctf/events/{event_id}/lifecycle/"
@@ -1936,7 +1606,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_notifications_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/notifications/"
@@ -1947,7 +1616,6 @@
         "scope": "sql:event;selector=organizer_alert_action",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_organizer_alert_inbox_list",
       "path": "/api/v1/ctf/events/{event_id}/organizer-alerts/"
@@ -1958,7 +1626,6 @@
         "scope": "sql:event;selector=organizer_alert_action",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_organizer_alert_inbox_detail",
       "path": "/api/v1/ctf/events/{event_id}/organizer-alerts/{snapshot_id}/"
@@ -1969,7 +1636,6 @@
         "scope": "sql:event;selector=organizer_alert_action",
         "target": "event"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "ctf_events_organizer_alerts_dismiss_create",
       "path": "/api/v1/ctf/events/{event_id}/organizer-alerts/{snapshot_id}/dismiss/"
@@ -1980,7 +1646,6 @@
         "scope": "sql:event;selector=organizer_alert_action",
         "target": "event"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "ctf_events_organizer_alerts_read_create",
       "path": "/api/v1/ctf/events/{event_id}/organizer-alerts/{snapshot_id}/read/"
@@ -1991,7 +1656,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_organizer_scoreboard",
       "path": "/api/v1/ctf/events/{event_id}/organizer-scoreboard/"
@@ -2002,7 +1666,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "ctf_events_ownership_transfer_create",
       "path": "/api/v1/ctf/events/{event_id}/ownership/transfer/"
@@ -2013,7 +1676,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_pages_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/pages/"
@@ -2024,7 +1686,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_pages_create",
       "path": "/api/v1/ctf/events/{event_id}/pages/"
@@ -2035,7 +1696,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_participants_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/participants/"
@@ -2046,7 +1706,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_participants_create",
       "path": "/api/v1/ctf/events/{event_id}/participants/"
@@ -2057,7 +1716,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_participants_import_create",
       "path": "/api/v1/ctf/events/{event_id}/participants/import/"
@@ -2068,7 +1726,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "ctf_events_principal_participants_create",
       "path": "/api/v1/ctf/events/{event_id}/principal-participants/"
@@ -2079,7 +1736,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_ranges_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/ranges/"
@@ -2090,7 +1746,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_ranges_provision_create",
       "path": "/api/v1/ctf/events/{event_id}/ranges/provision/"
@@ -2101,7 +1756,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_registration_requests_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/registration-requests/"
@@ -2112,7 +1766,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_results_export_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/results/export/"
@@ -2123,7 +1776,6 @@
         "scope": "sql:event;selector=publication_or_current_policy_or_participation;exemption=scoreboard_publication",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_scoreboard_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/scoreboard/"
@@ -2134,7 +1786,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_spares_create",
       "path": "/api/v1/ctf/events/{event_id}/spares/"
@@ -2145,7 +1796,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_events_staff_members_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/staff-members/"
@@ -2156,7 +1806,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "ctf_events_staff_members_create",
       "path": "/api/v1/ctf/events/{event_id}/staff-members/"
@@ -2167,43 +1816,9 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "DELETE",
       "operation_id": "ctf_events_staff_members_destroy",
       "path": "/api/v1/ctf/events/{event_id}/staff-members/{principal_uuid}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "ctf_events_staff_retrieve",
-      "path": "/api/v1/ctf/events/{event_id}/staff/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "ctf_events_staff_create",
-      "path": "/api/v1/ctf/events/{event_id}/staff/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "DELETE",
-      "operation_id": "ctf_events_staff_destroy",
-      "path": "/api/v1/ctf/events/{event_id}/staff/{user_id}/"
     },
     {
       "authority": {
@@ -2211,7 +1826,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "ctf_events_submissions_search_create",
       "path": "/api/v1/ctf/events/{event_id}/submissions/search/"
@@ -2222,7 +1836,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_tasks_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/tasks/"
@@ -2233,21 +1846,9 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_tasks_run_create",
       "path": "/api/v1/ctf/events/{event_id}/tasks/{task_id}/run/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "ctf_events_transfer_ownership_create",
-      "path": "/api/v1/ctf/events/{event_id}/transfer-ownership/"
     },
     {
       "authority": {
@@ -2255,7 +1856,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_events_webhooks_retrieve",
       "path": "/api/v1/ctf/events/{event_id}/webhooks/"
@@ -2266,7 +1866,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_events_webhooks_create",
       "path": "/api/v1/ctf/events/{event_id}/webhooks/"
@@ -2277,7 +1876,6 @@
         "scope": "sql:file",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_files_delete_create",
       "path": "/api/v1/ctf/files/{file_id}/delete/"
@@ -2288,7 +1886,6 @@
         "scope": "sql:file;selector=file_audience",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_files_download_retrieve",
       "path": "/api/v1/ctf/files/{file_id}/download/"
@@ -2299,7 +1896,6 @@
         "scope": "sql:flag",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_flags_remove_create",
       "path": "/api/v1/ctf/flags/{flag_id}/remove/"
@@ -2310,7 +1906,6 @@
         "scope": "sql:hint",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_hints_delete_create",
       "path": "/api/v1/ctf/hints/{hint_id}/delete/"
@@ -2321,7 +1916,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_me_announcements_retrieve",
       "path": "/api/v1/ctf/me/announcements/"
@@ -2332,7 +1926,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_me_briefing_retrieve",
       "path": "/api/v1/ctf/me/briefing/"
@@ -2343,7 +1936,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_me_challenges_list",
       "path": "/api/v1/ctf/me/challenges/"
@@ -2354,7 +1946,6 @@
         "scope": "sql:challenge",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_me_challenges_retrieve",
       "path": "/api/v1/ctf/me/challenges/{challenge_id}/"
@@ -2365,7 +1956,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_me_content_images_retrieve",
       "path": "/api/v1/ctf/me/content-images/"
@@ -2376,7 +1966,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_me_event_retrieve",
       "path": "/api/v1/ctf/me/event/"
@@ -2387,7 +1976,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_communication_inbox_list",
       "path": "/api/v1/ctf/me/events/{event_id}/communications/"
@@ -2398,7 +1986,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_me_events_communications_retrieve",
       "path": "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/"
@@ -2409,7 +1996,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_events_communications_acknowledge_create",
       "path": "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/acknowledge/"
@@ -2420,7 +2006,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "ctf_me_events_communications_dismiss_create",
       "path": "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/dismiss/"
@@ -2431,7 +2016,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_events_communications_read_create",
       "path": "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/read/"
@@ -2442,7 +2026,6 @@
         "scope": "sql:event",
         "target": "event"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_me_events_participant_retrieve",
       "path": "/api/v1/ctf/me/events/{event_id}/participant/"
@@ -2453,7 +2036,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_me_pages_retrieve",
       "path": "/api/v1/ctf/me/pages/"
@@ -2464,7 +2046,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_me_profile_retrieve",
       "path": "/api/v1/ctf/me/profile/"
@@ -2475,7 +2056,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "PATCH",
       "operation_id": "ctf_me_profile_partial_update",
       "path": "/api/v1/ctf/me/profile/"
@@ -2486,7 +2066,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_me_team_retrieve",
       "path": "/api/v1/ctf/me/team/"
@@ -2497,7 +2076,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_team_create_create",
       "path": "/api/v1/ctf/me/team/create/"
@@ -2508,7 +2086,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_team_disband_create",
       "path": "/api/v1/ctf/me/team/disband/"
@@ -2519,7 +2096,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_team_join_create",
       "path": "/api/v1/ctf/me/team/join/"
@@ -2530,7 +2106,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_team_leave_create",
       "path": "/api/v1/ctf/me/team/leave/"
@@ -2541,7 +2116,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_team_regenerate_code_create",
       "path": "/api/v1/ctf/me/team/regenerate-code/"
@@ -2552,7 +2126,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_team_remove_member_create",
       "path": "/api/v1/ctf/me/team/remove-member/"
@@ -2563,7 +2136,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_team_rename_create",
       "path": "/api/v1/ctf/me/team/rename/"
@@ -2574,7 +2146,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_team_transfer_captaincy_create",
       "path": "/api/v1/ctf/me/team/transfer-captaincy/"
@@ -2585,7 +2156,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_me_username_create",
       "path": "/api/v1/ctf/me/username/"
@@ -2596,7 +2166,6 @@
         "scope": "sql:page",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "DELETE",
       "operation_id": "ctf_pages_destroy",
       "path": "/api/v1/ctf/pages/{page_id}/"
@@ -2607,7 +2176,6 @@
         "scope": "sql:page",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "PUT",
       "operation_id": "ctf_pages_update",
       "path": "/api/v1/ctf/pages/{page_id}/"
@@ -2618,7 +2186,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "DELETE",
       "operation_id": "ctf_participants_destroy",
       "path": "/api/v1/ctf/participants/{participant_id}/"
@@ -2629,7 +2196,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_participants_retrieve",
       "path": "/api/v1/ctf/participants/{participant_id}/"
@@ -2640,7 +2206,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_participants_awards_retrieve",
       "path": "/api/v1/ctf/participants/{participant_id}/awards/"
@@ -2651,7 +2216,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_awards_create",
       "path": "/api/v1/ctf/participants/{participant_id}/awards/"
@@ -2662,7 +2226,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_ban_create",
       "path": "/api/v1/ctf/participants/{participant_id}/ban/"
@@ -2673,7 +2236,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_bracket_create",
       "path": "/api/v1/ctf/participants/{participant_id}/bracket/"
@@ -2684,7 +2246,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_disqualify_create",
       "path": "/api/v1/ctf/participants/{participant_id}/disqualify/"
@@ -2695,7 +2256,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_hidden_create",
       "path": "/api/v1/ctf/participants/{participant_id}/hidden/"
@@ -2706,7 +2266,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_password_create",
       "path": "/api/v1/ctf/participants/{participant_id}/password/"
@@ -2717,7 +2276,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_range_destroy_create",
       "path": "/api/v1/ctf/participants/{participant_id}/range/destroy/"
@@ -2728,7 +2286,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_range_provision_create",
       "path": "/api/v1/ctf/participants/{participant_id}/range/provision/"
@@ -2739,7 +2296,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_range_recover_create",
       "path": "/api/v1/ctf/participants/{participant_id}/range/recover/"
@@ -2750,7 +2306,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_range_restart_create",
       "path": "/api/v1/ctf/participants/{participant_id}/range/restart/"
@@ -2761,7 +2316,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_range_start_create",
       "path": "/api/v1/ctf/participants/{participant_id}/range/start/"
@@ -2772,7 +2326,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_range_stop_create",
       "path": "/api/v1/ctf/participants/{participant_id}/range/stop/"
@@ -2783,7 +2336,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_requalify_create",
       "path": "/api/v1/ctf/participants/{participant_id}/requalify/"
@@ -2794,7 +2346,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_role_create",
       "path": "/api/v1/ctf/participants/{participant_id}/role/"
@@ -2805,7 +2356,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_participants_score_timeline_retrieve",
       "path": "/api/v1/ctf/participants/{participant_id}/score-timeline/"
@@ -2816,7 +2366,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_unban_create",
       "path": "/api/v1/ctf/participants/{participant_id}/unban/"
@@ -2827,7 +2376,6 @@
         "scope": "sql:participant",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_participants_username_create",
       "path": "/api/v1/ctf/participants/{participant_id}/username/"
@@ -2838,7 +2386,6 @@
         "scope": "sql:prerequisite",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_prerequisites_delete_create",
       "path": "/api/v1/ctf/prerequisites/{prerequisite_id}/delete/"
@@ -2849,7 +2396,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_range_access_create",
       "path": "/api/v1/ctf/range/access/"
@@ -2860,7 +2406,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_range_status_retrieve",
       "path": "/api/v1/ctf/range/status/"
@@ -2871,7 +2416,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_range_vpn_profile_create",
       "path": "/api/v1/ctf/range/vpn-profile/"
@@ -2882,7 +2426,6 @@
         "scope": "sql:request",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "ctf_registration_requests_disposition_create",
       "path": "/api/v1/ctf/registration-requests/{request_id}/disposition/"
@@ -2893,21 +2436,9 @@
         "scope": "sql:none;exemption=cms_model_access",
         "target": "none"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "ctf_scenario_options_retrieve",
       "path": "/api/v1/ctf/scenario-options/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "ctf_scenarios_retrieve",
-      "path": "/api/v1/ctf/scenarios/"
     },
     {
       "authority": {
@@ -2915,7 +2446,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "ctf_submissions_retrieve",
       "path": "/api/v1/ctf/submissions/"
@@ -2926,7 +2456,6 @@
         "scope": "sql:team",
         "target": "event"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "ctf_teams_captain_create",
       "path": "/api/v1/ctf/teams/{team_id}/captain/"
@@ -2937,7 +2466,6 @@
         "scope": "sql:webhook",
         "target": "event"
       },
-      "disposition": "retained",
       "method": "DELETE",
       "operation_id": "ctf_webhooks_destroy",
       "path": "/api/v1/ctf/webhooks/{webhook_id}/"
@@ -2948,7 +2476,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_dashboard_summary_retrieve",
       "path": "/api/v1/dashboard/summary/"
@@ -2959,7 +2486,6 @@
         "scope": "sql:asset_collection",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_agents_list",
       "path": "/api/v1/mission-control/agents/"
@@ -2970,7 +2496,6 @@
         "scope": "sql:credential_parent",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_credentials_create",
       "path": "/api/v1/mission-control/credentials/"
@@ -2981,7 +2506,6 @@
         "scope": "sql:credential",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_credentials_delete",
       "path": "/api/v1/mission-control/credentials/{credential_id}/delete/"
@@ -2992,7 +2516,6 @@
         "scope": "sql:asset_collection",
         "target": "scope"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "api_v1_mission_control_files_list",
       "path": "/api/v1/mission-control/files/"
@@ -3003,7 +2526,6 @@
         "scope": "sql:upload_intent",
         "target": "scope"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_mission_control_file_upload_cancel",
       "path": "/api/v1/mission-control/files/upload/cancel/"
@@ -3014,7 +2536,6 @@
         "scope": "sql:upload_intent",
         "target": "scope"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_mission_control_file_upload_complete",
       "path": "/api/v1/mission-control/files/upload/complete/"
@@ -3025,7 +2546,6 @@
         "scope": "sql:upload_parent",
         "target": "scope"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "api_v1_mission_control_file_upload_initiate",
       "path": "/api/v1/mission-control/files/upload/initiate/"
@@ -3036,7 +2556,6 @@
         "scope": "sql:file_asset",
         "target": "scope"
       },
-      "disposition": "added",
       "method": "DELETE",
       "operation_id": "api_v1_mission_control_files_delete",
       "path": "/api/v1/mission-control/files/{file_id}/"
@@ -3047,7 +2566,6 @@
         "scope": "sql:bootstrap;selector=persisted_protocol_and_target",
         "target": "resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_guacamole_bootstrap_status_retrieve",
       "path": "/api/v1/mission-control/guacamole/bootstrap/{request_id}/"
@@ -3058,7 +2576,6 @@
         "scope": "sql:bootstrap;selector=persisted_protocol_and_target",
         "target": "resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_guacamole_bootstrap_open_retrieve",
       "path": "/api/v1/mission-control/guacamole/bootstrap/{request_id}/open/"
@@ -3069,7 +2586,6 @@
         "scope": "sql:range_instance;selector=credential_kind_and_event_parent",
         "target": "resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_guacamole_rdp_url",
       "path": "/api/v1/mission-control/guacamole/rdp-url/"
@@ -3080,7 +2596,6 @@
         "scope": "sql:range_instance;selector=credential_kind_and_event_parent",
         "target": "resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_guacamole_ssh_url",
       "path": "/api/v1/mission-control/guacamole/ssh-url/"
@@ -3091,7 +2606,6 @@
         "scope": "sql:authorized_workspace_collection",
         "target": "workspace"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "api_v1_mission_control_launch_workspaces_list",
       "path": "/api/v1/mission-control/launch-workspaces/"
@@ -3102,7 +2616,6 @@
         "scope": "sql:device_parent",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_ngfw_create",
       "path": "/api/v1/mission-control/ngfw/"
@@ -3113,7 +2626,6 @@
         "scope": "sql:device_collection",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_ngfw_list",
       "path": "/api/v1/mission-control/ngfw/list/"
@@ -3124,7 +2636,6 @@
         "scope": "sql:device",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_ngfw_destroy",
       "path": "/api/v1/mission-control/ngfw/{app_id}/destroy/"
@@ -3135,7 +2646,6 @@
         "scope": "sql:device",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_ngfw_ssh_url",
       "path": "/api/v1/mission-control/ngfw/{app_id}/ssh-url/"
@@ -3146,7 +2656,6 @@
         "scope": "sql:current_range",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_range_retrieve",
       "path": "/api/v1/mission-control/range/"
@@ -3157,7 +2666,6 @@
         "scope": "sql:current_range",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_range_cancel",
       "path": "/api/v1/mission-control/range/cancel/"
@@ -3168,7 +2676,6 @@
         "scope": "sql:current_range",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_range_destroy",
       "path": "/api/v1/mission-control/range/destroy/"
@@ -3179,7 +2686,6 @@
         "scope": "sql:current_range",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "mission_control_range_extend_create",
       "path": "/api/v1/mission-control/range/extend/"
@@ -3190,7 +2696,6 @@
         "scope": "sql:launch_parent;selector=validated_parent",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_range_launch",
       "path": "/api/v1/mission-control/range/launch/"
@@ -3201,7 +2706,6 @@
         "scope": "sql:current_range",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_range_pause",
       "path": "/api/v1/mission-control/range/pause/"
@@ -3212,7 +2716,6 @@
         "scope": "sql:current_range",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_range_resume",
       "path": "/api/v1/mission-control/range/resume/"
@@ -3223,7 +2726,6 @@
         "scope": "sql:current_range",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "mission_control_range_vpn_profile_create",
       "path": "/api/v1/mission-control/range/vpn-profile/"
@@ -3234,7 +2736,6 @@
         "scope": "sql:range_request",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_range_cleanup_outcome",
       "path": "/api/v1/mission-control/range/{request_id}/cleanup-outcome/"
@@ -3245,7 +2746,6 @@
         "scope": "sql:range_request",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_raes_operation_receipts_list",
       "path": "/api/v1/mission-control/range/{request_id}/raes/operation-receipts/"
@@ -3256,32 +2756,9 @@
         "scope": "sql:range_request",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_raes_operation_status_list",
       "path": "/api/v1/mission-control/range/{request_id}/raes/operation-status/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_mission_control_raes_participant_implementations_list",
-      "path": "/api/v1/mission-control/range/{request_id}/raes/participant-implementations/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_mission_control_raes_participant_runtimes_list",
-      "path": "/api/v1/mission-control/range/{request_id}/raes/participant-runtimes/"
     },
     {
       "authority": {
@@ -3289,7 +2766,6 @@
         "scope": "sql:range_request",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_raes_runtime_snapshots_list",
       "path": "/api/v1/mission-control/range/{request_id}/raes/snapshots/"
@@ -3300,7 +2776,6 @@
         "scope": "sql:range_collection",
         "target": "range"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_ranges_list",
       "path": "/api/v1/mission-control/ranges/"
@@ -3311,7 +2786,6 @@
         "scope": "sql:catalog_collection;selector=private_scope_or_explicit_publication",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_mission_control_scenarios_list",
       "path": "/api/v1/mission-control/scenarios/"
@@ -3322,7 +2796,6 @@
         "scope": "sql:upload_intent",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_upload_cancel",
       "path": "/api/v1/mission-control/upload/cancel/"
@@ -3333,7 +2806,6 @@
         "scope": "sql:upload_intent",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_upload_complete",
       "path": "/api/v1/mission-control/upload/complete/"
@@ -3344,7 +2816,6 @@
         "scope": "sql:upload_parent",
         "target": "scope"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_mission_control_upload_initiate",
       "path": "/api/v1/mission-control/upload/initiate/"
@@ -3355,7 +2826,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "organizations_authorization_operations_retrieve",
       "path": "/api/v1/organizations/{target_uuid}/authorization/operations/{operation_uuid}/"
@@ -3366,7 +2836,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "organizations_authorization_operations_create",
       "path": "/api/v1/organizations/{target_uuid}/authorization/operations/{operation_uuid}/"
@@ -3377,7 +2846,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "organizations_memberships_retrieve",
       "path": "/api/v1/organizations/{target_uuid}/memberships/"
@@ -3388,7 +2856,6 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "organizations_memberships_create",
       "path": "/api/v1/organizations/{target_uuid}/memberships/"
@@ -3399,32 +2866,9 @@
         "scope": "explicit",
         "target": "operation-resource"
       },
-      "disposition": "added",
       "method": "DELETE",
       "operation_id": "organizations_memberships_destroy",
       "path": "/api/v1/organizations/{target_uuid}/memberships/{principal_uuid}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspaces_list",
-      "path": "/api/v1/workspaces/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspaces_create",
-      "path": "/api/v1/workspaces/"
     },
     {
       "authority": {
@@ -3432,7 +2876,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "workspaces_authorization_catalog_list",
       "path": "/api/v1/workspaces/authorization/catalog/"
@@ -3443,54 +2886,9 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "workspaces_authorization_predefined_catalog_list",
       "path": "/api/v1/workspaces/authorization/predefined-catalog/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspaces_principal_context",
-      "path": "/api/v1/workspaces/context/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_organizations_administrable_list",
-      "path": "/api/v1/workspaces/organizations/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_organization_retrieve",
-      "path": "/api/v1/workspaces/organizations/{organization_uuid}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PATCH",
-      "operation_id": "api_v1_organization_update",
-      "path": "/api/v1/workspaces/organizations/{organization_uuid}/"
     },
     {
       "authority": {
@@ -3498,7 +2896,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_authorization_direct_assignments_create",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/direct-assignments/"
@@ -3509,7 +2906,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "workspaces_authorization_groups_list",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/groups/"
@@ -3520,7 +2916,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_authorization_groups_create",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/groups/"
@@ -3531,7 +2926,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_authorization_groups_memberships_create",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/groups/{group_uuid}/memberships/"
@@ -3542,7 +2936,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "workspaces_authorization_operations_retrieve",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/operations/{operation_uuid}/"
@@ -3553,7 +2946,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_authorization_operations_create",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/operations/{operation_uuid}/"
@@ -3564,7 +2956,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "workspaces_authorization_policies_list",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/policies/"
@@ -3575,7 +2966,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_authorization_policies_create",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/policies/"
@@ -3586,7 +2976,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_authorization_policies_actions_create",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/policies/{policy_uuid}/actions/"
@@ -3597,7 +2986,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_authorization_policies_assignments_create",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/policies/{policy_uuid}/assignments/"
@@ -3608,7 +2996,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_authorization_predefined_assignments_create",
       "path": "/api/v1/workspaces/{target_uuid}/authorization/predefined-assignments/"
@@ -3619,7 +3006,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "GET",
       "operation_id": "workspaces_memberships_retrieve",
       "path": "/api/v1/workspaces/{target_uuid}/memberships/"
@@ -3630,7 +3016,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_memberships_create",
       "path": "/api/v1/workspaces/{target_uuid}/memberships/"
@@ -3641,32 +3026,9 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "DELETE",
       "operation_id": "workspaces_memberships_destroy",
       "path": "/api/v1/workspaces/{target_uuid}/memberships/{principal_uuid}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspace_detail",
-      "path": "/api/v1/workspaces/{workspace_uuid}/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "PATCH",
-      "operation_id": "api_v1_workspace_rename",
-      "path": "/api/v1/workspaces/{workspace_uuid}/"
     },
     {
       "authority": {
@@ -3674,7 +3036,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_workspace_archive",
       "path": "/api/v1/workspaces/{workspace_uuid}/archive/"
@@ -3685,120 +3046,9 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "PUT",
       "operation_id": "api_v1_workspace_set_egress_policy",
       "path": "/api/v1/workspaces/{workspace_uuid}/egress-policy/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspace_invitations_list",
-      "path": "/api/v1/workspaces/{workspace_uuid}/invitations/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_invitations_issue",
-      "path": "/api/v1/workspaces/{workspace_uuid}/invitations/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_invitations_resend",
-      "path": "/api/v1/workspaces/{workspace_uuid}/invitations/{invitation_uuid}/resend/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_invitations_revoke",
-      "path": "/api/v1/workspaces/{workspace_uuid}/invitations/{invitation_uuid}/revoke/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspace_membership_self",
-      "path": "/api/v1/workspaces/{workspace_uuid}/membership/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "GET",
-      "operation_id": "api_v1_workspace_memberships_list",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_memberships_add",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_memberships_leave",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/leave/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_memberships_remove",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/{user_id}/remove/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_memberships_change_role",
-      "path": "/api/v1/workspaces/{workspace_uuid}/memberships/{user_id}/role/"
     },
     {
       "authority": {
@@ -3806,7 +3056,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_owners_create",
       "path": "/api/v1/workspaces/{workspace_uuid}/owners/"
@@ -3817,7 +3066,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "DELETE",
       "operation_id": "workspaces_owners_destroy",
       "path": "/api/v1/workspaces/{workspace_uuid}/owners/{principal_uuid}/"
@@ -3828,7 +3076,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "PUT",
       "operation_id": "workspaces_quota_policy_update",
       "path": "/api/v1/workspaces/{workspace_uuid}/quota-policy/"
@@ -3839,7 +3086,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "GET",
       "operation_id": "api_v1_workspace_quota",
       "path": "/api/v1/workspaces/{workspace_uuid}/quota/"
@@ -3850,7 +3096,6 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "added",
       "method": "POST",
       "operation_id": "workspaces_rename_create",
       "path": "/api/v1/workspaces/{workspace_uuid}/rename/"
@@ -3861,21 +3106,9 @@
         "scope": "sql-ancestry",
         "target": "route-resource"
       },
-      "disposition": "retained",
       "method": "POST",
       "operation_id": "api_v1_workspace_restore",
       "path": "/api/v1/workspaces/{workspace_uuid}/restore/"
-    },
-    {
-      "authority": {
-        "decision": "not-mounted",
-        "scope": "none",
-        "target": "none"
-      },
-      "disposition": "retired",
-      "method": "POST",
-      "operation_id": "api_v1_workspace_transfer_ownership",
-      "path": "/api/v1/workspaces/{workspace_uuid}/transfer/"
     }
   ],
   "non_http": [
@@ -4184,7 +3417,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_event",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -4192,7 +3425,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_maintenance",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -4200,7 +3433,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_event",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -4208,7 +3441,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_maintenance",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -4216,7 +3449,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_maintenance",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -4224,7 +3457,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_event",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -4232,7 +3465,7 @@
       "target": "installation"
     },
     {
-      "decision": "deployment-command",
+      "decision": "system_maintenance",
       "disposition": "retained",
       "kind": "management-command",
       "scope": "deployment-operator",
@@ -4480,11 +3713,91 @@
       "target": "operation"
     },
     {
-      "decision": "service-principal-action",
+      "decision": "system_event_lifecycle",
       "disposition": "retained",
       "kind": "scheduler",
       "scope": "event-account",
-      "surface": "ctf",
+      "surface": "ctf:spin_up_ranges",
+      "target": "event"
+    },
+    {
+      "decision": "system_event_lifecycle",
+      "disposition": "retained",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:cleanup_ranges",
+      "target": "event"
+    },
+    {
+      "decision": "system_event_lifecycle",
+      "disposition": "retained",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:cleanup_warning",
+      "target": "event"
+    },
+    {
+      "decision": "system_event_lifecycle",
+      "disposition": "retained",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:send_reminder",
+      "target": "event"
+    },
+    {
+      "decision": "retired",
+      "disposition": "retired",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:send_notification",
+      "target": "event"
+    },
+    {
+      "decision": "system_event_lifecycle",
+      "disposition": "retained",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:event_start",
+      "target": "event"
+    },
+    {
+      "decision": "system_event_lifecycle",
+      "disposition": "retained",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:event_end",
+      "target": "event"
+    },
+    {
+      "decision": "system_event_lifecycle",
+      "disposition": "retained",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:release_challenge",
+      "target": "event"
+    },
+    {
+      "decision": "reauthorize_initiator",
+      "disposition": "retained",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:release_communication",
+      "target": "event"
+    },
+    {
+      "decision": "system_event_lifecycle",
+      "disposition": "retained",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:live_notice",
+      "target": "event"
+    },
+    {
+      "decision": "system_event_lifecycle",
+      "disposition": "retained",
+      "kind": "scheduler",
+      "scope": "event-account",
+      "surface": "ctf:reconcile_positions",
       "target": "event"
     },
     {
@@ -4590,7 +3903,407 @@
       "scope": "resource-account",
       "surface": "shared-vpn-secret-delivery",
       "target": "vpn-profile"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:participant_dashboard",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:participant_event",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:challenges",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:challenge_detail",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:participant_range",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:participant_terminal",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:scoreboard",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:individual_scoreboard",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:team_scoreboard",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:participant_solve_history",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:participant_team",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:team_join",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:ctf_help",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:participant_inbox",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_dashboard",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_event_list",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_event_create",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_event_detail",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_event_edit",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_event_force_delete",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_challenge_list",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_challenge_create",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_challenge_detail",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_challenge_edit",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_participant_list",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_participant_import",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_participant_batch",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_participant_add",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_participant_detail",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_participant_rename",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_participant_email",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_participant_password",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_team_list",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_scoreboard",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_bracket_list",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_bracket_create",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_bracket_edit",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_bracket_delete",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_range_list",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_event_alerts",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_notification_list",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_notification_create",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_analytics",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_event_submissions",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_communications",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_communication_detail",
+      "target": "none"
+    },
+    {
+      "decision": "spa_shell",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "none",
+      "surface": "ctf:admin_challenge_file_upload",
+      "target": "none"
+    },
+    {
+      "decision": "public_registration",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "event-publication",
+      "surface": "ctf:public_event_registration",
+      "target": "event"
+    },
+    {
+      "decision": "login",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "live-participation",
+      "surface": "ctf:ctf_login",
+      "target": "principal"
+    },
+    {
+      "decision": "temporary_login",
+      "disposition": "retained",
+      "kind": "browser-route",
+      "scope": "temporary-account",
+      "surface": "ctf:ctf_change_password",
+      "target": "principal"
     }
   ],
-  "schema": "shifter.identity-authorization-surfaces/v1"
+  "schema": "shifter.identity-authorization-surfaces/v2"
 }

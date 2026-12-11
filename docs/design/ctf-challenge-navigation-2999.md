@@ -119,7 +119,7 @@ They carry no principal, tenant, permission, or scoring input.
 ## Policy and architecture as code
 
 - The API schema, `openapi/v1.json`, and `schema.d.ts` do not change.
-- `NON_API_ROUTE_POLICY` does not change, because the page paths do not change.
+- The `browser-route` rows in `tests/contracts/identity_authorization_surfaces.json` do not change, because the page paths do not change.
 - Import boundaries, deployment configuration, and ADR rules do not change.
 - `seed_e2e_ctf` releases two synthetic challenges with fixed IDs in the E2E event.
 - The ADR-055 matrix scans the loaded list and the loaded page of the first challenge.

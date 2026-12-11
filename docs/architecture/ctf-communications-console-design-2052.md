@@ -83,8 +83,9 @@ release only after a successful preview of the same campaign and revision.
 The service groups `DeliveryAttempt` rows by intent, event, channel, and
 status. It counts snapshots and receipts in a separate query. Separate queries
 prevent join multiplication. A scheduled intent also shows its release task
-status, so a failed task differs from a healthy schedule. The console pages
-occurrences and target events. It refreshes the report every 15 seconds while
+status, so a failed task differs from a healthy schedule.
+
+The console pages occurrences and target events. It refreshes the report every 15 seconds while
 work is pending. The campaign summary selects the latest revision identity with
 a subquery and loads no revision body.
 
@@ -196,7 +197,7 @@ their own fences.
 ## Policy, architecture as code, and ADRs
 
 - Policy as code: `shared/api_tokens/scopes.py` keeps the exact scopes.
-  `ctf/api/operation_policy.py` registers each new operation. Closed serializers
+  `tests/contracts/identity_authorization_surfaces.json` registers each new operation. Closed serializers
   and `communication_contracts` keep the input and output shapes.
 - Architecture as code: `.importlinter` and
   `scripts/check_layer_imports/layer_imports.yaml` need no change. CTF uses only

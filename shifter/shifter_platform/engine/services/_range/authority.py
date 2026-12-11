@@ -63,7 +63,25 @@ def project_range_authority(request_uuid: UUID) -> RangeAuthorityProjection:
     from workspaces.services import resource_scope_from_ids
 
     try:
-        row = Range.objects.select_related("request").filter(request__request_id=request_uuid).first()
+        # Read only the binding fields. The full row carries large configuration and instance JSON.
+        row = (
+            Range.objects.select_related("request")
+            .only(
+                "uuid",
+                "cms_range_uuid",
+                "owner_principal_uuid",
+                "scope_kind",
+                "account_id",
+                "organization_id",
+                "workspace_id",
+                "event_uuid",
+                "resource_generation",
+                "request__request_id",
+                "request__owner_principal_uuid",
+            )
+            .filter(request__request_id=request_uuid)
+            .first()
+        )
         if (
             row is None
             or row.request is None

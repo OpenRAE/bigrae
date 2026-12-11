@@ -118,7 +118,7 @@ Stable audit sources such as `engine.services.operation_apply` are event identif
 
 `engine.models` remains the ORM owner. Do not add repositories, tables, migrations or a second state machine for this refactor.
 `engine/operation_inputs.py`, `engine/launch_intents.py`, `engine/retry_binding.py` and the existing public-operation services retain durable intent and retry ownership.
-`engine/services/operation_policy.py` remains the existing durable-effect authority inventory, not a second workflow engine.
+The owning Engine services and their [behavior tests](../design/s8-authorization-surface-inventory-3045.md#engine-durable-effects) own the durable-effect authority, not a second workflow engine.
 Input, launch intent, strict audit and domain changes retain their existing transaction relationship.
 Result disposition, state changes and `RangeEventOutbox` publication remain atomic.
 

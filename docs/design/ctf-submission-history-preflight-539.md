@@ -70,8 +70,8 @@ A future filter belongs in this query, under the same event restriction. Keep di
 
 ## Implementation evidence
 
-Match the runtime action and event locator for each new operation in `ctf/api/operation_policy.py` and `tests/contracts/identity_authorization_surfaces.json`.
-Keep `ctf/api/urls.py`, SPA hooks and generated types aligned. Match any new browser route in `ctf/urls.py`, `frontend/src/router.tsx` and `NON_API_ROUTE_POLICY`.
+Match the runtime action and event locator for each new operation in `tests/contracts/identity_authorization_surfaces.json`.
+Keep `ctf/api/urls.py`, SPA hooks and generated types aligned. Match any new browser route in `ctf/urls.py`, `frontend/src/router.tsx` and a `browser-route` row of the same JSON inventory.
 Generate `openapi/v1.json` and `frontend/src/api/schema.d.ts` with `npm run gen:api` in the frontend directory.
 Use the API contract drift and compatibility checks, ADR guard and import-linter. CTF owns these reads under `.importlinter` and `scripts/check_layer_imports/layer_imports.yaml`.
 

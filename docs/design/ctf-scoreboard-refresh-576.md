@@ -81,7 +81,7 @@ Trust boundaries: the browser to portal boundary and the database boundary.
 
 ## Policy and architecture as code
 
-- No API, schema, or operation policy changes. `openapi/v1.json` does not change.
+- No API, schema, or `tests/contracts/identity_authorization_surfaces.json` changes. `openapi/v1.json` does not change.
 - `docs/adr/index.yaml` lists this note under ADR-029.
 - Import boundaries and deployment configuration do not change.
 

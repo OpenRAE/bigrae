@@ -25,7 +25,7 @@ The shared sidebar has one static **Scoreboard** entry and no event context.
 | `ctf/api/views.py` `PublicScoreboardView` | Reads `kind` through `PublicScoreboardQuerySerializer`. Calls the scoring service for the selected board. |
 | `ctf/api/serializers/organizer_ops.py` | New query serializer with one `ChoiceField`. The OpenAPI operation declares the parameter. |
 | `ctf/enums.py` | New `ScoreboardKind` (`individual`, `team`). |
-| `ctf/urls.py`, `ctf/api/operation_policy.py` | New SPA shell routes `individual_scoreboard` and `team_scoreboard`, classified as `spa_shell`. |
+| `ctf/urls.py`, `tests/contracts/identity_authorization_surfaces.json` | New SPA shell routes `individual_scoreboard` and `team_scoreboard`, classified as `spa_shell`. |
 | `frontend/src/app/nav.ts` | Entries can declare an advisory `eventMode` (`solo` or `team`). `visibleNavGroups` takes a `NavContext`. |
 | `frontend/src/components/app-shell.tsx` | Reads `team_mode` from `useCtfCurrentEvent` in participant mode only. Passes it to `visibleNavGroups`. |
 | `frontend/src/api/ctf.ts` | `useCtfScoreboard` sends `kind` and adds it to the query key. `useCtfCurrentEvent` accepts `enabled`. |
@@ -108,7 +108,7 @@ The selector carries no principal, tenant, permission, or scoring input.
 ## Policy and architecture as code
 
 - `openapi/v1.json` and `schema.d.ts` add the optional `kind` parameter. `npm run gen:api` generates both.
-- `NON_API_ROUTE_POLICY` classifies the two new page routes as `spa_shell`.
+- The `browser-route` rows in `tests/contracts/identity_authorization_surfaces.json` classify the two new page routes as `spa_shell`.
 - Import boundaries, deployment configuration, and ADR rules do not change. ADR-013 already allows advisory nav visibility.
 
 ## References
