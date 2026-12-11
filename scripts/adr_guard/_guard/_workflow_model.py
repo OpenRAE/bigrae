@@ -140,10 +140,14 @@ def _dw_is_self_hosted(job: dict[str, object]) -> bool:
         return False
     ro = _dw_runs_on(job)
     if isinstance(ro, str):
-        return ro not in _GITHUB_HOSTED_RUNNER_LABELS
-    if isinstance(ro, (list, tuple)):
-        return not ro or any(not isinstance(label, str) or label not in _GITHUB_HOSTED_RUNNER_LABELS for label in ro)
-    return True
+        labels: tuple[object, ...] = (ro,)
+    elif isinstance(ro, (list, tuple)):
+        labels = tuple(ro)
+    else:
+        labels = ()
+    return not labels or any(
+        not isinstance(label, str) or label not in _GITHUB_HOSTED_RUNNER_LABELS for label in labels
+    )
 
 
 def _dw_upstream_gating_violations(wf: dict[str, object], deploy_job_ids: Iterable[str]) -> list[tuple[str, str, str]]:

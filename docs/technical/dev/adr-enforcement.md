@@ -453,10 +453,11 @@ The first slice intentionally stays small:
 
 - `workflow-action-sha-pinning`
   Enforces ADR-037-R1: every non-local `uses:` action in a cloud-credentialed
-  workflow must pin a full 40-hex commit SHA. A workflow is classified
-  credentialed when it requests `id-token: write`, runs on a self-hosted runner,
-  invokes a cloud-auth action (`aws-actions/configure-aws-credentials`,
-  `google-github-actions/auth`), or passes a `workload_identity_provider`. The
+  workflow must pin a full 40-hex commit SHA. A workflow is credentialed when
+  it requests `id-token: write`, uses a non-GitHub-hosted or computed `runs-on`
+  selector, or reads a named secret. Cloud-auth actions
+  (`aws-actions/configure-aws-credentials`, `google-github-actions/auth`) and
+  `workload_identity_provider` inputs also classify a workflow as credentialed. The
   check parses workflows as data via the `_dw_*` model and fails closed: an
   unparseable workflow, an unclassifiable ref, or a mutable ref (tag or branch)
   is a violation. `actions/*` is in scope. Keep the `# <version>` comment next to

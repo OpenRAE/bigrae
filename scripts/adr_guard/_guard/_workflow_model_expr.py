@@ -223,13 +223,14 @@ def _dw_resolve_needs(parts: list[str], scenario: _DwScenario) -> str:
     if len(parts) < 3:
         raise _DwExprError(f"unresolvable operand: {'.'.join(parts)}")
     job, field = parts[1], parts[2]
+    resolved = "success"
     if field == "result":
-        return (scenario.results or {}).get(job, "success")
-    if field == "outputs":
-        if len(parts) >= 4 and scenario.outputs is not None and (job, parts[3]) in scenario.outputs:
-            return scenario.outputs[(job, parts[3])]
-        return "true"
-    return "success"
+        resolved = (scenario.results or {}).get(job, "success")
+    elif field == "outputs":
+        resolved = "true"
+        if len(parts) >= 4 and scenario.outputs is not None:
+            resolved = scenario.outputs.get((job, parts[3]), "true")
+    return resolved
 
 
 def _dw_head_repo_full_name(scenario: _DwScenario) -> str:
