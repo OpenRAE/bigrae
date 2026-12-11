@@ -123,7 +123,7 @@ def get_catalog_entry(
 
 
 def list_launchable_scenarios(
-    user: User | CredentialContext | None = None,
+    user: CredentialContext | None = None,
     workflow: ScenarioWorkflow = ScenarioWorkflow.RANGE_LAUNCH,
     *,
     scope: ResourceScope | None = None,

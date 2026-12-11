@@ -82,9 +82,8 @@ Engine service operations. Provider destinations, methods, model IDs,
 protocol versions, and approved billing features come from validated
 deployment configuration. Model tool-use content is untrusted data, never
 permission to execute a tool. External tools require their own catalog
-entry and grant. The detailed contracts are in the
-[architecture](https://github.com/Brad-Edwards/bigrae/blob/dev/docs/architecture/model-access/architecture.md) and
-[threat model](https://github.com/Brad-Edwards/bigrae/blob/dev/docs/architecture/model-access/security.md).
+entry and grant. (The detailed architecture and threat-model records
+were removed in #3050 after #2909 retired the broker.)
 
 ## Alternatives
 
@@ -107,8 +106,7 @@ Provider retention and billing remain external constraints.
 Existing direct credential paths remain cleanup compatibility paths during
 migration. They cannot satisfy this ADR or be an outage fallback. AWS and
 other adapters need independent qualification; a provider-neutral interface
-is not parity evidence. Delivery and proof owners are listed in the
-[implementation backlog](https://github.com/Brad-Edwards/bigrae/blob/dev/docs/architecture/model-access/delivery.md).
+is not parity evidence. (The implementation backlog record was removed in #3050.)
 
 Registry checks validate documentation structure and existing import rules.
 They do not prove this proposed runtime boundary.
@@ -121,7 +119,7 @@ safe startup diagnostics and drain/readiness evidence. It introduces no new
 authority or implementation claim; ADR-064's direct posture is not a fallback
 for a range requiring broker enforcement.
 
-The [M05 runtime](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/model-access/broker-runtime.md) applies these
+The M05 runtime applies these
 findings through bounded headers/bodies, closed control replies, immutable GCP
 subject IDs, locked credential rotation budgets, isolated synchronous control
 capacity and database waits, immediate upstream cancellation and signal drain.
@@ -152,7 +150,7 @@ the application runtime and mount that catalog in runtime consumers before
 enabling access. Direct cluster patches or a render-only check are not
 qualification evidence.
 
-The [AWS packaging contract](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/model-access/aws-packaging.md)
+The AWS packaging contract
 applies the same broker boundary to EKS: exact-subject IRSA, separate regional
 invocation roles, direct range peering, private DNS and TLS passthrough with
 preserved client IPs, and exact private STS/Bedrock endpoint egress. The shared
@@ -189,8 +187,7 @@ The provider egress proxy has no workload identity or platform configuration.
 It admits fixed HTTPS provider/identity origins, pins public DNS answers, and
 permits only exact configured AWS private endpoint CIDRs as exceptions. Broker
 and proxy remain excluded from additive generic private-service policies.
-See [source management](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/model-access/source-management.md) for
-implementation and qualification limits.
+(The detailed source-management record was removed in #3050.)
 
 The workload IAM guard accepts model-source credential reads only for the control
 worker, in the platform project, under the exact `shifter-model-source-` secret

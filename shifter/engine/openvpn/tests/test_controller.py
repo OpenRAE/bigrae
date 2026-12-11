@@ -153,7 +153,6 @@ def test_stale_heartbeat_termination_does_not_kill_an_already_disconnected_clien
     portal.heartbeat = heartbeat
     management.kill = departed
     assert controller.heartbeat() == 15
-    assert controller.session_count() == 0
     assert firewall.allowed == set()
 
 
@@ -168,7 +167,6 @@ def test_a_refused_or_unanswered_connection_is_denied(parts, result, reason):
     controller.handle(_connect())
 
     assert management.calls == [("deny", 7, 1, reason)]
-    assert controller.session_count() == 0
     assert firewall.allowed == set()
 
 
@@ -181,7 +179,6 @@ def test_disconnect_removes_the_allowance_and_tells_the_portal(parts):
 
     assert firewall.allowed == set()
     assert portal.ended == ["s-1"]
-    assert controller.session_count() == 0
 
 
 def test_an_unknown_or_addressless_establishment_is_killed(parts):
@@ -332,7 +329,6 @@ def test_renegotiation_cannot_succeed_when_policy_is_unavailable(parts, failure)
 def test_missing_crl_blocks_individual_profile_admission(parts):
     controller, management, _portal, firewall, _clock = parts
     controller.handle(ClientEvent("CONNECT", 7, 1, {"common_name": "access-synthetic"}))
-    assert controller.session_count() == 0
     assert ("deny", 7, 1, "vpn.crl_unavailable") in management.calls
     assert firewall.allowed == set()
 

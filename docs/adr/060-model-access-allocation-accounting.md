@@ -42,7 +42,7 @@ settles the set of applicable account IDs once. Shared-only budgets need no
 equal per-range partition; optional individual caps tighten the common pool.
 Membership changes cannot reset spend, transfer unresolved liability, bypass
 authorization or leave old grants usable while reassessment runs. The
-[sharing contract](https://github.com/Brad-Edwards/bigrae/blob/dev/docs/architecture/model-access/sharing.md)
+sharing contract
 defines selectors, bounded resolution, precedence and management behavior.
 
 Model-required launches need successful enforcing model admission even when
@@ -73,7 +73,7 @@ Provider capacity remains external and non-atomic. Application budgets bound
 approved requests at validated price bounds; they do not promise an exact
 cloud invoice cap. Unknown billable features and models without a defensible
 upper bound are disabled. The
-[accounting contract](https://github.com/Brad-Edwards/bigrae/blob/dev/docs/architecture/model-access/architecture.md#request-admission-and-accounting)
+accounting contract
 defines race, retry, stream, and reconciliation behavior.
 
 ## Alternatives and consequences
@@ -105,8 +105,7 @@ catalog keeps owning the deployment policy (profiles/shards/sharing) the need
 references. The M02 admit/deny verdict is a deterministic recompute (no persisted
 decision yet); the zero-egress admitted-broker exception and the
 demand-strategy/allocation threading are revisited when the broker capability
-lands. See
-[architecture § Launch-time model admission](https://github.com/Brad-Edwards/bigrae/blob/dev/docs/architecture/model-access/architecture.md#launch-time-model-admission-m02-2119).
+lands.
 
 The [M03 allocation preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/model-access/allocation-preflight-2120.md)
 records the current repository gaps and applies this decision to atomic
@@ -116,7 +115,7 @@ Existing compute-capacity helpers and sharing previews do not by themselves
 establish those enforcing guarantees. This guidance does not change the ADR's
 proposed status or claim runtime enforcement.
 
-M03 (#2120) adds the [durable allocation boundary](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/model-access/allocations.md).
+M03 (#2120) adds the durable allocation boundary.
 The explicit provider-pool-to-shard inventory uses `model-access-policy/v2`;
 v1 catalogs retain their original digests. Provider pools restrict eligibility
 without creating quota. Engine joins exact reservations, immutable snapshots and

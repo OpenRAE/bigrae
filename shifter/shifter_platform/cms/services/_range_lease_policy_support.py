@@ -18,14 +18,12 @@ from cms.models import (
     MissionControlTenantLeasePolicy,
     MissionControlTenantLeasePolicyRevision,
 )
-from shared.api.principals import human_session_credential
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.auth import CTF_PARTICIPANT_GROUP
 from shared.authorization import AuthorizationRequest, TargetRef, configured_authorization_provider
 from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
 from shared.identity_scope import ResourceScope
 from shared.mission_control_lease import MissionControlLeasePolicy
-from shared.principal_port import resolve_principal
 
 # A transaction-scoped PostgreSQL mutex closes the absent-singleton race that a
 # SELECT FOR UPDATE cannot cover. SQLite is used for fast behavioral tests and
@@ -118,17 +116,13 @@ def _error(kind: MissionControlLeasePolicyAdminError.Kind, message: str) -> Miss
     return MissionControlLeasePolicyAdminError(kind, message)
 
 
-def _assert_active_superuser(actor: User | CredentialContext) -> User | CredentialContext:
-    """Use the same live policy for native proofs and explicit synchronous humans."""
+def _assert_active_superuser(actor: CredentialContext) -> CredentialContext:
+    """Use the same live policy for native proofs."""
 
     try:
-        if isinstance(actor, CredentialContext):
-            current = resolve_current_credential(actor)
-        elif isinstance(actor, User):
-            current = human_session_credential(actor)
-            resolve_principal(current.principal)
-        else:
+        if not isinstance(actor, CredentialContext):
             raise ValueError("Lease actor unavailable")
+        current = resolve_current_credential(actor)
         if current.kind == "temporary":
             raise ValueError("Temporary principal")
         decision = configured_authorization_provider().check(
@@ -142,20 +136,17 @@ def _assert_active_superuser(actor: User | CredentialContext) -> User | Credenti
         )
         if not decision.allowed:
             raise ValueError("Lease policy denied")
-        return current if isinstance(actor, CredentialContext) else actor
+        return current
     except Exception as exc:
         raise _error(MissionControlLeasePolicyAdminError.Kind.FORBIDDEN, "Lease administration denied") from exc
 
 
-def _fence_lease_actor(actor: User | CredentialContext) -> None:
+def _fence_lease_actor(actor: CredentialContext) -> None:
     """Fence admitted local lifecycle after policy rows have been locked."""
 
     try:
-        if isinstance(actor, CredentialContext):
-            if resolve_local_credential(actor) != actor:
-                raise ValueError("Lease credential changed")
-        else:
-            resolve_principal(human_session_credential(actor).principal)
+        if not isinstance(actor, CredentialContext) or resolve_local_credential(actor) != actor:
+            raise ValueError("Lease credential changed")
     except Exception as exc:
         raise _error(MissionControlLeasePolicyAdminError.Kind.FORBIDDEN, "Lease administration denied") from exc
 

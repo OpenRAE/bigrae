@@ -231,7 +231,7 @@ def connect_range_terminal(
 
 
 def get_range_rdp_connection_info(
-    user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
+    user: CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
 ) -> dict[str, Any]:
     """Resolve RDP data only after workspace authorization succeeds."""
 
@@ -240,7 +240,7 @@ def get_range_rdp_connection_info(
 
 
 def get_range_ssh_connection_info(
-    user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
+    user: CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
 ) -> dict[str, Any]:
     """Resolve SSH data only after workspace authorization succeeds."""
 

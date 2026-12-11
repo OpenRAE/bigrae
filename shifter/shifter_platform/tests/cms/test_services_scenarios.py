@@ -5,7 +5,6 @@ from django.contrib.auth import get_user_model
 
 from cms import services
 from cms.exceptions import CMSError
-from shared.constants import USER_CANNOT_BE_NONE
 
 pytestmark = pytest.mark.django_db
 
@@ -18,8 +17,27 @@ def user(db):
 
 
 class TestListScenarios:
-    def test_lists_registered_raes_sources(self, user, hydratable_scenario):
-        result = services.list_scenarios(user)
+    def test_lists_registered_raes_sources(self, user, hydratable_scenario, allow_all_policy):
+        from uuid import uuid4
+
+        from shared.authorization import CredentialCeiling
+        from shared.credentials import CredentialContext
+        from shared.identity_scope import PrincipalRef, ResourceScope
+        from tests._credential_helpers import persisted_credential
+
+        hydratable_scenario.owner_principal_uuid = user.identity_principal.uuid
+        hydratable_scenario.is_operator_published = True
+        hydratable_scenario.save(update_fields=["owner_principal_uuid", "is_operator_published"])
+        credential = persisted_credential(
+            CredentialContext(
+                PrincipalRef(user.identity_principal.uuid, "human"),
+                "session",
+                uuid4(),
+                CredentialCeiling(frozenset({"installation.read_content"})),
+                frozenset(),
+            )
+        )
+        result = services.list_scenarios(credential, scope=ResourceScope("installation"))
 
         assert [entry["id"] for entry in result] == [hydratable_scenario.scenario_id]
         assert result[0]["scenario_type"] == "raes"
@@ -28,17 +46,12 @@ class TestListScenarios:
         assert result[0]["launchable"] is True
 
     def test_raises_typeerror_for_none_user(self):
-        with pytest.raises(TypeError, match=USER_CANNOT_BE_NONE):
+        with pytest.raises(TypeError, match="CredentialContext"):
             services.list_scenarios(None)
 
     def test_raises_typeerror_for_invalid_user(self):
-        with pytest.raises(TypeError, match="user must be a User instance"):
+        with pytest.raises(TypeError, match="CredentialContext"):
             services.list_scenarios("not_a_user")
-
-    def test_raises_valueerror_for_unsaved_user(self):
-        unsaved_user = User(username="unsaved")
-        with pytest.raises(ValueError, match="user must be saved"):
-            services.list_scenarios(unsaved_user)
 
 
 class TestGetScenario:

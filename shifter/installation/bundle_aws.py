@@ -229,7 +229,6 @@ AWS_BUNDLE = BackendBundle(
         docs=(
             "docs/technical/dev/ci-cd.md",
             "docs/technical/platform_infrastructure/aws-eks-bundle.md",
-            "docs/how-to/aws-ecs-to-eks-migration.md",
         ),
     ),
     docs=(

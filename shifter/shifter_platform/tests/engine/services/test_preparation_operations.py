@@ -20,8 +20,9 @@ __all__ = ["administrator", "grant"]
 @pytest.fixture
 def installed(administrator, grant):
     from engine.services import install_preparation_adapter
+    from tests.engine.services._preparation_fixtures import native_credential
 
-    return install_preparation_adapter(administrator, grant.pk, manifest_payload())
+    return install_preparation_adapter(native_credential(administrator), grant.pk, manifest_payload())
 
 
 @pytest.fixture
@@ -113,8 +114,9 @@ def test_staff_cannot_request_without_explicit_preparation_permission(installed)
 
 def test_disabled_adapter_cannot_start_a_new_operation(operator, administrator, installed):
     from engine.services import set_preparation_adapter_state
+    from tests.engine.services._preparation_fixtures import native_credential
 
-    set_preparation_adapter_state(administrator, installed.id, "disabled")
+    set_preparation_adapter_state(native_credential(administrator), installed.id, "disabled")
     with pytest.raises(ValidationError):
         request_artifact_preparation(operator, installed.id, package_input())
     assert not PreparationAttempt.objects.exists()
@@ -145,7 +147,9 @@ def test_request_pins_manifest_and_grant_even_after_retirement(operator, adminis
     request = request_artifact_preparation(operator, installed.id, package_input())
     attempt = PreparationAttempt.objects.get(operation_id=request.id)
     immutable = attempt.input
-    set_preparation_adapter_state(administrator, installed.id, "retired")
+    from tests.engine.services._preparation_fixtures import native_credential
+
+    set_preparation_adapter_state(native_credential(administrator), installed.id, "retired")
     attempt.refresh_from_db()
     assert attempt.input == immutable
     assert attempt.input["manifest_digest"] == installed.manifest_digest
@@ -188,7 +192,9 @@ def test_grant_replacement_does_not_reset_scope_budget(operator, administrator, 
         active=True,
     )
     manifest = dict(manifest_payload(), version="2")
-    adapter = install_preparation_adapter(administrator, replacement.pk, manifest)
+    from tests.engine.services._preparation_fixtures import native_credential
+
+    adapter = install_preparation_adapter(native_credential(administrator), replacement.pk, manifest)
     with pytest.raises(ValidationError, match="capacity"):
         request_artifact_preparation(operator, adapter.id, package_input())
 

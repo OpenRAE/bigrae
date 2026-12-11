@@ -1,6 +1,6 @@
 # RB003: Orphaned range resources
 
-Applicability: GCP/GCE observation; AWS observation with a limited legacy tool.
+Applicability: GCP/GCE and AWS observation.
 Operator: platform and range owner. Verified: 2026-10-23.
 
 Use the [shared operating contract](index.md#shared-operating-contract) before investigation or recovery.
@@ -17,10 +17,7 @@ them, or a terminal range still has instances, disks, networks, or secrets.
    results, launch intents, cleanup verification, and provisioner state. Do not
    use the CMS projection alone as lifecycle authority.
 3. On GCP, query resource types separately with purpose-scoped `gcloud` list or describe commands. Do not broaden IAM or enable APIs to assemble an incident inventory.
-4. On AWS, `shifter-ops` can classify EC2 candidates, but its current
-   `reconcile_ranges execute` path terminates instances before non-transactional
-   direct SQL updates. Treat it as unqualified for recovery; use observation
-   output only.
+4. On AWS, query EC2 instances and target groups with `shifter-ops` (`list_ec2_instances`, `describe_target_health`) or `aws` CLI read commands. Do not use direct SQL updates or ad-hoc instance termination to reconcile state.
 
 ## Resolution
 

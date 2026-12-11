@@ -23,7 +23,7 @@ from ._common import (
     _validate_caller_user,
 )
 from ._range_history import list_mission_control_range_history as list_mission_control_range_history
-from ._range_workspace import authorize_range_workspace, authorized_range_workspace_ids
+from ._range_workspace import authorized_range_workspace_ids
 from ._scoped_range_queries import (
     active_scoped_range,
     get_scoped_range,
@@ -50,161 +50,21 @@ __all__ = [
 ]
 
 
-def list_ranges(user: User | CredentialContext, *, scope: ResourceScope | None = None) -> list[RangeInstance]:
-    """Get user's range instances.
-
-    Args:
-        user: User whose range instances to retrieve
-
-    Returns:
-        List of RangeInstance instances belonging to the user
-
-    Raises:
-        TypeError: If user is None or invalid type
-        ValueError: If user has no ID (unsaved)
-    """
-    if isinstance(user, CredentialContext):
-        return list_scoped_ranges(user, scope)
-    _validate_caller_user(user, "list_ranges")
-
-    logger.debug("list_ranges called for user_id=%s", user.id)
-
-    try:
-        result = RangeInstance.objects.filter(
-            user_id=user.id,
-            workspace_id__in=authorized_range_workspace_ids(user, WorkspaceOperation.READ_RANGE),
-        )
-
-        if result is None:
-            logger.error(
-                "list_ranges: model returned None for user_id=%s",
-                user.id,
-            )
-            raise TypeError("Model returned None instead of iterable")
-
-        ranges = list(result)
-
-        for item in ranges:
-            if not isinstance(item, RangeInstance):
-                logger.error(
-                    "list_ranges: model returned invalid item type %s for user_id=%s",
-                    type(item).__name__,
-                    user.id,
-                )
-                msg = f"Model returned list containing {type(item).__name__}, expected RangeInstance"
-                raise TypeError(msg)
-
-        logger.debug(
-            "list_ranges returning %d ranges for user_id=%s",
-            len(ranges),
-            user.id,
-        )
-        return ranges
-
-    except TypeError:
-        raise
-    except Exception:
-        logger.exception("Error in list_ranges for user_id=%s", user.id)
-        raise
+_CREDENTIAL_REQUIRED_MSG = "user must be a CredentialContext"
 
 
-def get_range(user: User | CredentialContext, range_id: int) -> RangeInstance:
-    """Get single range instance by range ID.
+def list_ranges(user: CredentialContext, *, scope: ResourceScope | None = None) -> list[RangeInstance]:
+    """Get user's range instances."""
+    if not isinstance(user, CredentialContext):
+        raise TypeError(_CREDENTIAL_REQUIRED_MSG)
+    return list_scoped_ranges(user, scope)
 
-    Args:
-        user: User requesting the range instance
-        range_id: ID of the range to retrieve
 
-    Returns:
-        RangeInstance if found and owned by user
-
-    Raises:
-        TypeError: If user is None, invalid type, or range_id is invalid type
-        ValueError: If user has no ID (unsaved) or range_id is invalid
-        CMSError: If range not found or not owned by user
-    """
-    if isinstance(user, CredentialContext):
-        return get_scoped_range(user, range_id)
-    _validate_caller_user(user, "get_range")
-
-    if range_id is None:
-        logger.error(
-            "get_range called with None range_id for user_id=%s",
-            user.id,
-        )
-        raise TypeError("range_id cannot be None")
-
-    if not isinstance(range_id, int):
-        logger.error(
-            "get_range called with invalid range_id type: %s",
-            type(range_id).__name__,
-        )
-        msg = f"range_id must be an int, got {type(range_id).__name__}"
-        raise TypeError(msg)
-
-    if range_id < 0:
-        logger.error(
-            "get_range called with negative range_id=%s for user_id=%s",
-            range_id,
-            user.id,
-        )
-        raise ValueError("range_id must be non-negative")
-
-    logger.debug(
-        "get_range called for user_id=%s, range_id=%s",
-        user.id,
-        range_id,
-    )
-
-    try:
-        range_obj = RangeInstance.objects.get(range_id=range_id)
-
-        if range_obj is None:
-            logger.error(
-                "get_range: model returned None for range_id=%s",
-                range_id,
-            )
-            msg = "Model returned None instead of RangeInstance"
-            raise TypeError(msg)
-
-        if not isinstance(range_obj, RangeInstance):
-            logger.error(
-                "get_range: model returned invalid type %s for range_id=%s",
-                type(range_obj).__name__,
-                range_id,
-            )
-            msg = f"Model returned {type(range_obj).__name__}, expected RangeInstance"
-            raise TypeError(msg)
-
-        if range_obj.user_id != user.id:
-            logger.warning(
-                "get_range: access denied - range_id=%s owned by user_id=%s, requested by user_id=%s",
-                range_id,
-                range_obj.user_id,
-                user.id,
-            )
-            raise CMSError(f"Range {range_id} not found")
-        authorize_range_workspace(user, range_obj.workspace_id, WorkspaceOperation.READ_RANGE)
-
-        logger.debug(
-            "get_range returning range_id=%s for user_id=%s",
-            range_id,
-            user.id,
-        )
-        return range_obj
-
-    except RangeInstance.DoesNotExist:
-        logger.warning("get_range: range_id=%s not found", range_id)
-        raise CMSError(f"Range {range_id} not found") from None
-    except (TypeError, CMSError):
-        raise
-    except Exception:
-        logger.exception(
-            "Error in get_range for user_id=%s, range_id=%s",
-            user.id,
-            range_id,
-        )
-        raise
+def get_range(user: CredentialContext, range_id: int) -> RangeInstance:
+    """Get single range instance by range ID."""
+    if not isinstance(user, CredentialContext):
+        raise TypeError(_CREDENTIAL_REQUIRED_MSG)
+    return get_scoped_range(user, range_id)
 
 
 def get_active_range(
@@ -249,47 +109,17 @@ def get_active_range(
 
 
 def has_ready_active_range(
-    user: User | CredentialContext, range_source: RangeSource | None = None, *, scope: ResourceScope | None = None
+    user: CredentialContext, range_source: RangeSource | None = None, *, scope: ResourceScope | None = None
 ) -> bool:
-    """Return whether the user's latest active range for a source is READY, cheaply.
+    """Return whether the caller's latest active range for a source is READY, cheaply."""
 
-    Mirrors :func:`get_active_range`'s ownership filter and ``has_active_range``
-    semantics (the most recently created non-DESTROYING range is READY) but reads
-    only the ``status`` column — no FK joins, runtime-IP overlay, scenario lookup,
-    or instance-context projection. Used by the ``nav`` context tier so the shared
-    sidebar's ``has_active_range`` indicator does not pay terminal-page cost on
-    every authenticated render (#898).
-
-    Args:
-        user: User whose active-range readiness to check.
-        range_source: Provenance filter. Defaults to MISSION_CONTROL so the
-            MC sidebar indicator reflects only Mission Control ranges.
-
-    Returns:
-        True if the user's most recent non-DESTROYING range for the source is READY.
-
-    Raises:
-        TypeError: If user is None or an invalid type.
-        ValueError: If user is unsaved (id is None).
-    """
-
+    if not isinstance(user, CredentialContext):
+        raise TypeError(_CREDENTIAL_REQUIRED_MSG)
     if range_source is None:
         range_source = RangeSource.MISSION_CONTROL
 
-    if isinstance(user, CredentialContext):
-        instance = active_scoped_range(user, scope, range_source.value)
-        return instance is not None and instance.status == ResourceStatus.READY.value
-    _validate_caller_user(user, "has_ready_active_range")
-
-    status = (
-        RangeInstance.objects.filter(user_id=user.id, range_source=range_source.value)
-        .filter(workspace_id__in=authorized_range_workspace_ids(user, WorkspaceOperation.READ_RANGE))
-        .exclude(status=ResourceStatus.DESTROYING.value)
-        .order_by("-created_at")
-        .values_list("status", flat=True)
-        .first()
-    )
-    return status == ResourceStatus.READY.value
+    instance = active_scoped_range(user, scope, range_source.value)
+    return instance is not None and instance.status == ResourceStatus.READY.value
 
 
 def authorize_range_status(

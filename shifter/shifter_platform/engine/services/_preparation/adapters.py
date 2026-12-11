@@ -13,7 +13,6 @@ from engine.models import PreparationAdapter, PreparationGrant
 from shared.api.principals import human_session_credential
 from shared.audit import (
     AuditAction,
-    AuditActorType,
     AuditEntityType,
     AuditEvent,
     RequestAudit,
@@ -90,7 +89,7 @@ def require_preparation_permission(user: User | CredentialContext, permission: s
 
 
 def install_preparation_adapter(
-    user: User | CredentialContext, grant_id: UUID, payload: object, *, audit: RequestAudit | None = None
+    user: CredentialContext, grant_id: UUID, payload: object, *, audit: RequestAudit | None = None
 ) -> PreparationAdapterView:
     """Install an exact version under an existing cloud grant, with strict audit.
 
@@ -98,9 +97,7 @@ def install_preparation_adapter(
     registration, but cannot re-enable it or change any executable/grant identity.
     """
 
-    current = require_preparation_permission(user, "manage_preparation_adapters")
-    if isinstance(user, CredentialContext):
-        user = current
+    user = require_preparation_permission(user, "manage_preparation_adapters")
     try:
         manifest = AdapterManifest.model_validate(payload)
     except ModelValidationError as exc:
@@ -118,8 +115,8 @@ def install_preparation_adapter(
                 "grant": grant,
                 "manifest_digest": manifest.digest,
                 "manifest": manifest.model_dump(mode="json"),
-                "installed_by": None if isinstance(user, CredentialContext) else user,
-                "installed_by_principal_uuid": current.principal.uuid if current else None,
+                "installed_by": None,
+                "installed_by_principal_uuid": user.principal.uuid,
             },
         )
         if row.manifest_digest != manifest.digest or row.grant_id != grant.id:
@@ -130,13 +127,11 @@ def install_preparation_adapter(
 
 
 def set_preparation_adapter_state(
-    user: User | CredentialContext, adapter_id: UUID, state: str, *, audit: RequestAudit | None = None
+    user: CredentialContext, adapter_id: UUID, state: str, *, audit: RequestAudit | None = None
 ) -> PreparationAdapterView:
     """Fence new starts without retargeting in-flight execution or cleanup."""
 
-    current = require_preparation_permission(user, "manage_preparation_adapters")
-    if isinstance(user, CredentialContext):
-        user = current
+    user = require_preparation_permission(user, "manage_preparation_adapters")
     if state not in PreparationAdapter.State.values:
         raise ValidationError("The adapter lifecycle state is invalid")
     with transaction.atomic():
@@ -170,14 +165,14 @@ def _fence_preparation_actor(user: User | CredentialContext) -> None:
         resolve_principal(human_session_credential(user).principal)
 
 
-def list_preparation_adapters(user: User | CredentialContext) -> list[PreparationAdapterView]:
+def list_preparation_adapters(user: CredentialContext) -> list[PreparationAdapterView]:
     """Return private registration detail only to executable administrators."""
 
     require_preparation_permission(user, "manage_preparation_adapters")
     return [_view(row) for row in PreparationAdapter.objects.order_by("adapter_id", "version")]
 
 
-def list_preparation_adapter_grants(user: User | CredentialContext) -> list[dict[str, Any]]:
+def list_preparation_adapter_grants(user: CredentialContext) -> list[dict[str, Any]]:
     """List selectable grants without exposing cloud credentials or configuration."""
 
     require_preparation_permission(user, "manage_preparation_adapters")
@@ -232,7 +227,7 @@ def validate_pinned_adapter(row: PreparationAdapter) -> AdapterManifest:
 
 
 def _audit_adapter(
-    user: User | CredentialContext,
+    user: CredentialContext,
     row: PreparationAdapter,
     action: str,
     *,
@@ -241,13 +236,7 @@ def _audit_adapter(
 ) -> None:
     """Commit bounded identities, never private manifests, images or credentials."""
     attribution = audit or RequestAudit()
-    if isinstance(user, CredentialContext):
-        actor: dict[str, Any] = dict(principal_actor_fields(user.principal))
-    else:
-        actor = {
-            "actor_type": attribution.actor_type or AuditActorType.USER,
-            "actor_id": attribution.actor_id if attribution.actor_type else user.id,
-        }
+    actor: dict[str, Any] = dict(principal_actor_fields(user.principal))
     audit_log(
         AuditEvent(
             entity_type=AuditEntityType.PREPARATION_ADAPTER,
