@@ -139,11 +139,6 @@ def _resolve_agent_presigned_url(inst: dict[str, Any], egress_mode: str | None =
     )
 
 
-def _resolve_agent_presigned_url_from_inst(inst: dict[str, Any], egress_mode: str | None = None) -> str:
-    """Generate a presigned URL for the instance's XDR agent S3 object, if any."""
-    return _resolve_agent_presigned_url(inst, egress_mode)
-
-
 def _resolve_instance_sftp_root(inst: dict[str, Any], os_type: str, role: str) -> str:
     """Return the operator-owned Guacamole SFTP root for this AWS instance (#375).
 

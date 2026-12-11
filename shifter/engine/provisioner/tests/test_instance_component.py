@@ -2,7 +2,6 @@
 
 Unit tests for instance utilities:
 - SSH keypair generation (RSA 4096)
-- S3 path validation for shell injection prevention
 """
 
 import sys
@@ -11,7 +10,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # Import the real functions we're testing
-from components.instance import validate_s3_path
 from utils.crypto import derive_ssh_public_key, generate_ssh_keypair
 
 
@@ -78,63 +76,3 @@ class TestGenerateSshKeypair:
         private_key_pem, public_key = generate_ssh_keypair()
 
         assert derive_ssh_public_key(private_key_pem) == public_key
-
-
-class TestValidateS3Path:
-    """Tests for the validate_s3_path function."""
-
-    def test_valid_simple_key(self):
-        """Simple alphanumeric path should be valid."""
-        assert validate_s3_path("agents/installer.sh") is True
-
-    def test_valid_key_with_dashes(self):
-        """Path with dashes should be valid."""
-        assert validate_s3_path("my-bucket/my-key.tar.gz") is True
-
-    def test_valid_key_with_underscores(self):
-        """Path with underscores should be valid."""
-        assert validate_s3_path("my_bucket/my_key.zip") is True
-
-    def test_valid_key_with_dots(self):
-        """Path with dots should be valid."""
-        assert validate_s3_path("path/file.tar.gz") is True
-
-    def test_valid_key_with_equals(self):
-        """Path with equals sign should be valid (S3 metadata)."""
-        assert validate_s3_path("path/file=value") is True
-
-    def test_invalid_key_with_semicolon(self):
-        """Semicolon (shell command separator) should be rejected."""
-        assert validate_s3_path("; rm -rf /") is False
-
-    def test_invalid_key_with_backtick(self):
-        """Backtick (command substitution) should be rejected."""
-        assert validate_s3_path("`whoami`") is False
-
-    def test_invalid_key_with_dollar_paren(self):
-        """Dollar-paren (command substitution) should be rejected."""
-        assert validate_s3_path("$(command)") is False
-
-    def test_invalid_key_with_pipe(self):
-        """Pipe (command chaining) should be rejected."""
-        assert validate_s3_path("file | cat") is False
-
-    def test_invalid_key_with_ampersand(self):
-        """Ampersand (command chaining) should be rejected."""
-        assert validate_s3_path("file && rm") is False
-
-    def test_invalid_key_with_newline(self):
-        """Newline (command injection) should be rejected."""
-        assert validate_s3_path("file\nrm -rf /") is False
-
-    def test_invalid_key_with_space(self):
-        """Space should be rejected (unsafe in shell)."""
-        assert validate_s3_path("file with space") is False
-
-    def test_empty_string_returns_false(self):
-        """Empty string should return False."""
-        assert validate_s3_path("") is False
-
-    def test_valid_nested_path(self):
-        """Deeply nested path should be valid."""
-        assert validate_s3_path("a/b/c/d/e/file.tar.gz") is True

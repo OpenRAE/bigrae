@@ -85,7 +85,7 @@ def test_gcp_bundle_is_migrated_with_a_closed_settings_model_and_reference_patte
 
 def test_bundles_reject_the_retired_profile():
     for bundle in BACKEND_BUNDLES.values():
-        assert not bundle.supports_profile("proof")
+        assert "proof" not in bundle.supported_profiles
 
 
 def test_get_backend_bundle_round_trips():
