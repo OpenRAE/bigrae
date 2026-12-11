@@ -41,12 +41,14 @@ records the existing AWS/GCP boundaries and conditions for the pending deploymen
 The [GitHub tenant deployment retirement design (#2672)](deploy-to-tenant-retirement-design-2672.md)
 records the decision to retire GitHub Actions tenant deployment on both clouds.
 
+The [release fragment retirement preflight (#3048)](release-fragment-retirement-3048.md) records the release evidence and documentation boundaries for fragment removal.
 The [User branch removal preflight (#3042)](dead-user-branches-preflight-3042.md)
 records caller reachability, credential boundaries, and retained system paths.
-
 The [retired AWS portal operations design (#3051)](aws-retired-portal-ops-design-3051.md)
 records removal boundaries and deferred diagnostics before implementation.
 The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) distinguishes removable helpers from retained validation and workflow behavior.
+
+The [root Ruff configuration design (#3054)](root-ruff-config-design-3054.md) explains how packages extend the shared Ruff policy.
 
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.

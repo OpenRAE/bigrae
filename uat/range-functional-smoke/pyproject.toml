@@ -39,27 +39,16 @@ addopts = "-q"
 asyncio_mode = "auto"
 
 [tool.ruff]
-target-version = "py312"
-line-length = 120
-exclude = [".venv", "__pycache__"]
+extend = "../../ruff.toml"
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "C4", "UP", "S", "T20", "SIM", "RUF", "C901", "BLE", "G", "LOG", "TRY401"]
 # T201: print is the operator-facing CLI output channel.
-# S101: assert is the normal pytest idiom.
-ignore = ["S101", "T201"]
-
-[tool.ruff.lint.mccabe]
-max-complexity = 15
+ignore = ["T201"]
 
 [tool.ruff.lint.per-file-ignores]
-# S105/S106/S107: test fixtures use obviously-fake literal tokens ("TOK123") to
-# assert that real ones are decoded and kept out of reports. No credential here.
-"tests/**/*.py" = ["S101", "S105", "S106", "S107"]
-
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
+# S107: test fixtures use obviously-fake literal tokens ("TOK123") to assert
+# that real ones are decoded and kept out of reports. No credential here.
+"tests/**/*.py" = ["S105", "S106", "S107"]
 
 [tool.bandit]
 exclude_dirs = [".venv", "tests"]

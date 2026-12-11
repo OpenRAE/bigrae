@@ -384,7 +384,7 @@ def _read_lilrae_candidate(repo_root: Path, rel: str) -> str | None:
 
 def _identity_boundary_message(rel: str, text: str) -> str | None:
     """Return the first prohibited LilRAE/APTL/TechVault identity claim."""
-    if rel == "CHANGELOG.md" or rel.startswith("changelog.d/") or rel == _LILRAE_IDENTITY_PREFLIGHT:
+    if rel == "CHANGELOG.md" or rel == _LILRAE_IDENTITY_PREFLIGHT:
         return None
     checks = (
         (
