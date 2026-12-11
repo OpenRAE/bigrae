@@ -22,8 +22,6 @@ from shared.raes.preparation_contract import (
 )
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
     from engine.services import PreparationView
     from shared.audit import RequestAudit
     from shared.identity_scope import ResourceScope
@@ -32,7 +30,7 @@ _THE_PREPARATION_PACKAGE_IS_UNAVAILABLE = "The preparation package is unavailabl
 
 
 def prepare_registered_artifact(
-    user: User | CredentialContext,
+    user: CredentialContext,
     scenario_id: str,
     requirement_address: str,
     adapter_id: UUID,
@@ -124,7 +122,7 @@ def _revalidate_preparation_source(
         raise ValidationError(_THE_PREPARATION_PACKAGE_IS_UNAVAILABLE) from None
 
 
-def _require_preparation_actor(user: User | CredentialContext) -> None:
+def _require_preparation_actor(user: CredentialContext) -> None:
     """Deferred work must retain an actual proof, never a Django permission."""
     if not isinstance(user, CredentialContext):
         raise ValidationError("Preparation requires a live native credential")

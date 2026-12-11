@@ -36,6 +36,9 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 ## Find implementation history
 
+The [User branch removal preflight (#3042)](dead-user-branches-preflight-3042.md)
+records caller reachability, credential boundaries, and retained system paths.
+
 The [retired AWS portal operations design (#3051)](aws-retired-portal-ops-design-3051.md)
 records removal boundaries and deferred diagnostics before implementation.
 The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) distinguishes removable helpers from retained validation and workflow behavior.

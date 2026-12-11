@@ -71,8 +71,6 @@ from ._pack_registration_types import (
 if TYPE_CHECKING:
     from typing import Any
 
-    from django.contrib.auth.models import User
-
     from ._tenant_pack_upload_journal import PackUploadJournal
 
 
@@ -138,7 +136,7 @@ def _authorize_registration(
 
 def register_pack(
     *,
-    user: User | CredentialContext,
+    user: CredentialContext,
     request: PackRegistrationRequest,
     request_id: str = "",
     idempotent: bool = False,

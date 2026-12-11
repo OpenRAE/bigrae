@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from uuid import UUID, uuid4
 
 from django.db import transaction
@@ -50,10 +50,6 @@ from shared.raes.preparation_inputs import require_input_trust
 
 _NATIVE_PREPARATION_REQUIRED = "Preparation requires a live native credential"
 
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
-
 _THE_ARTIFACT_PREPARATION_IS_UNAVAILABLE = "The artifact preparation is unavailable"
 
 
@@ -69,7 +65,7 @@ class PreparationView:
 
 
 def request_artifact_preparation(
-    user: User | CredentialContext,
+    user: CredentialContext,
     adapter_id: UUID,
     package_input: object,
     *,
@@ -133,7 +129,7 @@ def request_artifact_preparation(
         _ensure_capacity(grant.scope_digest, configuration.max_concurrent_operations)
         row = PreparationOperation.objects.create(
             adapter=adapter,
-            requested_by=None if isinstance(user, CredentialContext) else user,
+            requested_by=None,
             scope_digest=grant.scope_digest,
             input_digest=digest,
             input=payload,
@@ -181,15 +177,15 @@ def _ensure_capacity(scope_digest: str, limit: int) -> None:
 
 
 def retry_artifact_preparation(
-    user: User | CredentialContext, operation_id: UUID, *, audit: RequestAudit | None = None
+    user: CredentialContext, operation_id: UUID, *, audit: RequestAudit | None = None
 ) -> PreparationView:
     """Explicitly retry cleaned terminal work with a fresh authenticated attempt."""
 
-    if isinstance(user, CredentialContext):
-        user = resolve_current_credential(user)
+    if not isinstance(user, CredentialContext):
+        raise ValidationError(_NATIVE_PREPARATION_REQUIRED)
+    user = resolve_current_credential(user)
     initial = _mutation_snapshot(user, operation_id)
-    if isinstance(user, CredentialContext):
-        reauthorize_preparation_initiator(initial)
+    reauthorize_preparation_initiator(initial)
     with transaction.atomic():
         PreparationScopeLock.objects.select_for_update().get(pk=initial.scope_digest)
         grant = _locked_grant(initial.adapter.grant_id)
@@ -253,12 +249,13 @@ def new_preparation_attempt(
 
 
 def cancel_artifact_preparation(
-    user: User | CredentialContext, operation_id: UUID, *, audit: RequestAudit | None = None
+    user: CredentialContext, operation_id: UUID, *, audit: RequestAudit | None = None
 ) -> PreparationView:
     """Fence admission first; cleanup is independently retried by the controller."""
 
-    if isinstance(user, CredentialContext):
-        user = resolve_current_credential(user)
+    if not isinstance(user, CredentialContext):
+        raise ValidationError(_NATIVE_PREPARATION_REQUIRED)
+    user = resolve_current_credential(user)
     snapshot = _mutation_snapshot(user, operation_id)
     with transaction.atomic():
         row = PreparationOperation.objects.select_for_update().filter(pk=operation_id).first()
@@ -272,7 +269,7 @@ def cancel_artifact_preparation(
         return _view(row)
 
 
-def get_artifact_preparation(user: User | CredentialContext, operation_id: UUID) -> PreparationView:
+def get_artifact_preparation(user: CredentialContext, operation_id: UUID) -> PreparationView:
     """Scope private progress to the requester or explicit adapter administrator."""
 
     row = PreparationOperation.objects.filter(pk=operation_id).first()
@@ -280,7 +277,7 @@ def get_artifact_preparation(user: User | CredentialContext, operation_id: UUID)
     return _view(row)
 
 
-def _mutation_snapshot(user: User | CredentialContext, operation_id: UUID) -> PreparationOperation:
+def _mutation_snapshot(user: CredentialContext, operation_id: UUID) -> PreparationOperation:
     """Resolve current policy before acquiring the native operation locks."""
 
     if not isinstance(user, CredentialContext):
@@ -291,36 +288,33 @@ def _mutation_snapshot(user: User | CredentialContext, operation_id: UUID) -> Pr
 
 
 def _mutation_fence(
-    user: User | CredentialContext, snapshot: PreparationOperation, row: PreparationOperation | None
+    user: CredentialContext, snapshot: PreparationOperation, row: PreparationOperation | None
 ) -> PreparationOperation:
     """Policy applies only to the immutable input and scope inspected before locking."""
     if row is None or row.input_digest != snapshot.input_digest or row.adapter_id != snapshot.adapter_id:
         raise ValidationError(_THE_ARTIFACT_PREPARATION_IS_UNAVAILABLE)
-    if isinstance(user, CredentialContext):
-        _fence_preparation_actor(user)
-        verify_preparation_authority_binding(row)
-        if row.input != snapshot.input:
-            raise ValidationError(_THE_ARTIFACT_PREPARATION_IS_UNAVAILABLE)
-    else:
+    if not isinstance(user, CredentialContext):
         raise ValidationError(_NATIVE_PREPARATION_REQUIRED)
+    _fence_preparation_actor(user)
+    verify_preparation_authority_binding(row)
+    if row.input != snapshot.input:
+        raise ValidationError(_THE_ARTIFACT_PREPARATION_IS_UNAVAILABLE)
     return row
 
 
-def _authorize_operation(user: User | CredentialContext, row: PreparationOperation | None) -> PreparationOperation:
+def _authorize_operation(user: CredentialContext, row: PreparationOperation | None) -> PreparationOperation:
     """Foreign and missing operation identities have the same bounded failure."""
-    if row is None:
+    if row is None or not isinstance(user, CredentialContext):
         raise ValidationError(_THE_ARTIFACT_PREPARATION_IS_UNAVAILABLE)
-    if isinstance(user, CredentialContext):
-        authorize_preparation_credential(user, row)
-        return row
-    raise ValidationError(_THE_ARTIFACT_PREPARATION_IS_UNAVAILABLE)
+    authorize_preparation_credential(user, row)
+    return row
 
 
 def _audit_operation(
     row: PreparationOperation,
     action: str,
     *,
-    user: User | CredentialContext | None = None,
+    user: CredentialContext | None = None,
     audit: RequestAudit | None = None,
 ) -> None:
     """Successful mutation and bounded audit commit together, or both roll back."""
@@ -341,18 +335,14 @@ def _audit_operation(
             strict=True,
         )
         return
-    default_actor = AuditActorType.USER if user is not None else AuditActorType.SYSTEM
-    actor_id = attribution.actor_id
-    if attribution.actor_type is None and user is not None:
-        actor_id = user.id
     audit_log(
         AuditEvent(
             entity_type=AuditEntityType.ARTIFACT_PREPARATION,
             entity_id=0,
             entity_ref=str(row.id),
             action=action,
-            actor_type=attribution.actor_type or default_actor,
-            actor_id=actor_id,
+            actor_type=attribution.actor_type or AuditActorType.SYSTEM,
+            actor_id=attribution.actor_id,
             request_id=attribution.request_id or str(row.id),
             source_ip=attribution.source_ip,
             user_agent=attribution.user_agent,
@@ -367,20 +357,17 @@ def _view(row: PreparationOperation) -> PreparationView:
     return PreparationView(row.id, row.state, row.failure_code, row.cleanup_pending)
 
 
-def _admit_preparation_request(user: User | CredentialContext, scope: ResourceScope | None) -> dict[str, object]:
+def _admit_preparation_request(user: CredentialContext, scope: ResourceScope | None) -> dict[str, object]:
     """Evaluate the existing preparation policy before reading private package input."""
-    authority = {}
-    if isinstance(user, CredentialContext):
-        if scope is None:
-            raise ValidationError("Preparation scope unavailable")
-        authority = admit_preparation_authority(user, scope)
-    else:
+    if not isinstance(user, CredentialContext):
         raise ValidationError(_NATIVE_PREPARATION_REQUIRED)
-    return authority
+    if scope is None:
+        raise ValidationError("Preparation scope unavailable")
+    return admit_preparation_authority(user, scope)
 
 
 def _reuse_preparation_operation(
-    user: User | CredentialContext, existing: PreparationOperation, authority: dict[str, object]
+    user: CredentialContext, existing: PreparationOperation, authority: dict[str, object]
 ) -> PreparationView:
     """Retain immutable initiating authority when reusing existing preparation evidence."""
     if authority:
