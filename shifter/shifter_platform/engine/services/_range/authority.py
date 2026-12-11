@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from engine.models import Range
+    from engine.models import Range, Request
 
 from dataclasses import dataclass
 from uuid import UUID
@@ -22,6 +22,12 @@ from shared.range_access_authority import range_action_request
 from .._common import EngineError
 
 _RANGE_UNAVAILABLE = "Range unavailable"
+RANGE_SCOPE_FIELDS = ("scope_kind", "account_id", "organization_id", "workspace_id")
+
+
+def range_scope_ids(row: Range | Request) -> tuple[str, int | None, int | None, int | None]:
+    """Return the customer ancestry common to both Engine projections."""
+    return row.scope_kind, row.account_id, row.organization_id, row.workspace_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,8 +63,11 @@ def has_range_runtime(request_uuid: UUID, public_uuid: UUID) -> bool:
     return Range.objects.filter(Q(request__request_id=request_uuid) | Q(cms_range_uuid=public_uuid)).exists()
 
 
-def project_range_authority(request_uuid: UUID) -> RangeAuthorityProjection:
-    """Resolve only Engine's SQL facts, preserving existing runtime/public IDs."""
+def project_range_authority(request_uuid: UUID, *, allow_archived: bool = False) -> RangeAuthorityProjection:
+    """Resolve only Engine's SQL facts, preserving existing runtime/public IDs.
+
+    ``allow_archived`` admits an archived source workspace for a range evacuation.
+    """
     from engine.models import Range
     from workspaces.services import resource_scope_from_ids
 
@@ -95,6 +104,7 @@ def project_range_authority(request_uuid: UUID) -> RangeAuthorityProjection:
             account_id=row.account_id,
             organization_id=row.organization_id,
             workspace_id=row.workspace_id,
+            allow_archived=allow_archived,
         )
         if scope.kind != "account":
             raise ValueError("Missing customer binding")

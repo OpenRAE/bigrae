@@ -102,10 +102,12 @@ def test_remote_handoff_and_range_transfer_serialize_on_real_ancestry_lock(remot
 
     from django.db import close_old_connections, connections
 
-    from cms.services import RangeScopeAuditContext, reassign_range_owner, rebind_range_workspace
+    from cms.services import policy_rebind_range_workspace, reassign_range_owner
     from management.services import create_service_principal
     from mission_control.guacamole_bootstrap import consume_ready_url
     from mission_control.models import GuacamoleBootstrapRequest
+    from shared.audit import RequestAudit
+    from shared.authorization import configured_authorization_provider
     from workspaces.services import add_account_member
 
     fixture = transferable_range
@@ -113,10 +115,10 @@ def test_remote_handoff_and_range_transfer_serialize_on_real_ancestry_lock(remot
     # is a workspace beneath that account, so account UUID ordering cannot hide
     # an inversion behind a noncontended destination lock.
     fixture.account = fixture.destination.account
-    fixture.request.account_id = fixture.instance.account_id = fixture.realized.account_id = fixture.account.id
-    fixture.request.save(update_fields=["account_id"])
-    fixture.instance.save(update_fields=["account_id"])
-    fixture.realized.save(update_fields=["account_id"])
+    projections = (fixture.request, fixture.instance, fixture.realized, fixture.realized.request)
+    for projection in projections:
+        projection.account_id = fixture.account.id
+        projection.save(update_fields=["account_id"])
     submitted = launch(remote)
     replacement = create_service_principal("Concurrent range transfer owner")
     add_account_member(fixture.account.uuid, replacement)
@@ -170,11 +172,12 @@ def test_remote_handoff_and_range_transfer_serialize_on_real_ancestry_lock(remot
                 if operation == "owner":
                     reassign_range_owner(fixture.instance.pk, replacement, credential=fixture.credential)
                 else:
-                    result = rebind_range_workspace(
+                    result = policy_rebind_range_workspace(
                         fixture.credential,
+                        configured_authorization_provider(),
                         request_id=fixture.request.request_id,
                         target_workspace_uuid=fixture.destination.workspace.uuid,
-                        audit=RangeScopeAuditContext(actor_type="service", actor_id=None),
+                        audit=RequestAudit(),
                     )
                     assert result.changed
         finally:
@@ -188,12 +191,12 @@ def test_remote_handoff_and_range_transfer_serialize_on_real_ancestry_lock(remot
         movement.result(timeout=20)
     row = GuacamoleBootstrapRequest.objects.get(pk=submitted.bootstrap_id)
     assert row.delivered_at is not None
-    fixture.instance.refresh_from_db()
-    fixture.realized.refresh_from_db()
+    for projection in projections:
+        projection.refresh_from_db()
     if operation == "owner":
-        assert fixture.instance.owner_principal_uuid == fixture.realized.owner_principal_uuid == replacement.uuid
+        assert all(projection.owner_principal_uuid == replacement.uuid for projection in projections)
     else:
-        assert fixture.instance.workspace_id == fixture.realized.workspace_id == fixture.destination.workspace.id
+        assert all(projection.workspace_id == fixture.destination.workspace.id for projection in projections)
 
 
 def test_gateway_renewal_denies_unknown_binding_and_pending_termination(remote):

@@ -22,7 +22,7 @@ _UNAVAILABLE = "Range unavailable"
 
 
 def _range_binding(
-    range_uuid: UUID, *, include_terminal: bool = False, read_only_intent: bool = False
+    range_uuid: UUID, *, include_terminal: bool = False, read_only_intent: bool = False, allow_archived: bool = False
 ) -> tuple[RangeInstance, ResourceScope, TargetRef]:
     """Resolve intent, runtime and actual aggregate identity before policy."""
     instance = RangeInstance.all_objects.defer("range_spec").select_related("request").filter(uuid=range_uuid).first()
@@ -36,12 +36,12 @@ def _range_binding(
         raise ValueError(_UNAVAILABLE)
     if not isinstance(instance.owner_principal_uuid, UUID) or not instance.owner_principal_uuid.int:
         raise ValueError(_UNAVAILABLE)
-    scope, parent = _intent_scope_binding(instance)
-    _require_realized_binding(instance, scope, parent, read_only_intent=read_only_intent)
+    scope, parent = _intent_scope_binding(instance, allow_archived=allow_archived)
+    _require_realized_binding(instance, scope, parent, read_only_intent=read_only_intent, allow_archived=allow_archived)
     return instance, scope, parent
 
 
-def _intent_scope_binding(instance: RangeInstance) -> tuple[ResourceScope, TargetRef]:
+def _intent_scope_binding(instance: RangeInstance, *, allow_archived: bool = False) -> tuple[ResourceScope, TargetRef]:
     """Resolve the intent's recorded request custody and any immutable event parent."""
     if instance.request is None:
         raise ValueError(_UNAVAILABLE)
@@ -54,6 +54,7 @@ def _intent_scope_binding(instance: RangeInstance) -> tuple[ResourceScope, Targe
         account_id=instance.account_id,
         organization_id=instance.organization_id,
         workspace_id=instance.workspace_id,
+        allow_archived=allow_archived,
     )
     if scope.kind != "account":
         raise ValueError(_UNAVAILABLE)
@@ -65,7 +66,12 @@ def _intent_scope_binding(instance: RangeInstance) -> tuple[ResourceScope, Targe
 
 
 def _require_realized_binding(
-    instance: RangeInstance, scope: ResourceScope, parent: TargetRef, *, read_only_intent: bool
+    instance: RangeInstance,
+    scope: ResourceScope,
+    parent: TargetRef,
+    *,
+    read_only_intent: bool,
+    allow_archived: bool = False,
 ) -> None:
     """Require matching runtime custody except for an unrealized failed-intent read."""
     if instance.request is None:
@@ -78,7 +84,7 @@ def _require_realized_binding(
         and not has_range_runtime(request.request_id, instance.uuid)
     ):
         return
-    realized = project_range_authority(request.request_id)
+    realized = project_range_authority(request.request_id, allow_archived=allow_archived)
     if (realized.public_uuid, realized.native_id, realized.scope, realized.owner_principal_uuid, realized.parent) != (
         instance.uuid,
         instance.range_id,
@@ -90,12 +96,18 @@ def _require_realized_binding(
 
 
 def range_authorization_binding(
-    range_uuid: UUID, *, include_terminal: bool = False, read_only_intent: bool = False
+    range_uuid: UUID, *, include_terminal: bool = False, read_only_intent: bool = False, allow_archived: bool = False
 ) -> tuple[TargetRef, ResourceScope]:
-    """Project the exact leaf/parent binding for policy and durable work."""
+    """Project the exact leaf/parent binding for policy and durable work.
+
+    ``allow_archived`` admits an archived source workspace for a range evacuation.
+    """
     try:
         _, scope, parent = _range_binding(
-            range_uuid, include_terminal=include_terminal, read_only_intent=read_only_intent
+            range_uuid,
+            include_terminal=include_terminal,
+            read_only_intent=read_only_intent,
+            allow_archived=allow_archived,
         )
         return parent, scope
     except Exception:  # noqa: BLE001  # fail-closed authority boundary; the cause stays out of the chain

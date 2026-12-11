@@ -8,6 +8,7 @@ from typing import Protocol
 from .contracts import AuthorizationDecision, AuthorizationRequest
 from .relationships import (
     AuthorizationRelationshipChange,
+    RangeParentMove,
     RelationshipChangePage,
     RelationshipObjectType,
     RelationshipState,
@@ -29,6 +30,14 @@ class AuthorizationProvider(Protocol):
     def batch_check(self, requests: Sequence[AuthorizationRequest]) -> tuple[AuthorizationDecision, ...]: ...
 
     def write_relationships(self, change: AuthorizationRelationshipChange | VersionedRelationshipChange) -> None: ...
+
+    def write_range_parent_move(self, move: RangeParentMove) -> None:
+        """Replace one range parent using the durable move identity."""
+        ...
+
+    def range_parent_move_confirmed(self, move: RangeParentMove) -> bool:
+        """Read back the exact result of a parent replacement."""
+        ...
 
     def read_relationships(
         self,

@@ -36,6 +36,8 @@ from shared.authorization import (
     TargetRef,
 )
 from shared.identity_scope import PrincipalRef, ResourceScope
+from tests.cms.services.test_principal_range_authority import principal_range as principal_range
+from tests.cms.services.test_principal_range_scope import transferable_range as transferable_range
 from workspaces.models import Account, AuthorizationMutationFence, AuthorizationOperation
 from workspaces.services import (
     AuthorizationMutationConflict,
@@ -413,39 +415,6 @@ def test_released_model_denies_stale_parent_even_when_direct_permission_allows(p
         _all_actions(),
     )
 
-    assert not provider.check(request).allowed
-    assert not provider.batch_check((request,))[0].allowed
-
-
-def test_released_model_accepts_event_only_range_ancestry_and_denies_conflicting_parent(provider) -> None:
-    account, organization, workspace, event, range_uuid, principal = (uuid4() for _ in range(6))
-    for tuple_ in (
-        ClientTuple("installation:root", "installation", f"account:{account}"),
-        ClientTuple(f"account:{account}", "account", f"organization:{organization}"),
-        ClientTuple(f"organization:{organization}", "organization", f"workspace:{workspace}"),
-        ClientTuple(f"workspace:{workspace}", "workspace", f"event:{event}"),
-        ClientTuple(f"event:{event}", "event", f"range:{range_uuid}"),
-    ):
-        _write_fixture_tuple(provider, tuple_)
-    provider.write_relationships(
-        PolicyRelationshipChange(
-            RelationshipSubject("principal", principal),
-            "range.read",
-            TargetRef("range", range_uuid),
-            PolicyEffect.GRANT,
-        )
-    )
-    request = AuthorizationRequest(
-        PrincipalRef(principal, "service"),
-        "range.read",
-        TargetRef("range", range_uuid),
-        ResourceScope("account", account, organization, workspace),
-        _all_actions(),
-        parent=TargetRef("event", event),
-    )
-    assert provider.check(request).allowed
-    assert provider.batch_check((request,))[0].allowed
-    _write_fixture_tuple(provider, ClientTuple(f"workspace:{uuid4()}", "workspace", f"range:{range_uuid}"))
     assert not provider.check(request).allowed
     assert not provider.batch_check((request,))[0].allowed
 

@@ -1,4 +1,4 @@
-"""Prepared source/destination scope moves reuse locks, quotas and Engine CAS."""
+"""Policy source/destination scope moves reuse locks, quotas and Engine CAS."""
 
 from uuid import UUID
 
@@ -10,15 +10,17 @@ from cms.models import RangeInstance, Request
 from engine.services import (
     RangeProjectionIntegrityError,
     RangeWorkspaceRebindOutcome,
+    legacy_range_scope_move_candidates,
     rebind_range_workspace_by_request,
 )
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log
 from shared.authorization import AuthorizationProvider
 from shared.credentials import CredentialContext
-from shared.principal_port import principal_identity_for_user
+from shared.principal_port import PrincipalResolutionError, principal_identity_for_user
 from shared.range_workspace_aggregate import range_in_domain_aggregate
 from workspaces.services import (
     PolicyRangeRebindAuthorization,
+    RangeRebindSourceUnavailable,
     WorkspaceAuthorizationError,
     WorkspaceQuotaAuditContext,
     WorkspaceQuotaError,
@@ -27,11 +29,13 @@ from workspaces.services import (
     authorize_policy_range_scope_listing,
     lock_policy_range_rebind,
     move_workspace_concurrent_range_reservation,
+    open_workspace_range_reservations,
     record_workspace_quota_rejection,
     resolve_resource_scope,
 )
 
 from ._range_scope_records import RangeRebindResult, _resolve_locked_range
+from ._scoped_range_scope import rebind_scoped_range_workspace
 
 _SCOPE_UNAVAILABLE = "Range scope unavailable"
 _SCOPE_PROJECTIONS_DISAGREE = "Range scope projections disagree"
@@ -50,6 +54,30 @@ def policy_list_range_scope_bindings(
     )
 
 
+def legacy_range_scope_move_ids(rows: list[RangeInstance]) -> set[int]:
+    """Return list rows whose legacy runtime, source ancestry and quota agree."""
+    scoped = [
+        (row, intent, workspace_id)
+        for row in rows
+        if (intent := row.request) is not None
+        and (workspace_id := row.workspace_id) is not None
+        and row.owner_principal_uuid is None
+    ]
+    request_ids = [intent.request_id for _, intent, _ in scoped]
+    runtimes = legacy_range_scope_move_candidates(request_ids)
+    reservations = open_workspace_range_reservations({workspace_id for _, _, workspace_id in scoped}, request_ids)
+    eligible = set()
+    for row, intent, workspace_id in scoped:
+        scope = (row.scope_kind, row.account_id, row.organization_id, workspace_id)
+        if (
+            scope == (intent.scope_kind, intent.account_id, intent.organization_id, intent.workspace_id)
+            and (intent.request_id, *scope) in runtimes
+            and (workspace_id, str(intent.request_id)) in reservations
+        ):
+            eligible.add(row.pk)
+    return eligible
+
+
 def policy_rebind_range_workspace(
     actor: CredentialContext,
     provider: AuthorizationProvider,
@@ -58,14 +86,30 @@ def policy_rebind_range_workspace(
     target_workspace_uuid: UUID,
     audit: RequestAudit | None = None,
 ) -> RangeRebindResult:
-    """Authorize both scopes, then move every ancestry and reservation atomically."""
+    """Authorize both scopes, then move every ancestry and reservation atomically.
+
+    A range that a principal owns has no Django owner and may have only account
+    ancestry, so it takes the native principal move.
+    """
     hint = RangeInstance.objects.select_related("request__user").filter(request__request_id=request_id).first()
-    if hint is None or hint.request is None or hint.workspace_id is None:
+    if hint is None or hint.request is None:
+        raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _SCOPE_UNAVAILABLE)
+    if hint.owner_principal_uuid is not None:
+        return rebind_scoped_range_workspace(
+            actor,
+            provider,
+            request_id=request_id,
+            target_workspace_uuid=target_workspace_uuid,
+            audit=audit or RequestAudit(),
+        )
+    if hint.workspace_id is None or hint.request.user_id is None:
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _SCOPE_UNAVAILABLE)
     try:
         proof = authorize_policy_range_rebind(
             actor, provider, hint.workspace_id, target_workspace_uuid, principal_identity_for_user(hint.request.user)
         )
+    except (PrincipalResolutionError, RangeRebindSourceUnavailable) as exc:
+        raise RangeScopeAdminError(RangeScopeAdminError.Kind.NOT_FOUND, _SCOPE_UNAVAILABLE) from exc
     except WorkspaceAuthorizationError as exc:
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.TARGET_DENIED, _SCOPE_UNAVAILABLE) from exc
     request = audit or RequestAudit()
@@ -83,7 +127,13 @@ def policy_rebind_range_workspace(
     except WorkspaceQuotaRejected as exc:
         record_workspace_quota_rejection(exc.workspace_id, exc.verdict, quota_audit)
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.TARGET_DENIED, "Destination quota reached") from exc
-    except (WorkspaceQuotaError, WorkspaceAuthorizationError, RangeProjectionIntegrityError) as exc:
+    except (
+        WorkspaceQuotaError,
+        WorkspaceAuthorizationError,
+        RangeProjectionIntegrityError,
+        PermissionError,
+        ValueError,
+    ) as exc:
         raise RangeScopeAdminError(RangeScopeAdminError.Kind.CONFLICT, _SCOPE_UNAVAILABLE) from exc
 
 

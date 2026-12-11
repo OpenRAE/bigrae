@@ -78,8 +78,9 @@ def test_workspace_lifecycle_denial_and_default_archive_leave_state_unchanged():
 
     with pytest.raises(services.AccountScopeError):
         services.admin_rename_workspace(actor, Provider(allowed=False), workspace.uuid, "Nope")
-    with pytest.raises(services.WorkspaceLifecycleError):
+    with pytest.raises(services.WorkspaceLifecycleError) as error:
         services.admin_archive_workspace(actor, Provider(), workspace.uuid)
+    assert error.value.code == "default_workspace"
     workspace.refresh_from_db()
     assert workspace.name == "Default"
     assert workspace.archived_at is None
@@ -177,3 +178,53 @@ def test_service_admin_transfer_requires_policy_and_existing_target_membership()
     with pytest.raises(services.AccountScopeError):
         services.policy_transfer_workspace_ownership(actor, Provider(), workspace.uuid, source.pk, target.pk)
     assert WorkspaceMembership.objects.get(workspace=workspace, user=source).role == "owner"
+
+
+def _extra_workspace(name="Extra"):
+    account = services.create_account(kind="team", name="Customer")
+    organization = Organization.objects.get(account_id=account.id, is_default=True)
+    return Workspace.objects.create(organization=organization, name=name)
+
+
+@pytest.mark.parametrize(("name", "code"), [("   ", "name_blank"), ("Taken", "name_taken")])
+def test_rename_rejects_blank_and_duplicate_names(name, code):
+    workspace = _extra_workspace()
+    Workspace.objects.create(organization=workspace.organization, name="Taken")
+
+    with pytest.raises(services.WorkspaceLifecycleError) as error:
+        services.admin_rename_workspace(_actor(), Provider(), workspace.uuid, name)
+
+    assert error.value.code == code
+    workspace.refresh_from_db()
+    assert workspace.name == "Extra"
+
+
+def test_rename_audit_records_the_changed_field_name_and_no_op_writes_none():
+    workspace = _extra_workspace()
+    actor = _actor()
+
+    services.admin_rename_workspace(actor, Provider(), workspace.uuid, "Secret name")
+    services.admin_rename_workspace(actor, Provider(), workspace.uuid, "Secret name")
+
+    events = AuditLog.objects.filter(entity_type="workspace", entity_id=workspace.id, action="update")
+    assert events.count() == 1
+    assert events.get().new_state == {"workspace_id": workspace.id, "changed_fields": ["name"]}
+
+
+def test_archive_keeps_bound_ranges_and_restore_of_an_active_workspace_is_a_no_op():
+    from engine.models import Range
+
+    workspace = _extra_workspace()
+    owner = get_user_model().objects.create_user(username=f"range-owner-{uuid4()}")
+    bound = Range.objects.create(workspace_id=workspace.pk, user=owner, status=Range.Status.READY)
+    actor = _actor()
+
+    restored = services.admin_restore_workspace(actor, Provider(), workspace.uuid)
+    assert not restored.is_archived
+    assert not AuditLog.objects.filter(entity_type="workspace", entity_id=workspace.id).exists()
+
+    services.admin_archive_workspace(actor, Provider(), workspace.uuid)
+
+    bound.refresh_from_db()
+    assert bound.workspace_id == workspace.pk
+    assert Workspace.objects.filter(pk=workspace.pk, archived_at__isnull=False).exists()

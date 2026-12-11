@@ -48,11 +48,13 @@ from ._participant_validation import (
 from ._principal import commit_prepared_range_lifecycle as commit_prepared_range_lifecycle
 from ._principal import commit_range_owner_move as commit_range_owner_move
 from ._principal import commit_range_scope_move as commit_range_scope_move
+from ._principal import legacy_range_scope_move_candidates as legacy_range_scope_move_candidates
 from ._principal import prepare_event_range_owner_move as prepare_event_range_owner_move
 from ._principal import prepare_range_lifecycle as prepare_range_lifecycle
 from ._principal import prepare_range_owner_move as prepare_range_owner_move
 from ._principal import prepare_range_scope_move as prepare_range_scope_move
 from ._principal import prepare_system_range_cleanup as prepare_system_range_cleanup
+from ._principal import principal_range_scope_move_candidates as principal_range_scope_move_candidates
 from ._principal import verified_range_status_projection as verified_range_status_projection
 from ._principal import verify_retained_range_status as verify_retained_range_status
 from ._public_api import PUBLIC_API as _DECLARED_PUBLIC_API
@@ -222,6 +224,7 @@ prepare_ngfw_lifecycle = _api_principal.prepare_ngfw_lifecycle
 PreparedRaesRangeCreation = _api_principal.PreparedRaesRangeCreation
 prepare_raes_range_creation = _api_principal.prepare_raes_range_creation
 publish_range_relationships = _api_range.publish_range_relationships
+has_range_parent_publication = _api_range.has_range_parent_publication
 
 PreparedWarmRangeClaim = _api_principal.PreparedWarmRangeClaim
 commit_warm_range_claim = _api_principal.commit_warm_range_claim

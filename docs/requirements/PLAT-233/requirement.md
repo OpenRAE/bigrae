@@ -41,12 +41,11 @@ Workspace lifecycle is the core of a usable shared-infrastructure admin layer. A
 - TESTS → TEST `shifter/shifter_platform/tests/workspaces/test_account_hierarchy.py` (Idempotent defaults, additional workspaces, and no implicit membership)
 - IMPLEMENTS → GITHUB_ISSUE `1940`
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/workspaces/services/_lifecycle.py` (Transactional workspace lifecycle; last-owner, personal-workspace, and default archive invariants; reversible archived_at marker)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/workspaces/api/lifecycle_views.py` (Session-authorized DRF workspace lifecycle API under /api/v1/workspaces/)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/workspaces/api/account_admin_views.py` (Workspace rename, archive, and restore HTTP adapters)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/workspaces/models/_workspace.py` (archived_at reversible archive marker; archival never cascades to bound ranges)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/workspaces/roles.py` (Workspace lifecycle operations and role matrix (owner/admin read/rename/archive/restore; owner-only transfer))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/frontend/src/features/administer/accounts/AccountAdministrationPage.tsx` (Policy-filtered organization and workspace collection surface)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/frontend/src/features/administer/accounts/WorkspaceAdministrationPanel.tsx` (Workspace rename, archive/restore, owner transfer, and membership surface)
-- TESTS → TEST `shifter/shifter_platform/tests/workspaces/test_lifecycle.py` (Lifecycle service behavior, authorization, and invariant tests (last-owner, no range cascade, personal protection))
 - TESTS → TEST `shifter/shifter_platform/tests/workspaces/test_account_policy_admin.py` (Policy-native lifecycle HTTP boundary and opaque denials)
 - TESTS → TEST `shifter/shifter_platform/tests/workspaces/test_policy_workspace_lifecycle.py` (Principal policy lifecycle, invariant, and audit tests)
 

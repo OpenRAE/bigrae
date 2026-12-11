@@ -14,8 +14,10 @@ from shared.authorization import (
     AuthorizationRequest,
     CredentialCeiling,
     DecisionKind,
+    HierarchyRelationshipChange,
     PolicyEffect,
     PolicyRelationshipChange,
+    RangeParentMove,
     RelationshipSubject,
     TargetRef,
     VersionedRelationshipChange,
@@ -484,6 +486,43 @@ def test_transactional_write_and_exact_primary_read_use_only_typed_relationships
     assert state.grant_present is False
     assert state.deny_present is True
     assert all(options["consistency"] == "HIGHER_CONSISTENCY" for _, options in client.read_calls)
+
+
+@pytest.mark.parametrize(
+    ("source_state", "creation_published", "can_publish"),
+    [
+        ("missing", False, True),
+        ("missing", True, False),
+        ("recorded", True, True),
+        ("conflicting", False, False),
+    ],
+)
+def test_range_move_only_publishes_to_an_unpublished_or_exact_source(
+    monkeypatch, source_state, creation_published, can_publish
+) -> None:
+    client = FakeClient()
+    if creation_published:
+        client.present_relations.add("candidate")
+    provider = OpenFgaAuthorizationProvider(_settings(), client=client)
+    object_id = f"range:{uuid4()}"
+    source = HierarchyRelationshipChange(f"account:{uuid4()}", "account", object_id)
+    target = HierarchyRelationshipChange(f"workspace:{uuid4()}", "workspace", object_id)
+    observed = {"missing": (), "recorded": (source.user,), "conflicting": (f"account:{uuid4()}",)}[source_state]
+    monkeypatch.setattr(provider, "_parents", lambda obj, relation: observed if relation == "account" else ())
+    move = RangeParentMove(uuid4(), source, target)
+
+    if not can_publish:
+        with pytest.raises(AuthorizationProviderError, match="does not match the recorded source"):
+            provider.write_range_parent_move(move)
+        assert client.write_call is None
+        return
+
+    provider.write_range_parent_move(move)
+    body, options = client.write_call
+    assert "conflict" not in options
+    assert [item.user for item in body.deletes] == list(observed)
+    assert [item.user for item in body.writes if item.relation == "workspace"] == [target.user]
+    assert len([item for item in body.writes if item.relation == "candidate"]) == (1 if creation_published else 2)
 
 
 def test_generation_bound_write_is_append_only_and_verifies_every_provider_tuple() -> None:

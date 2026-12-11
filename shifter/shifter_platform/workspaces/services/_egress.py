@@ -1,28 +1,21 @@
 """Workspace network egress policy service (PLAT-238, #1945).
 
-Split out of ``_lifecycle.py`` to keep that module within the file-length budget
-(Sonar S104). Shares the lifecycle domain helpers (locking, audit, projection,
-classified errors) with the rest of ``workspaces.services``; authority is the
-workspace role seam, exactly like rename/archive.
+The policy administration command authorizes the caller and then calls
+``_set_egress_policy_unchecked``. This module shares the lifecycle locking,
+audit, projection, and classified errors.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.db import transaction
 
 from shared.audit import AuditAction
 from workspaces.models import WORKSPACE_EGRESS_POLICY_VALUES, Workspace
-from workspaces.roles import WorkspaceOperation
 
 from ._lifecycle import WorkspaceAuditContext, WorkspaceProjection, _error, _projection, _write_audit
-from ._memberships import _lock_workspace_and_actor
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
 
 logger = logging.getLogger(__name__)
 
@@ -45,36 +38,6 @@ def _validate_egress_policy(egress_policy: object) -> str:
             "Egress policy must be one of: " + ", ".join(sorted(WORKSPACE_EGRESS_POLICY_VALUES)),
         )
     return cleaned
-
-
-def set_workspace_egress_policy(
-    actor: User,
-    workspace_uuid: str | UUID,
-    egress_policy: str,
-    *,
-    audit: WorkspaceAuditContext,
-) -> WorkspaceProjection:
-    """Set the network egress policy of a workspace under the workspace role seam.
-
-    Owner/admin authorized (PLAT-238, #1945). Locks the workspace and re-checks the
-    grant under the lock. The selection is validated against the workspace-selectable
-    subset of the canonical ``RangeEgressMode`` vocabulary before the row is touched.
-    A no-op (mode unchanged) records no audit event. The policy applies to launches
-    linearized after the change and never mutates a running range; it takes effect
-    when the CMS launch-admission seam resolves the workspace selector.
-
-    Unlike rename/archive, personal compatibility workspaces *are* policy-capable:
-    a single-user install can opt its personal workspace into zero egress. The audit
-    event records the old and new mode (non-secret policy), never a tenant value.
-
-    Raises:
-        WorkspaceAuthorizationError: The actor may not set the workspace policy.
-        WorkspaceLifecycleError: The egress policy value is not a valid selection.
-    """
-    mode = _validate_egress_policy(egress_policy)
-    with transaction.atomic():
-        workspace, _ = _lock_workspace_and_actor(actor, workspace_uuid, WorkspaceOperation.SET_EGRESS_POLICY)
-        return _apply_egress_policy(workspace, mode, audit, getattr(actor, "pk", None))
 
 
 def _apply_egress_policy(

@@ -555,7 +555,6 @@ class TestSymbolFacadeImports:
             "engine": {
                 "workspaces.services": [
                     "OrganizationAuthorizationError",
-                    "get_organization_profile",
                     "resource_scope_from_ids",
                     "resolve_range_scope_binding",
                     "get_identity_cutover_state",
@@ -572,7 +571,6 @@ class TestSymbolFacadeImports:
                     "pending_identity_cutover_work",
                 ],
                 "workspaces.services": [
-                    "list_administrable_organizations",
                     "hierarchy_target_scope",
                     "AccountScopeError",
                     "AuthorizationMutationConflict",

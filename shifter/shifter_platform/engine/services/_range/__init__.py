@@ -34,6 +34,7 @@ from .escape import get_range_membership as get_range_membership
 from .escape import run_guest_probe as run_guest_probe
 from .ownership import RangeOwnershipProjection as RangeOwnershipProjection
 from .ownership import range_ownership_projection as range_ownership_projection
+from .relationships import has_range_parent_publication as has_range_parent_publication
 from .relationships import publish_range_relationships as publish_range_relationships
 
 __all__ = [
@@ -55,6 +56,7 @@ __all__ = [
     "get_range_membership",
     "get_range_pause_resume_capability",
     "get_range_status",
+    "has_range_parent_publication",
     "has_range_runtime",
     "lock_range_remote_authority",
     "native_range_id_by_request",

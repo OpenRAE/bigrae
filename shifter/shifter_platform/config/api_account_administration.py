@@ -1,4 +1,4 @@
-"""Prepared cross-domain administration adapters; S8 alone mounts these views."""
+"""Cross-domain administration views that the S8 composition mounts."""
 
 from uuid import UUID
 
@@ -9,8 +9,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 import management.services as identities
-from cms.services import CMSError, policy_transfer_user_ownership
-from config.api_administer import TransferOwnershipRequestSerializer, TransferOwnershipResultSerializer
+from cms.services import TRANSFERABLE_RESOURCE_KINDS, CMSError, policy_transfer_user_ownership
 from management.api.policy_views import PolicyAdminView
 from management.services import require_principal_administration
 from shared.api.closed_serializer import ClosedSerializer
@@ -35,13 +34,26 @@ from workspaces.services import (
 )
 
 
-class PolicyTransferOwnershipCommand(TransferOwnershipRequestSerializer, ClosedSerializer):
+class PolicyTransferOwnershipCommand(ClosedSerializer):
     """Keep the existing closed resource-kind selection, rejecting unknown fields."""
 
+    replacement_user_id = serializers.IntegerField(min_value=1)
+    resource_kinds = serializers.ListField(
+        child=serializers.ChoiceField(choices=list(TRANSFERABLE_RESOURCE_KINDS)),
+        allow_empty=False,
+    )
 
-class PolicyTransferOwnershipResult(TransferOwnershipResultSerializer):
+
+class PolicyTransferOwnershipResult(serializers.Serializer):
     """Prepared summary counts all resource rejections without guessing their cause."""
 
+    source_user_id = serializers.IntegerField()
+    replacement_user_id = serializers.IntegerField()
+    ranges_reassigned = serializers.IntegerField()
+    ranges_blocked = serializers.IntegerField()
+    workspaces_transferred = serializers.IntegerField()
+    workspaces_already_owned = serializers.IntegerField()
+    workspaces_blocked_no_membership = serializers.IntegerField()
     workspaces_blocked = serializers.IntegerField(read_only=True)
 
 

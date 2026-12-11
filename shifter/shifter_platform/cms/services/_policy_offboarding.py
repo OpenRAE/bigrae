@@ -1,7 +1,8 @@
-"""Prepared policy offboarding composes the incumbent domain ownership writers."""
+"""Policy offboarding composes the incumbent domain ownership writers."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -25,7 +26,6 @@ from workspaces.services import (
 )
 
 from ._range_reassign import _is_active_range_conflict, _reassign_range_owner_locked
-from ._user_offboarding import TRANSFERABLE_RESOURCE_KINDS, OwnershipTransferSummary
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -33,6 +33,21 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
 _OWNERSHIP_PROJECTIONS_DISAGREE = "Range ownership projections disagree"
+
+#: The closed set of resource kinds an offboarding transfer may target.
+TRANSFERABLE_RESOURCE_KINDS = ("ranges", "workspaces")
+
+
+@dataclass(frozen=True, slots=True)
+class OwnershipTransferSummary:
+    """Bounded, secret-free counts from an offboarding ownership transfer."""
+
+    ranges_reassigned: int = 0
+    ranges_blocked: int = 0
+    workspaces_transferred: int = 0
+    workspaces_already_owned: int = 0
+    workspaces_blocked_no_membership: int = 0
+    workspaces_blocked: int = 0
 
 
 def _require(

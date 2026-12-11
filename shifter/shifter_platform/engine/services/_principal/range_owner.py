@@ -16,8 +16,26 @@ from shared.principal_port import resolve_principal
 
 from .._range.authority import RangeAuthorityProjection, project_range_authority
 
+MOVE_SUPPORTED_STATUSES = frozenset({"ready", "paused", "failed"})
+
 if TYPE_CHECKING:
     from engine.models import Range
+
+
+def _assert_move_supported(row: Range, *, allow_event: bool = False, allow_principal_vpn: bool = False) -> None:
+    """Reject scope changes for runtime states that cannot safely move."""
+    from engine.models import DisposableWorker
+
+    if DisposableWorker.objects.filter(range_id=row.pk).exists():
+        raise ValueError("Worker custody cannot move")
+    if row.status not in MOVE_SUPPORTED_STATUSES or (row.event_uuid is not None and not allow_event):
+        raise ValueError("Range scope move unavailable")
+    if row.gcp_project_uses.filter(released_at__isnull=True).exists():
+        raise ValueError("Range project custody must be retired first")
+    if not allow_principal_vpn and (
+        row.vpn_access_binding is not None or row.vpn_profiles.filter(secret_removed_at__isnull=True).exists()
+    ):
+        raise ValueError("Range VPN custody must be retired first")
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +58,6 @@ def prepare_range_owner_move(
     from workspaces.services import resolve_range_scope_binding
 
     from .._launch.authority import admit_launch_authority
-    from .range_scope import _assert_move_supported
 
     owner = resolve_principal(new_owner)
     source = project_range_authority(request_id)
@@ -68,7 +85,6 @@ def prepare_event_range_owner_move(
     from shared.credentials import resolve_current_credential
 
     from .._launch.authority import admitted_range_authority_fields
-    from .range_scope import _assert_move_supported
 
     current = resolve_current_credential(credential)
     owner = resolve_principal(new_owner)
@@ -147,7 +163,6 @@ def commit_range_owner_move(prepared: PreparedRangeOwnerMove) -> bool:
 def _require_prepared_owner(prepared: PreparedRangeOwnerMove, row: Range) -> None:
     """Fence admitted custody and exact source state under the existing target/request locks."""
     from .._launch.authority import assert_admitted_launch_binding
-    from .range_scope import _assert_move_supported
 
     assert_admitted_launch_binding(dict(prepared.authority), row)
     if project_range_authority(prepared.source.request_uuid) != prepared.source or row.status != prepared.status:

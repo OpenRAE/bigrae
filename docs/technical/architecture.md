@@ -152,6 +152,11 @@ No module registers on Django's default admin site.
 Workspaces persists each new hierarchy parent edge before policy publication.
 Its bounded recovery command resumes the recorded intent without rebuilding
 objects.
+Range workspace administration checks access to the source before it evaluates
+the destination. A source that the caller cannot access returns the same
+response as a missing source.
+Principal range moves record the new SQL ancestry and the OpenFGA publication
+in one transaction. A retry confirms the OpenFGA parent after SQL commits.
 
 Integration discovery uses exact organization or installation actions
 and credential ceilings, independently of parent account-read permission.
@@ -586,6 +591,9 @@ Delivered profiles enforce a conservative tunnel MSS for private range paths,
 including profiles stored before that setting was added.
 
 The versioned application API is `/api/v1/`, composed by `config/api_urls.py`.
+It mounts `config/account_admin_urls.py` first. That configuration gives each
+administration route one handler.
+
 Authenticated `/api/v1/schema/` and `/api/v1/docs/` expose OpenAPI and Swagger;
 the [published contract](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/openapi/v1.json)
 is generated. Schema filtering means it is not a complete inventory of mounted

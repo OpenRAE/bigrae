@@ -7798,7 +7798,7 @@ export interface components {
         RangeScopeBinding: {
             /** @description Return the durable request correlation UUID, or null for a legacy request-less row. */
             readonly request_id: string | null;
-            owner_id: number;
+            owner_id: number | null;
             range_source: string;
             status: string;
             scenario_id: string;
@@ -7811,10 +7811,8 @@ export interface components {
             /**
              * @description Whether this range's scope may be reassigned here.
              *
-             *     Authoritative, never provenance-based: a range is reassignable when it is
-             *     addressable by a request correlation and not owned by a domain aggregate
-             *     (the set of aggregate-bound ids is resolved once per page and passed in
-             *     via ``aggregate_bound_ids``). Advisory only; the server reauthorizes.
+             *     This listing hint excludes known aggregate and runtime restrictions.
+             *     The move command rechecks custody, scope and authorization.
              */
             readonly is_reassignable: boolean;
         };

@@ -90,3 +90,31 @@ def test_service_admin_egress_api_uses_policy_and_principal_audit(monkeypatch):
     assert AuditLog.objects.filter(
         entity_type="workspace", entity_id=workspace.id, actor_principal_uuid=actor.principal.uuid
     ).exists()
+
+
+@pytest.mark.parametrize("mode", ["deny-all", "bogus"])
+def test_egress_selector_rejects_deployment_only_and_unknown_modes(mode):
+    account = services.create_account(kind="team", name="Customer")
+    workspace = Workspace.objects.get(organization__account_id=account.id, is_default=True)
+
+    with pytest.raises(services.WorkspaceLifecycleError) as error:
+        services.admin_set_workspace_egress_policy(_actor(), Provider(), workspace.uuid, mode)
+
+    assert error.value.code == "egress_policy_invalid"
+    workspace.refresh_from_db()
+    assert workspace.egress_policy == "status-quo"
+
+
+def test_egress_change_audits_old_and_new_mode_and_no_op_writes_none():
+    account = services.create_account(kind="team", name="Customer")
+    workspace = Workspace.objects.get(organization__account_id=account.id, is_default=True)
+    actor = _actor()
+
+    services.admin_set_workspace_egress_policy(actor, Provider(), workspace.uuid, "status-quo")
+    assert not AuditLog.objects.filter(entity_type="workspace", entity_id=workspace.id, action="update").exists()
+
+    services.admin_set_workspace_egress_policy(actor, Provider(), workspace.uuid, "none")
+
+    event = AuditLog.objects.get(entity_type="workspace", entity_id=workspace.id, action="update")
+    assert event.previous_state.get("egress_policy") == "status-quo"
+    assert event.new_state.get("egress_policy") == "none"
