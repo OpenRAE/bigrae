@@ -148,9 +148,7 @@ def test_rehoming_is_never_implicit(user, django_user_model, make_agent, hydrata
 # all three scope columns non-null, so the "legacy NULL binding" case this file
 # used to cover cannot be constructed here. The service-level guard that refuses
 # a null binding is still exercised directly in
-# tests/workspaces/test_services.py::test_bound_workspace_authorization_denies_a_null_binding,
-# and the pre-migration shape is covered against the real historical schema in
-# tests/workspaces/test_backfill_migration_schema.py.
+# tests/workspaces/test_services.py::test_bound_workspace_authorization_denies_a_null_binding.
 
 
 def test_the_active_range_constraint_is_unchanged(user, make_agent, hydratable_scenario):

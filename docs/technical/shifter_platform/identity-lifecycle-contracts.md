@@ -486,7 +486,7 @@ The proposal records the checks performed. These entry points retain regression 
 | Retained launch and cancellation | `ctf/services/range/launch_intents.py`, `launch_cleanup.py` | `tests/ctf/test_range_launch_crash_recovery.py` |
 | Closed native launch inputs | `cms/services/_scoped_range_launch.py::_validate_event_binding` | `tests/cms/services/test_principal_range_launch.py::test_mission_control_rejects_event_binding_fields_before_any_reservation`; real native proof and source, with no CMS/native reservation on denial. |
 | Exact old-generation replacement | `ctf/services/range/recovery_steps.py` | `tests/ctf/test_recovery_verified_old_generation.py` |
-| Event authority transition | `ctf/services/event/authority_plan.py`, `ctf/services/event/staff.py`, `ctf/migrations/0076_event_authority_effect_plan.py` | `tests/ctf/test_authority_plan.py`, `test_authority_plan_migration.py`, `test_retained_inactive_handoff.py` |
+| Event authority transition | `ctf/services/event/authority_plan.py`, `ctf/services/event/staff.py`, `ctf/migrations/0076_event_authority_effect_plan.py` | `tests/ctf/test_authority_plan.py`, `test_retained_inactive_handoff.py` |
 | HTTP recovery response | `ctf/api/organizer/staff.py` | `tests/ctf/test_authority_plan.py`; browser `EventStaffCard.test.tsx`. |
 | Policy journal and retry | `workspaces/services/_authorization_policy.py`, `_authorization_journal.py` | `tests/workspaces/test_authorization_policy.py` |
 | Warm admission and recovery | `engine/services/_warm_pool/admission.py`, `_warm_pool/sweep.py`, `_range_lifecycle/cleanup_retry.py`, `cms/services/_warm_pool_reconcile.py` | `tests/engine/services/test_warm_reservation_postgres.py`, `test_native_warm_retirement.py`, `tests/cms/test_warm_pool_reconcile.py` |
