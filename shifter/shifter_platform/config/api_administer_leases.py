@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from django.http import QueryDict
 from drf_spectacular.utils import extend_schema
@@ -25,16 +25,15 @@ from cms.services import (
     reset_tenant_lease_policy,
 )
 from shared.api.errors import api_error_response
-from shared.api.permissions import IsAuthenticatedSessionOrApiToken, IsStaffSession
+from shared.api.permissions import IsAuthenticatedSessionOrApiToken
 from shared.api.principals import authenticated_credential
 from shared.api.strict_json import ClosedJSONParser
 from shared.api_tokens.authentication import ApiTokenAuthentication
-from shared.audit import get_actor_from_request, get_client_ip, get_request_id, request_audit
+from shared.audit import get_client_ip, get_request_id, request_audit
 from shared.credentials import CredentialContext
 from shared.mission_control_lease import MAX_LEASE_DAYS, MissionControlLeasePolicy
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
     from rest_framework.request import Request
 
 _ADMIN_AUTHENTICATION = [ApiTokenAuthentication, SessionAuthentication]
@@ -198,16 +197,13 @@ def _settings_payload(settings: MissionControlLeasePolicySettings) -> dict[str, 
     }
 
 
-def _audit_context(request: Request, actor: CredentialContext | None = None) -> LeasePolicyAuditContext:
+def _audit_context(request: Request, actor: CredentialContext) -> LeasePolicyAuditContext:
     """Capture bounded trusted request attribution for strict audit."""
-    attribution = request_audit(request, credential=actor) if actor is not None else None
-    actor_type, actor_id = (
-        get_actor_from_request(request) if attribution is None else (attribution.actor_type, attribution.actor_id)
-    )
+    attribution = request_audit(request, credential=actor)
     return LeasePolicyAuditContext(
-        actor_type=actor_type,
-        actor_id=actor_id,
-        actor_principal_uuid=actor.principal.uuid if actor is not None else None,
+        actor_type=attribution.actor_type,
+        actor_id=attribution.actor_id,
+        actor_principal_uuid=actor.principal.uuid,
         request_id=get_request_id(request),
         source_ip=get_client_ip(request),
         user_agent=request.META.get("HTTP_USER_AGENT", "")[:500],
@@ -234,17 +230,17 @@ def _current_response(request: Request, actor: CredentialContext) -> Response:
 
 
 class _LeasePolicyAdminView(APIView):
-    """Apply the shared authentication and staff-session policy."""
+    """Apply the shared authentication and credential admission."""
 
     authentication_classes = _ADMIN_AUTHENTICATION
-    permission_classes = [IsStaffSession]
-    policy_administration = False
+    permission_classes = [IsAuthenticatedSessionOrApiToken]
+    policy_administration = True
 
-    def _actor(self, request: Request) -> User | CredentialContext:
-        return authenticated_credential(request) if self.policy_administration else cast("User", request.user)
+    def _actor(self, request: Request) -> CredentialContext:
+        return authenticated_credential(request)
 
     def _audit(self, request: Request) -> LeasePolicyAuditContext:
-        return _audit_context(request, authenticated_credential(request) if self.policy_administration else None)
+        return _audit_context(request, authenticated_credential(request))
 
 
 class MissionControlLeasePolicySettingsView(_LeasePolicyAdminView):
