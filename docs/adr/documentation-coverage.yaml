@@ -347,6 +347,23 @@
         "shifter/shifter_platform/cms/api/gcp_range_projects.py",
         "shifter/engine/provisioner/gcp/project/*.py"
       ]
+    },
+    {
+      "id": "dedicated-installation-contract",
+      "title": "Dedicated on-premises installation contract",
+      "requirement": "GEN-001",
+      "user_docs": [
+        "how-to/validate-onprem-contract.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-installation-contract.md"
+      ],
+      "drift_sources": [
+        "shifter/installation/bundle_onprem.py",
+        "shifter/installation/settings_onprem.py",
+        "shifter/installation/onprem_inventory.py",
+        "shifter/installation/onprem_release.py"
+      ]
     }
   ]
 }

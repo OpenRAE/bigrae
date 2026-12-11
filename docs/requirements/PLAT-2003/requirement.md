@@ -40,3 +40,10 @@ A backend contract lets Shifter add and validate backends without spreading prov
 - IMPLEMENTS → CODE_FILE `shifter/installation/settings_gcp.py` (installation.settings_gcp, closed GcpBackendSettings model (project_id/region) completing the GCP bundle contract (#729))
 - TESTS → TEST `shifter/installation/tests/test_gcp_bundle.py` (tests for the completed GCP bundle, secret reference grammar, generated-output classification + runtime_inventory agreement, published settings-schema constraints, validation checks (#729))
 - TESTS → TEST `shifter/installation/tests/test_settings_gcp.py` (tests for the closed GcpBackendSettings model, project_id/region grammar, extra=forbid, loader integration (#729))
+
+- IMPLEMENTS → CODE_FILE `shifter/installation/bundle_onprem.py` (Experimental dedicated installation contract without executable capability claims)
+- IMPLEMENTS → CODE_FILE `shifter/installation/settings_onprem.py` (Closed dedicated settings and trust references)
+- IMPLEMENTS → CODE_FILE `shifter/installation/onprem_inventory.py` (Dedicated host, disk, capacity and network validation)
+- IMPLEMENTS → CODE_FILE `shifter/installation/onprem_release.py` (Versioned release pins and sanitized parsing)
+- TESTS → TEST `shifter/installation/tests/test_onprem.py` (Dedicated schema, semantic ownership, parity and sanitized diagnostics)
+- TESTS → TEST `shifter/installation/tests/test_onprem_release.py` (Exact release pins, native versions and publication parity)

@@ -36,11 +36,16 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 ## Dedicated on-premises design
 
+The [installation contract](on-prem-installation-contract.md) explains the experimental P01 settings and release data.
+It grants no runtime capabilities or qualified support.
+
 The [on-prem deployment preflight (#3083)](on-prem-deployment-preflight-3083.md)
 records deployment boundaries, required decisions, and existing contracts before design agreement.
 The [dedicated design](on-prem-deployment-design-3083.md) defines the supplied stack that the maintainer accepted.
 The [delivery plan](on-prem-deployment-delivery-3083.md) lists one-PR implementation boundaries and dependencies.
 [ADR-075](../adr/075-dedicated-on-premises-deployment.md) records agreement on the complete design.
+The [installation contract preflight (#3093)](on-prem-installation-contract-preflight-3093.md)
+records P01 schema, capability, release, and security boundaries before implementation.
 
 ## Find implementation history
 

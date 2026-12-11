@@ -1,0 +1,202 @@
+{
+  "$defs": {
+    "ArtifactPin": {
+      "additionalProperties": false,
+      "description": "An exact artifact identity, its origin and selected machine architecture.",
+      "properties": {
+        "architecture": {
+          "const": "amd64",
+          "title": "Architecture",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Digest",
+          "type": "string"
+        },
+        "origin": {
+          "pattern": "^(?:https|oci)://[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?/[A-Za-z0-9._~:/+%-]+$",
+          "title": "Origin",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9][0-9A-Za-z.+:~_-]{0,127}$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "origin",
+        "architecture",
+        "digest"
+      ],
+      "title": "ArtifactPin",
+      "type": "object"
+    },
+    "DedicatedComponents": {
+      "additionalProperties": false,
+      "description": "Complete stack pins; no customer inventory, secrets, or private pack assets.",
+      "properties": {
+        "alertmanager": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "ansible": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "application_chart": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "backup_os": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "ceph": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "cilium": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "cloudnative_pg": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "guacamole_client": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "guacd": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "keycloak": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "kube_vip": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "openbao": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "openfga": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "platform_os": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "portal": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "postgresql": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "prometheus": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "provisioner": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "proxmox": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "rabbitmq": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "range_os": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "redis": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "registry": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "rest_server": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "restic": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "rke2": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "rook": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "traefik": {
+          "$ref": "#/$defs/ArtifactPin"
+        }
+      },
+      "required": [
+        "platform_os",
+        "range_os",
+        "backup_os",
+        "proxmox",
+        "ansible",
+        "rke2",
+        "cilium",
+        "kube_vip",
+        "traefik",
+        "rook",
+        "ceph",
+        "cloudnative_pg",
+        "postgresql",
+        "rabbitmq",
+        "redis",
+        "openbao",
+        "keycloak",
+        "openfga",
+        "registry",
+        "restic",
+        "rest_server",
+        "prometheus",
+        "alertmanager",
+        "application_chart",
+        "portal",
+        "provisioner",
+        "guacd",
+        "guacamole_client"
+      ],
+      "title": "DedicatedComponents",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Release-owned pins, independent of operator host intent and qualification.",
+  "properties": {
+    "backend": {
+      "const": "onprem",
+      "title": "Backend",
+      "type": "string"
+    },
+    "components": {
+      "$ref": "#/$defs/DedicatedComponents"
+    },
+    "profile": {
+      "const": "dedicated",
+      "title": "Profile",
+      "type": "string"
+    },
+    "schema": {
+      "const": "bigrae.onprem-release.v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "source_revision": {
+      "pattern": "^[0-9a-f]{40}$",
+      "title": "Source Revision",
+      "type": "string"
+    },
+    "version": {
+      "pattern": "^[0-9][0-9A-Za-z.+:~_-]{0,127}$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "version",
+    "source_revision",
+    "backend",
+    "profile",
+    "components"
+  ],
+  "title": "OnpremReleaseManifest",
+  "type": "object"
+}

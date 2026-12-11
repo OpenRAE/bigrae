@@ -1,0 +1,66 @@
+# Synthetic contract example only. No deployment support or qualified versions.
+# All hosts, serials, fingerprints, addresses, signer IDs and artifact pins are synthetic.
+backend: onprem
+deployment:
+  name: synthetic
+  domain: portal.example.invalid
+  profile: dedicated
+secrets:
+  operator_ssh_key: env:INSTALL_SSH_KEY
+  recovery_material: prompt
+settings:
+  inventory:
+    platform_hosts:
+    - name: platform-1
+      hardware_id: synthetic-platform-1
+      management_address: 192.0.2.1
+      ssh_host_key_sha256: SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      boot_disk_serial: platform-1-boot
+      data_disk_serial: platform-1-data
+    - name: platform-2
+      hardware_id: synthetic-platform-2
+      management_address: 192.0.2.2
+      ssh_host_key_sha256: SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      boot_disk_serial: platform-2-boot
+      data_disk_serial: platform-2-data
+    - name: platform-3
+      hardware_id: synthetic-platform-3
+      management_address: 192.0.2.3
+      ssh_host_key_sha256: SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      boot_disk_serial: platform-3-boot
+      data_disk_serial: platform-3-data
+    range_hosts:
+    - name: range-1
+      hardware_id: synthetic-range-1
+      management_address: 192.0.2.4
+      ssh_host_key_sha256: SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      boot_disk_serial: range-1-boot
+      data_disk_serials:
+      - range-1-data-a
+      - range-1-data-b
+      vcpu_limit: 16
+      memory_gib_limit: 64
+      range_limit: 2
+      network_slot_limit: 8
+    backup_host:
+      name: backup-1
+      hardware_id: synthetic-backup-1
+      management_address: 192.0.2.5
+      ssh_host_key_sha256: SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      boot_disk_serial: backup-1-boot
+      data_disk_serial: backup-1-data
+  network:
+    management_cidr: 192.0.2.0/28
+    platform_cidr: 192.0.2.16/28
+    participant_cidr: 198.51.100.0/24
+    range_transit_cidr: 203.0.113.0/24
+    pod_cidr: 10.40.0.0/16
+    service_cidr: 10.41.0.0/16
+    platform_vip: 192.0.2.17
+    range_pool_start: 203.0.113.10
+    range_pool_end: 203.0.113.100
+  ca_bundle_ref: file:trust/installation-ca.pem
+  release_manifest_digest: sha256:ba6fecbc08edddb3122127569e89b97cbdb61ad7ae419f7b616da263578b756e
+  release_trust:
+    github_repository_id: '123456'
+    github_owner_id: '654321'

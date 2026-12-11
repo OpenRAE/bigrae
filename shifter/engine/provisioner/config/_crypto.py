@@ -66,7 +66,7 @@ def resolve_cloud_provider(env: Mapping[str, str] | None = None) -> str:
     # ``cloud.exceptions`` would otherwise import this module back (``cloud``
     # resolves its own provider through this function) -- both stay
     # function-local to avoid import-time cost and a circular import.
-    from installation.registry import KNOWN_BACKENDS
+    from installation.registry import KNOWN_BACKENDS, get_backend_bundle
 
     from cloud.exceptions import CloudProviderNotImplementedError
 
@@ -77,6 +77,9 @@ def resolve_cloud_provider(env: Mapping[str, str] | None = None) -> str:
             raise CloudProviderNotImplementedError("")
         raw = "aws"
     if raw not in KNOWN_BACKENDS:
+        raise CloudProviderNotImplementedError(raw)
+    bundle = get_backend_bundle(raw)
+    if bundle is None or not bundle.capabilities:
         raise CloudProviderNotImplementedError(raw)
     return raw
 
