@@ -36,6 +36,8 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 ## Find implementation history
 
+The [retired AWS portal operations design (#3051)](aws-retired-portal-ops-design-3051.md)
+records removal boundaries and deferred diagnostics before implementation.
 The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) distinguishes removable helpers from retained validation and workflow behavior.
 
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
