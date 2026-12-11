@@ -112,9 +112,11 @@ def test_fresh_install_uses_squashed_migrations_and_matches_original_schema(tmp_
         with _temp_default_sqlite(squashed_db) as sq_conn:
             sq_executor = MigrationExecutor(sq_conn)
             plan = sq_executor.migration_plan(sq_executor.loader.graph.leaf_nodes())
-            planned_first_party = [m.name for m, _ in plan if m.app_label in FIRST_PARTY_APPS]
-            assert len(planned_first_party) == 15
-            assert all("squashed" in name for name in planned_first_party)
+            planned_first_party = [m for m, _ in plan if m.app_label in FIRST_PARTY_APPS]
+            assert sum(bool(m.replaces) for m in planned_first_party) == 15
+            assert {(m.app_label, m.name) for m in planned_first_party if not m.replaces} == {
+                ("cms", "0083_agent_installer_version")
+            }
 
             sq_executor.migrate(sq_executor.loader.graph.leaf_nodes())
 
@@ -135,6 +137,7 @@ def test_fresh_install_uses_squashed_migrations_and_matches_original_schema(tmp_
     sq_cols, sq_indexes, sq_triggers = _introspect_sqlite_schema(squashed_db)
     orig_cols, orig_indexes, orig_triggers = _introspect_sqlite_schema(original_db)
 
+    assert "object_version" in sq_cols["cms_agentconfig"]
     assert set(sq_cols) == set(orig_cols)
     for table in sorted(sq_cols):
         assert sq_cols[table] == orig_cols[table], f"Column mismatch on {table}"
