@@ -228,7 +228,8 @@ class TestCommandLine:
         monkeypatch.setattr("gcp_install.run_install", lambda options: seen.append(options) or 0)
         assert gcp_cli._HANDLERS["gcp-install"](args) == 0
         assert seen[0] == gcp_install.InstallOptions(inputs="/bundle", release_manifest="r.json")
-        assert bootstrap_core.assume_yes_enabled()
+        monkeypatch.setattr(bootstrap_core.sys.stdin, "isatty", lambda: False)
+        assert bootstrap_core.confirm("proceed?", default_yes=False) is True
         assert "gcp-install" in gcp_cli.LIFECYCLE_COMMANDS
 
         def newest(registry):
@@ -318,7 +319,8 @@ class TestInstall:
         options = gcp_install.InstallOptions(inputs=str(bundle), release_manifest="release.json")
         assert gcp_install.run_install(options, runner=runner) == 0
         # The library call leaves process-wide prompt state to the CLI.
-        assert not bootstrap_core.assume_yes_enabled()
+        monkeypatch.setattr(bootstrap_core.sys.stdin, "isatty", lambda: False)
+        assert bootstrap_core.confirm("proceed?", default_yes=False) is False
         assert [step if isinstance(step, str) else step[0] for step in order] == [
             "foundation",
             "password",

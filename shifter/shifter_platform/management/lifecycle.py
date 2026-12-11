@@ -128,25 +128,22 @@ def _active_superuser_count() -> int:
     return get_user_model().objects.filter(is_superuser=True, is_active=True).count()
 
 
-def _guard_self_action(user: User, action: AccountLifecycleAction, actor: User | CredentialContext | None) -> None:
+def _guard_self_action(user: User, action: AccountLifecycleAction, actor: CredentialContext | None) -> None:
     """Forbid an actor from suspending, deactivating, or deleting their own account."""
-    same_human = False
-    if isinstance(actor, CredentialContext):
-        same_human = (
-            actor.principal.kind == "human"
-            and getattr(getattr(user, "identity_principal", None), "uuid", None) == actor.principal.uuid
-        )
-    elif actor is not None:
-        same_human = actor.pk == user.pk
+    same_human = (
+        isinstance(actor, CredentialContext)
+        and actor.principal.kind == "human"
+        and getattr(getattr(user, "identity_principal", None), "uuid", None) == actor.principal.uuid
+    )
     if action in _DISABLING_ACTIONS and same_human:
         raise AccountLifecycleError(
             "self_action_forbidden", "You cannot suspend, deactivate, or delete your own account."
         )
 
 
-def _guard_superuser_target(user: User, actor: User | CredentialContext | None) -> None:
-    """Forbid a non-superuser from changing a superuser account's lifecycle state."""
-    if user.is_superuser and not (isinstance(actor, CredentialContext) or (actor is not None and actor.is_superuser)):
+def _guard_superuser_target(user: User, actor: CredentialContext | None) -> None:
+    """Forbid an unauthenticated actor from changing a superuser account's lifecycle state."""
+    if user.is_superuser and not isinstance(actor, CredentialContext):
         raise AccountLifecycleError(
             "superuser_protected", "Only a superuser may change the lifecycle state of a superuser account."
         )
@@ -158,7 +155,7 @@ def _guard_last_active_superuser(user: User, action: AccountLifecycleAction) -> 
         raise AccountLifecycleError("last_superuser_protected", "You cannot disable the last active superuser.")
 
 
-def _guard_transition(user: User, action: AccountLifecycleAction, actor: User | CredentialContext | None) -> None:
+def _guard_transition(user: User, action: AccountLifecycleAction, actor: CredentialContext | None) -> None:
     """Raise :class:`AccountLifecycleError` when the transition is forbidden.
 
     Guards independent of the current state: self-disable is forbidden; a
@@ -236,7 +233,7 @@ def _apply_lifecycle_action(action: AccountLifecycleAction, locked_user: User, p
         profile.save(update_fields=["suspended_at"])
 
 
-def _available_lifecycle_actions(user: User, actor: User | CredentialContext | None) -> list[str]:
+def _available_lifecycle_actions(user: User, actor: CredentialContext | None) -> list[str]:
     """Project valid lifecycle transitions without making a policy grant."""
     state = derive_lifecycle_state(user)
     actions: list[str] = []
@@ -253,40 +250,33 @@ def _available_lifecycle_actions(user: User, actor: User | CredentialContext | N
     return actions
 
 
-def _can_transfer_ownership(user: User, actor: User | CredentialContext | None) -> bool:
-    """Preserve the legacy superuser-only offboarding hint until S8."""
-    return actor is not None and not isinstance(actor, CredentialContext) and actor.pk != user.pk and actor.is_superuser
-
-
-def available_actions(user: User, actor: User | CredentialContext | None) -> list[str]:
+def available_actions(user: User, actor: CredentialContext | None) -> list[str]:
     """Return advisory lifecycle actions; every command reauthorizes."""
     actions = _available_lifecycle_actions(user, actor)
     eligible, _reason = password_reset.reset_eligibility(user)
     if eligible:
         actions.append("reset_password")
-    # Ownership transfer is a superuser-only offboarding action (#1943 review F5).
-    if _can_transfer_ownership(user, actor):
-        actions.append("transfer_ownership")
     return actions
 
 
-def _require_transition_policy(
-    actor: User | CredentialContext, provider: AuthorizationProvider | None
-) -> User | CredentialContext:
-    """Keep the S8 principal check separate from lifecycle state changes."""
-    if isinstance(actor, CredentialContext):
-        try:
-            return require_principal_administration(actor, provider)
-        except PermissionError as exc:
-            raise AccountLifecycleError("authority_denied", "Lifecycle authority denied") from exc
-    return actor
+_LIFECYCLE_AUTHORITY_DENIED = "Lifecycle authority denied"
+
+
+def _require_transition_policy(actor: CredentialContext, provider: AuthorizationProvider | None) -> CredentialContext:
+    """Require principal administration policy before lifecycle state changes."""
+    if not isinstance(actor, CredentialContext):
+        raise AccountLifecycleError("authority_denied", _LIFECYCLE_AUTHORITY_DENIED)
+    try:
+        return require_principal_administration(actor, provider)
+    except PermissionError as exc:
+        raise AccountLifecycleError("authority_denied", _LIFECYCLE_AUTHORITY_DENIED) from exc
 
 
 def transition_account(
     user: User,
     *,
     action: AccountLifecycleAction,
-    actor: User | CredentialContext,
+    actor: CredentialContext,
     audit: AuditContext,
     provider: AuthorizationProvider | None = None,
 ) -> AccountLifecycleState:
@@ -336,9 +326,9 @@ def transition_account(
                 entity_type=AuditEntityType.USER,
                 entity_id=locked_user.id,
                 action=AuditAction.DELETE if action == AccountLifecycleAction.DELETE else AuditAction.UPDATE,
-                actor_type="principal" if isinstance(actor, CredentialContext) else audit.actor_type,
-                actor_id=None if isinstance(actor, CredentialContext) else audit.actor_id,
-                actor_principal_uuid=actor.principal.uuid if isinstance(actor, CredentialContext) else None,
+                actor_type="principal",
+                actor_id=None,
+                actor_principal_uuid=actor.principal.uuid,
                 previous_state={"lifecycle_state": previous_state.value, "is_active": previous_active},
                 new_state={"lifecycle_state": new_state.value, "is_active": locked_user.is_active},
                 context=f"account lifecycle {action.value}",
@@ -362,10 +352,9 @@ def transition_account(
     return new_state
 
 
-def _fence_transition_actor(actor: User | CredentialContext) -> None:
+def _fence_transition_actor(actor: CredentialContext) -> None:
     """Recheck native lifecycle proof while the target user and profile are locked."""
-    if isinstance(actor, CredentialContext):
-        try:
-            fence_principal_administration(actor)
-        except PermissionError as exc:
-            raise AccountLifecycleError("authority_denied", "Lifecycle authority denied") from exc
+    try:
+        fence_principal_administration(actor)
+    except PermissionError as exc:
+        raise AccountLifecycleError("authority_denied", _LIFECYCLE_AUTHORITY_DENIED) from exc

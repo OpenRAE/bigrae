@@ -6,8 +6,7 @@ The checked-in registry, checker implementations, hook configuration, and workfl
 
 ## What Exists
 
-The [model-access design for #681](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/model-access/index.md) is a historical record.
-Issue #2909 removed the broker and its model-access control subsystem (ADR-068).
+Issue #2909 removed the model-access broker and its control subsystem (ADR-068); see the [broker removal preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/model-access/broker-removal-preflight-2909.md).
 
 The current enforcement stack has six parts:
 

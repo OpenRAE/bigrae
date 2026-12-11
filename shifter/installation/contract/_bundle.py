@@ -137,10 +137,6 @@ class BackendBundle(_ContractModel):
         _check_unique((health.name for health in self.health_checks), field="health_checks name")
         return self
 
-    def supports_profile(self, profile: str) -> bool:
-        """Whether this backend supports the named deployment profile."""
-        return profile in self.supported_profiles
-
     def validate_settings(self, settings: Mapping[str, object]) -> dict[str, object]:
         """Validate the ``settings`` block for this backend and return the normalized form.
 

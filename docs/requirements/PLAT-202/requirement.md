@@ -29,26 +29,20 @@ Scenario authors need a provider-neutral way to request model access. The platfo
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2118` (Policy catalog and shared access contracts)
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2139` (Persist sharing bindings and resolve overlapping policies)
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2140` (Project sharing membership and fence authority changes)
-- IMPLEMENTS → DOCUMENTATION `docs/architecture/model-access/architecture.md`
-- IMPLEMENTS → DOCUMENTATION `docs/architecture/model-access/canonical-json-v1-vector.json`
 
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2123` (M06 disabled GCP broker deployment package)
-- IMPLEMENTS → DOCUMENTATION `docs/architecture/model-access/gcp-packaging.md`
 
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2119` (M02: enforcing scenario/event model admission)
 - IMPLEMENTS → DOCUMENTATION `docs/adr/060-model-access-allocation-accounting.md`
 
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2120` (M03: durable quota allocations and non-usable pending grants)
-- IMPLEMENTS → DOCUMENTATION `docs/architecture/model-access/allocations.md`
 
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2121` (M04: atomic request budgets and dispatch leases)
 - IMPLEMENTS → DOCUMENTATION `docs/_deprecated/architecture/model-access/request-accounting-preflight-2121.md`
 
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2243` (Tenant model sources across scenario, range and event flows)
-- IMPLEMENTS → DOCUMENTATION `docs/architecture/model-access/source-management.md`
 
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2122` (M05: bounded private broker and authenticated control API)
-- IMPLEMENTS → DOCUMENTATION `docs/architecture/model-access/broker-runtime.md`
 - DOCUMENTS → DOCUMENTATION `docs/_deprecated/architecture/model-access/broker-preflight-2122.md`
 
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2126` (M09: scoped operator and organizer model-access management)

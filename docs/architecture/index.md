@@ -11,6 +11,9 @@ Their status notes apply at direct links as well as through this index.
 They do not prove implementation, activation, support, or live qualification.
 Original evidence and paths remain available for traceability.
 
+The [#3050 retirement boundary](design-record-retirement-boundary-3050.md) explains the proposed cleanup of retired design records.
+It records constraints, not completed removal decisions.
+
 Accepted ADRs and durable designs also live here.
 They retain their stated authority until amended or superseded.
 An accepted ADR can retain constraints first recorded in a preflight.
@@ -37,6 +40,13 @@ The [GitHub tenant deployment preflight (#2672)](deploy-to-tenant-preflight-2672
 records the existing AWS/GCP boundaries and conditions for the pending deployment decision.
 The [GitHub tenant deployment retirement design (#2672)](deploy-to-tenant-retirement-design-2672.md)
 records the decision to retire GitHub Actions tenant deployment on both clouds.
+
+The [User branch removal preflight (#3042)](dead-user-branches-preflight-3042.md)
+records caller reachability, credential boundaries, and retained system paths.
+
+The [retired AWS portal operations design (#3051)](aws-retired-portal-ops-design-3051.md)
+records removal boundaries and deferred diagnostics before implementation.
+The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) distinguishes removable helpers from retained validation and workflow behavior.
 
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.

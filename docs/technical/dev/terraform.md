@@ -232,7 +232,6 @@ resource "aws_instance" "example" {
 Pattern: `shifter-{environment}-{component}`
 
 Examples:
-- `shifter-dev-portal-ec2`
 - `shifter-prod-range-vpc`
 - `shifter-dev-user-storage`
 

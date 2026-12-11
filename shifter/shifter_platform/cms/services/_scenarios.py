@@ -19,95 +19,26 @@ from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
 from shared.log_sanitize import safe_log_value
 
-from ._common import _validate_caller_user
-
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
     from shared.schemas.cms_projections import ScenarioProjection
 
 logger = logging.getLogger(__name__)
 
 
-def list_scenarios(user: User | CredentialContext, *, scope: ResourceScope | None = None) -> list[ScenarioProjection]:
-    """Get available scenarios with metadata.
-
-    Uses the RAES package-source registry with metadata overlays and access
-    filtering.
-
-    Args:
-        user: User requesting scenarios
-
-    Returns:
-        List of scenario dictionaries with id, name, description,
-        requirements, instances, is_default, enabled, staff_only fields.
-
-    Raises:
-        TypeError: If user is None or invalid type
-        ValueError: If user is unsaved
-    """
-
-    if isinstance(user, CredentialContext):
-        return list_all_scenarios(user=user, scope=scope)
-    _validate_caller_user(user, "list_scenarios")
-
-    logger.debug("list_scenarios called for user_id=%s", user.id)
-
-    try:
-        result = list_all_scenarios(user=user)
-
-        logger.debug(
-            "list_scenarios returning %d scenarios for user_id=%s",
-            len(result),
-            user.id,
-        )
-        return result
-
-    except Exception:
-        logger.exception(
-            "Error in list_scenarios for user_id=%s",
-            user.id,
-        )
-        raise
+def list_scenarios(user: CredentialContext, *, scope: ResourceScope | None = None) -> list[ScenarioProjection]:
+    """Get available scenarios with metadata."""
+    if not isinstance(user, CredentialContext):
+        raise TypeError("user must be a CredentialContext")
+    return list_all_scenarios(user=user, scope=scope)
 
 
 def list_launchable_scenarios(
-    user: User | CredentialContext, workflow: str = "range_launch", *, scope: ResourceScope | None = None
+    user: CredentialContext, workflow: str = "range_launch", *, scope: ResourceScope | None = None
 ) -> list[ScenarioProjection]:
-    """Get scenarios a given launch workflow may consume.
-
-    Staff review listings (the full catalog) use ``list_scenarios``; launch,
-    CTF event, CTF participant, and experiment selection paths use this so they
-    never offer or accept a non-launchable RAES entry.
-
-    Args:
-        user: User requesting scenarios.
-        workflow: A ``ScenarioWorkflow`` value (defaults to range launch).
-
-    Returns:
-        List of launchable scenario dicts for the workflow.
-
-    Raises:
-        TypeError: If user is None or invalid type.
-        ValueError: If user is unsaved.
-    """
-
-    if isinstance(user, CredentialContext):
-        return _registry_list_launchable(user=user, workflow=ScenarioWorkflow(workflow), scope=scope)
-    _validate_caller_user(user, "list_launchable_scenarios")
-
-    try:
-        result = _registry_list_launchable(user=user, workflow=ScenarioWorkflow(workflow))
-        logger.debug(
-            "list_launchable_scenarios returning %d scenarios for user_id=%s workflow=%s",
-            len(result),
-            user.id,
-            workflow,
-        )
-        return result
-    except Exception:
-        logger.exception("Error in list_launchable_scenarios for user_id=%s", user.id)
-        raise
+    """Get scenarios a given launch workflow may consume."""
+    if not isinstance(user, CredentialContext):
+        raise TypeError("user must be a CredentialContext")
+    return _registry_list_launchable(user=user, workflow=ScenarioWorkflow(workflow), scope=scope)
 
 
 def range_scenario_name(scenario_id: str) -> str | None:

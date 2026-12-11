@@ -1787,8 +1787,7 @@
       "owned_files": {
         "docs": [
           "docs/technical/dev/ci-cd.md",
-          "docs/technical/platform_infrastructure/aws-eks-bundle.md",
-          "docs/how-to/aws-ecs-to-eks-migration.md"
+          "docs/technical/platform_infrastructure/aws-eks-bundle.md"
         ],
         "examples": [
           "shifter/installation/examples/aws.yaml"

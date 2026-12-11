@@ -444,7 +444,6 @@ exclusions:
       # new script package under scripts/ still fails closed as unclassified.
       - scripts/delete-user.sh
       - scripts/setup-worktree.sh
-      - scripts/shifter-django-admin-tunnel.sh
       - scripts/smoke-test-windows.sh
       - scripts/smoke-test.sh
       - scripts/smoke-test-gcp.sh

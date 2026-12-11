@@ -10,13 +10,24 @@ range box.
 from __future__ import annotations
 
 import logging
-
-from django.contrib.auth import get_user_model
+from uuid import uuid4
 
 from mission_control._guacamole_session_builders import _build_rdp_url, guacamole_identity
 from mission_control.guacamole import GuacRDPUrlRequest, RDPConnectionParams, create_rdp_connection_params
+from shared.authorization import CredentialCeiling
+from shared.credentials import CredentialContext
+from shared.identity_scope import PrincipalRef
 
-User = get_user_model()
+
+def _credential() -> CredentialContext:
+    return CredentialContext(
+        PrincipalRef(uuid4(), "human"),
+        "session",
+        uuid4(),
+        CredentialCeiling(frozenset({"range.access"})),
+        frozenset(),
+    )
+
 
 _CONN_INFO = {
     "connection_name": "dc01",
@@ -47,24 +58,14 @@ class _CapturingGuacClient:
         raise AssertionError("SSH URL not expected in RDP identity tests")
 
 
-def test_guacamole_identity_prefers_email_when_present():
-    user = User(username="range-abcd1234", email="player@example.com")
-    assert guacamole_identity(user) == "player@example.com"
+def test_guacamole_identity_uses_principal_uuid():
+    credential = _credential()
+    assert guacamole_identity(credential) == f"principal-{credential.principal.uuid}"
 
 
-def test_guacamole_identity_falls_back_to_username_when_email_blank():
-    # Isolated CTF accounts carry a blank email; the unique username is the identity.
-    user = User(username="range-abcd1234", email="")
-    assert guacamole_identity(user) == "range-abcd1234"
-
-
-def test_rdp_url_build_uses_nonblank_identity_for_email_less_account(monkeypatch):
-    """The RDP flow must hand Guacamole a non-blank username for a blank-email account.
-
-    Reverting the fix to ``user.email`` makes the captured username blank and
-    this assertion fails, so the test guards the enforcement (issue #1740).
-    """
-    user = User(username="range-abcd1234", email="")
+def test_rdp_url_build_uses_nonblank_identity(monkeypatch):
+    """The RDP flow must hand Guacamole a non-blank username."""
+    credential = _credential()
 
     monkeypatch.setattr(
         "mission_control._guacamole_session_builders._resolve_rdp_conn",
@@ -72,9 +73,9 @@ def test_rdp_url_build_uses_nonblank_identity_for_email_less_account(monkeypatch
     )
     client = _CapturingGuacClient()
 
-    url = _build_rdp_url(user=user, instance_uuid="inst-uuid", guac_client=client)
+    url = _build_rdp_url(user=credential, instance_uuid="inst-uuid", guac_client=client)
 
-    assert client.rdp_request.username == "range-abcd1234"
+    assert client.rdp_request.username == f"principal-{credential.principal.uuid}"
     assert client.rdp_request.username, "Guacamole username must never be blank"
     assert url.startswith("https://example/guacamole/#/client/")
 
@@ -88,7 +89,7 @@ def test_rdp_url_build_leaves_kali_security_on_negotiate(monkeypatch, caplog):
     session failed with "Security negotiation failed" after Guacamole
     authentication had already succeeded (issue #987).
     """
-    user = User(username="range-abcd1234", email="player@example.com")
+    credential = _credential()
 
     monkeypatch.setattr(
         "mission_control._guacamole_session_builders._resolve_rdp_conn",
@@ -98,15 +99,15 @@ def test_rdp_url_build_leaves_kali_security_on_negotiate(monkeypatch, caplog):
 
     builder_logger = logging.getLogger("mission_control._guacamole_session_builders")
     with caplog.at_level(logging.INFO, logger=builder_logger.name):
-        _build_rdp_url(user=user, instance_uuid="inst-uuid", guac_client=client)
+        _build_rdp_url(user=credential, instance_uuid="inst-uuid", guac_client=client)
 
     assert client.rdp_request.security == "any"
-    assert user.email not in caplog.text
+    assert str(credential.principal.uuid) not in caplog.text
 
 
 def test_rdp_url_build_leaves_windows_security_on_negotiate(monkeypatch):
     """Windows RDP keeps Guacamole's default negotiate security mode."""
-    user = User(username="range-abcd1234", email="player@example.com")
+    credential = _credential()
 
     monkeypatch.setattr(
         "mission_control._guacamole_session_builders._resolve_rdp_conn",
@@ -114,13 +115,13 @@ def test_rdp_url_build_leaves_windows_security_on_negotiate(monkeypatch):
     )
     client = _CapturingGuacClient()
 
-    _build_rdp_url(user=user, instance_uuid="inst-uuid", guac_client=client)
+    _build_rdp_url(user=credential, instance_uuid="inst-uuid", guac_client=client)
 
     assert client.rdp_request.security == "any"
 
 
 def test_rdp_url_build_disables_sftp_when_endpoint_declares_it_unavailable(monkeypatch):
-    user = User(username="range-abcd1234", email="")
+    credential = _credential()
 
     monkeypatch.setattr(
         "mission_control._guacamole_session_builders._resolve_rdp_conn",
@@ -128,7 +129,7 @@ def test_rdp_url_build_disables_sftp_when_endpoint_declares_it_unavailable(monke
     )
     client = _CapturingGuacClient()
 
-    _build_rdp_url(user=user, instance_uuid="inst-uuid", guac_client=client)
+    _build_rdp_url(user=credential, instance_uuid="inst-uuid", guac_client=client)
 
     assert client.rdp_request.sftp_enabled is False
 
