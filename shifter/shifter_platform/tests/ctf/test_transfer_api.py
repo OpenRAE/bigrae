@@ -299,7 +299,7 @@ class TestWebhooks:
         assert response.json()["error"]["code"] == "invalid"
         assert not CTFWebhook.objects.filter(event=ctf_event).exists()
 
-    def test_emit_filters_subscriptions_and_signs(self, ctf_event, monkeypatch):
+    def test_emit_filters_subscriptions_and_signs(self, ctf_event, monkeypatch, django_capture_on_commit_callbacks):
         from ctf.services import webhook as webhook_service
 
         subscribed = CTFWebhook.objects.create(
@@ -310,7 +310,9 @@ class TestWebhooks:
 
         deliveries = []
         monkeypatch.setattr(webhook_service._executor, "submit", lambda fn, *args: deliveries.append(args))
-        queued = webhook_service.emit_webhook(ctf_event, "flag_solve", {"points": 100})
+        with django_capture_on_commit_callbacks(execute=True):
+            queued = webhook_service.emit_webhook(ctf_event, "flag_solve", {"points": 100})
+            assert deliveries == []
         assert queued == 1
         assert deliveries[0][0] == subscribed.pk
 

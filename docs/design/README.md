@@ -10,6 +10,7 @@ An approved design does not establish production activation or live qualificatio
 | --- | --- |
 | Provisioner packages | [Responsibility-package preflight](provisioner-packages-preflight-2864.md) records import, deployment, contract, and security boundaries for #2864 |
 | Identity | [Integrated identity cutover](identity-cutover-2321-proposal.md) records S8 approval, integration corrections, and verification limits |
+| Authorization surface inventory | [S8 inventory design](s8-authorization-surface-inventory-3045.md) defines the inventory source and coverage checks for #3045 |
 | Provider identity | [AWS integration](aws-native-identity-integration-2313.md) and [GCP integration](gcp-native-identity-integration-2320.md) state their provider-specific evidence limits |
 | Content and range authority | [Authority proposal](content-range-authority-2319-proposal.md) and [gateway revalidation](guacamole-gateway-revalidation-2319-proposal.md) describe the approved boundaries |
 | Communications | [Console boundaries](ctf-communications-console-boundaries-2052.md) and [participant inbox](ctf-participant-inbox-boundaries-2053.md) specialize the communication design |
@@ -38,6 +39,8 @@ Preflights record constraints for an issue at its review baseline.
 An accepted ADR can retain those constraints after implementation.
 The filename alone does not determine whether a decision still applies.
 Follow the document's status, amendments, and governing ADR before using it.
+
+Issue #3045 removed the `operation_policy.py` modules; where a note names one, update the [authorization surface inventory](../../shifter/shifter_platform/tests/contracts/identity_authorization_surfaces.json) instead.
 
 Dates, research results, approval quotations, and original verification outputs remain source-bound evidence.
 They do not become current operating instructions through a prose change.

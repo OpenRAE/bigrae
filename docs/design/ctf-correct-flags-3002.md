@@ -25,7 +25,7 @@ The **Account** page already shows the score and the solve count.
 | `ctf/api/projections.py` | New `participant_submissions` function. It shapes the history rows and sets `submitted_flag` only for a correct row on a live challenge. |
 | `ctf/api/serializers/participant.py` | `SubmissionListItemSerializer` adds `submitted_flag`, read-only and nullable. |
 | `ctf/api/participant_views.py` | Receives `SubmissionListView` from `ctf/api/organizer/play.py`. The view uses the viewing resolver and the credential admission of the content-image self-read. The response has no-cache headers. |
-| `ctf/api/operation_policy.py` | `ctf_submissions_retrieve` changes to `event.participate` on `active_event`, as for the other self-reads. |
+| `tests/contracts/identity_authorization_surfaces.json` | `ctf_submissions_retrieve` changes to `event.participate` on `active_event`, as for the other self-reads. |
 | `openapi/v1.json`, `frontend/src/api/schema.d.ts` | Generated again with `npm run gen:api`. |
 | `frontend/src/features/ctf/AccountPage.tsx` | New **Correct flags** section. |
 
@@ -106,7 +106,7 @@ The change adds no worker, network destination, or store.
 ## Policy and architecture as code
 
 - `openapi/v1.json` and `schema.d.ts` add the nullable `submitted_flag` field. This change is additive under ADR-040.
-- `operation_policy.py` and `tests/contracts/identity_authorization_surfaces.json` record `event.participate` on `active_event`.
+- `tests/contracts/identity_authorization_surfaces.json` records `event.participate` on `active_event`.
 - ADR-028 permits this self-disclosure. Scoreboard and organizer drill-down projections stay free of flag values.
 - Import boundaries and deployment configuration do not change.
 

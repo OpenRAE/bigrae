@@ -138,7 +138,7 @@ The ranking rows already publish the same ids.
 - `docs/adr/index.yaml` amends ADR-028 and adds rule ADR-028-R3.
 - `openapi/v1.json` and `schema.d.ts` add `ScoreProgression`. `npm run gen:api` generates both.
 - `frontend/e2e/a11y/matrix.ts` adds the `ctf-participant-scoreboard` surface. `seed_e2e_ctf` seeds one award, so the graph renders.
-- Import boundaries, routes, operation policy, and deployment configuration do not change.
+- Import boundaries, routes, `tests/contracts/identity_authorization_surfaces.json`, and deployment configuration do not change.
 
 ## References
 

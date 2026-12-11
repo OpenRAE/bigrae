@@ -14,9 +14,9 @@
 The supplied issue #644 and [CTF-501](../requirements/CTF-501/requirement.md)
 require a participant to join or create a team before submitting flags when
 their event has `team_mode` enabled. Solo submissions remain permitted.
-Existing ADR-001 service boundaries, ADR-019 testing rules, and ADR-066's
-separation of participation, identity, customer membership, and policy suffice;
-this correction needs no new ADR, schema, policy engine, or workflow.
+Existing ADR-001 service boundaries and ADR-019 testing rules suffice. ADR-066's
+separation of participation, identity, customer membership, and policy also
+suffices. This correction needs no new ADR, schema, policy engine, or workflow.
 
 ## Decision and scope
 
@@ -45,7 +45,7 @@ as “Join or create a team before submitting flags.” Keep details limited to
 safe identifiers. `SubmitFlagView._submit` already catches this class and maps
 it through `_raise_bad_request` to the established generic 400 response.
 Do not change this endpoint to the team endpoints' generic
-`ctf_error_response` mapping, which maps state errors to 409, or return a 200
+`ctf_error_response` mapping, which maps state errors to 409. Do not return a 200
 “incorrect flag” result for a refused action. A new exception subclass or public
 error schema is unnecessary.
 
@@ -65,7 +65,7 @@ Paths below are relative to `shifter/shifter_platform/` unless stated otherwise.
 | --- | --- |
 | Authentication and browser security | `config/_drf_settings.py`, `shared.api_tokens.authentication.ApiTokenAuthentication`, DRF `SessionAuthentication`, `frontend/src/api/client.ts`: retain invalid-bearer fail-closed behavior, active credential resolution, session CSRF, same-origin calls, and request correlation. No credential or CSRF exemption is needed. |
 | Admission and resource resolution | `ctf.api._base.CTF_PARTICIPANT_PERMISSIONS`, `_PLAY_WRITE`, `ctf.api.organizer._base._resolve_challenge_participant`: retain credential/scope gates and resolve the caller's participant in the target challenge's event. A participant in another event or a platform administrator is no substitute. Direct service callers must encounter the same new action precondition. |
-| Application policy versus competition facts | `ctf.api.operation_policy.API_OPERATION_POLICY` declares submission as `event.participate`; ADR-066, `ctf.services.unified_authorization`, and `principal_participation` own credential/policy integration. The inspected submission path uses the actor/participant resolver above; the inventory entry alone is not evidence of an additional live OpenFGA call. Preserve existing admission; do not invent a team grant, broaden service-principal submission support, or claim this fix completes policy integration. CTF teams are not customer accounts, workspaces, cohorts, auth groups, or receipt subjects. |
+| Application policy versus competition facts | `tests/contracts/identity_authorization_surfaces.json` records submission as `event.participate`; ADR-066, `ctf.services.unified_authorization`, and `principal_participation` own credential/policy integration. The inspected submission path uses the actor/participant resolver above; the inventory row alone is not evidence of an additional live OpenFGA call. Preserve existing admission; do not invent a team grant, broaden service-principal submission support, or claim this fix completes policy integration. CTF teams are not customer accounts, workspaces, cohorts, auth groups, or receipt subjects. |
 | Transport and service validation | `SubmitFlagRequestSerializer` retains the write-only, 4096-character flag shape, view trimming/blank rejection, and existing DRF parsers. `_validate_submitted_flag` also bounds direct service input. `assert_challenge_available_for_participant` retains event match, active window, visibility, release, and prerequisites. No parallel DTO, serializer validator for membership, parser, or copied status list. |
 | Persistence | `CTFParticipant`, `CTFTeam`, `CTFBaseModel.save/full_clean`, `SoftDeleteManager`, and `CTFSubmission.clean` retain their existing integrity checks. Nullable membership remains valid while joining or after leaving. Do not require a team in participant model validation or a migration/DB constraint, which would obstruct onboarding and historical-row maintenance. |
 | Verification and secrets | `verify_and_score`, `verify_flag`, `SubmissionDecision`, and receipt revalidation/consumption remain unchanged. Initial refusal precedes static/regex/programmatic/HTTP verification, including external I/O. A commit-time refusal persists neither submitted material nor receipt consumption. Keep flags, receipts, validator configuration, credentials, and invite codes out of exceptions, logs, metrics labels, and responses. |
@@ -80,7 +80,9 @@ Verification deliberately runs outside the transaction. A participant can leave,
 be removed, or have their team disbanded during that work. Rechecking the original
 Python object is ineffective: use the participant reloaded by
 `select_for_update`. A membership removal committed before that lock must refuse;
-one serialized after the submission may take effect afterward. There is no new
+one serialized after the submission may take effect afterward.
+
+There is no new
 requirement to pin the same team throughout verification or move submissions from
 participant ownership to team ownership. Use the locked membership for the
 existing scoring path. Soft deletion does not null a foreign key; the active-team
@@ -88,24 +90,28 @@ lookup above prevents an already deleted team from satisfying the precondition.
 It does not by itself serialize a concurrent team soft deletion; do not claim
 atomic team-lifecycle integrity from an `exists()` check.
 
-Do not move network verification under locks or add a nullable `team` join to the
-locked participant query: PostgreSQL can reject `FOR UPDATE` on the nullable
-side of an outer join. Preserve existing lock order and prove any changed locking
-against the real membership services. There is existing opposing order to account
-for: submission holds participant then challenge and may lock team through score
-maintenance; join/leave/disband hold team before participant writes. A new team
-lock can worsen that risk. A lock-order or concurrent soft-delete redesign is not
-part of this acceptance criterion; any required expansion needs an explicit,
-bounded design rather than an untested claim or silent rewrite.
+Do not move network verification under locks. Do not add a nullable `team` join
+to the locked participant query: PostgreSQL can reject `FOR UPDATE` on the
+nullable side of an outer join.
+
+Preserve existing lock order and prove any changed locking
+against the real membership services. Account for the existing opposing order.
+Submission holds participant then challenge, and it may lock team through score
+maintenance. Join/leave/disband hold team before participant writes. A new team
+lock can worsen that risk.
+
+A lock-order or concurrent soft-delete redesign is not part of this acceptance
+criterion. Any required expansion needs an explicit, bounded design, not an
+untested claim or silent rewrite.
 
 ## Required implementation evidence and boundaries
 
 Reuse `tests/ctf/test_services/test_submission.py`, `test_team_api.py`,
 `test_participant_moderation_api.py`, `test_submit_flag_rate_limit_api.py`,
 `test_drf_api_token_access.py`, `_api_flow_helpers.call_json`, and
-`test_receipt_submission.py`. Evidence must distinguish team-mode refusal from
-allowed solo and valid-member submissions, for correct and incorrect flags;
-initial refusal must perform no verifier I/O and leave no submission/effects.
+`test_receipt_submission.py`. For correct and incorrect flags, evidence must distinguish team-mode refusal
+from allowed solo and valid-member submissions. Initial refusal must perform no
+verifier I/O and leave no submission/effects.
 Show team creation/joining and existing status/observer, hints, ratings, and read
 behavior survive; prove event scoping and the current API error envelope.
 
@@ -113,18 +119,19 @@ Use the real PostgreSQL pattern in
 `tests/ctf/test_services/test_submission_concurrency.py` for membership withdrawal
 during verification and final refusal without receipt/effect persistence. SQLite
 cannot prove row locking. New tests follow ADR-019: use real domain services and
-flags, controlling only external verifier/network boundaries, not patches of
+flags, and control only external verifier/network boundaries. Do not patch
 `assert_participant_can_compete` or other first-party functions merely because
 older tests contain them. Targeted mutation evidence should catch removing either
 submission opt-in or the team-mode condition; full suites belong in CI.
 
 Implementation validation retains the repository-wide ADR guard, targeted tests,
-Python Ruff checks/formatting, and import checks for changed imports. No test,
-model, API, frontend, scoring, lifecycle, requirement-status, deployment, or
-workflow implementation is performed by this preflight. Do not auto-create or
-auto-assign teams, repair historic scores/submissions, add a UI-only gate, change
-team size/toggle rules, or conflate this action restriction with general event
-access. A frontend hint may reuse existing event/team projections and error
+Python Ruff checks/formatting, and import checks for changed imports. This
+preflight performs no test, model, API, frontend, scoring, lifecycle,
+requirement-status, deployment, or workflow implementation.
+
+Do not auto-create or auto-assign teams or repair historic scores/submissions.
+Do not add a UI-only gate or change team size/toggle rules. Do not conflate this
+action restriction with general event access. A frontend hint may reuse existing event/team projections and error
 handling later; server enforcement is the acceptance boundary.
 
 ## Design: data flow and verification
@@ -135,6 +142,7 @@ Only flag submission enables this parameter.
 The existing ORM query is the executable membership model:
 `CTFTeam.objects.filter(pk=participant.team_id, event_id=participant.event_id).exists()`.
 The default manager excludes deleted teams.
+
 No database schema or architecture enforcement rule changes.
 ADR-001 and ADR-019 remain applicable without amendment.
 Deployment diagrams and infrastructure policy need no change because no process or transport changes.
@@ -161,6 +169,7 @@ flowchart LR
 The API separates untrusted input from authenticated participant identity.
 The verifier can perform external work outside database locks.
 The commit boundary reads current membership before any persistent submission effect.
+
 The protected assets are flag material, attempt history, and scores.
 The threat is submission without valid event team membership.
 The two service checks reject this action before verification and before commit.

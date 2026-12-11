@@ -1,17 +1,4 @@
-"""Explicit operation bindings; locators describe owning SQL service seams."""
-
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True, slots=True)
-class OperationPolicy:
-    """One operation's exact actions and trusted resource locator."""
-
-    actions: tuple[str, ...]
-    target: str | None
-    locator: str | None
-    exemption: str | None = None
-    selector: str | None = None
+"""Scope action helpers for owning service authorization checks."""
 
 
 def scope_actions(operation: str, *, installation: bool = False) -> tuple[str, ...]:

@@ -13,7 +13,7 @@ from django.utils import timezone
 from cms.models import RangeInstance
 from cms.models import Request as CmsRequest
 from ctf.enums import ChallengeCategory, ChallengeDifficulty, EventStatus, ParticipantStatus
-from ctf.exceptions import CTFValidationError
+from ctf.exceptions import CTFStateError, CTFValidationError
 from ctf.models import CTFChallenge, CTFEvent, CTFFlag, CTFParticipant, CTFReceiptConsumption
 from ctf.services import submit_flag
 from ctf.validators import ReceiptVerifierProfile, register_receipt_profile
@@ -333,3 +333,53 @@ def test_foreign_participant_without_the_registered_range_fails_before_callback(
     assert submission.submitted_flag == "[signed receipt redacted]"
     wire.boto_client_factory.assert_not_called()
     wire.connect.assert_not_called()
+
+
+def _disqualify(participant, _instance):
+    CTFParticipant.objects.filter(pk=participant.pk).update(status=ParticipantStatus.DISQUALIFIED.value)
+
+
+def _move_range(participant, instance):
+    moved = RangeInstance.objects.create(
+        request=CmsRequest.objects.create(
+            request_id=uuid4(),
+            request_type=RequestType.RANGE.value,
+            user_id=participant.user_id,
+            workspace_id=_WORKSPACE_ID,
+        ),
+        scenario_id=instance.scenario_id,
+        user_id=participant.user_id,
+        workspace_id=_WORKSPACE_ID,
+        status=ResourceStatus.READY.value,
+        range_source=RangeSource.CTF.value,
+        expires_at=instance.expires_at,
+        maximum_expires_at=instance.maximum_expires_at,
+    )
+    CTFParticipant.objects.filter(pk=participant.pk).update(range_instance_id=moved.pk)
+
+
+@pytest.mark.parametrize(
+    ("change", "error", "message"),
+    [
+        (_disqualify, CTFStateError, "not eligible"),
+        (_move_range, CTFValidationError, "no longer active"),
+    ],
+    ids=["disqualified", "range-moved"],
+)
+def test_participant_change_during_callback_cannot_commit_a_verified_receipt(
+    organizer_user, participant_user, receipt_profile, change, error, message
+):
+    event = _event(organizer_user)
+    challenge = _challenge(event)
+    participant, instance, _range, demand, binding = _participant_with_range(event, participant_user)
+    context = _context(participant, instance, demand, binding, challenge)
+
+    with (
+        receipt_wire(_valid_response(context), before_response=lambda: change(participant, instance)) as wire,
+        pytest.raises(error, match=message),
+    ):
+        submit_flag(participant.pk, challenge.pk, "PENR1.token")
+
+    wire.connect.assert_called()
+    assert not CTFReceiptConsumption.objects.exists()
+    assert not participant.submissions.exists()

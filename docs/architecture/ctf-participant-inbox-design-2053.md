@@ -181,8 +181,8 @@ channel stays inside one origin and carries only an event reference.
 
 ## Policy, architecture as code, and ADRs
 
-- Policy as code: `ctf/api/operation_policy.py` registers the dismiss operation
-  and the `participant_inbox` page route. Closed serializers, `ClosedJSONParser`
+- Policy as code: `tests/contracts/identity_authorization_surfaces.json` registers the dismiss operation
+  and the `participant_inbox` `browser-route` row. Closed serializers, `ClosedJSONParser`
   and `communication_contracts` keep the input and output shapes.
 - Architecture as code: `.importlinter` and
   `scripts/check_layer_imports/layer_imports.yaml` need no change. The seed

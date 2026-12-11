@@ -41,9 +41,9 @@ framework. This is a specialization of ADR-051, not revival of legacy writes.
   shortcuts. Resolve live human principals through `management.services` and
   the shared principal port; check current native event policy for disclosed
   information. Lifecycle facts require `event.read`; range counts retain the
-  monitoring surface's `event.manage_ranges` boundary. Use the shared
-  authorization request/target/scope contracts for internal recipient checks;
-  never manufacture a recipient's browser session or reuse a service's
+  monitoring surface's `event.manage_ranges` boundary. For internal recipient
+  checks, use the shared authorization request/target/scope contracts. Never
+  manufacture a recipient's browser session or reuse a service's
   responsible contact as its human identity. A service owner without eligible
   human co-organizers has no email recipient: record that bounded disposition.
 - Keep automation authority separate from recipient eligibility and initiating
@@ -67,15 +67,18 @@ framework. This is a specialization of ADR-051, not revival of legacy writes.
   external effect cannot be recalled; document that existing at-least-once limit.
 
 Organizer identity must be explicit in the existing closed contracts and
-database constraints, including uniqueness per occurrence/event/principal and
+database constraints. This includes uniqueness per occurrence/event/principal and
 recipient-kind field combinations. Extend `ctf.communication_contracts`,
 model validation, release, worker fencing, reporting, and retention together.
 Keep participant-only invariants for participant rows, including immutable
-`participant_public_id`; do not put principal UUIDs in that column. An
-organizer in-app row uses the shared per-snapshot receipt. Participant inbox, list/detail,
-receipt, preview and reporting queries must never expose organizer content or
-coordinates, even when the same human also participates in that event. Existing
-campaign reports need their own live authorization; a recipient label is no grant.
+`participant_public_id`; do not put principal UUIDs in that column.
+
+An organizer in-app row uses the shared per-snapshot receipt. Participant inbox,
+list/detail, receipt, preview and reporting queries must never expose organizer
+content or coordinates. This rule applies also when the same human participates
+in that event. Existing campaign reports need their own live authorization; a
+recipient label is no grant.
+
 The organizer case is system-only in this scope. `ctf.api.communication_schema`
 derives public alternatives from the shared audience vocabulary: extending that
 vocabulary must not accidentally enable interactive organizer targeting. Preserve
@@ -87,9 +90,10 @@ supported contract changes, using the existing drift/compatibility gates.
 `run_ctf_scheduler` claims one due task at a time and executes serially.
 `provision_event_ranges_throttled` can occupy that executor past event start.
 Heartbeats prevent stale recovery but do not let `EVENT_START` execute. Deadline
-assessment must have bounded latency while provisioning continues: reuse
-bounded/resumable work and existing task coordination, not a new scheduler,
+assessment must have bounded latency while provisioning continues. Reuse
+bounded/resumable work and existing task coordination. Do not use a new scheduler,
 timer thread, polling browser, or an assumption that another replica will help.
+
 Retain claim tokens, conditional settlement, coalescing under the event lock,
 idempotent participant assignment, shutdown/resume, and stale recovery.
 The spin-up task's current heartbeat update is not claim-token-qualified;
@@ -98,8 +102,8 @@ do not treat it as proof of ownership for a new effect or continuation.
 At the current event-start deadline, assess the registered provisioning cohort
 through the existing CTF range/status service boundary. Reuse
 `get_provision_progress` as the count projection owner and the participant query
-rules as the roster owner; reconcile their present all-participant queries with
-the requirement's registered cohort in those owners. Do not copy a new roster
+rules as the roster owner. In those owners, reconcile their present
+all-participant queries with the requirement's registered cohort. Do not copy a new roster
 filter into notifications. Explicitly account for removed/banned participants,
 observers, team/shared assignment policy, and registration during a spin-up.
 Count participants, not range objects, requests, attempts, or spare ranges.
@@ -108,12 +112,14 @@ Provisioning request success, scheduler completion, and range readiness differ.
 Use the assigned range's authoritative CMS status through `ctf.bridges`, the
 existing `range_status_changed` synchronization in `ctf.signals`, and the status
 service's reconciliation boundary. CMS already retains ordered status delivery
-in `RangeStatusDelivery` through `cms.handlers.ctf_bridge`; reuse that owner
+in `RangeStatusDelivery` through `cms.handlers.ctf_bridge`. Reuse that owner
 through the CMS facade, without CTF importing its models or adding another
-status queue. Cached `ready` without a current assignment
-is not readiness. Missing assignment, pending dispatch, provisioning, error and
-unknown status all need explicit treatment; missing/stale evidence cannot count
-as ready. Avoid per-participant synchronous provider calls at the deadline.
+status queue.
+
+Cached `ready` without a current assignment is not readiness. Missing assignment,
+pending dispatch, provisioning, error and unknown status all need explicit
+treatment; missing/stale evidence cannot count as ready. Avoid per-participant
+synchronous provider calls at the deadline.
 Record total, ready and not-ready counts with observation time; empty cohort
 means no delay alert. Failure/capacity refusal is distinct from work still in
 progress. Never send raw `errors` lists or capacity/provider assessment payloads.
@@ -131,15 +137,17 @@ Persist the declaration with its owning transition/deadline decision, or retain
 recoverable work through existing task/intent persistence. A post-commit callback
 alone is lossy. Today start/end callbacks run only when the transition returns
 true: a crash after commit but before the callback loses the alert on retry.
+
 Recovery must observe/materialize the same occurrence even after the event has
 changed state. Transport runs in the existing communication worker, outside
-domain locks; channel outage/backpressure retains bounded recoverable work and
-truthful disposition rather than silently dropping it or claiming delivery.
+domain locks. Channel outage/backpressure retains bounded recoverable work and
+truthful disposition. It does not silently drop the work or claim delivery.
 
 Occurrence identity pins event, automatic transition/deadline kind and the
 authored schedule occurrence. It must survive scheduler task replacement,
 mutable retry `scheduled_for`, restart and repeated checks. A reschedule fences
 unreleased old deadline work; pause/resume is not another automatic start.
+
 Recheck the current schedule and event state at execution (the current start
 handler has no fresh start-time guard; the end handler does). Distinguish
 scheduled deadline from actual observation on overdue startup; do not invent
@@ -203,8 +211,8 @@ owning services when the affected behavior changes, not extra #528 features:
   Do not infer an automatic transition merely from current `ACTIVE`/`ENDED`:
   manual actions and resume can produce those states too. Likewise, the existing
   `event_lifecycle` communication admission checks current status, not historical
-  transition evidence; recover the committed occurrence through the existing
-  trusted notice/admission seam rather than weakening its guard for all campaigns.
+  transition evidence. Recover the committed occurrence through the existing
+  trusted notice/admission seam. Do not weaken its guard for all campaigns.
 - **Cleanup is a lease boundary.** Reuse `get_cleanup_time()`,
   `services._event_range_lease.reconcile_event_range_leases`,
   `ctf.bridges.cms_reconcile_ctf_range_leases` and CMS `expire_due_ranges`.
@@ -222,13 +230,18 @@ owning services when the affected behavior changes, not extra #528 features:
   recipient coordinates, content, flags, credential material or raw exceptions.
 
 Required evidence extends the maintained lifecycle, challenge-access/submission,
-hydration, scheduler claim/concurrency, lease and communication restart suites:
-exact endpoints; slow verification crossing end; simultaneous manual/automatic
-end and cancellation/reschedule; blocked/paused/overdue states; and crashes after
-state commit or an end effect but before alert declaration. PostgreSQL evidence
-must cover event/submission lock order and stale claims. Callback invocation,
-task completion, committed transition, cleanup completion and backend acceptance
-are distinct assertions. Keep trace descriptions truthful; this preflight does
+hydration, scheduler claim/concurrency, lease and communication restart suites.
+It covers these cases:
+
+- exact endpoints
+- slow verification crossing end
+- simultaneous manual/automatic end and cancellation/reschedule
+- blocked/paused/overdue states
+- crashes after state commit or an end effect but before alert declaration
+
+PostgreSQL evidence must cover event/submission lock order and stale claims.
+Callback invocation, task completion, committed transition, cleanup completion and
+backend acceptance are distinct assertions. Keep trace descriptions truthful; this preflight does
 not change requirement status or certify historical `IMPLEMENTS`/`TESTS` links.
 
 ## Cross-cutting gates and canonical owners
@@ -238,7 +251,7 @@ Paths below `ctf`, `shared`, and `config` are relative to
 
 | Layer | Reuse and required satisfaction |
 | --- | --- |
-| HTTP/authentication, if touched | Canonical `ctf.api` controllers, `shared.api.principals.authenticated_credential`, session/CSRF and token authentication, `ctf.services.actors` and native authorization. Preserve `ctf.api.operation_policy`'s command/scheduled/external effect inventories: intrinsic start/end automation does not borrow the creator's later credentials; interactive lifecycle/task controls require `event.manage_lifecycle`; communication release retains its admission owner. No new unauthenticated callback, public system flag or recipient-address input. The organizer inbox adds session-only, event-scoped routes. Organizer email needs no HTTP endpoint. |
+| HTTP/authentication, if touched | Canonical `ctf.api` controllers, `shared.api.principals.authenticated_credential`, session/CSRF and token authentication, `ctf.services.actors` and native authorization. Keep the `management-command` and `scheduler` rows in `tests/contracts/identity_authorization_surfaces.json` accurate. The owning services and their behavior tests prove external-effect authority. Intrinsic start/end automation does not borrow the creator's later credentials. Interactive lifecycle/task controls require `event.manage_lifecycle`. Communication release retains its admission owner. No new unauthenticated callback, public system flag or recipient-address input. The organizer inbox adds session-only, event-scoped routes. Organizer email needs no HTTP endpoint. |
 | Parsing and validation | `ctf.communication_contracts` owns closed audience/trigger/channel/content shapes; explicit DRF serializers and `shared.api.closed_serializer.ClosedSerializer` delegate semantics there. Preserve `shared.api.strict_json` ingress and unknown/duplicate-key rejection for any new HTTP shape. `CTFBaseModel.full_clean`, immutable fields and database constraints cover internal writes; bulk writes bypass model validation and need service checks and constraints. Merely changing a serializer or enum is insufficient. |
 | Persistence and concurrency | Existing campaign/revision/intent/snapshot/`DeliveryAttempt` models, atomic release with strict audit, deterministic event-first locks, worker leases and pre-I/O fences. Native policy I/O is prepared before SQL locks, followed by local credential/placement fencing. Extend migration, uniqueness, deletion and purge contracts without fake historical recipients. |
 | Transport and errors | Existing `ChannelAdapter`, reference-only `DeliveryCommand`, `DeliveryOutcome`, `adapters.email`, `shared.email.attempt_email` and `shared.email_deadline`. One bounded attempt, one retry owner, existing budgets/backoff and availability check. Ledger acceptance, backend acceptance and read remain separate; unavailable/empty/partial are truthful outcomes. No direct SDK, process-local email executor, or provider-specific alert code. |
@@ -250,8 +263,8 @@ Paths below `ctf`, `shared`, and `config` are relative to
 
 No new process, secret or deployment knob is inherently needed. Keep lead time
 on the existing validated event field. Any necessary timing/batch parameter
-belongs in the existing scheduler or communication policy owner, with numeric
-bounds and timeout/lease/shutdown relationships; reuse
+belongs in the existing scheduler or communication policy owner. Give it numeric
+bounds and timeout/lease/shutdown relationships. Reuse
 `config/_ctf_communication_settings.py` and product environment alias handling.
 Do not duplicate the meanings of lead time, dispatch throttle, notification
 grace, transport timeout and retry deadline.
@@ -260,15 +273,17 @@ Configuration changes must satisfy `config/_env_manifest.py` and generated
 `env-manifest.json`, `config/_email.py`/`_runtime_env.py`, installation
 `runtime_inventory*.py`, `scripts/gcp/render_runtime_env.py`, and the matching
 `scripts/bootstrap` renderers. A parsed setting alone is not a deployed setting.
-Helm `values.schema.json` has closed shapes; use existing chart helpers, runtime
-ConfigMap/secret references, worker identities, database duties, restricted pod
-security, `/tmp` probes, NetworkPolicy/provider egress and OpenFGA connectivity.
+Helm `values.schema.json` has closed shapes. Use existing chart helpers, runtime
+ConfigMap/secret references, worker identities and database duties. Also use
+restricted pod security, `/tmp` probes, NetworkPolicy/provider egress and OpenFGA
+connectivity.
+
 Sender availability in settings alone does not prove permitted network delivery.
 Keep communication workers separate from provisioner Job-launch privileges.
-Provisioner admission/env allowlists and `shared.cloud.sensitive_env.split_env`
-remain independent gates if that boundary is touched: `EMAIL_API_KEY` is not
-classified sensitive by the current suffix rules and must never become a literal
-Job env value. Alerting should not change provisioning inputs at all.
+If a change touches that boundary, provisioner admission/env allowlists and
+`shared.cloud.sensitive_env.split_env` remain independent gates. The current
+suffix rules do not classify `EMAIL_API_KEY` as sensitive. It must never become a
+literal Job env value. Alerting should not change provisioning inputs at all.
 
 For launch/probe changes, inspect compose, the shared Helm chart, installation
 runtime inventories, `scripts/bootstrap/aws_eks.py`, the GCP control-plane/rollout
@@ -297,16 +312,27 @@ admission/delivery/lifecycle/retention and native-authority suites. Preserve the
 negative participant-broadcast tests. Exercise the real scheduler under long
 spin-up, zero lead time, unknown readiness, overdue startup, rescheduling and
 restart after transition commit. PostgreSQL tests must prove simultaneous
-release/revoke/transfer/reclaim and stale settlement, not only sequential mocks;
-reuse the email restart/deadline tests and mock external transport/policy only
-at their owned boundaries. Inspect output/logs/envelopes for data leaks. The
-existing mocked start/end callback assertions do not prove delivered alerts.
+release/revoke/transfer/reclaim and stale settlement, not only sequential mocks.
+Reuse the email restart/deadline tests. Mock external transport/policy only at
+their owned boundaries.
 
-Non-goals: implementing this requirement in preflight; rewriting provisioning,
-capacity, scheduler, tenancy or policy engines; new queues or hosting; arbitrary
-addresses/webhooks; pack-specific logic; credential notices; reviving
-`CTFNotification` writes or retired APIs; exactly-once email; re-provisioning on
-alert retries; or marking either requirement delivered from guidance. Keep
+Inspect output/logs/envelopes for data leaks. The existing mocked start/end
+callback assertions do not prove delivered alerts.
+
+Non-goals:
+
+- implementing this requirement in preflight
+- rewriting provisioning, capacity, scheduler, tenancy or policy engines
+- new queues or hosting
+- arbitrary addresses/webhooks
+- pack-specific logic
+- credential notices
+- reviving `CTFNotification` writes or retired APIs
+- exactly once email
+- re-provisioning on alert retries
+- marking either requirement delivered from guidance
+
+Keep
 private scenario data out of fixtures and repository metadata. Run the required
 repository ADR guard for this documentation change; implementation must also
 run the affected stack, contract and runtime checks specified in `AGENTS.md`.

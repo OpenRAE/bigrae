@@ -13,8 +13,10 @@ range bindings. Installation administrators use the existing
 native credential and assigned organization. The portal queues an operation;
 cloud inventory runs in the existing provisioner worker with its own identity.
 No cloud IAM credential or permission is added to the portal or adapter worker.
-The CMS operation policy and HTTP authorization inventory bind registration,
-listing, retry and disable to this installation action. Engine resolves the
+
+The HTTP authorization inventory in `tests/contracts/identity_authorization_surfaces.json`
+records registration, listing, retry and disable under this installation action.
+The owning CMS service enforces that action. Engine resolves the
 registry collection or exact registration; ordinary content authority grants no
 project-administration access.
 
@@ -34,9 +36,13 @@ settings and every entry in the existing validated keyed image-profile map,
 including machine images. Invalid profile configuration fails before inventory;
 it cannot erase the protected-project set.
 
-The baseline covers the managed surface: project IAM and audit policy, service
-accounts and their policies and user-managed key metadata, and Secret Manager
-resources, policies and version metadata. Existing secret payloads are not read,
+The baseline covers the managed surface:
+
+- project IAM and audit policy
+- service accounts and their policies and user-managed key metadata
+- Secret Manager resources, policies and version metadata
+
+Existing secret payloads are not read,
 enabled, destroyed or copied. Provider-managed rotating keys are not range
 content. Unsupported intent or inventory that cannot be represented safely
 fails before range effects. Out-of-band irreversible loss cannot be presented
@@ -73,10 +79,11 @@ adapter prepares values, the controller validates the original RAES authority,
 resolves the resulting project references, and allocates bindings before its
 planned-state commit. Host-native `RuntimePreparation` carries optional binding
 references; the public adapter SDK grants no lease or provider authority. Mapping,
-bindings and planned state commit under the same Range mutex. The entire future
-cleanup envelope is validated before acceptance; a failure rolls the reservation
-back through a transaction savepoint even when the invocation records a failure.
-Each lease retains the original provisioning operation ID, distinct from its
+bindings and planned state commit under the same Range mutex.
+
+The entire future cleanup envelope is validated before acceptance. A failure rolls
+the reservation back through a transaction savepoint even when the invocation
+records a failure. Each lease retains the original provisioning operation ID, distinct from its
 baseline capture operation. Retry and cleanup consume these retained references,
 with no fresh project or image selection. Input projection is read-only; only
 admitted launch or preparation acceptance can allocate custody.
@@ -95,11 +102,13 @@ workspace, with locked state in the existing private GCS bucket under the
 lease UUID. Never run pack-supplied Terraform or executable hooks. Provider
 dependency ordering creates service accounts before their grants and removes
 grants before accounts. Existing baseline objects are not imported or replaced.
+
 After teardown restore the recorded project policy using its current etag and
 independently compare the complete managed inventory with the baseline. Failed
 or uncertain cleanup retains project custody for manual recovery; automatic
 recovery orchestration is outside the MVP. The existing field-encryption
 primitive protects bounded native Content payloads in retained inputs.
+
 Where a native secret version leaves `payload_content_ref` unspecified, a
 preparation response may select its literal UTF-8 payload by the exact native
 version reference. Core accepts that only for the installed adapter's declared
@@ -113,9 +122,14 @@ Keep canonical node addresses, native declaration references and every stated
 value. The host resolves typed references; it never branches on private names or
 normalizes unknown placeholders into provider identities.
 
-The first implementation realizes GCP project scopes, service accounts,
-explicit role bindings and conditions, audit-log settings, attached GCE identity
-use, and Secret Manager resources with literal version content and replication.
+The first implementation realizes these items:
+
+- GCP project scopes and service accounts
+- explicit role bindings and conditions
+- audit-log settings and attached GCE identity use
+- Secret Manager resources with literal version content and replication
+
+
 Unsupported authority, policy, identity-use, service or content shapes must
 produce a bounded refusal before any VM, network, IAM or secret effect.
 Cloud apply runs inside the GCE driver's first-effect boundary, after guest
@@ -127,7 +141,7 @@ mapping rather than replacing logical SDL IDs.
 
 Validation keeps separate checks for scope identity, account and policy intent,
 version payloads, retained custody and provider observations. Small validation
-functions share the same closed contracts and bounded errors; refactoring them
+functions share the same closed contracts and bounded errors. A refactor of them
 must preserve refusal ordering, transaction boundaries, ASCII provider paths and
 all accepted preparation and cleanup identities.
 Completion identity bounds are validated separately from observation rows; both
@@ -160,9 +174,9 @@ released dependency. These checks require no cloud operation.
 
 The worker plan reader requires full cloud admission for nonempty native
 identity-authority and platform-application inventories. Capability refusal at
-authoring admission alone is insufficient: a retained or directly queued input
-must not drop those declarations and report a successful VM-only realization or
-teardown. Empty native inventories remain compatible.
+authoring admission alone is insufficient. A retained or directly queued input
+must not drop those declarations. It must not report a successful VM-only
+realization or teardown. Empty native inventories remain compatible.
 
 Instantiate the scenario once using the public RAES instantiation API before
 planning. Lower referenced native Content declarations into a bounded sidecar.
@@ -185,7 +199,7 @@ restores supported policy changes, and independently reads the managed surface
 again. Baseline object identities remain significant; delete/recreate is not
 restoration. Unknown or irreversible external drift stays quarantined. A second
 setup cycle must use new provider identities and recreate the declared grants
-and workload attachments; a reused service-account email is not proof of them.
+and workload attachments. A reused service-account email is not proof of them.
 
 Extend the native completion contract with bounded actual cloud observations
 bound to the original plan, generation, leases and expected-state record. Core

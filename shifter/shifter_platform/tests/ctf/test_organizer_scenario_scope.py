@@ -76,11 +76,15 @@ def test_organizer_scenario_policy_failure_is_bounded(scenario_discovery, monkey
 
 
 def test_native_scenario_options_operation_is_registered():
+    import json
+    from pathlib import Path
+
     from django.urls import resolve
 
-    from ctf.api.operation_policy import API_OPERATION_POLICY
     from ctf.api.organizer.events import ScenarioListView
 
+    inventory = Path(__file__).resolve().parents[1] / "contracts" / "identity_authorization_surfaces.json"
+    operation_ids = {row["operation_id"] for row in json.loads(inventory.read_text(encoding="utf-8"))["http"]}
     assert resolve(URL).func.view_class is ScenarioListView
-    assert "ctf_scenario_options_retrieve" in API_OPERATION_POLICY
-    assert "ctf_scenarios_retrieve" not in API_OPERATION_POLICY
+    assert "ctf_scenario_options_retrieve" in operation_ids
+    assert "ctf_scenarios_retrieve" not in operation_ids

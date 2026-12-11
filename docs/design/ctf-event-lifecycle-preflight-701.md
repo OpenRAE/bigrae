@@ -34,8 +34,10 @@ scheduled-end execution, the live event and `now >= event_end` under its lock.
 Execution after downtime is still the scheduled occurrence; equality must work.
 Manual end remains active-only even after the deadline. Neither an unqualified
 edge in `VALID_TRANSITIONS` nor a raw status assignment outside validation is a
-complete state machine. Keep the ordinary transition predicate's meaning clear
-and put the contextual admission in the same lifecycle owner; do not copy a
+complete state machine.
+
+Keep the ordinary transition predicate's meaning clear.
+Put the contextual admission in the same lifecycle owner; do not copy a
 second transition table into scheduler, model, API or frontend. A Python
 `automatic=True` argument is source selection, not proof of authority: no HTTP
 body, task metadata or missing interactive actor may grant system authority.
@@ -57,7 +59,7 @@ Paths in this table are relative to `shifter/shifter_platform/` unless stated.
 | Principal, policy and tenancy gates | `ctf.services.authorization.admit_event_actions`, `ctf.services.actors.EventActionAdmission.validate`/local credential fencing, `unified_authorization`, `credential_scope`, shared `CredentialContext`/ceiling and authorization contracts. Prepare policy admission before SQL locks, then validate it against the locked event binding. `services.event._update.update_event` demonstrates this split. Reuse `workspaces.services.resource_scope_from_ids`/`resolve_resource_scope` for live ancestry, including account-only events. No owner/group/superuser shortcut, fabricated human for a service, copied scope JSON, or local hierarchy validator (ADR-066). Policy outage remains unavailable/denied. |
 | Request parsing and DTOs | Keep `EventLifecycleRequestSerializer` and `EventWriteSerializer`; status and automation authority remain absent from generic event writes. The lifecycle serializer currently uses plain DRF `Serializer`, unlike closed event writes. If its shape changes, use existing `shared.api.closed_serializer.ClosedSerializer` and `shared.api.strict_json.ClosedJSONParser` for unknown/duplicate-field rejection, rather than a new parser. Date fields use DRF and the existing event service/model validators; no new date schema. |
 | Persistence and validation | `CTFBaseModel.save()` calls `full_clean()`; `CTFEvent.clean()` owns time ordering and immutable placement, not historical transition validation. Reload through the soft-delete-aware manager and serialize mutations on the event row. Retain model saves and `ctf.signals` invalidation; raw `QuerySet.update(status=...)` bypasses both validation and signals. Ordinary field choices/check constraints cannot prove previous state, execution source or a scheduled occurrence. No repository wrapper or new transition-history table is needed. |
-| Durable workflow and claims | `event.scheduling`, `CTFScheduledTask`, `ScheduledTaskType`/`Status`, and `run_ctf_scheduler` own task derivation, claims, retry, heartbeat and recovery. Preserve `ctf.api.operation_policy`'s command/scheduled/external-effect inventories and ADR-065's transaction-local ledger-writer claim fence. Intrinsic lifecycle automation uses its committed schedule; provisioning retains its recorded initiating credential through `shared.operation_authority` and current admission. No creator impersonation or second scheduler/queue. |
+| Durable workflow and claims | `event.scheduling`, `CTFScheduledTask`, `ScheduledTaskType`/`Status`, and `run_ctf_scheduler` own task derivation, claims, retry, heartbeat and recovery. Keep the `management-command` and `scheduler` rows in `tests/contracts/identity_authorization_surfaces.json` accurate. The owning services and their behavior tests prove external-effect authority. Preserve ADR-065's transaction-local ledger-writer claim fence. Intrinsic lifecycle automation uses its committed schedule; provisioning retains its recorded initiating credential through `shared.operation_authority` and current admission. No creator impersonation or second scheduler/queue. |
 | Error boundary | Reuse `CTFStateError`, `CTFValidationError`, `CTFPermissionError`, `CTFNotFoundError` and the communication error family. Map through the existing CTF helpers/`ctf_error_response` into `shared.api.errors`: malformed request 400, forbidden 403, missing 404, refused transition 409, dependency loss unavailable. Do not expose `CTFError.details`, Django validation values, task errors or raw provider exceptions as a new public envelope. A false transition result is not automatically successful task work. |
 | Audit and observability | `ctf.services.audit`, organizer `_audit`, `shared.audit.AuditEvent`/`StateChange`, strict audit and request/principal attribution own evidence. Database mutation and required audit commit together; irreversible work uses intent-before/effect/outcome boundaries outside domain locks. Scheduled actions use system attribution. Reuse module loggers, `config.logging.ECSFormatter`'s supported fields and `shared.log_sanitize`; bounded state/source/reason, event/task/occurrence correlation, due/observed time and lag suffice. IDs belong in logs, not metric labels. Truncation does not redact; `logger.exception` may disclose nested provider text. |
 | Secrets, delivery and OS exposure | Lifecycle itself needs no secret or new service. #528 uses `ctf.communication_contracts`, existing campaign/intent/snapshot/`DeliveryAttempt` constraints and worker, `ChannelAdapter`/`DeliveryCommand`/`DeliveryOutcome`, `shared.email.attempt_email` and deadline enforcement (ADR-071). Coordinates stay in `EncryptedStringField` and decrypt at the email adapter. Reuse entrypoint secret hydration; no tokens, passwords, addresses, message bodies or provider payloads in argv, shell tracing, task metadata, probes, audit, metrics or logs. Never open local secret files for this feature. |
@@ -72,7 +74,7 @@ Paths in this table are relative to `shifter/shifter_platform/` unless stated.
   end, cancel, schedule edit or deletion must never overwrite a committed newer
   state. `start_event`/`end_event` also remain exported with different return and
   end-effect behavior. Preserve facade/patch conventions in `event.__init__`,
-  but make every supported path obey the same guards and effects; do not create
+  but make every supported path obey the same guards and effects. Do not create
   another independently maintained manual/automatic lifecycle implementation.
   Every path to ACTIVE must retain
   `content_hydration.assert_event_content_hydration_ready` under the event lock,
@@ -98,7 +100,7 @@ Paths in this table are relative to `shifter/shifter_platform/` unless stated.
   and audit in `atomic()`, while complete/cancel can invoke cleanup or policy
   work before returning. Exiting an inner transaction does not release that
   outer transaction. Follow existing prepared-admission and external-effect
-  patterns instead of holding event locks during cloud/mail/provider I/O.
+  patterns. Do not hold event locks during cloud/mail/provider I/O.
   `submission._record_submission_locked` locks participant/challenge with joined
   events; PostgreSQL can lock joined rows too. Confirm actual SQL lock targets
   and coordinate final scoring with submission commits. Adding an event lock
@@ -107,8 +109,8 @@ Paths in this table are relative to `shifter/shifter_platform/` unless stated.
   delayed by provisioning or restart. Reuse bounded/resumable provisioning; a
   process heartbeat does not prove a task or deadline progressed. Start currently
   checks the lower start bound but can activate registration after `event_end`.
-  Do not force that overdue state through ACTIVE just to send start/end alerts
-  or invent `registration -> ended`. Keep a truthful refusal/recovery policy.
+  Do not force that overdue state through ACTIVE only to send start/end alerts.
+  Do not invent `registration -> ended`. Keep a truthful refusal/recovery policy.
   Pause never extends the end time or implies stopping VMs; any time change
   belongs to existing authorized schedule/lease reconciliation.
 - **Submission and read authority.** Keep the half-open competition window
@@ -142,8 +144,8 @@ Paths in this table are relative to `shifter/shifter_platform/` unless stated.
   do not authorize unbounded leases or prove cleanup. Preserve review delay.
 - **Archive surface.** `archive_event` exists, but the organizer serializer and
   interactive action map omit archive. If delivery scope requires an organizer
-  action, extend those existing surfaces with the same live lifecycle authority,
-  audit and schema gates; do not make generic status PATCH writable. Do not
+  action, extend those existing surfaces. Use the same live lifecycle authority,
+  audit and schema gates. Do not make generic status PATCH writable. Do not
   silently expose new UI/API functionality as part of the #528 alert change.
 
 ## Extensibility and evidence boundaries
@@ -151,27 +153,33 @@ Paths in this table are relative to `shifter/shifter_platform/` unless stated.
 The extension seam belongs at the existing lifecycle service invocation: manual
 policy admission or trusted scheduled task/claim, authored deadline occurrence,
 and observed aware time. Carry the smallest existing typed arguments/references
-needed to validate those facts; do not invent a generic transition-context JSON
+needed to validate those facts. Do not invent a generic transition-context JSON
 schema, pluggable workflow engine or durable permission grant. A future
 reschedule, second scheduler replica or additional delivery channel must use
-that same guard and existing claim/adapter policy. Define occurrence identity
-independently of task retry/replacement; explicitly handle a schedule moved away
-and back rather than assuming a mutable timestamp is a revision identifier.
+that same guard and existing claim/adapter policy.
 
-Maintained evidence owners are `tests/ctf/test_event_lifecycle.py`,
-`test_event_lifecycle_api.py`, `test_prepared_event_mutations.py`,
-`test_unified_authorization.py`, `test_drf_api_token_access.py`,
-`test_authorization_operation_map.py`, the scheduler handler/claim/concurrency
-suites under `tests/ctf/test_services`, submission/receipt/access/hydration suites,
-and the existing #528 communication/organizer suites. Evidence must distinguish
-all eleven permitted edges, every forbidden pair and the conditional source/time
-cases; task execution, state commit, final scores, durable declaration, transport
-acceptance, read and verified cleanup are distinct assertions. PostgreSQL
-transactional evidence is required for competing claims, joined-row lock order,
-submission/end races and post-commit crash recovery; SQLite/mocked callbacks
-cannot establish those properties. Include revoked/limited credentials,
-account-only/cross-tenant placement, deleted events, early run-now, reschedule,
-paused deadline, overdue start, retry exhaustion and handoff failure.
+Define occurrence identity independently of task retry/replacement. Explicitly
+handle a schedule moved away and back. Do not assume that a mutable timestamp is a revision identifier.
+
+Maintained evidence owners are these tests:
+
+- `tests/ctf/test_event_lifecycle.py`, `test_event_lifecycle_api.py` and
+  `test_prepared_event_mutations.py`
+- `test_unified_authorization.py` and `test_drf_api_token_access.py`
+- `tests/contracts/test_identity_authorization_surfaces.py`
+- the scheduler handler/claim/concurrency suites under `tests/ctf/test_services`
+- submission/receipt/access/hydration suites
+- the existing #528 communication/organizer suites
+
+Evidence must distinguish all eleven permitted edges, every forbidden pair and
+the conditional source/time cases. Task execution, state commit, final scores,
+durable declaration, transport acceptance, read and verified cleanup are distinct
+assertions. PostgreSQL transactional evidence is required for competing claims,
+joined-row lock order, submission/end races and post-commit crash recovery;
+SQLite/mocked callbacks cannot establish those properties. Include revoked/limited
+credentials, account-only/cross-tenant placement, deleted events, early run-now,
+reschedule, paused deadline, overdue start, retry exhaustion and handoff failure.
+
 Follow ADR-019's boundary-mock policy: use real first-party lifecycle, policy,
 hydration and scoring behavior, substituting only supported external/process
 boundaries. Do not add internal-function patches or expand legacy baselines to
@@ -182,6 +190,10 @@ For subsequent implementation, retain the required full ADR guard and relevant
 native checks from `AGENTS.md`/`.gc/plan-rules.md` (Python/import checks, API/client
 drift, and deployment validators only where touched). This preflight changes no
 runtime code, tests, schemas, requirement status or trace links. It does not
-authorize new state transitions, pause-duration accounting, automatic activation
-after expiry, a new archive UI, new infrastructure, a new notification channel,
-private scenario logic, or broader identity/scoring/retention redesign.
+authorize these items:
+
+- new state transitions or pause-duration accounting
+- automatic activation after expiry
+- a new archive UI, new infrastructure or a new notification channel
+- private scenario logic
+- broader identity/scoring/retention redesign

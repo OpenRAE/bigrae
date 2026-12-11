@@ -141,23 +141,27 @@ class _SocketAuthorityGuard:
         if self._closed:
             return denied
         message = await _receive_or_revoke(self._receive, self._revoked)
-        if message.get("type") != _WEBSOCKET_DISCONNECT and not await self._allowed(
-            message.get("type") == "websocket.receive"
-        ):
+        if message.get("type") == _WEBSOCKET_DISCONNECT:
+            return message
+        if not await self._allowed(message.get("type") == "websocket.receive"):
             await self.close_revoked()
-            return denied
-        return message
+        # A concurrent recheck can also close the socket while this check is pending.
+        return denied if self._closed else message
 
     async def send(self, message: ASGIMessage) -> None:
         """Suppress application output after credential or resource access expires."""
-        if not self._closed:
-            if message.get("type") != _WEBSOCKET_CLOSE and not await self._allowed(False):
-                await self.close_revoked()
-            else:
-                if message.get("type") == _WEBSOCKET_CLOSE:
-                    self._closed = True
-                    self._revoked.set()
-                await self._send(message)
+        if self._closed:
+            return
+        if message.get("type") != _WEBSOCKET_CLOSE and not await self._allowed(False):
+            await self.close_revoked()
+            return
+        # A concurrent recheck can close the socket while this check is pending.
+        if self._closed:
+            return
+        if message.get("type") == _WEBSOCKET_CLOSE:
+            self._closed = True
+            self._revoked.set()
+        await self._send(message)
 
     async def monitor(self) -> None:
         """Wait on revocation and recheck idle authority at a bounded interval."""

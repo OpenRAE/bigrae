@@ -235,6 +235,47 @@ class TestRangeStatusConsumerIntegration:
 # =============================================================================
 
 
+def _browser_credential(user):
+    """Return the session credential that browser status sockets now carry."""
+    from management.services import principal_for_user
+    from shared.authorization import CredentialCeiling
+    from shared.credentials import CredentialContext
+
+    principal = principal_for_user(user)
+    return CredentialContext(principal, "session", uuid.uuid4(), CredentialCeiling(frozenset()), frozenset())
+
+
+@pytest.mark.django_db(transaction=True)
+class TestLegacyRangeStatusWithBrowserCredential:
+    """A bound browser credential must not remove status access to a legacy user-owned range."""
+
+    @pytest.mark.asyncio
+    async def test_owner_connects_with_bound_credential(self, consumer_with_mocked_channel, user, range_ready_with_cms):
+        engine_range, _cms_range = range_ready_with_cms
+        consumer = consumer_with_mocked_channel
+        consumer.scope = {
+            "type": "websocket",
+            "user": user,
+            "credential_context": await sync_to_async(_browser_credential)(user),
+            "url_route": {"kwargs": {"request_id": str(engine_range.request.request_id)}},
+        }
+
+        await consumer.connect()
+
+        consumer.accept.assert_awaited_once()
+
+    def test_recheck_admits_owner_and_refuses_another_user(self, user, other_user, range_ready_with_cms):
+        from config.socket_authority import authorize_socket_resource
+
+        engine_range, _cms_range = range_ready_with_cms
+        path = f"/ws/range-status/{engine_range.request.request_id}/"
+        owner = {"user": user, "credential_context": _browser_credential(user), "path": path}
+        assert authorize_socket_resource(owner)
+        other = {"user": other_user, "credential_context": _browser_credential(other_user), "path": path}
+        with pytest.raises(CMSError):
+            authorize_socket_resource(other)
+
+
 @pytest.mark.django_db
 class TestRangeModelLookupIntegration:
     """Integration tests for the Engine range-status service used by consumers."""

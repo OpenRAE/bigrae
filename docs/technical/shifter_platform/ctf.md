@@ -6,7 +6,7 @@ Capture-the-flag is a Django app (`ctf`) layered on the platform's range system.
 
 ## ADR-066 authorization
 
-`ctf.api.operation_policy` defines the registered action and SQL-owned scope locator for each `/api/v1/ctf/` operation. It also classifies browser routes, management commands, scheduled tasks, and external service effects. The operation catalog and generated schema supply the current inventory.
+The [authorization surface inventory](authorization.md#authorization-surface-inventory) classifies the CTF authorization surfaces.
 Historical issue counts do not define supported coverage.
 
 The browser routes serve an SPA shell; privileged data and effects belong to
