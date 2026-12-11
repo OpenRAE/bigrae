@@ -2693,6 +2693,7 @@
     "evidence": [
       "https://github.com/Brad-Edwards/bigrae/issues/1776",
       "docs/_deprecated/architecture/release-please-preflight-1776.md",
+      "docs/architecture/release-fragment-retirement-3048.md",
       "docs/DEVELOPMENT_WORKFLOW.md",
       "release-please-config.json",
       ".release-please-manifest.json",

@@ -5183,6 +5183,17 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
 
             self.assertEqual(violations, [])
 
+    def test_changelog_d_is_not_exempt_after_retirement(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            rel = "changelog.d/1234.added.md"
+            self._write(repo_root, rel, "Historical TechVault/APTL release entry.\n")
+
+            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
+
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].rule_id, "ADR-024-R6")
+
     def test_identity_preflight_may_name_prohibited_relationships(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
