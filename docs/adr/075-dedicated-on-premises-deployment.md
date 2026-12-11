@@ -2,10 +2,9 @@
 
 ## Status
 
-Proposed for [issue #3083](https://github.com/OpenRAE/bigrae/issues/3083).
-The maintainer selected dedicated servers on 2026-12-11.
-That scope decision does not approve every product, footprint, or operating limit below.
-Acceptance requires agreement on the complete design.
+Accepted for [issue #3083](https://github.com/OpenRAE/bigrae/issues/3083).
+The maintainer agreed to the complete dedicated-server design on 2026-12-11.
+Implementation and release qualification follow the delivery plan.
 
 ## Context
 
@@ -14,7 +13,7 @@ The shared Helm application package already separates application hosting from t
 A dedicated on-premises installation needs its own service implementations, identities, guest containment, and operator lifecycle.
 The first profile must avoid customer infrastructure integration and air-gap engineering.
 
-## Proposed decision
+## Decision
 
 1. Supply one `onprem` backend with a `dedicated` profile.
    Reuse the installation contract, release deployer, shared Helm chart, provider ports, domain services, and persisted range-backend binding.
@@ -71,18 +70,18 @@ ADR-030's prohibition on Kubernetes participant containment remains unchanged.
 This design adds an independently qualified KVM substrate outside that boundary.
 ADR-066 retains application identity and authorization authority.
 
-Upon acceptance, this decision supersedes any interpretation that a dedicated on-premises deployment must use cloud-native provider identity or cloud-managed supporting services.
+This decision supersedes any interpretation that a dedicated on-premises deployment must use cloud-native provider identity or cloud-managed supporting services.
 That supersession applies only to `onprem/dedicated`.
 GCP-specific ADR-008/070 and AWS-specific ADR-073 remain authoritative for their backends.
 Their current operating procedures are not on-premises installation instructions.
 
 ADR-006's unqualified restricted-namespace statement needs an explicit foundation-component amendment before implementation.
 The amendment must name exact system identities and required privileges while preserving restricted application and Job namespaces.
-This proposed ADR grants no active exception and changes no admission policy.
+This ADR grants no active exception and changes no admission policy.
 
 ## Consequences and verification
 
-The proposed installation needs three platform servers, one or more range servers, and a separate backup server.
+The installation design needs three platform servers, one or more range servers, and a separate backup server.
 A range-host failure interrupts its ranges; automatic guest failover and live migration are outside the first profile.
 Platform host-failure tolerance and recovery objectives require measured qualification.
 Consistent recovery checkpoints require a maintenance window, including a clean broker stop and preservation of broker node identities.
@@ -98,4 +97,4 @@ The maintainer authorized that expanded scope in the same PR.
 The existing agent digest field and new immutable version field bind upload validation, operation inputs, signed downloads, and guest execution.
 Unverified historical installer records require re-upload rather than an implicit trust migration.
 GDC workstation tools require approved pins and checksum verification before installation.
-These changes implement the stated integrity control without registering the proposed on-premises backend.
+These changes implement the stated integrity control without registering the on-premises backend.

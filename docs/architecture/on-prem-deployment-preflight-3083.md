@@ -206,7 +206,7 @@ Current source takes precedence over stale path names and traceability descripti
 
 Issue #3083 names no requirement UIDs; do not invent requirement scope or mark it delivered.
 The eventual backlog uses one pull request per implementation issue and the On Prem milestone.
-Ground Control owns issue creation and requirement sections; issue blockers use the GitHub blocking API.
+Ground Control owns requirement sections; issue blockers use the GitHub blocking API.
 This preflight does not create, move, or close issues, supersede ADRs, or claim user agreement.
 
 ## Non-goals and prohibited shortcuts

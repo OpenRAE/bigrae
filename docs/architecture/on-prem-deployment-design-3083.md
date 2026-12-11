@@ -1,6 +1,6 @@
 # Dedicated on-premises deployment design
 
-Status: proposed for issue #3083. Agreement on the complete design is pending.
+Status: accepted for issue #3083 by the maintainer on 2026-12-11.
 
 The maintainer selected dedicated servers on 2026-12-11.
 BigRAE supplies one infrastructure stack and manages its software lifecycle.
@@ -10,7 +10,7 @@ Air-gapped deployment is outside scope.
 
 This explanation describes a target architecture, not current product support.
 The [preflight](on-prem-deployment-preflight-3083.md) records the source assessment.
-[ADR-075](../adr/075-dedicated-on-premises-deployment.md) records the proposed decisions and their reasons.
+[ADR-075](../adr/075-dedicated-on-premises-deployment.md) records the decisions and their reasons.
 The [delivery plan](on-prem-deployment-delivery-3083.md) separates implementation work from the architecture.
 
 ## Deployment topology
@@ -18,7 +18,7 @@ The [delivery plan](on-prem-deployment-delivery-3083.md) separates implementatio
 The first profile uses three dedicated platform servers and at least one separate range server.
 A separate backup server holds encrypted recovery copies.
 This footprint provides quorum for platform state without mixing participant guests with trusted application workloads.
-It is a proposed minimum topology, not a measured participant-capacity promise.
+It is the minimum topology in the design, not a measured participant-capacity promise.
 
 Platform servers run Ubuntu Server 24.04 LTS and RKE2.
 Cilium enforces the application network policies.
@@ -374,7 +374,7 @@ Recovery copies and offline root keys have separate custodians from runtime cred
 
 ## References and applicability
 
-These official references inform the proposed selections; the release must use its matching versioned documentation.
+These official references inform the selections; the release must use its matching versioned documentation.
 
 - [RKE2 production hardening](https://docs.rke2.io/security/hardening_guide)
 - [RKE2 quorum topology](https://docs.rke2.io/install/ha)
@@ -402,7 +402,7 @@ No selected service has been installed, contacted with customer credentials, or 
 ## Installer integrity repair in this delivery
 
 The maintainer authorized the review repair in this PR on 2026-12-11.
-This expands the design delivery without implementing the proposed on-premises backend.
+This expands the design delivery without implementing the on-premises backend.
 
 Upload finalization hashes bounded, identity-bound staged bytes and verifies the installed copy against that digest.
 The catalog retains the installed immutable provider version and the existing SHA-256 field.

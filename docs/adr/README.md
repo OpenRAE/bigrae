@@ -896,8 +896,8 @@ The guardrails change as follows:
 
 ## Proposed dedicated on-premises deployment (ADR-075)
 
-[ADR-075](075-dedicated-on-premises-deployment.md) records the dedicated-server proposal for issue #3083.
-The maintainer selected dedicated infrastructure; agreement on the complete stack and operating limits is pending.
+[ADR-075](075-dedicated-on-premises-deployment.md) records the dedicated-server design for issue #3083.
+The maintainer accepted the complete stack and operating limits on 2026-12-11.
 The [design](../architecture/on-prem-deployment-design-3083.md) defines architecture, identity, security controls, data flows, and recovery.
 The [delivery plan](../architecture/on-prem-deployment-delivery-3083.md) records implementation boundaries and scoped supersession.
 

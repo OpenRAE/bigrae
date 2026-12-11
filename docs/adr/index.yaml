@@ -4910,9 +4910,9 @@
   {
     "id": "ADR-075",
     "title": "Dedicated on-premises deployment",
-    "status": "proposed",
+    "status": "accepted",
     "scope": "onprem",
-    "decision": "Proposed under issue #3083 after the maintainer selected dedicated servers. Supply one dedicated RKE2 platform with installation-owned state, identity and secret services, separate Proxmox/KVM guest hardware, and a dedicated backup server. Reuse existing backend, release, domain and lifecycle contracts. Full-design agreement and implementation qualification remain pending. No runtime backend, enforcement exception or live support is introduced.",
+    "decision": "Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated RKE2 platform with installation-owned state, identity and secret services, separate Proxmox/KVM guest hardware, and a dedicated backup server. Reuse existing backend, release, domain and lifecycle contracts. Implementation qualification remains pending. No runtime backend, enforcement exception or live support is introduced.",
     "rules": [],
     "exceptions": [],
     "enforcement": [

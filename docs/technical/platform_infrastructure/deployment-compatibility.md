@@ -29,10 +29,10 @@ An image tag or successful pull does not establish release trust.
 | GCE range cells | Default GCP range backend | Live-fire admission still requires policy, configuration, and containment verification |
 | GDC VM Runtime | Explicit non-user validation purposes | No live-fire containment approval; RAES realization capability is a separate check |
 
-## Proposed on-premises target
+## Accepted on-premises design
 
 The [dedicated on-premises design](../../architecture/on-prem-deployment-design-3083.md) uses installation-managed infrastructure on dedicated servers.
-ADR-075 remains proposed; no on-premises backend or installer is available in this source baseline.
+ADR-075 is accepted; no on-premises backend or installer is available in this source baseline.
 Cloud deployment instructions do not install this target.
 
 ## Configuration and recovery contracts

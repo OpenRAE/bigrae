@@ -73,9 +73,9 @@ settings and secret reference grammar when they declare those validators.
 | `aws` | `prod`, `dev`, `proof` | `django_secret_key`, `db_password` | Closed `AwsSettings` model: `region` (required); unknown keys rejected. Secret references validated against a machine-readable grammar (#728). |
 | `gcp` | `prod`, `dev` | `django_secret_key` | Closed `GcpBackendSettings` model: `project_id`, `region` (required); unknown keys rejected. Secret reference validated against a machine-readable grammar (#729). The deployment inputs of a GitHub-less deploy are closed settings too: `range_cells`, `participant_openvpn`, `ctf_content_bucket`, `operator_bootstrap`, `post_deploy_smoke`, and `release_trust` (#2571). |
 
-The [dedicated on-premises design](on-prem-deployment-design-3083.md) proposes `onprem/dedicated` under ADR-075.
+The [dedicated on-premises design](on-prem-deployment-design-3083.md) defines `onprem/dedicated` under ADR-075.
 It is not a registered or supported backend.
-The proposal keeps platform hosting, guest execution, and identity-provider choice separate.
+The design keeps platform hosting, guest execution, and identity-provider choice separate.
 
 `range_egress` under `settings` is the shared, cross-backend egress policy
 (PLAT-220); it is owned and validated by `installation.range_egress` for every
