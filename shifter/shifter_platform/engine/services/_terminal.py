@@ -27,7 +27,6 @@ from engine.services._queries import _owned_legacy_instance_request_ref
 from engine.services._range.authority import authorized_instance_range
 from engine.ssh import SSHConnection, build_ssh_connection
 from shared.credentials import CredentialContext
-from shared.enums import ResourceStatus
 from shared.log_sanitize import safe_log_value
 from shared.remote_access import PrincipalCredentialRequired
 
@@ -365,7 +364,7 @@ def connect_terminal(
 def _connection_range(
     user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
 ) -> Range | None:
-    """Keep legacy lookup until S8; principal callers have one policy decision."""
+    """Resolve the active range for legacy User or principal callers."""
 
     if isinstance(user, CredentialContext):
         return authorized_instance_range(user, instance_uuid, range_uuid=range_uuid)
@@ -375,91 +374,12 @@ def _connection_range(
     return row
 
 
-def connect_ngfw_terminal(user: User | CredentialContext, ngfw_uuid: str) -> SSHConnection:
+def connect_ngfw_terminal(user: CredentialContext, ngfw_uuid: str) -> SSHConnection:
     """Get SSH connection to NGFW management interface."""
 
-    if isinstance(user, CredentialContext):
-        return connect_principal_device_terminal(user, ngfw_uuid)
-    if user is None:
+    if not isinstance(user, CredentialContext):
         raise ValueError(_USER_REQUIRED_MSG)
-    if not ngfw_uuid:
-        raise ValueError("ngfw_uuid is required")
-
-    logger.debug("connect_ngfw_terminal: user_id=%s ngfw_uuid=%s", user.id, safe_log_value(ngfw_uuid))
-
-    ngfw_instance = _legacy_terminal_device(user, ngfw_uuid)
-    if ngfw_instance.state is None:
-        raise ValueError("Device infrastructure state unavailable")
-    management_ip = _resolve_ngfw_management_ip(ngfw_instance.state)
-    if not management_ip:
-        logger.error("No management IP in NGFW state: ngfw_uuid=%s", safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW {ngfw_uuid} has no management IP configured")
-
-    ssh_key_ref = _resolve_ngfw_ssh_key_secret_ref(ngfw_instance.state)
-    if not ssh_key_ref:
-        logger.error("No SSH key ARN in NGFW state: ngfw_uuid=%s", safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW {ngfw_uuid} has no SSH key configured")
-
-    ssh_key = _get_ssh_key(ssh_key_ref)
-
-    logger.info(
-        "Creating SSH connection for NGFW: user_id=%s ngfw_uuid=%s management_ip=%s",
-        user.id,
-        safe_log_value(ngfw_uuid),
-        management_ip,
-    )
-
-    return SSHConnection(
-        host=management_ip,
-        username="admin",
-        private_key=ssh_key,
-        port=22,
-        # PAN-OS doesn't support tmux
-        session_id=None,
-    )
-
-
-def _legacy_terminal_device(user: User, ngfw_uuid: str) -> Instance:
-    """Require incumbent request ownership and live device state before loading SSH material."""
-
-    try:
-        ngfw_instance = Instance.objects.select_related("request").get(
-            uuid=ngfw_uuid,
-            role=Instance.Role.NGFW,
-        )
-    except Instance.DoesNotExist:
-        logger.warning("NGFW instance not found: user_id=%s ngfw_uuid=%s", user.id, safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW instance {ngfw_uuid} not found") from None
-
-    if ngfw_instance.request is None:
-        logger.error("NGFW instance has no associated request: ngfw_uuid=%s", safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW instance {ngfw_uuid} has no associated request")
-
-    if ngfw_instance.request.owner_principal_uuid is not None:
-        raise PrincipalCredentialRequired("Device unavailable")
-
-    if ngfw_instance.request.user != user:
-        logger.warning(
-            "Permission denied: user_id=%s does not own ngfw_uuid=%s (owner=%s)",
-            user.id,
-            safe_log_value(ngfw_uuid),
-            ngfw_instance.request.user_id,
-        )
-        raise PermissionError(f"You do not have permission to access NGFW {ngfw_uuid}")
-
-    if ngfw_instance.status != ResourceStatus.READY.value:
-        logger.warning(
-            "NGFW not accessible: ngfw_uuid=%s status=%s (expected ready)",
-            safe_log_value(ngfw_uuid),
-            ngfw_instance.status,
-        )
-        raise ValueError(f"NGFW is not accessible (status: {ngfw_instance.status}). NGFW must be in ready state.")
-
-    if not ngfw_instance.state:
-        logger.error("NGFW has no state: ngfw_uuid=%s", safe_log_value(ngfw_uuid))
-        raise ValueError(f"NGFW {ngfw_uuid} has no infrastructure state")
-
-    return ngfw_instance
+    return connect_principal_device_terminal(user, ngfw_uuid)
 
 
 def connect_principal_device_terminal(credential: CredentialContext, identifier: UUID | str) -> SSHConnection:

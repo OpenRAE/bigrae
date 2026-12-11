@@ -18,8 +18,6 @@ from ctf.extensions import registered_scoring_modes
 from shared.time_zones import is_valid_time_zone
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
     from shared.credentials import CredentialContext
     from shared.identity_scope import ResourceScope
 
@@ -59,7 +57,7 @@ def validate_event_timezone(event_data: dict[str, Any]) -> None:
 
 
 def validate_content_scenario_access(
-    user: User | CredentialContext, scenario_id: str, *, scope: ResourceScope | None = None
+    user: CredentialContext, scenario_id: str, *, scope: ResourceScope | None = None
 ) -> None:
     """Authorize configured content through the existing CTF launch catalog."""
     if settings.CTF_CONTENT_REFERENCES.get(scenario_id) is None:

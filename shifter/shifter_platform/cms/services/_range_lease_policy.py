@@ -90,7 +90,7 @@ def resolve_mission_control_lease_policy(
     return ResolvedMissionControlLeasePolicy(effective, "group", tenant_revision, revisions)
 
 
-def get_mission_control_lease_settings(actor: User | CredentialContext) -> MissionControlLeasePolicySettings:
+def get_mission_control_lease_settings(actor: CredentialContext) -> MissionControlLeasePolicySettings:
     """Return the bounded settings projection for an active platform superuser."""
     actor = _assert_active_superuser(actor)
     baseline = _deployment_policy()
@@ -132,7 +132,7 @@ def get_mission_control_lease_settings(actor: User | CredentialContext) -> Missi
 
 
 def replace_tenant_lease_policy(
-    actor: User | CredentialContext,
+    actor: CredentialContext,
     policy: MissionControlLeasePolicy,
     *,
     expected_revision: int,
@@ -189,7 +189,7 @@ def replace_tenant_lease_policy(
 
 
 def reset_tenant_lease_policy(
-    actor: User | CredentialContext,
+    actor: CredentialContext,
     *,
     expected_revision: int,
     audit: LeasePolicyAuditContext,
@@ -226,7 +226,7 @@ def reset_tenant_lease_policy(
 
 
 def replace_group_lease_policy(
-    actor: User | CredentialContext,
+    actor: CredentialContext,
     group_id: int,
     policy: MissionControlLeasePolicy,
     *,
@@ -290,7 +290,7 @@ def replace_group_lease_policy(
 
 
 def reset_group_lease_policy(
-    actor: User | CredentialContext,
+    actor: CredentialContext,
     group_id: int,
     *,
     expected_revision: int,

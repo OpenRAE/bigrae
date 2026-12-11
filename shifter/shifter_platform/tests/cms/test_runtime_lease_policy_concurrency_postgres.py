@@ -29,8 +29,11 @@ def test_concurrent_create_commands_have_one_revision_checked_winner(monkeypatch
     admin = User.objects.create_superuser(username="concurrent-lease-admin", password="pw")
     from types import SimpleNamespace
 
+    from shared.api.principals import human_session_credential
     from shared.authorization import AuthorizationDecision, DecisionKind
+    from tests._credential_helpers import persisted_credential
 
+    actor = persisted_credential(human_session_credential(admin))
     monkeypatch.setattr(
         "cms.services._range_lease_policy_support.configured_authorization_provider",
         lambda: SimpleNamespace(check=lambda request: AuthorizationDecision(DecisionKind.ALLOWED, "policy_allowed")),
@@ -40,7 +43,6 @@ def test_concurrent_create_commands_have_one_revision_checked_winner(monkeypatch
     def replace(initial_days: int) -> str:
         close_old_connections()
         try:
-            actor = User.objects.get(pk=admin.pk)
             barrier.wait(timeout=10)
             replace_tenant_lease_policy(
                 actor,
@@ -50,7 +52,9 @@ def test_concurrent_create_commands_have_one_revision_checked_winner(monkeypatch
                     maximum_days=90,
                 ),
                 expected_revision=0,
-                audit=LeasePolicyAuditContext(actor_type="user", actor_id=actor.pk),
+                audit=LeasePolicyAuditContext(
+                    actor_type="principal", actor_id=None, actor_principal_uuid=actor.principal.uuid
+                ),
             )
             return "written"
         except MissionControlLeasePolicyAdminError as exc:
