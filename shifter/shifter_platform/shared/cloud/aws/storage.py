@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 from contextlib import nullcontext
+from io import RawIOBase
 from typing import Any, BinaryIO
 
 import boto3
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 _DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 
 
-def _stream_capped_to_file(stream: BinaryIO, dest_path: str | BinaryIO, max_bytes: int) -> int:
+def _stream_capped_to_file(stream: BinaryIO, dest_path: str | BinaryIO | RawIOBase, max_bytes: int) -> int:
     """Stream ``stream`` to ``dest_path`` in chunks, aborting past ``max_bytes``.
 
     Returns the number of bytes written. Raises ``CloudStorageError`` the moment
@@ -274,7 +275,7 @@ class AWSObjectStorage:
         self,
         bucket: str,
         key: str,
-        dest_path: str | BinaryIO,
+        dest_path: str | BinaryIO | RawIOBase,
         *,
         max_bytes: int,
         expected_identity: dict[str, Any] | None = None,

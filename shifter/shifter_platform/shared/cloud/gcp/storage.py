@@ -6,6 +6,7 @@ import logging
 import os
 from contextlib import nullcontext
 from datetime import timedelta
+from io import RawIOBase
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 from shared.cloud.exceptions import CloudStorageError, ObjectPreconditionError
@@ -189,7 +190,7 @@ class GCPObjectStorage:
         self,
         bucket: str,
         key: str,
-        dest_path: str | BinaryIO,
+        dest_path: str | BinaryIO | RawIOBase,
         *,
         max_bytes: int,
         expected_identity: dict[str, Any] | None = None,

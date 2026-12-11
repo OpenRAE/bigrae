@@ -1578,7 +1578,15 @@ class TestGdcBootstrapRangeBackend:
 
     def test_substrate_builder_invokes_each_operation_port(self, tmp_path):
         """The substrate builder owns ordering while side effects stay behind explicit ports."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1", range_backend="gdc")
+        config = deploy.GDCBootstrapConfig(
+            project_id="example-gcp-project",
+            cluster_id="cluster1",
+            range_backend="gdc",
+            docker_package_version="26.1.3-0ubuntu1",
+            kubectl_version="v1.34.2",
+            kubectl_sha256="a" * 64,
+            bmctl_sha256="b" * 64,
+        )
         staged = {
             "ssh_metadata": tmp_path / "ssh-metadata",
             "assets_dir": tmp_path / "assets",

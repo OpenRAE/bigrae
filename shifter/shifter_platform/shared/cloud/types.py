@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from io import RawIOBase
     from typing import BinaryIO
 
     from shared.capacity import CapacityMetricSpec, ObservationResult, PartitionRef
@@ -71,7 +72,7 @@ class ObjectStorage(Protocol):
         self,
         bucket: str,
         key: str,
-        dest_path: str | BinaryIO,
+        dest_path: str | BinaryIO | RawIOBase,
         *,
         max_bytes: int,
         expected_identity: dict[str, Any] | None = None,

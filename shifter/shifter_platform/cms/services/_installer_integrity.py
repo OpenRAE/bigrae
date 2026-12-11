@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+from collections.abc import Buffer
 from typing import Any
 
 from django.conf import settings
@@ -23,14 +24,15 @@ class _InstallerInspection(io.RawIOBase):
         self.header = bytearray()
         self.digest = hashlib.sha256()
 
-    def write(self, data: bytes) -> int:
-        if self.length + len(data) > self.max_bytes:
+    def write(self, data: Buffer) -> int:
+        chunk = bytes(data)
+        if self.length + len(chunk) > self.max_bytes:
             raise CMSError("Installer exceeds declared size")
-        self.length += len(data)
-        self.digest.update(data)
+        self.length += len(chunk)
+        self.digest.update(chunk)
         remaining = max(0, settings.UPLOAD_INSPECTION_MAX_HEADER_BYTES - len(self.header))
-        self.header.extend(data[:remaining])
-        return len(data)
+        self.header.extend(chunk[:remaining])
+        return len(chunk)
 
     def tell(self) -> int:
         return self.length
