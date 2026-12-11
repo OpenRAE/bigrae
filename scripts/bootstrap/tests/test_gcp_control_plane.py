@@ -165,7 +165,9 @@ _IMAGE_IDENTITIES = {
 
 def _runtime_env(config, outputs) -> dict[str, str]:
     """Compose the runtime env the way gcp_runtime does, with the renderer run in-process."""
-    renderer = gcp_control_plane._load_python_script_module(
+    from tests.gcp_test_support import load_python_script_module
+
+    renderer = load_python_script_module(
         Path(__file__).resolve().parents[2] / "gcp" / "render_runtime_env.py", "test_cp_render_runtime_env"
     )
     static = gcp_control_plane.parse_env_contract(gcp_control_plane.render_gcp_platform_runtime_env(config))

@@ -242,8 +242,8 @@ class TestBackendBundle:
     def test_minimal_bundle_parses(self):
         bundle = _minimal_bundle()
         assert bundle.name == "example"
-        assert bundle.supports_profile("prod")
-        assert not bundle.supports_profile("dev")
+        assert "prod" in bundle.supported_profiles
+        assert "dev" not in bundle.supported_profiles
         # Optional collections default to empty.
         assert bundle.required_tools == ()
         assert bundle.generated_outputs == ()
