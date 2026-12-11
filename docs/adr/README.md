@@ -895,3 +895,14 @@ The guardrails change as follows:
   Checkov links each rotation through a direct reference to its secret.
 - The provisioner job admission policy admits `range-credentials rotate` only in
   its dispatched form with an operation identity.
+
+## Proposed dedicated on-premises deployment (ADR-075)
+
+[ADR-075](075-dedicated-on-premises-deployment.md) records the dedicated-server design for issue #3083.
+The maintainer accepted the complete stack and operating limits on 2026-12-11.
+The [design](../architecture/on-prem-deployment-design-3083.md) defines architecture, identity, security controls, data flows, and recovery.
+The [delivery plan](../architecture/on-prem-deployment-delivery-3083.md) records implementation boundaries and scoped supersession.
+
+This proposal adds no executable architecture check or active exception.
+Current AWS/GCP support and restricted application/Job policies remain unchanged.
+The future foundation implementation must document exact system privileges under ADR-006 and verify them through existing enforcement.

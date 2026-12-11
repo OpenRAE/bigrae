@@ -1,5 +1,7 @@
 """Uploads retain original scope and proof before issuing storage capabilities."""
 
+import hashlib
+import io
 from unittest.mock import MagicMock
 
 import pytest
@@ -59,14 +61,23 @@ def test_service_finalization_uses_original_proof_and_immutable_install_key(
     from cms.models import AgentConfig, AgentUpload
     from cms.services import complete_upload, initiate_upload
 
-    storage_client.head_object.return_value = {"ContentLength": 1000, "ETag": '"synthetic-etag"'}
-    storage_client.get_object.return_value["Body"].read.return_value = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16
+    storage_client.head_object.return_value = {
+        "ContentLength": 1000,
+        "ETag": '"synthetic-etag"',
+        "VersionId": "synthetic-version",
+    }
+    storage_client.get_object.side_effect = lambda **kwargs: {
+        "Body": io.BytesIO(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992),
+        "ETag": '"synthetic-etag"',
+    }
     fixture = content_administrator
     initiation = initiate_upload(fixture.credential, "Synthetic installer", "installer.msi", 1000, scope=fixture.scope)
     agent = complete_upload(fixture.credential, initiation["upload_token"])
     upload = AgentUpload.objects.get()
     assert agent.owner_principal_uuid == fixture.credential.principal.uuid
     assert agent.account_uuid == fixture.scope.account_uuid
+    assert agent.sha256_hash == hashlib.sha256(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992).hexdigest()
+    assert agent.object_version == "synthetic-version"
     assert agent.s3_key == upload.install_key
     assert agent.s3_key != initiation["s3_key"]
     assert upload.state == "completed"
@@ -95,8 +106,15 @@ def test_revocation_after_storage_copy_prevents_catalog_admission(content_admini
     from cms.services import complete_upload, initiate_upload
     from management.models import ServiceCredentialAdmission
 
-    storage_client.head_object.return_value = {"ContentLength": 1000, "ETag": '"synthetic-etag"'}
-    storage_client.get_object.return_value["Body"].read.return_value = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16
+    storage_client.head_object.return_value = {
+        "ContentLength": 1000,
+        "ETag": '"synthetic-etag"',
+        "VersionId": "synthetic-version",
+    }
+    storage_client.get_object.side_effect = lambda **kwargs: {
+        "Body": io.BytesIO(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992),
+        "ETag": '"synthetic-etag"',
+    }
     fixture = content_administrator
     initiation = initiate_upload(fixture.credential, "Synthetic installer", "installer.msi", 1000, scope=fixture.scope)
 
@@ -181,8 +199,15 @@ def test_completed_upload_cleanup_preserves_the_installed_object(
     from cms.services import complete_upload, initiate_upload
     from cms.services._scoped_uploads import reconcile_upload_cleanup
 
-    storage_client.head_object.return_value = {"ContentLength": 1000, "ETag": '"synthetic-etag"'}
-    storage_client.get_object.return_value["Body"].read.return_value = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16
+    storage_client.head_object.return_value = {
+        "ContentLength": 1000,
+        "ETag": '"synthetic-etag"',
+        "VersionId": "synthetic-version",
+    }
+    storage_client.get_object.side_effect = lambda **kwargs: {
+        "Body": io.BytesIO(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992),
+        "ETag": '"synthetic-etag"',
+    }
     fixture = content_administrator
     initiation = initiate_upload(fixture.credential, "Synthetic", "installer.msi", 1000, scope=fixture.scope)
     agent = complete_upload(fixture.credential, initiation["upload_token"])
@@ -203,8 +228,15 @@ def test_service_deletes_completed_installer_with_scope_audit_and_cleanup(
     from cms.services import complete_upload, create_agent, delete_agent, initiate_upload, list_agents
     from cms.services._scoped_uploads import reconcile_upload_cleanup
 
-    storage_client.head_object.return_value = {"ContentLength": 1000, "ETag": '"synthetic-etag"'}
-    storage_client.get_object.return_value["Body"].read.return_value = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16
+    storage_client.head_object.return_value = {
+        "ContentLength": 1000,
+        "ETag": '"synthetic-etag"',
+        "VersionId": "synthetic-version",
+    }
+    storage_client.get_object.side_effect = lambda **kwargs: {
+        "Body": io.BytesIO(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992),
+        "ETag": '"synthetic-etag"',
+    }
     fixture = content_administrator
     initiation = initiate_upload(fixture.credential, "Synthetic", "installer.msi", 1000, scope=fixture.scope)
     agent = create_agent(fixture.credential, upload_token=initiation["upload_token"])
@@ -232,8 +264,15 @@ def test_cleanup_preserves_deletion_that_commits_after_its_retirement_snapshot(
     from cms.services import complete_upload, delete_agent, initiate_upload
     from cms.services._scoped_uploads import _cleanup_upload, reconcile_upload_cleanup
 
-    storage_client.head_object.return_value = {"ContentLength": 1000, "ETag": '"synthetic-etag"'}
-    storage_client.get_object.return_value["Body"].read.return_value = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16
+    storage_client.head_object.return_value = {
+        "ContentLength": 1000,
+        "ETag": '"synthetic-etag"',
+        "VersionId": "synthetic-version",
+    }
+    storage_client.get_object.side_effect = lambda **kwargs: {
+        "Body": io.BytesIO(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992),
+        "ETag": '"synthetic-etag"',
+    }
     actor = content_administrator
     admission = initiate_upload(actor.credential, "Synthetic", "installer.msi", 1000, scope=actor.scope)
     agent = complete_upload(actor.credential, admission["upload_token"])
@@ -303,8 +342,15 @@ def test_management_only_ceiling_can_delete_an_authorized_installer(content_admi
     from management.models import ProviderBinding, ServiceCredentialAdmission
     from management.services import resolve_service_credential
 
-    storage_client.head_object.return_value = {"ContentLength": 1000, "ETag": '"synthetic-etag"'}
-    storage_client.get_object.return_value["Body"].read.return_value = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16
+    storage_client.head_object.return_value = {
+        "ContentLength": 1000,
+        "ETag": '"synthetic-etag"',
+        "VersionId": "synthetic-version",
+    }
+    storage_client.get_object.side_effect = lambda **kwargs: {
+        "Body": io.BytesIO(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992),
+        "ETag": '"synthetic-etag"',
+    }
     fixture = content_administrator
     initiation = initiate_upload(fixture.credential, "Synthetic", "installer.msi", 1000, scope=fixture.scope)
     agent = complete_upload(fixture.credential, initiation["upload_token"])
@@ -321,3 +367,37 @@ def test_management_only_ceiling_can_delete_an_authorized_installer(content_admi
     delete_agent(credential, agent.pk)
     agent.refresh_from_db()
     assert agent.deleted_at is not None
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+def test_installer_finalization_refuses_missing_version_or_replaced_bytes(
+    content_administrator, storage_client, windows_os, replacement
+):
+    from cms.models import AgentConfig
+    from cms.services import complete_upload, initiate_upload
+
+    material = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992
+    actor = content_administrator
+    issued = initiate_upload(actor.credential, "Synthetic", "installer.msi", len(material), scope=actor.scope)
+    storage_client.head_object.return_value = {"ContentLength": len(material), "ETag": '"etag"'}
+    if replacement:
+        storage_client.head_object.return_value["VersionId"] = "version-2"
+    reads = iter([material, material[:-1] + b"x"])
+    storage_client.get_object.side_effect = lambda **kwargs: {"Body": io.BytesIO(next(reads)), "ETag": '"etag"'}
+    with pytest.raises(CMSError, match="finalized"):
+        complete_upload(actor.credential, issued["upload_token"])
+    assert not AgentConfig.objects.exists()
+
+
+def test_installer_inspection_bounds_stream_memory_and_transfer(settings):
+    from cms.services._installer_integrity import _InstallerInspection
+
+    settings.UPLOAD_INSPECTION_MAX_HEADER_BYTES = 16
+    with _InstallerInspection(1024 * 1024) as sink:
+        for _ in range(1024):
+            sink.write(b"x" * 1024)
+        assert len(sink.header) == 16
+        assert sink.tell() == 1024 * 1024
+        assert sink.digest.hexdigest() == hashlib.sha256(b"x" * (1024 * 1024)).hexdigest()
+        with pytest.raises(CMSError, match="declared size"):
+            sink.write(b"extra")

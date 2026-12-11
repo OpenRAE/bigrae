@@ -405,3 +405,26 @@ class TestDeleteObject:
             pytest.raises(CloudStorageError),
         ):
             storage.delete_object("b", "k")
+
+
+def test_download_can_inspect_a_version_bound_stream_without_disk():
+    import io
+
+    client = MagicMock()
+    blob = client.bucket.return_value.blob.return_value
+    blob.etag = "synthetic-etag"
+    blob.generation = 42
+    blob.download_to_file.side_effect = lambda stream, **kwargs: stream.write(b"installer")
+    destination = io.BytesIO()
+    with patch("google.cloud.storage.Client", return_value=client):
+        identity = GCPObjectStorage().download_object(
+            "bucket",
+            "object",
+            destination,
+            max_bytes=9,
+            expected_identity={"content_length": 9, "generation": 42},
+        )
+    assert destination.getvalue() == b"installer"
+    assert identity["content_length"] == 9
+    assert not destination.closed
+    assert blob.download_to_file.call_args.kwargs == {"if_generation_match": 42}

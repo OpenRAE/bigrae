@@ -101,11 +101,19 @@ def test_dc_setup_uses_agent_asset_helper(monkeypatch: pytest.MonkeyPatch) -> No
                 "public_key": "ssh-rsa AAAA",
             }
         ],
-        {"dc-uuid": {"dc_config": {"domain_name": "range.local"}, "agent": {"s3_key": "agents/xdr.msi"}}},
+        {
+            "dc-uuid": {
+                "dc_config": {"domain_name": "range.local"},
+                "agent": {"s3_key": "agents/xdr.msi", "sha256": "a" * 64, "object_version": "version-1"},
+            }
+        },
     )
 
     get_agent_url.assert_called_once_with(
-        {"dc_config": {"domain_name": "range.local"}, "agent": {"s3_key": "agents/xdr.msi"}}
+        {
+            "dc_config": {"domain_name": "range.local"},
+            "agent": {"s3_key": "agents/xdr.msi", "sha256": "a" * 64, "object_version": "version-1"},
+        }
     )
     run_dc_setup.assert_called_once_with(
         instance_data={
@@ -117,6 +125,7 @@ def test_dc_setup_uses_agent_asset_helper(monkeypatch: pytest.MonkeyPatch) -> No
         instance_id="i-dc",
         dc_config={"domain_name": "range.local"},
         agent_presigned_url="https://signed.example/agent.msi",
+        agent_sha256="a" * 64,
         public_key="ssh-rsa AAAA",
         xdr_required=True,
     )
@@ -650,8 +659,13 @@ def test_terraform_vars_resolve_defaults_and_agent_url(monkeypatch: pytest.Monke
     monkeypatch.setattr("range_terraform.variables.generate_presigned_url", generate_url)
     monkeypatch.setenv("AGENT_STORAGE_BUCKET", "agent-assets")
 
-    assert _resolve_agent_presigned_url({"agent": {"s3_key": "agents/xdr.deb"}}) == "https://signed.example/agent.deb"
-    generate_url.assert_called_once_with(bucket="agent-assets", key="agents/xdr.deb")
+    assert (
+        _resolve_agent_presigned_url(
+            {"agent": {"s3_key": "agents/xdr.deb", "sha256": "a" * 64, "object_version": "version-1"}}
+        )
+        == "https://signed.example/agent.deb"
+    )
+    generate_url.assert_called_once_with(bucket="agent-assets", key="agents/xdr.deb", object_version="version-1")
 
 
 def test_resolve_instance_type_not_required_on_gcp(monkeypatch: pytest.MonkeyPatch) -> None:

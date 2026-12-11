@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+from contextlib import nullcontext
 from datetime import timedelta
+from io import RawIOBase
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 from shared.cloud.exceptions import CloudStorageError, ObjectPreconditionError
@@ -24,6 +26,11 @@ _CONDITIONAL_HEADER_READ_REQUIRES_AN_OBJECT_GENERATION = "conditional header rea
 logger = logging.getLogger(__name__)
 
 _API_EXCEPTIONS_MODULE = "google.api_core.exceptions"
+
+
+def _downloaded_size(destination: str | BinaryIO | RawIOBase) -> int:
+    """Measure a file or caller-owned stream after a completed download."""
+    return os.path.getsize(destination) if isinstance(destination, (str, os.PathLike)) else destination.tell()
 
 
 def _authoritative_size_and_generation(blob: GCSBlob, identity: dict[str, Any]) -> tuple[int | None, int | None]:
@@ -188,7 +195,7 @@ class GCPObjectStorage:
         self,
         bucket: str,
         key: str,
-        dest_path: str,
+        dest_path: str | BinaryIO | RawIOBase,
         *,
         max_bytes: int,
         expected_identity: dict[str, Any] | None = None,
@@ -220,9 +227,11 @@ class GCPObjectStorage:
             if expected_len is None or int(expected_len) > max_bytes:
                 raise CloudStorageError(f"GCS object exceeds max_bytes={max_bytes}")
             download_kwargs = {"if_generation_match": int(generation)} if generation else {}
-            with open(dest_path, "wb") as handle:
+            with (
+                open(dest_path, "wb") if isinstance(dest_path, (str, os.PathLike)) else nullcontext(dest_path) as handle
+            ):
                 blob.download_to_file(handle, **download_kwargs)
-            written = os.path.getsize(dest_path)
+            written = _downloaded_size(dest_path)
             if written > max_bytes:
                 raise CloudStorageError(f"GCS object exceeds max_bytes={max_bytes}")
         except api_exceptions.PreconditionFailed as e:

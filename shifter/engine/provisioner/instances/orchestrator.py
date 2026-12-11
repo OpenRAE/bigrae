@@ -127,6 +127,7 @@ def _setup_dc_instances_blocking(
             instance_id=dc_inst["instance_id"],
             dc_config=dc_config,
             agent_presigned_url=agent_url or "",
+            agent_sha256=(inst_config.get("agent") or {}).get("sha256", ""),
             public_key=dc_inst.get("public_key", ""),
             xdr_required=bool(inst_config.get("agent")),
         )
@@ -165,6 +166,7 @@ def _setup_one_other_instance(
         os_type=inst.get("os", "ubuntu"),
         public_key=inst.get("public_key", ""),
         agent_presigned_url=get_agent_presigned_url(inst_config) or "",
+        agent_sha256=(inst_config.get("agent") or {}).get("sha256", ""),
         xdr_required=bool(inst_config.get("agent")),
         instance_name=inst.get("hostname", "") or inst.get("name", ""),
         range_id=range_id,

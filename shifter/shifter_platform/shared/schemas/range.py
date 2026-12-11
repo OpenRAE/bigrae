@@ -36,12 +36,14 @@ class AgentDetails(BaseModel):
     Attributes:
         s3_key: S3 object key where the agent installer is stored.
         filename: Original filename of the agent installer.
-        sha256: SHA256 hash of the agent file (optional, for future use).
+        sha256: Retained SHA-256 of validated installer bytes.
+        object_version: Immutable provider version required before execution.
     """
 
     s3_key: str
     filename: str
     sha256: str = ""
+    object_version: str = ""
 
 
 class DCConfig(BaseModel):
@@ -195,6 +197,7 @@ def _build_agent_details(agent_obj: _AgentSource) -> AgentDetails:
         s3_key=agent_obj.s3_key,
         filename=agent_obj.original_filename,
         sha256=agent_obj.sha256_hash or "",
+        object_version=agent_obj.object_version,
     )
 
 

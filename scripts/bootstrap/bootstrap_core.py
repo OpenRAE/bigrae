@@ -558,6 +558,10 @@ class GDCBootstrapConfig:
     region: str = "us-central1"
     zone: str = "us-central1-a"
     bmctl_version: str = "1.34.200-gke.68"
+    docker_package_version: str = ""
+    kubectl_version: str = ""
+    kubectl_sha256: str = ""
+    bmctl_sha256: str = ""
     environment: str = "gcp-dev"
     network_name: str | None = None
     subnetwork_name: str | None = None

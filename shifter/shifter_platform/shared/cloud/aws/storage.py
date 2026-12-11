@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
+from contextlib import nullcontext
+from io import RawIOBase
 from typing import Any, BinaryIO
 
 import boto3
@@ -21,7 +23,7 @@ logger = logging.getLogger(__name__)
 _DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 
 
-def _stream_capped_to_file(stream: BinaryIO, dest_path: str, max_bytes: int) -> int:
+def _stream_capped_to_file(stream: BinaryIO, dest_path: str | BinaryIO | RawIOBase, max_bytes: int) -> int:
     """Stream ``stream`` to ``dest_path`` in chunks, aborting past ``max_bytes``.
 
     Returns the number of bytes written. Raises ``CloudStorageError`` the moment
@@ -29,7 +31,7 @@ def _stream_capped_to_file(stream: BinaryIO, dest_path: str, max_bytes: int) -> 
     """
     written = 0
     try:
-        with open(dest_path, "wb") as handle:
+        with open(dest_path, "wb") if isinstance(dest_path, (str, os.PathLike)) else nullcontext(dest_path) as handle:
             while True:
                 chunk = stream.read(_DOWNLOAD_CHUNK_BYTES)
                 if not chunk:
@@ -217,6 +219,7 @@ class AWSObjectStorage:
             return {
                 "content_length": response["ContentLength"],
                 "etag": response["ETag"].strip('"'),
+                **({"version_id": response["VersionId"]} if response.get("VersionId") else {}),
             }
         except ClientError as e:
             if _is_not_found(e):
@@ -272,7 +275,7 @@ class AWSObjectStorage:
         self,
         bucket: str,
         key: str,
-        dest_path: str,
+        dest_path: str | BinaryIO | RawIOBase,
         *,
         max_bytes: int,
         expected_identity: dict[str, Any] | None = None,

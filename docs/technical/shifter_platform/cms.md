@@ -187,6 +187,15 @@ The presigned PUT binds that declared length.
 It also applies the current size limit before catalog admission.
 An oversized or mismatched object is refused; retained cleanup removes only its recorded objects.
 Header inspection and copying bind to the observed provider object identity.
+
+Finalization computes the complete SHA-256 digest through a bounded, identity-bound download.
+It verifies the installed copy and retains its immutable storage version in `AgentConfig.object_version`.
+The existing `sha256_hash` field and that version travel together through `AgentDetails` to the provisioner.
+Signed downloads select that exact version, and Linux/Windows verify the digest before installation.
+
+AWS provisioners receive `s3:GetObjectVersion` on agent objects; bucket listing has its own bucket-scoped grant.
+GCS signed URLs include the retained generation explicitly in the signature.
+Older catalog entries without verified identity must be uploaded again before use.
 The SPA reads `max_file_size_bytes` from the agent-list response.
 
 ### User Quota

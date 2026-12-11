@@ -10,6 +10,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from io import RawIOBase
+    from typing import BinaryIO
+
     from shared.capacity import CapacityMetricSpec, ObservationResult, PartitionRef
 
 
@@ -69,12 +72,12 @@ class ObjectStorage(Protocol):
         self,
         bucket: str,
         key: str,
-        dest_path: str,
+        dest_path: str | BinaryIO | RawIOBase,
         *,
         max_bytes: int,
         expected_identity: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Download a full object to ``dest_path``, bounded by ``max_bytes``.
+        """Download to a path or caller-owned binary sink, bounded by ``max_bytes``.
 
         When ``expected_identity`` (as returned by :meth:`head_object`, carrying
         provider-specific ``etag`` / ``generation``) is supplied, the download is

@@ -18,7 +18,7 @@ _ROUND_TRIP_CASES = [
     pytest.param(
         "shared.schemas.range.AgentDetails",
         {"s3_key": "agents/agent.msi", "filename": "agent.msi", "sha256": "abc123"},
-        {"s3_key": "agents/agent.msi", "filename": "agent.msi", "sha256": "abc123"},
+        {"s3_key": "agents/agent.msi", "filename": "agent.msi", "sha256": "abc123", "object_version": ""},
         id="AgentDetails",
     ),
     pytest.param(

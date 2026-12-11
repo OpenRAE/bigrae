@@ -1,5 +1,6 @@
 """Real native asset admissions and storage-boundary fixtures shared by retained contracts."""
 
+import io
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +19,12 @@ def installer_upload(content_administrator, storage_client, windows_os):
     from cms.services import initiate_upload
 
     actor = content_administrator
-    storage_client.head_object.return_value = {"ContentLength": 1000, "ETag": '"synthetic-etag"'}
-    storage_client.get_object.return_value["Body"].read.return_value = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16
+    storage_client.head_object.return_value = {
+        "ContentLength": 1000,
+        "ETag": '"synthetic-etag"',
+        "VersionId": "synthetic-version",
+    }
+    material = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992
+    storage_client.get_object.side_effect = lambda **kwargs: {"Body": io.BytesIO(material), "ETag": '"synthetic-etag"'}
     result = initiate_upload(actor.credential, "Native installer", "installer.msi", 1000, scope=actor.scope)
     return SimpleNamespace(actor=actor, client=storage_client, result=result, row=AgentUpload.objects.get())

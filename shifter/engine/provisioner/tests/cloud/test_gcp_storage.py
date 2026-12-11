@@ -149,6 +149,7 @@ class TestPresignedDownloadUrlIamSigning:
             storage.generate_presigned_download_url("b", "k", 600, object_version="42")
 
         assert fake_client.bucket.return_value.blob.call_args.kwargs["generation"] == 42
+        assert _fake_blob.generate_signed_url.call_args.kwargs["generation"] == 42
 
     def test_download_url_leaves_generation_unbound_by_default(self):
         storage = GCPObjectStorage()

@@ -6,6 +6,7 @@ instances via SSM Run Command.
 
 from typing import Any, ClassVar
 
+from .agent_integrity import agent_install_context, agent_install_steps
 from .base import SetupStep
 
 # PowerShell script to download XDR agent from S3 presigned URL
@@ -14,7 +15,11 @@ DOWNLOAD_XDR_SCRIPT = """
 $ErrorActionPreference = "Stop"
 
 $presignedUrl = "{{ agent_presigned_url }}"
-$installerPath = "C:\\Windows\\Temp\\cortex_xdr_installer.msi"
+$installerDir = "C:\\Program Files\\BigRAE-Installer"
+New-Item -ItemType Directory -Force -Path $installerDir | Out-Null
+& icacls.exe $installerDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Installer directory protection failed" }
+$installerPath = Join-Path $installerDir "installer.msi"
 $maxRetries = 5
 $retryDelaySeconds = 10
 
@@ -41,9 +46,8 @@ for ($attempt = 1; $attempt -le $maxRetries; $attempt++) {
     # -o: output file
     # --connect-timeout: connection timeout
     # --max-time: total operation timeout
-    # --ssl-no-revoke: skip certificate revocation check (CRL/OCSP servers unreachable in private subnet)
     $curlResult = & curl.exe -sSfL -o $installerPath `
-        --connect-timeout 30 --max-time 120 --ssl-no-revoke $presignedUrl 2>&1
+        --connect-timeout 30 --max-time 120 $presignedUrl 2>&1
     $curlExitCode = $LASTEXITCODE
 
     $duration = (Get-Date) - $startTime
@@ -53,13 +57,17 @@ for ($attempt = 1; $attempt -le $maxRetries; $attempt++) {
         $fileSize = (Get-Item $installerPath).Length
         if ($fileSize -gt 0) {
             Write-Host "Download complete: $installerPath ($fileSize bytes)"
+            if ((Get-FileHash -Algorithm SHA256 $installerPath).Hash.ToLowerInvariant() -ne "{{ agent_sha256 }}") {
+                Remove-Item $installerPath -Force
+                throw "Installer integrity check failed"
+            }
             exit 0
         } else {
             $lastError = "Downloaded file is empty"
             Write-Host "ERROR: $lastError"
         }
     } else {
-        $lastError = "curl failed with exit code $curlExitCode`: $curlResult"
+        $lastError = "curl failed with exit code $curlExitCode"
         Write-Host "ERROR: $lastError"
     }
 
@@ -84,7 +92,11 @@ exit 1
 INSTALL_XDR_SCRIPT = """
 $ErrorActionPreference = "Stop"
 
-$installerPath = "C:\\Windows\\Temp\\cortex_xdr_installer.msi"
+$installerDir = "C:\\Program Files\\BigRAE-Installer"
+New-Item -ItemType Directory -Force -Path $installerDir | Out-Null
+& icacls.exe $installerDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Installer directory protection failed" }
+$installerPath = Join-Path $installerDir "installer.msi"
 
 Write-Host "Installing Cortex XDR agent..."
 
@@ -93,8 +105,13 @@ try {
         throw "Installer not found at $installerPath"
     }
 
+    if ((Get-FileHash -Algorithm SHA256 $installerPath).Hash.ToLowerInvariant() -ne "{{ agent_sha256 }}") {
+        throw "Installer integrity check failed"
+    }
+
     # Run MSI installer silently
-    $process = Start-Process msiexec.exe -ArgumentList "/i", $installerPath, "/qn", "/norestart" -Wait -PassThru
+    $arguments = @("/i", ('"{0}"' -f $installerPath), "/qn", "/norestart")
+    $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
 
     if ($process.ExitCode -eq 0) {
         Write-Host "XDR agent installed successfully"
@@ -167,44 +184,22 @@ class XDRAgentInstallPlan:
     - Check XDR service is running
     """
 
-    steps: ClassVar[list[SetupStep]] = [
-        SetupStep(
-            name="download_xdr_agent",
-            script=DOWNLOAD_XDR_SCRIPT,
-            # 5 min for download
-            timeout_seconds=300,
-        ),
-        SetupStep(
-            name="install_xdr_agent",
-            script=INSTALL_XDR_SCRIPT,
-            # 10 min for install
-            timeout_seconds=600,
-        ),
-    ]
-
-    verify_step: ClassVar[SetupStep] = SetupStep(
-        name="verify_xdr_agent",
-        script=VERIFY_XDR_SCRIPT,
-        # 2 min for verification
-        timeout_seconds=120,
-        is_verification=True,
-    )
+    steps: ClassVar[list[SetupStep]]
+    verify_step: ClassVar[SetupStep]
+    steps, verify_step = agent_install_steps(DOWNLOAD_XDR_SCRIPT, INSTALL_XDR_SCRIPT, VERIFY_XDR_SCRIPT)
 
     @staticmethod
     def get_context(config: dict[str, Any]) -> dict[str, Any]:
         """Get template variables for XDR install scripts.
 
         Args:
-            config: Dict with agent_presigned_url
+            config: Dict with agent_presigned_url and agent_sha256
 
         Returns:
-            Dict with agent_presigned_url
+            Dict with agent_presigned_url and agent_sha256
 
         Raises:
-            ValueError: If agent_presigned_url is missing or empty
+            ValueError: If the URL is missing or the digest is invalid
         """
-        url = config.get("agent_presigned_url")
-        if not url:
-            raise ValueError("config missing required key 'agent_presigned_url' for XDR install")
-
-        return {"agent_presigned_url": url}
+        context = agent_install_context(config)
+        return {"agent_presigned_url": context["agent_presigned_url"], "agent_sha256": context["agent_sha256"]}

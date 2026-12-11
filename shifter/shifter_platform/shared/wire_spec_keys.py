@@ -26,7 +26,7 @@ INSTANCE_SCHEMA_KEYS = frozenset(
 )
 INSTANCE_RUNTIME_KEYS = frozenset({"asset_type"})
 
-AGENT_SCHEMA_KEYS = frozenset({"s3_key", "filename", "sha256"})
+AGENT_SCHEMA_KEYS = frozenset({"s3_key", "filename", "sha256", "object_version"})
 
 __all__ = [
     "AGENT_SCHEMA_KEYS",

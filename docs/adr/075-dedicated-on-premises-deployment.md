@@ -1,0 +1,100 @@
+# ADR-075: Dedicated on-premises deployment
+
+## Status
+
+Accepted for [issue #3083](https://github.com/OpenRAE/bigrae/issues/3083).
+The maintainer agreed to the complete dedicated-server design on 2026-12-11.
+Implementation and release qualification follow the delivery plan.
+
+## Context
+
+BigRAE currently selects AWS or GCP backend bundles.
+The shared Helm application package already separates application hosting from the participant range substrate.
+A dedicated on-premises installation needs its own service implementations, identities, guest containment, and operator lifecycle.
+The first profile must avoid customer infrastructure integration and air-gap engineering.
+
+## Decision
+
+1. Supply one `onprem` backend with a `dedicated` profile.
+   Reuse the installation contract, release deployer, shared Helm chart, provider ports, domain services, and persisted range-backend binding.
+   Do not add a parallel configuration framework or lifecycle controller.
+2. Install RKE2 and Cilium on three dedicated Ubuntu platform servers.
+   Supply Rook/Ceph, CloudNativePG PostgreSQL, RabbitMQ quorum queues, Redis, OpenBao, Keycloak, OpenFGA, and the application.
+   Supply Traefik and kube-vip for the edge.
+   Exact versions belong to one qualified, digest-pinned release manifest.
+3. Run participant guests as KVM VMs on physically separate Proxmox range servers with local mirrored ZFS.
+   Keep each complete range on one host with isolated local bridges and a trusted range gateway.
+   Enforce access and egress outside participant guests and the gateway.
+   Do not admit live-fire ranges until effective containment passes the existing qualification contract.
+4. Install and maintain the stack through release-owned Ansible roles and existing deployment conventions.
+   Initial host installation uses generated media and explicit disk confirmation.
+   Arbitrary BMC, switch, customer cluster, hypervisor, identity, database, and storage integration are outside the first profile.
+5. Use Keycloak-native human accounts and distinct service-account clients.
+   Preserve ADR-066 principal, scope, credential, policy, and immutable issuer/subject contracts.
+   Use OpenBao for scoped secret custody and internal certificate issuance.
+   Keep bootstrap recovery material outside the services that depend on it.
+6. Keep application state and operational evidence on installation-owned systems.
+   A separate backup server accepts encrypted, append-only runtime recovery copies.
+   New external data destinations require explicit authorization.
+   Internet access for approved release acquisition does not authorize public exposure or guest egress.
+7. Deliver the minimum qualified guest capability set explicitly.
+   Unsupported apparatus, email-dependent features, cloud-only capabilities, and optional integrations fail admission or remain unavailable.
+   There is no implicit cloud fallback or weakened security mode.
+
+## Reasons and alternatives
+
+One supplied stack limits integration combinations and gives the release a reproducible qualification target.
+Three platform nodes support quorum services and host-separated state replicas.
+The extra hardware and operating burden are explicit costs of that choice.
+A smaller non-HA appliance would need a separate profile and recovery decision.
+
+RKE2 retains the existing Kubernetes package and standard enforcement interfaces.
+Proxmox supplies a mature KVM management interface on a separate guest boundary.
+Putting participant VMs into the application cluster would conflict with ADR-030.
+Building a new hypervisor controller or adopting a complete OpenStack cloud would add unnecessary initial scope.
+
+Ceph supplies both persistent volumes and object storage.
+RabbitMQ supplies durable queue and event delivery without changing domain message contracts.
+Their selected versions still require adapter conformance tests; product names do not prove protocol semantics.
+Keycloak and OpenBao provide standard identity and secret services instead of new application authentication or cryptographic systems.
+
+Customer-managed infrastructure and enterprise identity federation remain future extensions through existing service and adapter boundaries.
+They do not expand the first support matrix.
+
+## Relationship to existing decisions
+
+ADR-005 and ADR-011 continue to govern provider ports and bundle selection.
+Their AWS/GCP-only descriptions are current-source statements, not limits on a future qualified backend.
+ADR-025 and ADR-039 retain durable delivery and four-operation lifecycle authority.
+ADR-030's prohibition on Kubernetes participant containment remains unchanged.
+This design adds an independently qualified KVM substrate outside that boundary.
+ADR-066 retains application identity and authorization authority.
+
+This decision supersedes any interpretation that a dedicated on-premises deployment must use cloud-native provider identity or cloud-managed supporting services.
+That supersession applies only to `onprem/dedicated`.
+GCP-specific ADR-008/070 and AWS-specific ADR-073 remain authoritative for their backends.
+Their current operating procedures are not on-premises installation instructions.
+
+ADR-006's unqualified restricted-namespace statement needs an explicit foundation-component amendment before implementation.
+The amendment must name exact system identities and required privileges while preserving restricted application and Job namespaces.
+This ADR grants no active exception and changes no admission policy.
+
+## Consequences and verification
+
+The installation design needs three platform servers, one or more range servers, and a separate backup server.
+A range-host failure interrupts its ranges; automatic guest failover and live migration are outside the first profile.
+Platform host-failure tolerance and recovery objectives require measured qualification.
+Consistent recovery checkpoints require a maintenance window, including a clean broker stop and preservation of broker node identities.
+Physical and hypervisor administrators remain trusted.
+
+The [design](../architecture/on-prem-deployment-design-3083.md) defines architecture, identity, DFDs, threats, controls, and recovery.
+The [delivery plan](../architecture/on-prem-deployment-delivery-3083.md) maps each implementation change to one pull request and its dependencies.
+No on-premises backend is registered or advertised by this delivery.
+
+
+The delivery also repairs installer-integrity findings in the existing bootstrap and guest-agent paths.
+The maintainer authorized that expanded scope in the same PR.
+The existing agent digest field and new immutable version field bind upload validation, operation inputs, signed downloads, and guest execution.
+Unverified historical installer records require re-upload rather than an implicit trust migration.
+GDC workstation tools require approved pins and checksum verification before installation.
+These changes implement the stated integrity control without registering the on-premises backend.

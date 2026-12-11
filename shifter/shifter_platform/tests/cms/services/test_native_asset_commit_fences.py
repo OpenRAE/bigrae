@@ -1,5 +1,6 @@
 """Current native admission must survive until each owning CMS transaction commits."""
 
+import io
 from datetime import timedelta
 
 import pytest
@@ -183,8 +184,13 @@ def test_upload_each_commit_fences_current_and_original_proof_and_expiry(
                 original_proof.principal, "service", uuid4(), original_proof.ceiling, original_proof.scopes
             )
         )
-    storage_client.head_object.return_value = {"ContentLength": 1000, "ETag": '"synthetic-etag"'}
-    storage_client.get_object.return_value["Body"].read.return_value = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16
+    storage_client.head_object.return_value = {
+        "ContentLength": 1000,
+        "ETag": '"synthetic-etag"',
+        "VersionId": "synthetic-version",
+    }
+    material = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992
+    storage_client.get_object.side_effect = lambda **kwargs: {"Body": io.BytesIO(material), "ETag": '"synthetic-etag"'}
     original = _scoped_uploads._authorized_upload
     calls = 0
 
@@ -203,6 +209,7 @@ def test_upload_each_commit_fences_current_and_original_proof_and_expiry(
     monkeypatch.setattr(_scoped_uploads, "_authorized_upload", authorized_then_expire_or_revoke)
     with pytest.raises(CMSError):
         complete_upload(actor.credential, initiation["upload_token"])
+    assert calls >= (1 if phase == "finalizing" else 3)
     assert not AgentConfig.objects.exists()
     row = AgentUpload.objects.get()
     assert row.cleanup_pending
@@ -241,8 +248,13 @@ def test_installer_retirement_cannot_commit_after_its_final_admission_is_revoked
     from cms.services import _scoped_agents, complete_upload, delete_agent, initiate_upload
 
     actor = content_administrator
-    storage_client.head_object.return_value = {"ContentLength": 1000, "ETag": '"synthetic-etag"'}
-    storage_client.get_object.return_value["Body"].read.return_value = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16
+    storage_client.head_object.return_value = {
+        "ContentLength": 1000,
+        "ETag": '"synthetic-etag"',
+        "VersionId": "synthetic-version",
+    }
+    material = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 992
+    storage_client.get_object.side_effect = lambda **kwargs: {"Body": io.BytesIO(material), "ETag": '"synthetic-etag"'}
     initiation = initiate_upload(actor.credential, "Synthetic installer", "installer.msi", 1000, scope=actor.scope)
     agent = complete_upload(actor.credential, initiation["upload_token"])
     AgentUpload.objects.update(cleanup_pending=False)

@@ -4893,5 +4893,23 @@
       "shifter/shifter_platform/tests/contracts/test_identity_authorization_surfaces.py",
       "shifter/shifter_platform/tests/shared/test_api_contract.py"
     ]
+  },
+  {
+    "id": "ADR-075",
+    "title": "Dedicated on-premises deployment",
+    "status": "accepted",
+    "scope": "onprem",
+    "decision": "Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated RKE2 platform with installation-owned state, identity and secret services, separate Proxmox/KVM guest hardware, and a dedicated backup server. Reuse existing backend, release, domain and lifecycle contracts. Implementation qualification remains pending. No runtime backend, enforcement exception or live support is introduced.",
+    "rules": [],
+    "exceptions": [],
+    "enforcement": [
+      "agent-policy"
+    ],
+    "evidence": [
+      "https://github.com/OpenRAE/bigrae/issues/3083",
+      "docs/adr/075-dedicated-on-premises-deployment.md",
+      "docs/architecture/on-prem-deployment-design-3083.md",
+      "docs/architecture/on-prem-deployment-delivery-3083.md"
+    ]
   }
 ]

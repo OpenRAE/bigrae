@@ -44,6 +44,7 @@ from gdc_cluster import (
     upload_gdc_assets,
     wait_for_gdc_ssh,
 )
+from gdc_tool_integrity import validate_workstation_tools
 
 _GUACAMOLE_RUNTIME_RESOURCE_NAME = "guacamole-runtime"
 _GCP_MIGRATION_TMP_DIR = "/var/run/shifter-migrate"
@@ -1011,6 +1012,7 @@ def _build_gdc_substrate(
     operations: _GDCSubstrateOperations | None = None,
 ) -> None:
     """Create the ABM/GDC VM Runtime substrate (only required for the gdc range backend)."""
+    validate_workstation_tools(config)
     operations = operations or _GDCSubstrateOperations()
     operations.ensure_apis(config, dry_run=dry_run)
     operations.ensure_service_account(config, dry_run=dry_run)

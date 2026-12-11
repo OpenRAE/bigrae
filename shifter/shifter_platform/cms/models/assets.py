@@ -225,6 +225,8 @@ class AgentConfig(FileAsset):
     - agent_type: Type of agent (xdr, xdr_collector, cloud_identity_engine)
     """
 
+    object_version = models.CharField(max_length=1024, blank=True, default="", editable=False)
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

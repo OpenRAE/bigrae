@@ -287,8 +287,22 @@ range backend. It deploys no control plane; `gcp-deploy` deploys the control
 plane for every range backend.
 
 ```bash
-./scripts/bootstrap/deploy.py gdc-bootstrap --project-id example-gcp-project --cluster-id cluster1
+./scripts/bootstrap/deploy.py gdc-bootstrap \
+  --project-id example-gcp-project --cluster-id cluster1 \
+  --docker-package-version "$DOCKER_PACKAGE_VERSION" \
+  --kubectl-version "$KUBECTL_VERSION" --kubectl-sha256 "$KUBECTL_SHA256" \
+  --bmctl-sha256 "$BMCTL_SHA256"
 ```
+
+Supply the four tool pins from an approved inventory before bootstrap.
+The Docker version identifies an exact `docker.io` package from the host's signed Ubuntu repository.
+The kubectl version must include its `v` prefix and exact major, minor, and patch numbers.
+Both SHA-256 values must contain 64 lowercase hexadecimal characters.
+
+Obtain them through the approved artifact review, independently of the bootstrap download.
+Missing or invalid pins fail before infrastructure mutation.
+The workstation checks kubectl and bmctl bytes before installation; staging also checks bmctl before upload.
+The command does not execute a remote convenience script or select a moving `stable.txt` release.
 
 This follows the official Google Distributed Cloud on Compute Engine evaluation path, but bakes in the
 repo-specific fixes from the live spike:
