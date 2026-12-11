@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 
 from cms.models import RaesPackageSource
 from ctf import bridges
+from tests.cms.conftest import hydratable_scenario  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 
@@ -27,19 +28,37 @@ def _make_raes(user, scenario_id, **overrides):
         "package_version": "1.0.0",
         "package_digest": "sha256:" + "a" * 64,
         "registered_by": user,
+        "owner_principal_uuid": user.identity_principal.uuid,
+        "is_operator_published": True,
     }
     fields.update(overrides)
     return RaesPackageSource.objects.create(**fields)
 
 
 class TestCmsListScenariosLaunchability:
-    def test_includes_only_launchable_raes_sources(self, user):
-        _make_raes(user, "example-ok", conformance_status="passed")
+    def test_includes_only_launchable_raes_sources(self, user, hydratable_scenario, allow_all_policy):  # noqa: F811
+        from shared.authorization import CredentialCeiling
+        from shared.credentials import CredentialContext
+        from shared.identity_scope import PrincipalRef, ResourceScope
+        from tests._credential_helpers import persisted_credential
+
+        hydratable_scenario.owner_principal_uuid = user.identity_principal.uuid
+        hydratable_scenario.is_operator_published = True
+        hydratable_scenario.save(update_fields=["owner_principal_uuid", "is_operator_published"])
         _make_raes(user, "example-pending", conformance_status="pending")
+        credential = persisted_credential(
+            CredentialContext(
+                PrincipalRef(user.identity_principal.uuid, "human"),
+                "session",
+                uuid4(),
+                CredentialCeiling(frozenset({"installation.read_content"})),
+                frozenset(),
+            )
+        )
 
-        ids = {sid for sid, _ in bridges.cms_list_scenarios(user)}
+        ids = {sid for sid, _ in bridges.cms_list_scenarios(credential, scope=ResourceScope("installation"))}
 
-        assert "example-ok" in ids
+        assert hydratable_scenario.scenario_id in ids
         assert "example-pending" not in ids
 
 

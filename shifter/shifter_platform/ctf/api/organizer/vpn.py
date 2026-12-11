@@ -147,10 +147,10 @@ def _admit_vpn_delivery_rate(actor_id: UUID | int, *, consume: bool) -> None:
 
 def _participant_profile(participant: CTFParticipant, credential: CredentialContext | None) -> OpenVpnProfile:
     """Map existing range-profile states onto the canonical participant HTTP error contract."""
+    if credential is None:
+        _raise_not_found(_VPN_PROFILE_NOT_FOUND)
     try:
-        profile = (
-            get_vpn_profile(participant.pk, credential=credential) if credential else get_vpn_profile(participant.pk)
-        )
+        profile = get_vpn_profile(participant.pk, credential=credential)
     except CTFNotFoundError:
         _raise_not_found(_VPN_PROFILE_NOT_FOUND)
     except CTFVpnProfilePending as exc:

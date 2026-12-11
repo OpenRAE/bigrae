@@ -27,18 +27,26 @@ def _policy(initial: int, extension: int, maximum: int, *, enabled: bool = True)
 
 
 @pytest.fixture
-def admin():
+def admin_user():
     return User.objects.create_superuser(username="lease-admin", email="lease-admin@example.com", password="pw")
 
 
+@pytest.fixture
+def admin(admin_user):
+    from shared.api.principals import human_session_credential
+    from tests._credential_helpers import persisted_credential
+
+    return persisted_credential(human_session_credential(admin_user))
+
+
 @pytest.fixture(autouse=True)
-def _lease_administration_policy(monkeypatch, admin):
+def _lease_administration_policy(monkeypatch, admin_user):
     """Retain the historical behavior matrix through explicit policy decisions."""
     from types import SimpleNamespace
 
     from shared.authorization import AuthorizationDecision, DecisionKind
 
-    principal_uuid = admin.identity_principal.uuid
+    principal_uuid = admin_user.identity_principal.uuid
 
     def check(request):
         allowed = request.principal.uuid == principal_uuid
@@ -98,20 +106,20 @@ def test_tenant_and_multiple_group_policies_resolve_restrictively_and_audit(admi
     red = Group.objects.create(name="Red Team")
     blue = Group.objects.create(name="Blue Team")
     owner.groups.add(red, blue)
-    tenant = replace_tenant_lease_policy(admin, _policy(20, 12, 180), expected_revision=0, audit=_audit(admin.pk))
+    tenant = replace_tenant_lease_policy(admin, _policy(20, 12, 180), expected_revision=0, audit=_audit(1))
     red_result = replace_group_lease_policy(
         admin,
         red.pk,
         _policy(14, 9, 120),
         expected_revision=0,
-        audit=_audit(admin.pk),
+        audit=_audit(1),
     )
     blue_result = replace_group_lease_policy(
         admin,
         blue.pk,
         _policy(7, 4, 90, enabled=False),
         expected_revision=0,
-        audit=_audit(admin.pk),
+        audit=_audit(1),
     )
 
     resolved = resolve_mission_control_lease_policy(owner)
@@ -128,7 +136,7 @@ def test_tenant_and_multiple_group_policies_resolve_restrictively_and_audit(admi
         AuditLog.objects.filter(
             entity_type=AuditEntityType.CONFIG,
             action=AuditAction.UPDATE,
-            actor_id=admin.pk,
+            actor_id=1,
         ).count()
         == 3
     )
@@ -138,7 +146,7 @@ def test_group_policy_never_grants_or_follows_provider_claims(admin, owner):
     from cms.services import replace_group_lease_policy, resolve_mission_control_lease_policy
 
     group = Group.objects.create(name="Provider String Only")
-    replace_group_lease_policy(admin, group.pk, _policy(5, 5, 30), expected_revision=0, audit=_audit(admin.pk))
+    replace_group_lease_policy(admin, group.pk, _policy(5, 5, 30), expected_revision=0, audit=_audit(1))
     # The provider-copied profile string is not committed Django group membership.
     owner.profile.cognito_groups = [group.name]
     owner.profile.save(update_fields=["cognito_groups"])
@@ -160,7 +168,7 @@ def test_self_service_participant_group_is_ineligible(admin):
             participant.pk,
             _policy(5, 5, 30),
             expected_revision=0,
-            audit=_audit(admin.pk),
+            audit=_audit(1),
         )
 
     assert caught.value.kind.value == "group_ineligible"
@@ -175,15 +183,15 @@ def test_parent_change_that_invalidates_a_child_is_rejected_without_mutation(adm
     )
 
     group = Group.objects.create(name="Bounded Group")
-    tenant = replace_tenant_lease_policy(admin, _policy(30, 30, 365), expected_revision=0, audit=_audit(admin.pk))
-    replace_group_lease_policy(admin, group.pk, _policy(20, 20, 180), expected_revision=0, audit=_audit(admin.pk))
+    tenant = replace_tenant_lease_policy(admin, _policy(30, 30, 365), expected_revision=0, audit=_audit(1))
+    replace_group_lease_policy(admin, group.pk, _policy(20, 20, 180), expected_revision=0, audit=_audit(1))
 
     with pytest.raises(MissionControlLeasePolicyAdminError) as caught:
         replace_tenant_lease_policy(
             admin,
             _policy(10, 10, 90),
             expected_revision=tenant.revision,
-            audit=_audit(admin.pk),
+            audit=_audit(1),
         )
 
     assert caught.value.kind.value == "child_policy_conflict"
@@ -199,7 +207,7 @@ def test_group_policy_cannot_exceed_the_effective_tenant_maximum(admin):
     )
 
     group = Group.objects.create(name="Tenant bounded group")
-    replace_tenant_lease_policy(admin, _policy(30, 30, 90), expected_revision=0, audit=_audit(admin.pk))
+    replace_tenant_lease_policy(admin, _policy(30, 30, 90), expected_revision=0, audit=_audit(1))
 
     with pytest.raises(MissionControlLeasePolicyAdminError) as caught:
         replace_group_lease_policy(
@@ -207,7 +215,7 @@ def test_group_policy_cannot_exceed_the_effective_tenant_maximum(admin):
             group.pk,
             _policy(30, 30, 120),
             expected_revision=0,
-            audit=_audit(admin.pk),
+            audit=_audit(1),
         )
 
     assert caught.value.kind.value == "invalid_policy"
@@ -231,14 +239,14 @@ def test_group_policy_commands_reject_a_missing_group(admin, operation):
                 missing_group_id,
                 _policy(30, 30, 90),
                 expected_revision=0,
-                audit=_audit(admin.pk),
+                audit=_audit(1),
             )
         else:
             reset_group_lease_policy(
                 admin,
                 missing_group_id,
                 expected_revision=0,
-                audit=_audit(admin.pk),
+                audit=_audit(1),
             )
 
     assert caught.value.kind.value == "group_not_found"
@@ -247,17 +255,21 @@ def test_group_policy_commands_reject_a_missing_group(admin, operation):
 def test_stale_revision_and_non_superuser_are_rejected(admin, owner):
     from cms.services import MissionControlLeasePolicyAdminError, replace_tenant_lease_policy
 
-    current = replace_tenant_lease_policy(admin, _policy(20, 10, 180), expected_revision=0, audit=_audit(admin.pk))
+    current = replace_tenant_lease_policy(admin, _policy(20, 10, 180), expected_revision=0, audit=_audit(1))
 
     with pytest.raises(MissionControlLeasePolicyAdminError) as stale:
         replace_tenant_lease_policy(
             admin,
             _policy(21, 10, 180),
             expected_revision=current.revision - 1,
-            audit=_audit(admin.pk),
+            audit=_audit(1),
         )
     with pytest.raises(MissionControlLeasePolicyAdminError) as forbidden:
-        replace_tenant_lease_policy(owner, _policy(20, 10, 180), expected_revision=1, audit=_audit(owner.pk))
+        from shared.api.principals import human_session_credential
+        from tests._credential_helpers import persisted_credential
+
+        owner_cred = persisted_credential(human_session_credential(owner))
+        replace_tenant_lease_policy(owner_cred, _policy(20, 10, 180), expected_revision=1, audit=_audit(owner.pk))
 
     assert stale.value.kind.value == "revision_conflict"
     assert forbidden.value.kind.value == "forbidden"
@@ -271,14 +283,14 @@ def test_tenant_revision_is_not_reused_across_reset_and_recreation(admin):
         reset_tenant_lease_policy,
     )
 
-    first = replace_tenant_lease_policy(admin, _policy(20, 10, 180), expected_revision=0, audit=_audit(admin.pk))
-    reset_tenant_lease_policy(admin, expected_revision=first.revision, audit=_audit(admin.pk))
+    first = replace_tenant_lease_policy(admin, _policy(20, 10, 180), expected_revision=0, audit=_audit(1))
+    reset_tenant_lease_policy(admin, expected_revision=first.revision, audit=_audit(1))
     fallback = get_mission_control_lease_settings(admin)
     second = replace_tenant_lease_policy(
         admin,
         _policy(14, 7, 90),
         expected_revision=fallback.tenant_revision,
-        audit=_audit(admin.pk),
+        audit=_audit(1),
     )
 
     assert fallback.tenant_override is None
@@ -289,10 +301,10 @@ def test_tenant_revision_is_not_reused_across_reset_and_recreation(admin):
             admin,
             _policy(7, 7, 30),
             expected_revision=first.revision,
-            audit=_audit(admin.pk),
+            audit=_audit(1),
         )
     with pytest.raises(MissionControlLeasePolicyAdminError) as stale_reset:
-        reset_tenant_lease_policy(admin, expected_revision=first.revision, audit=_audit(admin.pk))
+        reset_tenant_lease_policy(admin, expected_revision=first.revision, audit=_audit(1))
 
     assert stale_replace.value.kind.value == "revision_conflict"
     assert stale_reset.value.kind.value == "revision_conflict"
@@ -312,16 +324,16 @@ def test_group_revision_is_not_reused_across_reset_and_recreation(admin):
         group.pk,
         _policy(20, 10, 180),
         expected_revision=0,
-        audit=_audit(admin.pk),
+        audit=_audit(1),
     )
-    reset_group_lease_policy(admin, group.pk, expected_revision=first.revision, audit=_audit(admin.pk))
+    reset_group_lease_policy(admin, group.pk, expected_revision=first.revision, audit=_audit(1))
     inherited = next(item for item in get_mission_control_lease_settings(admin).groups if item.group_id == group.pk)
     second = replace_group_lease_policy(
         admin,
         group.pk,
         _policy(14, 7, 90),
         expected_revision=inherited.revision,
-        audit=_audit(admin.pk),
+        audit=_audit(1),
     )
 
     assert inherited.override is None
@@ -333,14 +345,14 @@ def test_group_revision_is_not_reused_across_reset_and_recreation(admin):
             group.pk,
             _policy(7, 7, 30),
             expected_revision=first.revision,
-            audit=_audit(admin.pk),
+            audit=_audit(1),
         )
     with pytest.raises(MissionControlLeasePolicyAdminError) as stale_reset:
         reset_group_lease_policy(
             admin,
             group.pk,
             expected_revision=first.revision,
-            audit=_audit(admin.pk),
+            audit=_audit(1),
         )
 
     assert stale_replace.value.kind.value == "revision_conflict"
@@ -360,15 +372,15 @@ def test_reset_restores_current_deployment_fallback_and_checks_children(admin):
     group = Group.objects.create(name="Runtime Group")
     owner = User.objects.create_user(username="reset-owner")
     owner.groups.add(group)
-    tenant = replace_tenant_lease_policy(admin, _policy(10, 5, 90), expected_revision=0, audit=_audit(admin.pk))
-    child = replace_group_lease_policy(admin, group.pk, _policy(7, 3, 60), expected_revision=0, audit=_audit(admin.pk))
+    tenant = replace_tenant_lease_policy(admin, _policy(10, 5, 90), expected_revision=0, audit=_audit(1))
+    child = replace_group_lease_policy(admin, group.pk, _policy(7, 3, 60), expected_revision=0, audit=_audit(1))
 
     with override_settings(MISSION_CONTROL_LEASE_POLICY=_policy(5, 5, 30)):
         with pytest.raises(MissionControlLeasePolicyAdminError) as caught:
-            reset_tenant_lease_policy(admin, expected_revision=tenant.revision, audit=_audit(admin.pk))
+            reset_tenant_lease_policy(admin, expected_revision=tenant.revision, audit=_audit(1))
         assert caught.value.kind.value == "child_policy_conflict"
-        reset_group_lease_policy(admin, group.pk, expected_revision=child.revision, audit=_audit(admin.pk))
-        reset_tenant_lease_policy(admin, expected_revision=tenant.revision, audit=_audit(admin.pk))
+        reset_group_lease_policy(admin, group.pk, expected_revision=child.revision, audit=_audit(1))
+        reset_tenant_lease_policy(admin, expected_revision=tenant.revision, audit=_audit(1))
         resolved = resolve_mission_control_lease_policy(owner)
 
     assert resolved.source == "deployment"
@@ -384,16 +396,16 @@ def test_strict_audit_failure_rolls_back_policy_write(admin, monkeypatch):
 
     monkeypatch.setattr("cms.services._range_lease_policy_support.audit_log", fail_audit)
     with pytest.raises(RuntimeError, match="audit unavailable"):
-        replace_tenant_lease_policy(admin, _policy(20, 10, 180), expected_revision=0, audit=_audit(admin.pk))
+        replace_tenant_lease_policy(admin, _policy(20, 10, 180), expected_revision=0, audit=_audit(1))
 
     assert not MissionControlTenantLeasePolicy.objects.exists()
 
 
-def test_inactive_superuser_is_not_authorized(admin):
+def test_inactive_superuser_is_not_authorized(admin_user, admin):
     from cms.services import MissionControlLeasePolicyAdminError, get_mission_control_lease_settings
 
-    admin.is_active = False
-    admin.save(update_fields=["is_active"])
+    admin_user.is_active = False
+    admin_user.save(update_fields=["is_active"])
     with pytest.raises(MissionControlLeasePolicyAdminError) as caught:
         get_mission_control_lease_settings(admin)
     assert caught.value.kind.value == "forbidden"

@@ -18,16 +18,13 @@ See ``docs/adr/index.yaml``.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from cms.content_authority import content_scope
 from cms.models import RaesPackageSource
 from cms.scenarios.registry import get_catalog_entry, list_all_scenarios
 from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
 
 RAES_SCENARIO_TYPE = "raes"
 
@@ -64,7 +61,7 @@ def scenario_source(scenario_type: str, is_default: bool) -> str:
 
 
 def get_catalog_presentation(
-    scenario_id: str, *, user: User | CredentialContext | None = None, scope: ResourceScope | None = None
+    scenario_id: str, *, user: CredentialContext | None = None, scope: ResourceScope | None = None
 ) -> dict[str, Any] | None:
     """Return the read-only presentation DTO for a scenario id, or None if absent.
 
@@ -83,7 +80,7 @@ def get_catalog_presentation(
 
 
 def list_catalog_presentations(
-    user: User | CredentialContext | None = None,
+    user: CredentialContext | None = None,
     *,
     include_unavailable: bool = False,
     scope: ResourceScope | None = None,
