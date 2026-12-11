@@ -190,7 +190,6 @@ export type CtfRateChallengeResult = components["schemas"]["RateChallengeResult"
 export type CtfSubmissionList = components["schemas"]["SubmissionListResponse"];
 export type CtfChallengeAttemptList = components["schemas"]["ChallengeAttemptListResponse"];
 export type CtfRangeStatus = components["schemas"]["RangeStatusResponse"];
-export type CtfRangeAccess = components["schemas"]["RangeAccessResponse"];
 export type CtfScoreboard = components["schemas"]["PublicScoreboardResponse"];
 export type CtfScoreProgression = components["schemas"]["ScoreProgression"];
 export type CtfScoreboardKind = NonNullable<
@@ -312,12 +311,3 @@ export const CTF_CHALLENGE_CATEGORIES: readonly string[] = [
   "network",
 ];
 export const CTF_CHALLENGE_DIFFICULTIES: readonly string[] = ["easy", "medium", "hard", "expert"];
-export const CTF_EVENT_STATUSES: readonly string[] = [
-  "draft",
-  "registration",
-  "active",
-  "paused",
-  "ended",
-  "cancelled",
-  "archived",
-];
