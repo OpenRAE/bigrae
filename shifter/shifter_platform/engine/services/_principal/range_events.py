@@ -3,24 +3,19 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from engine.models import Range
-
 from collections.abc import Mapping
 from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import OperationalError
 
+from engine.models import Range, RangeEventOutbox
+from engine.services._common import EngineError
+from engine.services._range.authority import RangeAuthorityProjection, project_range_authority
+from engine.services._range.binding_digest import range_runtime_binding_digest
 from shared.log_sanitize import safe_log_value
 from shared.messages.events import EVENT_TYPE_STATUS_UPDATED
 from shared.operation_envelope import canonical_payload_digest
-
-from .._common import EngineError
-from .._launch.authority import range_runtime_binding_digest
-from .._range.authority import RangeAuthorityProjection, project_range_authority
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +38,6 @@ def range_status_authority_fields(row: Range) -> dict[str, object]:
 
 def verified_range_status_projection(event: Mapping[str, object]) -> RangeAuthorityProjection | None:
     """Lock and verify the accepted status and custody for a principal-owned range."""
-    from engine.models import Range
 
     try:
         range_id = _verified_callback_range_id(event)
@@ -76,7 +70,6 @@ def verify_retained_range_status(
     event: Mapping[str, object], *, request_uuid: UUID, user_id: int, workspace_id: int | None
 ) -> bool:
     """Verify an outbox observation for a range awaiting retirement."""
-    from engine.models import Range
 
     try:
         if event["request_id"] != str(request_uuid) or event["user_id"] != user_id:
@@ -100,7 +93,6 @@ def verify_retained_range_status(
 
 def _verified_callback_range_id(event: Mapping[str, object]) -> int:
     """Accept only the canonical callback bytes retained in the native outbox."""
-    from engine.models import RangeEventOutbox
 
     if event.get("event_type") != EVENT_TYPE_STATUS_UPDATED or type(event.get("range_id")) is not int:
         raise ValueError(_RANGE_CALLBACK_UNAVAILABLE)

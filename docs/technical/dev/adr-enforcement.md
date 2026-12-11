@@ -75,9 +75,9 @@ There is also agent-specific wiring:
 
 Review controls:
 
-Ground Control schema version 1 accepts the optional `workflow.codex_review.timeout_ms` setting.
-Ground Control rejects the retired `workflow.review_disposition` block and the
-`pre_push_cap` and `max_diff_bytes` keys under `workflow.codex_review`.
+Ground Control schema version 1 (1.13.2) accepts the optional `workflow.codex_review.timeout_ms` setting.
+It rejects the retired `workflow.review_disposition` block and the
+`pre_push_cap`, `parallel`, and `max_diff_bytes` keys under `workflow.codex_review`.
 Its publish gate requires a review record and maintainer approval for the exact commit.
 
 The #2555 quality repair uses the existing path contract and workflow model.
@@ -357,11 +357,19 @@ The first slice intentionally stays small:
 
 - `import-linter`
   Adds package-level forbidden-import contracts across the main Django app layers.
-  The `acyclic_runtime_imports` contract fails on a runtime import cycle that includes a CTF or CMS module (ADR-001-R6).
-  It rejects direct imports of a module from itself.
+  The exhaustive layer contracts reject unclassified children and upward imports in `engine` and `engine.services` (ADR-001-R5).
+  Forbidden contracts reject imports of the engine root and of a module's own service, model, ECS, or handler facade.
+  The [engine import design (#2865)](../../architecture/engine-import-design-2865.md) describes the layers.
+  One `acyclic_runtime_imports` contract rejects runtime import cycles in `engine` (ADR-001-R5) and in `ctf` and `cms` (ADR-001-R6).
+  It rejects direct self-imports.
   It counts the ancestor package initializers that Python runs before a submodule and excludes `TYPE_CHECKING` imports.
   CMS forbidden contracts also reject imports from within the `cms`, `cms.services`, `cms.models`, and `cms.handlers` packages to their own initializers.
   The [CMS import design (#2867)](../../architecture/cms-import-design-2867.md) describes the layers.
+
+- Ruff `PLC0415`
+  Enforces ADR-001-R5: every import in `shifter_platform/engine` is at module level.
+  The platform lint job runs an isolated `PLC0415` check that includes engine migrations and ignores `noqa` comments.
+  `engine/apps.py` is the only engine exception, recorded in `docs/adr/exceptions.yaml`.
 
 - Ruff `PLC0415`
   The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf cms`.

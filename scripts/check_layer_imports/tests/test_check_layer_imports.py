@@ -138,8 +138,8 @@ class TestIsImportAllowed:
     def test_private_submodule_rejected(self):
         """A private split-package submodule is not a public facade member."""
         allowed = {"cms": ["engine.services"], "mission_control": ["cms.services"]}
-        # Direct dotted private submodule import (e.g. import engine.services._lifecycle).
-        assert is_import_allowed("cms", "engine.services._lifecycle", allowed) is False
+        # Direct dotted private submodule import (e.g. import engine.services._range_lifecycle.pause_resume).
+        assert is_import_allowed("cms", "engine.services._range_lifecycle.pause_resume", allowed) is False
         assert is_import_allowed("mission_control", "cms.services._range_pause", allowed) is False
         # A private component anywhere in the remainder is rejected.
         assert is_import_allowed("mission_control", "cms.services.sub._private", allowed) is False

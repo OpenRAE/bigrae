@@ -9,7 +9,7 @@ root_packages =
     config
     workspaces
 include_external_packages = True
-# ADR-001-R6: scripts/import_contracts.py adds the implicit parent-package
+# ADR-001-R5 and ADR-001-R6: scripts/import_contracts.py adds the implicit parent-package
 # imports that Python runs before a submodule.
 contract_types =
     acyclic_runtime_imports: scripts.import_contracts.AcyclicRuntimeImportsContract
@@ -128,11 +128,90 @@ forbidden_modules =
     raes_backend_protocols
 allow_indirect_imports = True
 
-# ADR-001-R6 (#2866, #2867): check CTF and CMS cycles, including package initializers.
-[importlinter:contract:ctf-acyclic-runtime-imports]
-name = CTF and CMS have no runtime import cycles (ADR-001-R6)
+# ADR-001-R5 (#2865): list the Engine layers from highest to lowest.
+# Members of the same layer may import each other without forming a cycle.
+[importlinter:contract:engine-layers]
+name = Engine modules follow dependency layers (ADR-001-R5)
+type = layers
+containers =
+    engine
+layers =
+    apps : handlers : management : migrations
+    services
+    ecs : interpreter : launch_target : warm_activation_authz : worker_retention
+    models
+    _range_state : _status_audit : field_encryption : launch_commands : secrets : ssh
+exhaustive = True
+
+[importlinter:contract:engine-service-layers]
+name = Engine services follow dependency layers (ADR-001-R5)
+type = layers
+containers =
+    engine.services
+layers =
+    _ngfw : _operation_apply : _principal_lifecycle : _raes_range : _range_lifecycle : _range_credential_queue : _terminal : _warm_pool : _worker_lifecycle
+    _launch
+    _cleanup : _feature_artifacts : _gcp_project : _preparation : _principal : _raes : _range_credentials : _runtime_plugin : _runtime_plugin_operations : _vpn : _worker
+    _authorization_inventory : _launch_authority : _range
+    _admin : _capacity : _common : _device_authority : _identity_cutover : _inventory_scope : _launch_interrupt : _operation_admission : _public_api : _queries : _subnet_coordination
+exhaustive = True
+
+[importlinter:contract:engine-root-back-edges]
+name = Engine modules may not import the engine root (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.**
+forbidden_modules =
+    engine
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:engine-services-facade-back-edges]
+name = Engine service modules may not import the engine.services facade (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.services.**
+forbidden_modules =
+    engine.services
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:engine-models-facade-back-edges]
+name = Engine model modules may not import the engine.models facade (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.models.**
+forbidden_modules =
+    engine.models
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:engine-ecs-facade-back-edges]
+name = Engine ECS modules may not import the engine.ecs facade (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.ecs.**
+forbidden_modules =
+    engine.ecs
+as_packages = False
+allow_indirect_imports = True
+
+[importlinter:contract:engine-handlers-facade-back-edges]
+name = Engine handler modules may not import the engine.handlers facade (ADR-001-R5)
+type = forbidden
+source_modules =
+    engine.handlers.**
+forbidden_modules =
+    engine.handlers
+as_packages = False
+allow_indirect_imports = True
+
+# ADR-001-R5 and ADR-001-R6: count the parent-package initializers Python runs.
+[importlinter:contract:engine-ctf-cms-acyclic-runtime-imports]
+name = Engine, CTF, and CMS have no runtime import cycles (ADR-001-R5 and ADR-001-R6)
 type = acyclic_runtime_imports
 containers =
+    engine
     ctf
     cms
 

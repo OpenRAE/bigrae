@@ -48,9 +48,9 @@ def _queued(runtime):
 
 
 def test_a_due_range_queues_one_rotation_with_its_raes_projection(ready_ec2_range):
-    from engine.launch_intents import command_from_payload, validate_provisioner_command
+    from engine.launch_commands import command_from_payload, validate_provisioner_command
     from engine.models import OperationInput
-    from engine.services._range_credentials import queue_due_range_credential_rotations
+    from engine.services._range_credential_queue import queue_due_range_credential_rotations
     from shared.range_credentials import parse_rotation_input
 
     assert queue_due_range_credential_rotations(now=ready_ec2_range.now) == 1
@@ -69,7 +69,7 @@ def test_a_due_range_queues_one_rotation_with_its_raes_projection(ready_ec2_rang
 
 def test_only_due_ready_ec2_ranges_rotate(ready_ec2_range):
     from engine.models import Range, RangeCredentialRotation
-    from engine.services._range_credentials import queue_due_range_credential_rotations
+    from engine.services._range_credential_queue import queue_due_range_credential_rotations
 
     Range.objects.filter(pk=ready_ec2_range.range.pk).update(ready_at=ready_ec2_range.now - timedelta(days=29))
     assert queue_due_range_credential_rotations(now=ready_ec2_range.now) == 0
@@ -84,7 +84,8 @@ def test_only_due_ready_ec2_ranges_rotate(ready_ec2_range):
 
 def test_dispatch_authorization_requires_the_current_operation_and_a_ready_range(ready_ec2_range):
     from engine.models import Range
-    from engine.services._range_credentials import authorize_rotation_operation, queue_due_range_credential_rotations
+    from engine.services._range_credential_queue import queue_due_range_credential_rotations
+    from engine.services._range_credentials import authorize_rotation_operation
 
     queue_due_range_credential_rotations(now=ready_ec2_range.now)
     _row, intent = _queued(ready_ec2_range.range)
@@ -127,7 +128,8 @@ def _deliver(row, intent, step, kind, payload):
 
 
 def test_receipts_apply_only_to_the_current_rotation_and_failure_queues_again(ready_ec2_range):
-    from engine.services._range_credentials import apply_rotation_result, queue_due_range_credential_rotations
+    from engine.services._range_credential_queue import queue_due_range_credential_rotations
+    from engine.services._range_credentials import apply_rotation_result
 
     queue_due_range_credential_rotations(now=ready_ec2_range.now)
     row, intent = _queued(ready_ec2_range.range)
@@ -152,7 +154,7 @@ def test_receipts_apply_only_to_the_current_rotation_and_failure_queues_again(re
 @pytest.mark.postgres
 def test_maintenance_authority_follows_the_range_admission_and_unchanged_custody(apparatus):
     from engine.models import DisposableWorker, ProvisionerLaunchIntent, Range
-    from engine.services._launch.maintenance_authority import (
+    from engine.services._launch_authority.maintenance import (
         assert_maintenance_authority,
         prepare_maintenance_authority,
     )

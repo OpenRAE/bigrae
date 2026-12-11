@@ -6,11 +6,14 @@ from uuid import UUID
 
 from django.db import transaction
 
+from engine.models import DisposableWorker
+from engine.services._range.authority import project_range_authority
+from engine.services._worker.custody import _lock_worker
 from shared.authorization import HierarchyRelationshipChange
 from shared.authorization.port import configured_authorization_provider
 
 if TYPE_CHECKING:
-    from .._range.authority import RangeAuthorityProjection
+    from engine.services._range.authority import RangeAuthorityProjection
 
 
 def publish_worker_relationships(worker_id: UUID) -> None:
@@ -20,10 +23,6 @@ def publish_worker_relationships(worker_id: UUID) -> None:
     Store/model and immutable SQL custody fence every retry. There is no caller
     permission derived from the experiment reference or from a local fallback.
     """
-    from engine.models import DisposableWorker
-
-    from .._range.authority import project_range_authority
-    from .retirement import _lock_worker
 
     try:
         provider = configured_authorization_provider()
@@ -69,8 +68,6 @@ def publish_worker_relationships(worker_id: UUID) -> None:
 
 def _confirm_publication(worker_id: UUID, snapshot: RangeAuthorityProjection, store_id: str, model_id: str) -> None:
     """Commit primary readback only while original SQL custody and provider pins agree."""
-    from .._range.authority import project_range_authority
-    from .retirement import _lock_worker
 
     with transaction.atomic():
         worker = _lock_worker(worker_id)

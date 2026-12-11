@@ -1,5 +1,14 @@
 [
   {
+    "rule_id": "ADR-001-R5",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to engine/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). EngineConfig.ready() binds the authorization range inventory, whose module imports engine models, so that one import must stay inside ready(). The isolated CI check exempts this file. The CI check covers every other engine module, including migrations. Decision: issue #2865.",
+    "expires_on": "2027-11-24",
+    "paths": [
+      "shifter/shifter_platform/engine/apps.py"
+    ]
+  },
+  {
     "rule_id": "ADR-004-R5",
     "owner": "@Brad-Edwards",
     "reason": "kube-linter env-var-secret: verified false positive for the guacamole-client Deployment. The check matches every environment variable whose name contains \"secret\" and has a literal value. JSON_SECRET_KEY_FILE holds only the path /run/secrets/guacamole-runtime/json-secret-key. The JSON auth key is in the read-only guacamole-runtime Secret file at that path, and Guacamole reads the property from the named file (enable-file-environment-properties). Guacamole fixes the variable name from the json-secret-key property, so the name cannot change. The `ignore-check.kube-linter.io/env-var-secret` annotation on the chart's guacamole-client Deployment points back to this entry.",

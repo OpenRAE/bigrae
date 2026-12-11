@@ -24,7 +24,7 @@ from engine.models import (
     Request,
 )
 from engine.services import apply_pending_operation_results
-from engine.services._operation_apply.admission import has_earlier_pending_sibling
+from engine.services._operation_admission import has_earlier_pending_sibling
 from shared.audit import bind_audit_writer, get_audit_writer, reset_audit_writer
 from shared.enums import ResourceStatus
 from shared.operation_envelope import build_operation_envelope, canonical_payload_digest

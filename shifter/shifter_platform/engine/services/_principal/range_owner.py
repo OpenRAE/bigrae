@@ -3,29 +3,34 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.db import transaction
 
+from engine.models import DisposableWorker, Range, Request
+from engine.services._launch_authority.authority import (
+    admit_launch_authority,
+    admitted_range_authority_fields,
+    assert_admitted_launch_binding,
+)
+from engine.services._range.authority import RangeAuthorityProjection, project_range_authority
+from engine.services._range.authority_history import record_range_authority_change
+from engine.services._range.binding_digest import range_runtime_binding_digest
+from engine.services._range.custody import principal_range_owner_reassignment_available
+from engine.services._range.receipt import _revoke_receipt_verifier_for_range
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
-from shared.authorization import TargetRef
-from shared.credentials import CredentialContext, resolve_local_credential
+from shared.authorization import AuthorizationRequest, TargetRef
+from shared.authorization.policy import require_authorization
+from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
 from shared.identity_scope import PrincipalRef
 from shared.principal_port import resolve_principal
-
-from .._range.authority import RangeAuthorityProjection, project_range_authority
+from workspaces.services import resolve_range_scope_binding
 
 MOVE_SUPPORTED_STATUSES = frozenset({"ready", "paused", "failed"})
-
-if TYPE_CHECKING:
-    from engine.models import Range
 
 
 def _assert_move_supported(row: Range, *, allow_event: bool = False, allow_principal_vpn: bool = False) -> None:
     """Reject scope changes for runtime states that cannot safely move."""
-    from engine.models import DisposableWorker
-
     if DisposableWorker.objects.filter(range_id=row.pk).exists():
         raise ValueError("Worker custody cannot move")
     if row.status not in MOVE_SUPPORTED_STATUSES or (row.event_uuid is not None and not allow_event):
@@ -54,10 +59,6 @@ def prepare_range_owner_move(
     credential: CredentialContext, request_id: UUID, new_owner: PrincipalRef
 ) -> PreparedRangeOwnerMove:
     """Admit reassignment and verify the destination owner current scope membership."""
-    from engine.models import Range
-    from workspaces.services import resolve_range_scope_binding
-
-    from .._launch.authority import admit_launch_authority
 
     owner = resolve_principal(new_owner)
     source = project_range_authority(request_id)
@@ -66,7 +67,6 @@ def prepare_range_owner_move(
     )
     row = Range.objects.get(pk=source.native_id)
     _assert_move_supported(row)
-    from .._range.by_request import principal_range_owner_reassignment_available
 
     if not principal_range_owner_reassignment_available(row):
         raise ValueError("Range owner unavailable")
@@ -79,12 +79,6 @@ def prepare_event_range_owner_move(
     credential: CredentialContext, request_id: UUID, new_owner: PrincipalRef, event_uuid: UUID
 ) -> PreparedRangeOwnerMove:
     """Admit an event-bound spare handoff without inventing SQL membership."""
-    from engine.models import Range
-    from shared.authorization import AuthorizationRequest, TargetRef
-    from shared.authorization.policy import require_authorization
-    from shared.credentials import resolve_current_credential
-
-    from .._launch.authority import admitted_range_authority_fields
 
     current = resolve_current_credential(credential)
     owner = resolve_principal(new_owner)
@@ -103,12 +97,6 @@ def prepare_event_range_owner_move(
 
 def commit_range_owner_move(prepared: PreparedRangeOwnerMove) -> bool:
     """Commit reassignment only while admitted runtime custody remains unchanged."""
-    from engine.models import Range, Request
-    from workspaces.services import resolve_range_scope_binding
-
-    from .._launch.authority import range_runtime_binding_digest
-    from .._range.authority_history import record_range_authority_change
-    from .._receipt import _revoke_receipt_verifier_for_range
 
     if not isinstance(prepared, PreparedRangeOwnerMove):
         raise ValueError("Range owner unavailable")
@@ -162,7 +150,6 @@ def commit_range_owner_move(prepared: PreparedRangeOwnerMove) -> bool:
 
 def _require_prepared_owner(prepared: PreparedRangeOwnerMove, row: Range) -> None:
     """Fence admitted custody and exact source state under the existing target/request locks."""
-    from .._launch.authority import assert_admitted_launch_binding
 
     assert_admitted_launch_binding(dict(prepared.authority), row)
     if project_range_authority(prepared.source.request_uuid) != prepared.source or row.status != prepared.status:
@@ -172,7 +159,6 @@ def _require_prepared_owner(prepared: PreparedRangeOwnerMove, row: Range) -> Non
         allow_event=prepared.event_uuid is not None,
         allow_principal_vpn=prepared.event_uuid is not None,
     )
-    from .._range.by_request import principal_range_owner_reassignment_available
 
     if not principal_range_owner_reassignment_available(row):
         raise ValueError("Range owner changed")

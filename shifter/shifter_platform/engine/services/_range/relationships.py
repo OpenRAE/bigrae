@@ -3,37 +3,29 @@
 from __future__ import annotations
 
 from contextlib import suppress
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
+from engine.models import Range, RangeAuthorityChange, RangeParentPublication
+from engine.services._range.authority import RangeAuthorityProjection, project_range_authority, range_scope_ids
+from engine.services._range.binding_digest import range_runtime_binding_digest
 from shared.authorization import AuthorizationProvider, HierarchyRelationshipChange, RangeParentMove
 from shared.authorization.port import configured_authorization_provider
-
-from .authority import RangeAuthorityProjection, project_range_authority, range_scope_ids
-
-if TYPE_CHECKING:
-    from engine.models import Range, RangeParentPublication
 
 _UNAVAILABLE = "Range authority publication unavailable"
 
 
 def assert_no_pending_range_parent(range_id: int) -> None:
     """Keep the next move from superseding an unpublished parent replacement."""
-    from engine.models import RangeParentPublication
-
     if RangeParentPublication.objects.filter(receipt__range_id=range_id, confirmed_at__isnull=True).exists():
         raise ValueError(_UNAVAILABLE)
 
 
 def has_range_parent_publication(request_id: UUID) -> bool:
     """Identify a recorded native move that can be retried without another move."""
-    from django.db.models import F
-
-    from engine.models import RangeParentPublication
-
     return RangeParentPublication.objects.filter(
         receipt__request_uuid=request_id,
         receipt__resource_generation=F("receipt__range__resource_generation"),
@@ -77,7 +69,6 @@ def publish_range_relationships(
     request_id: UUID, *, provider: AuthorizationProvider | None = None, moves_only: bool = False
 ) -> None:
     """Confirm the latest recorded parent outside the range mutation transaction."""
-    from engine.models import Range, RangeParentPublication
 
     if transaction.get_connection().in_atomic_block:
         raise ValueError(_UNAVAILABLE)
@@ -113,9 +104,6 @@ def publish_range_relationships(
 
 def _publish_creation(runtime: Range, request_id: UUID, provider: AuthorizationProvider | None) -> None:
     """Validate the creation receipt and confirm its recorded parent relationship."""
-    from engine.models import RangeAuthorityChange
-
-    from .._launch.authority import range_runtime_binding_digest
 
     snapshot = project_range_authority(request_id)
     if not isinstance(snapshot.resource_generation, UUID):

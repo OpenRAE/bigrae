@@ -569,8 +569,8 @@ def test_expiry_cleanup_retains_custody_after_authorized_scope_move(transferable
 
     from cms.services import policy_rebind_range_workspace
     from cms.services._range_destroy import destroy_expired_range
-    from engine.launch_intents import authorize_provisioner_payload
     from engine.models import ProvisionerLaunchIntent
+    from engine.services._launch.intents import authorize_provisioner_payload
     from management.models import ServiceCredentialAdmission
     from shared.audit import RequestAudit
     from shared.authorization import configured_authorization_provider
@@ -627,8 +627,8 @@ def test_expiry_cleanup_retains_custody_after_authorized_owner_change(transferab
 
     from cms.services import reassign_range_owner
     from cms.services._range_destroy import destroy_expired_range
-    from engine.launch_intents import authorize_provisioner_payload
     from engine.models import ProvisionerLaunchIntent
+    from engine.services._launch.intents import authorize_provisioner_payload
     from management.models import ServiceCredentialAdmission
     from management.services import create_service_principal
     from workspaces.services import add_account_member

@@ -5,13 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from engine.models import GcpRangeProject, OperationInput, OperationResultDisposition, ProvisionerLaunchIntent
+from engine.services._gcp_project.authority import project_authority_fields, require_project_administrator
+from engine.services._gcp_project.operations import validate_project_operation
+from engine.services._gcp_project.registration import _audit_project
+from engine.services._operation_admission import applied_steps, has_conflicting_sibling, has_earlier_pending_sibling
 from shared.gcp_project_registration import GcpProjectRegistrationInput, GcpProjectRegistrationReceipt
 from shared.operation_authority import credential_reference_from_record
 from shared.operation_results import latest_step, step_follows
-
-from .._operation_apply.admission import applied_steps, has_conflicting_sibling, has_earlier_pending_sibling
-from .operations import validate_project_operation
-from .registration import _audit_project, project_authority_fields, require_project_administrator
 
 if TYPE_CHECKING:
     from typing import Any

@@ -100,6 +100,7 @@ Unknown publication outcomes retain custody without launching a VM.
 An identical create request can retry publication and dispatch.
 
 The existing native launch outbox commits operation input, launch intent, and dispatch audit together.
+The launch worker calls the worker trial service to validate the operation's stored input and authority.
 A range lock fences retirement against this deferred dispatch.
 Deferred dispatch takes ancestry, the worker policy mutex, and then the range lock, matching admission order.
 
@@ -230,8 +231,9 @@ Live qualification requires the approved GCP operating procedure and an approved
 `.importlinter` and `scripts/check_layer_imports/layer_imports.yaml` define the executable dependency model.
 The updated composition allowance permits the worker ancestry resolver.
 The layer-import checker enforces this model.
+`.importlinter` also rejects an import cycle inside Engine (ADR-001-R5).
 
-The private `engine.services._worker` package implements worker admission, trials, qualification and retirement.
+The private `engine.services._worker` package implements worker trials and custody; `engine.services._worker_lifecycle` implements admission, qualification and retirement.
 The `engine.services` facade is the only entry point for other layers.
 
 No new application, provider, public listener, or deployment environment is added.

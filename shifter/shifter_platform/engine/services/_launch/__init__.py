@@ -1,5 +1,5 @@
-"""Launch authority, its local binding fences and cleanup authority.
+"""Provisioner launch kernel: operation inputs, admission checks, outbox, intents, and starters.
 
-The ``engine.services`` facade exports no names from this package. Engine
-modules import dependencies from the owning leaf module.
+This package exports nothing. Engine code imports the owning leaf module.
+The ``engine.services`` facade is the public interface.
 """

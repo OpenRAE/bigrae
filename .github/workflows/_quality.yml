@@ -788,6 +788,8 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
+          # ADR-001-R5: include engine migrations and retain the Django startup exception.
+          uv run ruff check --isolated --select PLC0415 --ignore-noqa --per-file-ignores 'engine/apps.py:PLC0415' engine
           # ADR-001-R6: check imports in both packages, including migrations and noqa lines.
           uv run ruff check --isolated --select PLC0415 --ignore-noqa ctf cms
 

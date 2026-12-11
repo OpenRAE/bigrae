@@ -35,11 +35,16 @@
         ]
       },
       {
+        "id": "ADR-001-R5",
+        "description": "All imports in shifter_platform/engine are at module level, including migrations. CI runs an isolated Ruff PLC0415 check that rejects function-local imports and ignores noqa comments. The only exception is engine/apps.py because Django imports the AppConfig module before the model registry is ready and AppConfig.ready() must defer its import. The exhaustive layers contracts in .importlinter classify every direct child of engine and engine.services. A member may import only members of its own or a lower layer. Forbidden contracts prevent imports of a module's own package facade. The acyclic_runtime_imports contract checks Engine, CTF, and CMS together. It rejects runtime cycles, including cycles through package initializers. The engine root package and the engine.services subpackage initializers export nothing; engine.services is the public interface.",
+        "checks": []
+      },
+      {
         "id": "ADR-001-R6",
         "description": "Every CTF and CMS Python module imports its dependencies at module level, migrations included. Neither package has a runtime import cycle. A runtime import of `a.b.c` also runs every ancestor package `__init__` that the importer is not inside, so the cycle check counts those implicit imports and excludes `TYPE_CHECKING` imports. Package facades (`ctf.services`, `ctf.models`, `ctf.validators`) serve callers outside the package; modules inside a package import the module that defines a name. The `ctf.services.<package>` sub-packages re-export nothing. The CMS root package exports nothing. CMS modules use the defining module for dependencies inside their own package. CI runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf cms` and the shared `acyclic_runtime_imports` Import Linter contract in `scripts/import_contracts.py` (#2866, #2867).",
         "checks": [
           "ctf-import-placement",
-          "ctf-acyclic-runtime-imports"
+          "engine-ctf-cms-acyclic-runtime-imports"
         ]
       }
     ],
@@ -52,6 +57,7 @@
     ],
     "evidence": [
       ".github/workflows/_quality.yml",
+      "docs/architecture/engine-import-design-2865.md",
       "shifter/shifter_platform/pyproject.toml",
       "docs/architecture/cms-import-design-2867.md",
       "scripts/check_layer_imports/layer_imports.yaml",
@@ -61,7 +67,7 @@
       "shifter/shifter_platform/management/management/commands/check_model_fks.py",
       "docs/_deprecated/architecture/mission-control-runtime-service-boundary-preflight-994.md",
       "shifter/shifter_platform/config/credential_scope.py",
-      "shifter/shifter_platform/engine/services/_worker/disposable.py",
+      "shifter/shifter_platform/engine/services/_worker_lifecycle/disposable.py",
       "shifter/shifter_platform/scripts/import_contracts.py",
       "docs/architecture/ctf-import-boundary-design-2866.md"
     ]
@@ -2475,8 +2481,8 @@
       "shifter/installation/contract.py",
       "shifter/installation/registry.py",
       "shifter/shifter_platform/engine/ecs.py",
-      "shifter/shifter_platform/engine/services/_range/compatibility.py",
-      "shifter/shifter_platform/engine/services/_lifecycle.py",
+      "shifter/shifter_platform/engine/services/_range_lifecycle/compatibility.py",
+      "shifter/shifter_platform/engine/services/_range_lifecycle/pause_resume.py",
       "shifter/engine/provisioner/range_terraform/runner.py",
       "shifter/engine/provisioner/range_ops.py",
       "shifter/engine/provisioner/events.py",
@@ -2764,7 +2770,7 @@
       "docs/_deprecated/architecture/raes-gce-shared-vpc-subnet-allocation-preflight-2219.md",
       "docs/_deprecated/architecture/gcp-provisioner-launch-boundary-preflight-1518.md",
       "docs/_deprecated/architecture/range-event-delivery-preflight-476.md",
-      "shifter/shifter_platform/engine/launch_intents.py",
+      "shifter/shifter_platform/engine/services/_launch/intents.py",
       "shifter/shifter_platform/engine/models",
       "shifter/shifter_platform/engine/services",
       "shifter/shifter_platform/shared",
@@ -4054,8 +4060,8 @@
       "shifter/shifter_platform/ctf/services/authorization.py",
       "shifter/shifter_platform/ctf/services/range/lifecycle.py",
       "shifter/shifter_platform/ctf/bridges.py",
-      "shifter/shifter_platform/cms/services/_range_lifecycle.py",
-      "shifter/shifter_platform/engine/launch_intents.py",
+      "shifter/shifter_platform/cms/services/_range_lifecycle_ops.py",
+      "shifter/shifter_platform/engine/services/_launch/intents.py",
       "shifter/shifter_platform/engine/models/_operation_io.py",
       "shifter/shifter_platform/engine/services/_operation_apply/applier.py",
       "shifter/shifter_platform/shared/audit",
@@ -4266,10 +4272,10 @@
       "shifter/shifter_platform/ctf/validators",
       "shifter/shifter_platform/ctf/extensions.py",
       "shifter/shifter_platform/ctf/bridges.py",
-      "shifter/shifter_platform/engine/services/_receipt.py",
+      "shifter/shifter_platform/engine/services/_range/receipt.py",
       "shifter/shifter_platform/shared/receipt_validation.py",
       "docs/dev/ctf-signed-receipt-validators.md",
-      "shifter/shifter_platform/engine/launch_intents.py"
+      "shifter/shifter_platform/engine/services/_launch/intents.py"
     ]
   },
   {
@@ -4326,14 +4332,14 @@
       "docs/_deprecated/architecture/public-range-operations-preflight-2086.md",
       "docs/features/retry-safe-range-operations.md",
       "docs/technical/shifter_platform/retry-safe-range-operations.md",
-      "shifter/shifter_platform/engine/launch_intents.py",
-      "shifter/shifter_platform/engine/operation_inputs.py",
+      "shifter/shifter_platform/engine/services/_launch/intents.py",
+      "shifter/shifter_platform/engine/services/_launch/operation_inputs.py",
       "shifter/shifter_platform/engine/models",
       "shifter/shifter_platform/shared/operation_envelope.py",
       "shifter/shifter_platform/mission_control/api",
       "docs/architecture/disposable-trial-workers-boundary-2741.md",
       "shifter/shifter_platform/engine/worker_retention.py",
-      "shifter/shifter_platform/engine/services/_worker/retirement.py"
+      "shifter/shifter_platform/engine/services/_worker_lifecycle/retirement.py"
     ]
   },
   {

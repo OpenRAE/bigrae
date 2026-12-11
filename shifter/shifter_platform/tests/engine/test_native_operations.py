@@ -1,11 +1,10 @@
-"""Every native resource hook names a function that exists."""
+"""Native provisioner hooks cover the resources that own their operations."""
 
 from __future__ import annotations
 
 import pytest
-from django.utils.module_loading import import_string
 
-from engine.native_operations import (
+from engine.services._launch.native_operations import (
     AUTHORIZERS,
     DISPATCH_FAILURES,
     INPUT_FENCES,
@@ -16,9 +15,9 @@ from engine.native_operations import (
 _TABLES = (INPUT_FENCES, AUTHORIZERS, DISPATCH_FAILURES, INTERRUPT_CLEANUPS)
 
 
-@pytest.mark.parametrize("path", sorted({path for table in _TABLES for path in table.values()}))
-def test_every_hook_path_resolves_to_a_callable(path: str) -> None:
-    assert callable(import_string(path))
+@pytest.mark.parametrize("table", _TABLES)
+def test_every_hook_is_callable(table) -> None:
+    assert all(callable(hook) for hook in table.values())
 
 
 def test_every_native_resource_fences_and_authorizes_its_input() -> None:

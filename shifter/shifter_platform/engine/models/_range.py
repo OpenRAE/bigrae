@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 from django.conf import settings
 from django.db import models
 
+from engine._range_state import find_instance_by_uuid
+from engine.models._range_allocation import RangeAllocationMixin
+from engine.models._range_egress import RANGE_EGRESS_DEFAULT, RANGE_EGRESS_MODE_CHOICES
+from engine.models._request import Request
 from shared.schemas.persistence import unwrap_persisted_spec
-
-from ._range_allocation import RangeAllocationMixin
-from ._range_egress import RANGE_EGRESS_DEFAULT, RANGE_EGRESS_MODE_CHOICES
-from ._request import Request
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -319,6 +319,5 @@ class Range(RangeAllocationMixin, models.Model):
         Raises:
             ValueError: If uuid is None or empty string
         """
-        from engine._range_state import find_instance_by_uuid
 
         return find_instance_by_uuid(self.provisioned_instances, uuid)

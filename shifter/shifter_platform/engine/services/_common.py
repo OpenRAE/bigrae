@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 
-from engine.secrets import SecretsError
+from engine.secrets import SecretsError, get_rdp_password
 
 if TYPE_CHECKING:
     from engine.models import Range
@@ -25,19 +25,6 @@ __all__ = [
     "EngineError",
     "SecretsError",
 ]
-
-
-def _get_rdp_password(secret_ref: str) -> str:
-    """Late-bound call to ``engine.services.get_rdp_password``.
-
-    Tests for the RDP password path patch ``engine.services.get_rdp_password``
-    (the historical public surface from before the engine.services split),
-    so we look the name up through the ``engine.services`` package at
-    call time to honor those mocks.
-    """
-    from engine import services as _es
-
-    return _es.get_rdp_password(secret_ref)
 
 
 class EngineError(Exception):
@@ -258,7 +245,7 @@ def _resolve_non_dc_rdp_password(instance: dict[str, Any]) -> str | None:
     if not secret_ref:
         return None
     try:
-        return _get_rdp_password(secret_ref)
+        return get_rdp_password(secret_ref)
     except SecretsError:
         logger.warning(
             "Failed to fetch per-instance RDP password (instance_uuid=%s); treating as credentials-unavailable",

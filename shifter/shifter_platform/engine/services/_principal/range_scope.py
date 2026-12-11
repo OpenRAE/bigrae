@@ -3,23 +3,30 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q, QuerySet
 
+from engine.models import GcpRangeProjectUse, Range, RangeParentPublication, Request, VpnAccessProfile
+from engine.services._principal.range_owner import MOVE_SUPPORTED_STATUSES, _assert_move_supported
+from engine.services._range.authority import (
+    RANGE_SCOPE_FIELDS,
+    RangeAuthorityProjection,
+    project_range_authority,
+    range_scope_ids,
+)
+from engine.services._range.authority_history import record_range_authority_change
+from engine.services._range.binding_digest import range_runtime_binding_digest
+from engine.services._range.receipt import _revoke_receipt_verifier_for_range
+from engine.services._range.relationships import assert_no_pending_range_parent
+from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.authorization import AuthorizationProvider, AuthorizationRequest
 from shared.authorization.policy import require_authorization, scope_parent
 from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
 from shared.identity_scope import ResourceScope
 from shared.principal_port import resolve_principal_uuid
-
-from .._range.authority import RANGE_SCOPE_FIELDS, RangeAuthorityProjection, project_range_authority, range_scope_ids
-from .range_owner import MOVE_SUPPORTED_STATUSES, _assert_move_supported
-
-if TYPE_CHECKING:
-    from engine.models import Range, Request
+from workspaces.services import resolve_range_scope_binding
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,8 +41,6 @@ class PreparedRangeScopeMove:
 
 def _range_scope_move_candidates(request_ids: list[UUID]) -> QuerySet[Range]:
     """Resolve unique projections without active cloud project custody."""
-    from engine.models import GcpRangeProjectUse, Range
-
     duplicates = Range.objects.filter(request_id=OuterRef("request_id")).exclude(pk=OuterRef("pk"))
     active_project = GcpRangeProjectUse.objects.filter(range_id=OuterRef("pk"), released_at__isnull=True)
     return Range.objects.filter(~Exists(duplicates), ~Exists(active_project), request__request_id__in=request_ids)
@@ -59,8 +64,6 @@ def legacy_range_scope_move_candidates(
 
 def principal_range_scope_move_candidates(request_ids: list[UUID]) -> set[UUID]:
     """Return the page's native ranges with no known runtime or custody blocker."""
-    from engine.models import RangeParentPublication, VpnAccessProfile
-
     active_vpn = VpnAccessProfile.objects.filter(range_id=OuterRef("pk"), secret_removed_at__isnull=True)
     pending = RangeParentPublication.objects.filter(receipt__range_id=OuterRef("pk"), confirmed_at__isnull=True)
     matching_scope = Q()
@@ -101,8 +104,6 @@ def prepare_range_scope_move(
     The source may be an archived workspace so that ranges can leave it. The
     destination must be live.
     """
-    from engine.models import Range
-    from workspaces.services import resolve_range_scope_binding
 
     source = project_range_authority(request_id, allow_archived=True)
     current = resolve_current_credential(credential)
@@ -129,7 +130,6 @@ def prepare_range_scope_move(
 
 def _lock_range_projection(source: RangeAuthorityProjection) -> tuple[Range, Request]:
     """Lock both Engine projections and verify their original identity and ancestry."""
-    from engine.models import Range, Request
 
     rows = list(
         Range.objects.select_for_update(of=("self",))
@@ -149,11 +149,6 @@ def _lock_range_projection(source: RangeAuthorityProjection) -> tuple[Range, Req
 
 def commit_range_scope_move(prepared: PreparedRangeScopeMove) -> bool:
     """Fence original custody and commit the independently admitted scope move."""
-    from workspaces.services import resolve_range_scope_binding
-
-    from .._launch.authority import range_runtime_binding_digest
-    from .._range.authority_history import record_range_authority_change
-    from .._range.relationships import assert_no_pending_range_parent
 
     if not isinstance(prepared, PreparedRangeScopeMove):
         raise ValueError("Range scope unavailable")
@@ -190,7 +185,6 @@ def commit_range_scope_move(prepared: PreparedRangeScopeMove) -> bool:
         resolve_range_scope_binding(
             prepared.target, member=resolve_principal_uuid(row.owner_principal_uuid), for_update=True
         )
-        from .._receipt import _revoke_receipt_verifier_for_range
 
         _revoke_receipt_verifier_for_range(row)
         previous_digest = range_runtime_binding_digest(row)
@@ -202,7 +196,6 @@ def commit_range_scope_move(prepared: PreparedRangeScopeMove) -> bool:
         record_range_authority_change(
             row, prepared.credential, "scope", previous_digest, previous_parent=prepared.source.parent
         )
-        from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 
         audit_log(
             AuditEvent(
