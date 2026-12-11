@@ -70,6 +70,7 @@ class OnpremReleaseManifest(_ContractModel):
 
 
 def _unique_mapping(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject duplicate JSON keys before validating the manifest."""
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:

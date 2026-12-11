@@ -12,6 +12,7 @@ from .contract import _ContractModel
 
 
 def _text(value: object) -> str:
+    """Require textual address input without numeric coercion."""
     if not isinstance(value, str):
         raise ValueError("address must be text")
     return value
@@ -91,6 +92,7 @@ class OnpremInventory(_ContractModel):
 
 
 def _usable(address: IPv4Address, network: IPv4Network) -> bool:
+    """Exclude reserved and non-host addresses from assigned endpoints."""
     return (
         address in network
         and address not in (network.network_address, network.broadcast_address)
