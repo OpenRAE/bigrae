@@ -90,16 +90,6 @@ def _resolve_parent(parent_type: str, parent_uuid: str | UUID) -> tuple[Resource
     return scope, binding
 
 
-def _legacy_workspace_id(campaign: CommunicationCampaign) -> int:
-    """Reject campaign scopes unsupported by the workspace communication service."""
-    if campaign.workspace_id is None:
-        raise CTFCommunicationError(
-            "Campaign is not available for workspace communications",
-            code="CTF_COMMUNICATION_WORKSPACE_DENIED",
-        )
-    return campaign.workspace_id
-
-
 def campaign_rate_scope(campaign: CommunicationCampaign) -> tuple[str, int]:
     """Return the narrowest durable campaign scope used by admission budgets."""
     if campaign.workspace_id is not None:

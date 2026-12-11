@@ -100,8 +100,8 @@ the database boundary, and the provider boundary.
 
 ## Policy and architecture as code
 
-- The profile operation is the same operation. `ctf/api/operation_policy.py`
-  and `tests/contracts/identity_authorization_surfaces.json` do not change.
+- The profile operation is the same operation.
+  `tests/contracts/identity_authorization_surfaces.json` does not change.
 - `openapi/v1.json` and `frontend/src/api/schema.d.ts` are generated again.
 - `docs/adr/index.yaml` lists this note under ADR-051.
 - Import boundaries do not change. `shared.time_zones` imports no domain code.

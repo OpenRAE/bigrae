@@ -7,67 +7,21 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework.test import APIRequestFactory, force_authenticate
 
-from management.models import Principal
 from shared.audit import RequestAudit
 from shared.authorization import (
-    AuthorizationDecision,
     CredentialCeiling,
-    DecisionKind,
-    RelationshipState,
     TargetRef,
 )
 from shared.credentials import CredentialContext
 from shared.identity_scope import PrincipalRef
 from shared.models import AuditLog
 from tests._credential_helpers import persisted_credential
+from tests.workspaces.policy_support import Provider
+from tests.workspaces.policy_support import policy_actor as _actor
 from workspaces import services
 from workspaces.models import Account, AccountMembership, Organization, Workspace
 
 pytestmark = pytest.mark.django_db
-
-
-class Provider:
-    model_id = "01J00000000000000000000000"
-    store_id = "01J00000000000000000000001"
-
-    def __init__(self, *, allowed: bool = True, allowed_targets: frozenset | None = None):
-        self.allowed = allowed
-        self.allowed_targets = allowed_targets
-        self.requests = []
-        self.changes = []
-        self.relationships = set()
-
-    def check(self, request):
-        self.requests.append(request)
-        permitted = self.allowed and (self.allowed_targets is None or request.target.uuid in self.allowed_targets)
-        return AuthorizationDecision(
-            DecisionKind.ALLOWED if permitted else DecisionKind.DENIED,
-            "policy_allowed" if permitted else "policy_denied",
-        )
-
-    def batch_check(self, requests):
-        return tuple(self.check(request) for request in requests)
-
-    def write_relationships(self, change):
-        self.changes.append(change)
-        self.relationships.add(change.grant_tuple)
-
-    def read_relationships(self, change):
-        return RelationshipState(change.grant_tuple in self.relationships, False)
-
-
-def _actor(kind="human", actions=frozenset({"installation.manage_accounts", "account.manage_organizations"})):
-    if kind == "human":
-        user = get_user_model().objects.create_user(username=f"user-{uuid4()}")
-        principal = Principal.objects.get(user=user)
-    else:
-        principal = Principal.objects.create(uuid=uuid4(), kind="service", name="Administrator")
-    ref = PrincipalRef(principal.uuid, kind)
-    return persisted_credential(
-        CredentialContext(
-            ref, "session" if kind == "human" else "service", uuid4(), CredentialCeiling(actions), frozenset()
-        )
-    )
 
 
 def _force_actor(request, actor, live_session_credential):

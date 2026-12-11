@@ -21,7 +21,7 @@ Multiple CTF automation features (range spinup, cleanup, event transitions, remi
 
 ## Traceability
 
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (CTFScheduledTask model - task_type, scheduled_for, status tracking (pending/running/completed/failed), error_message, mark_running/mark_completed/mark_failed/mark_cancelled methods)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/scheduled_task.py` (CTFScheduledTask stores task type, due time, status, and errors. The scheduler completes a task through `complete_if_claimed`.)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/management/commands/run_ctf_scheduler.py` (run_ctf_scheduler management command - poll loop, signal handling, heartbeat, atomic task claiming (select_for_update/skip_locked), stale recovery, task dispatch)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/enums.py::ScheduledTaskType,ScheduledTaskStatus` (ScheduledTaskType enum (SPIN_UP_RANGES, CLEANUP_RANGES, SEND_REMINDER, EVENT_START, EVENT_END) and ScheduledTaskStatus enum (PENDING, RUNNING, COMPLETED, FAILED, CANCELLED))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/event/` (Event task scheduling helpers - create/reschedule/cancel scheduled tasks tied to event lifecycle)

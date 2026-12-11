@@ -41,48 +41,6 @@ class RaesRecordQuerySerializer(serializers.Serializer):
     )
 
 
-class RaesParticipantRecordQuerySerializer(serializers.Serializer):
-    """Validate query params for RAES participant-runtime record read endpoints (#1288)."""
-
-    limit = serializers.IntegerField(
-        required=False,
-        min_value=1,
-        max_value=MAX_HISTORY_LIMIT,
-        default=DEFAULT_HISTORY_LIMIT,
-    )
-    participant_ref = serializers.CharField(
-        required=False,
-        allow_blank=False,
-        trim_whitespace=True,
-        max_length=256,
-    )
-
-
-class RaesParticipantRuntimeRecordSerializer(serializers.Serializer):
-    """Read-only projection of one RAES participant-runtime sidecar record (#1288).
-
-    Serializes an ``RaesParticipantRuntimeRecordProjection`` (already redacted
-    by the shared read seam); it never touches the raw model ``payload``.
-    """
-
-    id = serializers.UUIDField(read_only=True)
-    request_id = serializers.UUIDField(read_only=True)
-    range_id = serializers.UUIDField(read_only=True, allow_null=True)
-    range_instance_id = serializers.UUIDField(read_only=True, allow_null=True)
-    participant_ref = serializers.CharField(read_only=True)
-    record_kind = serializers.CharField(read_only=True)
-    contract_kind = serializers.CharField(read_only=True)
-    contract_version = serializers.CharField(read_only=True)
-    contract_profile = serializers.CharField(read_only=True)
-    participant_runtime_profile = serializers.CharField(read_only=True)
-    source_timestamp = serializers.DateTimeField(read_only=True)
-    created_at = serializers.DateTimeField(read_only=True)
-    updated_at = serializers.DateTimeField(read_only=True)
-    payload_digest = serializers.CharField(read_only=True)
-    payload = serializers.DictField(read_only=True)
-    diagnostic_refs = serializers.DictField(read_only=True)
-
-
 class RaesOperationRecordSerializer(serializers.Serializer):
     """Read-only projection of one RAES operation sidecar record (#1275).
 
@@ -111,14 +69,6 @@ class RaesOperationRecordListResponseSerializer(serializers.Serializer):
     request_id = serializers.UUIDField()
     record_kind = serializers.CharField()
     results = RaesOperationRecordSerializer(many=True)
-
-
-class RaesParticipantRuntimeRecordListResponseSerializer(serializers.Serializer):
-    """Response body shared by ``mission_control.api.raes_participant`` list endpoints."""
-
-    request_id = serializers.UUIDField()
-    record_kind = serializers.CharField()
-    results = RaesParticipantRuntimeRecordSerializer(many=True)
 
 
 # ---------------------------------------------------------------------------
@@ -245,7 +195,6 @@ class CurrentRangeResponseSerializer(serializers.Serializer):
     range = RangePresentationSerializer(allow_null=True)
     connection_urls = ConnectionUrlSerializer(many=True)
     raes_projection = serializers.DictField(allow_null=True)
-    raes_participant_runtime = serializers.DictField(allow_null=True)
     lifecycle = RangeLeaseSerializer(allow_null=True)
     vpn_profile_available = serializers.BooleanField()
     # Catalog name of the range's package source; null when the source is gone.
@@ -468,9 +417,6 @@ __all__ = [
     "NGFWListResponseSerializer",
     "RaesOperationRecordListResponseSerializer",
     "RaesOperationRecordSerializer",
-    "RaesParticipantRecordQuerySerializer",
-    "RaesParticipantRuntimeRecordListResponseSerializer",
-    "RaesParticipantRuntimeRecordSerializer",
     "RaesRecordQuerySerializer",
     "RangeCleanupOutcomeResponseSerializer",
     "RangeHistoryResponseSerializer",

@@ -59,6 +59,8 @@ public MkDocs site; exclusion is not a confidentiality boundary.
 The [CTF range-status preflight (#2577)](ctf-range-status-commit-boundary-2577.md)
 explains the commit boundary clarified in ADR-025 and the remaining delivery risks.
 
+Issue #3045 removed the `operation_policy.py` modules; where a note names one, update the [authorization surface inventory](../../shifter/shifter_platform/tests/contracts/identity_authorization_surfaces.json) instead.
+
 ## Durable design notes
 
 These retain their stated design authority and are not historical preflights:

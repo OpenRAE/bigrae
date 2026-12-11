@@ -157,3 +157,40 @@ async def test_complete_authority_checks_use_the_route_budget_for_open_input_and
         assert deadlines.count(expected) >= 3
     finally:
         communicator.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("direction", ["send", "receive"])
+async def test_pending_authority_check_cannot_forward_after_a_concurrent_close(direction):
+    """A check that succeeds after the monitor closed the socket must not deliver a frame."""
+    from config.websocket_auth import _SocketAuthorityGuard
+
+    sent = []
+    pending = asyncio.Event()
+    release = asyncio.Event()
+
+    async def allowed(_privileged):
+        pending.set()
+        await release.wait()
+        return True
+
+    async def receive():
+        return {"type": "websocket.receive", "text": "client-input"}
+
+    async def send(message):
+        sent.append(message)
+
+    guard = _SocketAuthorityGuard({}, receive, send, allowed, recheck_seconds=60)
+    if direction == "send":
+        operation = asyncio.create_task(guard.send({"type": "websocket.send", "text": "range-state"}))
+    else:
+        operation = asyncio.create_task(guard.receive())
+    # A bounded wait fails fast when the operation skips the authority check.
+    await asyncio.wait_for(pending.wait(), timeout=5)
+    await guard.close_revoked()
+    release.set()
+    result = await asyncio.wait_for(operation, timeout=5)
+
+    assert sent == [{"type": "websocket.close", "code": 4001}]
+    if direction == "receive":
+        assert result == {"type": "websocket.disconnect", "code": 4001}

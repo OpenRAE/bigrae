@@ -47,16 +47,6 @@ urlpatterns = [
         views.RangeCleanupOutcomeView.as_view(),
         name="range-cleanup-outcome",
     ),
-    path(
-        "range/<uuid:request_id>/raes/participant-implementations/",
-        views.RaesParticipantImplementationListView.as_view(),
-        name="raes-participant-implementations",
-    ),
-    path(
-        "range/<uuid:request_id>/raes/participant-runtimes/",
-        views.RaesParticipantRuntimeListView.as_view(),
-        name="raes-participant-runtimes",
-    ),
     path("agents/", views.AgentListView.as_view(), name="agents-list"),
     path("files/", FileAssetListView.as_view(), name="files-list"),
     path("files/<int:file_id>/", FileAssetDetailView.as_view(), name="files-detail"),

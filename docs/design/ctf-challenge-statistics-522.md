@@ -17,7 +17,7 @@ Scoreboard visibility, freeze, rating visibility, team mode and notification set
 | Organizer read | `ChallengeDetailView` resolves the challenge through `_resolve_owned_challenge` and checks `event.manage_challenges`. Preserve the `ctf:event:read` token scope. Show all four metrics for every readable event state, including after the event ends, regardless of the participant setting. |
 | Participant read | Use `ParticipantChallengeDetailView`, `CTF_PARTICIPANT_PERMISSIONS` and the `ctf:play:read` token scope. Bind the current credential to the **challenge's event** with `viewing_participant_for_credential`. Retain `assert_challenge_readable_for_participant` before disclosure. Locked challenges allow reads. Hidden, unreleased and prerequisite-gated challenges do not. |
 
-The operation inventory in `ctf/api/operation_policy.py` records the intended action. The read must enforce the credential ceiling and event policy on each refresh. A user with memberships in two events can present a token restricted to one.
+The operation row in `tests/contracts/identity_authorization_surfaces.json` records the intended action. The read must enforce the credential ceiling and event policy on each refresh. A user with memberships in two events can present a token restricted to one.
 
 Preserve temporary-account restrictions, event isolation and existing error responses. The challenge read gate currently also excludes disqualified viewers, although general viewing admission permits them.
 Test this distinction explicitly. Publishing statistics must never grant extra access to hints, solutions, targets or submissions.

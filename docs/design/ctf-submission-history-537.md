@@ -39,7 +39,7 @@ No organizer API or page lists the submissions of an event.
 | `ctf/services/submission.py` | New `filter_event_submissions` query function |
 | `ctf/api/participant_views.py` | `SubmissionListView` follows the setting. New `ChallengeSubmissionListView`. |
 | `ctf/api/organizer/submissions.py` | New `EventSubmissionSearchView` |
-| `ctf/api/operation_policy.py`, `ctf/urls.py` | Two new operations; SPA route `admin_event_submissions` |
+| `tests/contracts/identity_authorization_surfaces.json`, `ctf/urls.py` | Two new operations; SPA route `admin_event_submissions` |
 | `openapi/v1.json`, `frontend/src/api/schema.d.ts` | Generated again with `npm run gen:api` |
 | `frontend/src/features/ctf/admin/SubmissionsTab.tsx` | The log table and filters, on the Monitoring page and on the event submissions page |
 | `frontend/src/features/ctf/admin/EventSubmissionsPage.tsx` | New page at `/ctf/admin/events/<event_id>/submissions/` for organizers and event staff |
@@ -191,8 +191,8 @@ The change adds no worker, network destination, or store.
 ## Policy and architecture as code
 
 - ADR-028-R4 permits the organizer log and the participant challenge attempts. ADR-028-R2 keeps the Account history to correct values.
-- `operation_policy.py` and `tests/contracts/identity_authorization_surfaces.json` record `ctf_events_submissions_search_create` with `event.manage_submissions` on the event, and `ctf_challenges_submissions_retrieve` with `event.participate` on the challenge.
-- `NON_API_ROUTE_POLICY` records the `admin_event_submissions` SPA shell route.
+- `tests/contracts/identity_authorization_surfaces.json` records `ctf_events_submissions_search_create` with `event.manage_submissions` on the event, and `ctf_challenges_submissions_retrieve` with `event.participate` on the challenge.
+- A `browser-route` row in `tests/contracts/identity_authorization_surfaces.json` records the `admin_event_submissions` SPA shell route.
 - The OpenAPI changes are additive under ADR-040. The setting is an optional field on the existing event responses.
 - `HasCTFEndpointScope.schema_scopes` gives `PlatformAutoSchema` the scopes that each CTF view declares.
   One scope is published as `x-required-scopes`.

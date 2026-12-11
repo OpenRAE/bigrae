@@ -4,7 +4,6 @@ from django.db import models
 
 from engine.models._range import Range
 from engine.models._request import Instantiation
-from shared.schemas.persistence import unwrap_persisted_spec
 
 
 class Subnet(Instantiation):
@@ -53,18 +52,6 @@ class Subnet(Instantiation):
     def __str__(self) -> str:
         """Return a human-readable label with the subnet's name and uuid."""
         return f"Subnet {self.name} ({self.uuid})"
-
-    @property
-    def instance_uuids(self) -> list[str]:
-        """Return list of instance UUIDs in this subnet.
-
-        Extracts from spec if available, otherwise empty list.
-        """
-        if not self.spec:
-            return []
-        spec_payload = unwrap_persisted_spec(self.spec)
-        instances = spec_payload.get("instances", [])
-        return [inst.get("uuid") for inst in instances if inst.get("uuid")]
 
 
 class SubnetAllocation(models.Model):

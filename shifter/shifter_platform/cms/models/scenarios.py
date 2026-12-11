@@ -216,15 +216,3 @@ class RaesPackageSource(models.Model):
     def package_identity(self) -> str:
         """Portable pack identity, distinct from the tenant's catalog identifier."""
         return self.package_name or self.scenario_id
-
-    @property
-    def is_conformance_passed(self) -> bool:
-        """Whether this package source has passed conformance for its profile.
-
-        This is only ONE input to launchability. The authoritative launchability
-        decision (supported source/contract/profile, valid refs/digests,
-        no-shadow, and conformance) lives in
-        :func:`cms.scenarios.source_entries._raes_launchable`; do not treat this
-        conformance signal as launchability on its own.
-        """
-        return self.conformance_status == self.ConformanceStatus.PASSED

@@ -41,8 +41,9 @@ phases. Keep `ctf.egress_proxy` usable without Django settings or credentials.
 The migration `0067_backfill_content_images` can use the existing pure image
 parser and must continue to use historical models from its migration registry.
 
-Preserve the existing DRF serializers, operation policy, exact event and
-workspace authority, and error mapping. Keep audit attribution and log
+Preserve the existing DRF serializers, the rows in
+`tests/contracts/identity_authorization_surfaces.json`, exact event and workspace authority, and
+error mapping. Keep audit attribution and log
 sanitization on their current paths. Preserve transaction boundaries, lock
 order, retries, and post-commit delivery. Use type-only imports for static
 annotations. DRF schema generation resolves some serializer annotations

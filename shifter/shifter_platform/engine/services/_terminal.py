@@ -8,6 +8,7 @@ from uuid import UUID
 
 from django.conf import settings
 
+from engine._range_state import find_instance_by_uuid
 from engine.models import Instance, Range
 from engine.secrets import SecretsError, get_ssh_key
 from engine.services._common import (
@@ -20,7 +21,6 @@ from engine.services._common import (
     _resolve_ngfw_management_ip,
     _resolve_ngfw_ssh_key_secret_ref,
     _resolve_rdp_credentials,
-    find_instance_by_uuid,
 )
 from engine.services._device_authority import admit_native_device_access
 from engine.services._queries import _owned_legacy_instance_request_ref

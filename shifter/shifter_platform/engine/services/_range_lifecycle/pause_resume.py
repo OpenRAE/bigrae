@@ -2,11 +2,10 @@
 
 from uuid import UUID
 
-from engine._range_state import is_range_terminal, is_range_usable
 from engine.services._principal_lifecycle.lifecycle import commit_prepared_range_lifecycle, prepare_range_lifecycle
 from shared.credentials import CredentialContext
 
-__all__ = ["is_range_terminal", "is_range_usable", "pause_range", "resume_range"]
+__all__ = ["pause_range", "resume_range"]
 
 
 def pause_range(request_id: UUID, *, credential: CredentialContext) -> bool:

@@ -61,6 +61,19 @@ Explicit reconciliation rechecks the caller's current authority and credential c
 
 The Administer surface uses the common client and TanStack Query. Mutations do not retry automatically. Requested and unresolved results use bounded observational status polling. The explicit **Reconcile status** action performs the protected reconciliation mutation and displays the eventual terminal state. A response snapshot alone is not proof.
 
+## Authorization surface inventory
+
+`shifter/shifter_platform/tests/contracts/identity_authorization_surfaces.json` is the authorization surface inventory.
+When an authorization surface changes, update this file.
+It is the only file that classifies authorization surfaces.
+
+`shifter/shifter_platform/tests/contracts/test_identity_authorization_surfaces.py` compares the inventory with live sources.
+These sources are the generated OpenAPI document, the named routes in `ctf.urls`, the WebSocket routes, and the policy admin site.
+They also include the management command files, the CTF scheduler task types and handlers, and the action catalog.
+
+An inventory row records a classification. It is not admission evidence.
+Service tests prove admission and denials.
+
 ## Verification
 
 Fast tests cover catalog/model drift, invalid contracts, SDK failures, escalation attempts, operation states and API bounds. `scripts/run_openfga_integration.sh` starts digest-pinned OpenFGA 1.20.0 and PostgreSQL containers with TLS and preshared authentication, publishes the generated model, and runs the released-server suite against the real SDK. The blocking `shifter-platform-openfga` quality job invokes that harness for platform changes and fails if required integration configuration is absent. The suite covers direct, group, custom-role, and scoped predefined usersets, inheritance, human/service parity, and deny precedence. It also covers TLS/auth failure, transactional tuple writes, PostgreSQL fencing, concurrent idempotency contention, revoke-versus-mutate races, indeterminate writes, and monotonic revocation.

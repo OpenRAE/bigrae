@@ -1,11 +1,15 @@
 # CMS Authoring Authorization Preflight - Issue 1183
 
+This preflight records the original authorization design for #1183.
+Current CMS API permissions resolve live credentials in `cms/api/permissions.py`.
+The content services use `cms/services/_content_authority.py` to enforce content scope.
+
 ## Scope
 
 Issue 1183 was a security consistency fix for the experiment and scenario
 editor authoring surfaces. ADR-027 / issue #1195 later removed the legacy
-experiment surface; the remaining live policy applies to scenario editor
-authoring. The intended policy is: active staff users and active members of the
+experiment surface. The original policy applies to the authoring surfaces in
+this preflight. Active staff users and active members of the
 `Threat Research` group may access and invoke CMS authoring operations;
 unrelated authenticated users may not.
 
@@ -16,7 +20,7 @@ roles system, a scenario visibility redesign, or a permission matrix rewrite.
 ## Architectural Decisions
 
 - The canonical policy belongs in `shifter/shifter_platform/shared/auth.py`.
-  Reuse the existing `THREAT_RESEARCH_GROUP`, `threat_research_required`, and
+  Reuse the existing `THREAT_RESEARCH_GROUP`, the original HTML view guard, and
   staff-or-Threat-Research predicate shape instead of adding app-local
   group-name checks.
 - Service methods remain an authorization boundary. They must reject callers
@@ -37,7 +41,7 @@ roles system, a scenario visibility redesign, or a permission matrix rewrite.
 ## Cross-Cutting Concerns To Reuse
 
 - Auth surface: `shared.auth.THREAT_RESEARCH_GROUP`,
-  `_is_staff_or_threat_researcher`, `threat_research_required`, and
+  `_is_staff_or_threat_researcher`, the original HTML view guard, and
   `shared.context_processors.user_permissions`.
 - Scenario access policy: `cms.scenarios.registry.check_scenario_access`,
   `list_all_scenarios(user=...)`, `get_scenario_detail`, `enabled`, and
@@ -57,7 +61,7 @@ roles system, a scenario visibility redesign, or a permission matrix rewrite.
 
 ## Security Layers
 
-- Django authn: views remain protected by `threat_research_required`, which
+- Django authn: the original HTML view guard protects the views. It
   redirects unauthenticated users to `LOGIN_URL` and unauthorized authenticated
   users to Mission Control with a permission message.
 - Service authz: every experiment and scenario editor service entrypoint that

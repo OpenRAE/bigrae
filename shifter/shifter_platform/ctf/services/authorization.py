@@ -28,18 +28,13 @@ import logging
 from typing import TYPE_CHECKING
 
 from django.contrib.auth import get_user_model
-from django.db.models import Q, QuerySet
 
 import ctf.services.unified_authorization as unified_authorization
-from ctf.enums import EventCapability, EventStaffRole
+from ctf.enums import EventCapability
 from ctf.exceptions import CTFError, CTFPermissionError
-from ctf.models import CTFEvent, CTFEventStaff
+from ctf.models import CTFEvent
 from ctf.services.actors import EventActionAdmission, current_event_actor_credential, event_actor_user_id
-from ctf.services.event._staff_policy import (
-    actor_is_active_ctf_organizer,
-    capabilities_for_role,
-    staff_row_grants_capability,
-)
+from ctf.services.event._staff_policy import staff_row_grants_capability
 from ctf.services.unified_authorization import require_retained_event_delete
 from management.services import is_platform_operator
 from shared.credentials import CredentialUnavailable
@@ -134,60 +129,14 @@ def resolve_event_authority(
     return source
 
 
-def events_with_capability(actor: Actor, *, capability: str) -> QuerySet[CTFEvent]:
-    """Query equivalent of event authority for collections before pagination."""
-    events = CTFEvent.objects.all()
-    actor_pk = getattr(actor, "pk", None)
-    if actor_pk is None or not _capability_is_known(capability):
-        return events.none()
-    if is_ctf_platform_admin(actor):
-        return events
-    predicate = Q(created_by_id=actor_pk)
-    if actor_is_active_ctf_organizer(actor_pk):
-        roles = [role.value for role in EventStaffRole if capability in capabilities_for_role(role.value)]
-        delegated = CTFEventStaff.objects.filter(user_id=actor_pk, role__in=roles).values("event_id")
-        predicate |= Q(pk__in=delegated)
-    return events.filter(predicate)
-
-
-def _actor_id_is_platform_admin(actor_id: int) -> bool:
-    """Resolve ``actor_id`` to a user and apply :func:`is_ctf_platform_admin`.
-
-    Used by the ``actor_id``-only service gate. Runs only on the non-owner path,
-    so an owner mutation issues no extra query.
-    """
-    user = get_user_model().objects.filter(pk=actor_id).first()
-    return is_ctf_platform_admin(user)
-
-
-def assert_actor_owns_event(actor_id: int, event: CTFEvent) -> None:
-    """Raise ``CTFPermissionError`` unless the actor owns the event or holds the override.
-
-    Reserved for owner-only authority-topology operations. Most operational
-    mutators use :func:`assert_event_capability` so full co-organizers are
-    admitted too (#1922). Defense-in-depth service gate (issue #765): the event
-    owner passes with no extra query; the platform-admin override (ADR-052)
-    resolves the actor once on the non-owner path. This gate decides admission
-    only. Callers that must distinguish and audit the ``platform_admin`` source
-    resolve it explicitly at the request boundary via
-    :func:`resolve_event_authority` (ADR-052-R4). The error envelope
-    intentionally omits the owner pk to avoid leaking internal user identifiers;
-    details name only the requested event.
-    """
-    assert_event_action(actor_id, event, "event.manage_staff")
-
-
 def assert_event_capability(actor_id: object, event: CTFEvent, capability: str) -> None:
     """Raise ``CTFPermissionError`` unless ``actor_id`` may exercise ``capability``.
 
     Defense-in-depth service gate (issue #765, #1922) for operational mutators
     (challenges, hints, attachments, prerequisites, content, config, lifecycle,
-    ranges, delete, ...). Admits the owner, a live staff role the closed role map
-    grants the capability to (a full co-organizer holds every operational
-    capability), or the platform-admin override — the same least-authority order
-    as :func:`resolve_event_authority`, which it delegates to. Fail closed:
-    an unknown role/capability or an ineligible (deactivated / demoted) staff
-    account is denied. The error envelope names only the event.
+    ranges, delete, ...). Map the capability to its named action and use
+    :func:`assert_event_action` to require current policy or validate an
+    existing admission. Reject unknown capabilities with an event-only error.
     """
     action_by_capability = {
         EventCapability.CONFIG.value: "event.manage_config",

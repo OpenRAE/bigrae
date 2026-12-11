@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from cms.exceptions import CMSError
 from cms.models import RangeInstance
@@ -30,13 +30,17 @@ from ._scoped_range_queries import (
     get_scoped_range_by_request,
     list_scoped_ranges,
 )
+from ._unified_authorization import require_range_action
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
 logger = logging.getLogger(__name__)
 
+_RANGE_NOT_FOUND = "Range not found"
+
 __all__ = [
+    "authorize_range_status",
     "get_active_range",
     "get_range",
     "get_range_by_request_id",
@@ -288,6 +292,43 @@ def has_ready_active_range(
     return status == ResourceStatus.READY.value
 
 
+def authorize_range_status(
+    user: User | None, request_id: str, *, credential: CredentialContext | None = None
+) -> User | CredentialContext:
+    """Recheck live read authority for one range status stream and return the admitted actor.
+
+    A legacy user-owned range admits its owner through the workspace read
+    check. A principal-owned range admits only the live credential through
+    ``range.read`` policy. Neither branch hydrates the range projection.
+    """
+    try:
+        identifier = UUID(str(request_id))
+    except ValueError:
+        raise CMSError(_RANGE_NOT_FOUND) from None
+    candidate = (
+        RangeInstance.all_objects.only("uuid", "owner_principal_uuid", "user_id", "workspace_id")
+        .filter(request__request_id=identifier)
+        .first()
+    )
+    if candidate is None:
+        raise CMSError(_RANGE_NOT_FOUND)
+    if candidate.owner_principal_uuid is None:
+        if (
+            user is None
+            or candidate.user_id != user.id
+            or candidate.workspace_id not in authorized_range_workspace_ids(user, WorkspaceOperation.READ_RANGE)
+        ):
+            raise CMSError(_RANGE_NOT_FOUND)
+        return user
+    if credential is None:
+        raise CMSError(_RANGE_NOT_FOUND)
+    try:
+        require_range_action(credential, candidate.uuid, "range.read", include_terminal=True)
+    except (PermissionError, ValueError):
+        raise CMSError(_RANGE_NOT_FOUND) from None
+    return credential
+
+
 def get_range_by_request_id(
     user: User | CredentialContext, request_id: str, *, include_terminal: bool = False
 ) -> RangeContext:
@@ -338,7 +379,7 @@ def get_range_by_request_id(
             safe_log_value(request_id),
             user.id,
         )
-        raise CMSError("Range not found")
+        raise CMSError(_RANGE_NOT_FOUND)
 
     if instance.request is None:
         raise CMSError("Range has no associated request")

@@ -15,13 +15,13 @@ are `config/api_urls.py` -> `ctf/api/urls.py` ->
 `ctf/api/organizer/communication.py` under `/api/v1/ctf/`.
 Create/list/detail/revise/release/schedule/cancel already exist, including
 multi-event targets. Missing capabilities are authorized preview, richer
-event/channel progress and a multi-event console; they need projections and
+event/channel progress and a multi-event console. They need projections and
 composition over the existing domain, not another workflow owner.
 
 | Concern | Canonical incumbent to extend |
 | --- | --- |
 | Authoring, schemas and validation | `CampaignDraft`, `ctf/services/communication/campaigns.py`, `ctf/communication_contracts.py`, `ctf/enums_communication.py`, `ctf/api/serializers/communication.py`, `CommunicationSchema`. Immutable content revisions and closed audience/trigger/channel/acknowledgement vocabulary already exist. |
-| Authority and discovery | `communication/admission.py`, `selection.py:visible_campaigns`, `ctf.services.authorization.resolve_event_authority`, `events_with_capability`, `ctf.services.event.staff`, and public `workspaces.services` operations. Here `communication/` abbreviates `ctf/services/communication/`. |
+| Authority and discovery | `communication/targets.py:list_target_options` checks event authority for discovery. `communication/read_admission.py:authorized_campaign` checks the full persisted target set for campaign reads. Both use the current event policy and public `workspaces.services` operations. Here `communication/` abbreviates `ctf/services/communication/`. |
 | Audience and execution | `communication/audience.py:resolve_recipients`, `viewing_participant_q`, `release.py`, `scheduling.py`, `lifecycle.py`, `delivery.py`, `backpressure.py`, `CTFScheduledTask` and `DeliveryCommand`/`DeliveryOutcome`. Django ORM transactions are persistence; no repository abstraction is missing. |
 | Console and cross-cutting services | `frontend/src/api/ctfCommunications.ts`, `features/ctf/admin/MonitoringPage.tsx`, shared `apiFetch`/`ApiError`, TanStack Query, existing Dialog/form/error primitives and `MarkdownContent.tsx`; `ctf.services.audit`, `communication.audit`, `shared.audit`, `shared.log_sanitize` and `communication.metrics`. |
 
@@ -93,12 +93,12 @@ integrity and strict rollback. Do not infer scope for old rows or add another le
 | Layer | How the intended design satisfies its canonical gate |
 | --- | --- |
 | Authentication and browser boundary | Reuse `config/_drf_settings.py`, platform `ApiTokenAuthentication` and owning credential validation, bearer first with no invalid-bearer session fallback. Current human token calls resolve through `active_actor_user`, not `request.user`. `HasActiveCTFActor` and service policy reject temporary/ineligible organizer actors; CTF path-prefix admission is not authority. Preserve `CTFAccountBoundaryMiddleware`, live profile/password-change gates, session CSRF and session-only participant receipts. |
-| Exact scopes and future policy | Shared `require_scope` enforces/publishes exact `ctf:communication:read/write`, with no broad event/play substitution or write-implies-read. A POST preview must explicitly publish/enforce its read scope while retaining session CSRF; inherited unsafe-method policy otherwise selects write. Register added operations in `ctf/api/operation_policy.py` and its coverage tests. Its prepared `event.manage_communications` mapping is not live enforcement. At S8 reuse `PrincipalRef`/`ResourceScope`, `CredentialContext`/`CredentialCeiling`, `authenticated_credential`, `ctf.services.credential_scope`, `workspaces.services` ancestry and `shared.authorization`; no fabricated User/workspace, null-means-installation shortcut, or logical OR of policy engines. This issue does not activate S8 or claim service-principal support from prepared schemas. |
+| Exact scopes and future policy | Shared `require_scope` enforces/publishes exact `ctf:communication:read/write`, with no broad event/play substitution or write-implies-read. A POST preview must explicitly publish/enforce its read scope while retaining session CSRF; inherited unsafe-method policy otherwise selects write. Register added operations in `tests/contracts/identity_authorization_surfaces.json`. The contract tests check that inventory. Its `event.manage_communications` row is not live enforcement. At S8 reuse `PrincipalRef`/`ResourceScope`, `CredentialContext`/`CredentialCeiling`, `authenticated_credential`, `ctf.services.credential_scope`, `workspaces.services` ancestry and `shared.authorization`; no fabricated User/workspace, null-means-installation shortcut, or logical OR of policy engines. This issue does not activate S8 or claim service-principal support from prepared schemas. |
 | Bytes, query and domain shapes | Reuse `CommunicationJSONParser`/`ClosedJSONParser`, nested `ClosedSerializer` and `validate_query`. Reject duplicate/unknown fields, non-object/deep/nonfinite JSON, malformed Unicode/types, repeated singleton query keys and unsupported media. Keep independent 1 MiB envelope, 65,536 UTF-8 body-byte, 100-target, 5,000 explicit-reference and finite report/page bounds. Domain validators remain authoritative for internal callers; actor/token/origin/system/generation/early release privilege are server-derived. |
 | Content and browser execution | Reuse `validate_message_content`, canonical digest and `MarkdownContent`'s pinned communication profile under existing CSP. The generic Markdown profile is broader. Host allowlists are deployment-owned; omitted browser hosts safely disable external links and do not prove preview/delivery parity. No raw HTML/media, template execution, URL fetching, second renderer or CSP relaxation. Navigation policy does not replace SSRF validation if a future feature fetches URLs. |
-| Persistence and concurrency | Reuse live original actor/token checks on release, replay and due execution, workspace archive/membership mutexes, deterministic event-first locks, campaign/revision serialization, database shape/uniqueness constraints and nested-savepoint replay handling. Preserve atomic intent/snapshot/receipt/command/strict-audit writes and no I/O under locks. `full_clean`/`ImmutableFieldsMixin` do not protect every association or bulk/queryset write. Keep `backpressure`, `shared.rate_limit.consume_fixed_window`, fail-closed cache behavior and PostgreSQL backlog serialization; no process-local limiter or missing-actor system fallback. |
-| Secrets, retention and host exposure | `EncryptedStringField`/`shared.field_encryption`, `communication.retention` physical erasure and participant removal/deletion hooks remain owners. Credential issuance stays volatile in `participant.credentials`/`shared.credential_delivery`, never immutable content. No bodies, rosters, coordinates, credentials or provider payloads in task metadata, browser persistence, logs, audit, metrics, argv, shell text, environment dumps, temp/public artifacts or manifests. This extension needs no new secret, worker or external processor. If job env is later touched, `shared.cloud.sensitive_env.split_env` and Kubernetes admission are independent gates; `_API_KEY` is not a sensitive suffix and cannot be assumed safe to forward literally. |
-| Configuration and deployment shapes | Reuse `_ctf_communication_settings.py`, `_email.py`, `_channels.py`, `_cache_settings.py`, `_redis.py` and `_product_env.product_env`, retaining bounded values/relationships and conflicting `BIGRAE_`/`SHIFTER_` alias rejection. No new knob is required here. Any genuinely exposed setting also passes `_env_manifest.py`/generated `env-manifest.json`, installation loader/schema/runtime inventories, runtime render/bootstrap scripts, Helm `values.schema.json`/ConfigMap, and supported GKE/EKS/Compose bindings. Keep secrets in existing private hydration, consistent portal/scheduler/worker policy, shared Redis TLS/AUTH and native supervision/heartbeat; no new host process or provisioner privilege. |
+| Persistence and concurrency | Reuse live original actor/token checks on release, replay and due execution. Reuse workspace archive/membership mutexes, deterministic event-first locks and campaign/revision serialization. Also reuse database shape/uniqueness constraints and nested-savepoint replay handling. Preserve atomic intent/snapshot/receipt/command/strict-audit writes and no I/O under locks. `full_clean`/`ImmutableFieldsMixin` do not protect every association or bulk/queryset write. Keep `backpressure`, `shared.rate_limit.consume_fixed_window`, fail-closed cache behavior and PostgreSQL backlog serialization; no process-local limiter or missing-actor system fallback. |
+| Secrets, retention and host exposure | `EncryptedStringField`/`shared.field_encryption`, `communication.retention` physical erasure and participant removal/deletion hooks remain owners. Credential issuance stays volatile in `participant.credentials`/`shared.credential_delivery`, never immutable content. Do not put bodies, rosters, coordinates, credentials or provider payloads in task metadata, browser persistence, logs, audit or metrics. The same rule applies to argv, shell text, environment dumps, temp/public artifacts and manifests. This extension needs no new secret, worker or external processor. If a later change touches job env, `shared.cloud.sensitive_env.split_env` and Kubernetes admission are independent gates. `_API_KEY` is not a sensitive suffix, and it is not safe to forward literally. |
+| Configuration and deployment shapes | Reuse `_ctf_communication_settings.py`, `_email.py`, `_channels.py`, `_cache_settings.py`, `_redis.py` and `_product_env.product_env`, retaining bounded values/relationships and conflicting `BIGRAE_`/`SHIFTER_` alias rejection. No new knob is required here. Any genuinely exposed setting also passes `_env_manifest.py`/generated `env-manifest.json`, installation loader/schema/runtime inventories, runtime render/bootstrap scripts, Helm `values.schema.json`/ConfigMap, and supported GKE/EKS/Compose bindings. Keep secrets in existing private hydration. Keep consistent portal/scheduler/worker policy, shared Redis TLS/AUTH and native supervision/heartbeat. Add no new host process or provisioner privilege. |
 | Errors, audit and observability | Extend `CTFCommunicationError` -> `ctf.api._base.ctf_error_response` -> `shared.api.errors`. Keep authored opaque 404, invalid 400, conflict 409, 429/`Retry-After` and dependency 503; no `str(exc)`, raw provider/model/parser text or arbitrary `details`. Error normalization/log sanitization is not blanket redaction. Reuse request IDs, `shared.log_sanitize`, `config.logging.ECSFormatter`, strict shared audit and fail-soft `communication.metrics` with closed channel/state/reason/count labels, no event/campaign/recipient dimensions. |
 | API/UI publication and workflow | Extend serializer-derived `CommunicationSchema`/`PlatformAutoSchema`, generated OpenAPI and `frontend/src/api/schema.d.ts` via `manage.py api_contract` and `npm --prefix frontend run gen:api`. Preserve ADR-040 compatibility and ADR-065 retirements. Use `apiFetch`, `ApiError`/`describeMutationError`, TanStack bounded read retry/no automatic mutation retry and existing accessible dialog/form/error primitives. Scope query/pending keys by workspace/targets/revision and clear private state on authority/context changes. No browser token store, second client or client-side filtering of global data. |
 
@@ -122,22 +122,37 @@ contracts at its activation boundary, not another DTO or local policy evaluator.
 
 Extend existing `tests/ctf/test_communication_*`, token/workspace/authority and
 operation-inventory tests, frontend communication/Markdown tests and the browser
-accessibility matrix. Required evidence includes all acceptance roles, removed
-staff, cross-tenant/complete-target denial, revocation at preview/release/due/replay,
-concurrent revisions, no-effect bounded preview, uncertain retries/reload, aggregate
-query/cardinality bounds, mixed channel states, post-claim/committed-inbox cancel,
-audit rollback, malformed-input/log leakage, time-zone/DST handling, keyboard/focus
-and error recovery. Real PostgreSQL proves locks/fences; use the existing Redis/ASGI
-lane if socket behavior changes, not SQLite or mocks of first-party services.
+accessibility matrix. The required evidence includes the items in this list:
+
+- all acceptance roles and removed staff
+- cross-tenant/complete-target denial
+- revocation at preview/release/due/replay
+- concurrent revisions and no-effect bounded preview
+- uncertain retries/reload and aggregate query/cardinality bounds
+- mixed channel states and post-claim/committed-inbox cancel
+- audit rollback and malformed-input/log leakage
+- time-zone/DST handling, keyboard/focus and error recovery
+
+Real PostgreSQL proves locks/fences. If socket behavior changes, use the existing
+Redis/ASGI lane, not SQLite or mocks of first-party services.
 
 Run ADR guard for guidance; implementation also runs affected service/API/frontend,
 Ruff/import, generated-contract drift/compatibility and native runtime checks.
 Registry validity alone proves neither runtime reliability nor completed CTF-012.
 
-Non-goals: implementing this preflight; separate API/service, repository/outbox/job
-framework, cross-workspace broadcast, frozen preview membership, new transports or
-provider SDKs, RAES/range-trigger activation, secret messages, recipient export,
-second schema/error/audit hierarchy, exactly once/recall guarantees, cloud IAM or
-private-pack changes, S8 activation or deployment. Only in-app is registered;
+Non-goals:
+
+- implementing this preflight
+- separate API/service or repository/outbox/job framework
+- cross-workspace broadcast or frozen preview membership
+- new transports or provider SDKs
+- RAES/range-trigger activation
+- secret messages or recipient export
+- second schema/error/audit hierarchy
+- exactly once/recall guarantees
+- cloud IAM or private-pack changes
+- S8 activation or deployment
+
+Only in-app is registered;
 email remains #1525. Never accept unavailable channels as deliverable, silently
 downgrade, revive retired notification writers or reverse the maintenance fence.

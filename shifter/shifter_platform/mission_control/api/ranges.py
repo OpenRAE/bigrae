@@ -64,7 +64,7 @@ from shared.errors import classify_user_message
 from shared.exceptions import CMSError
 from shared.identity_scope import ResourceScope
 from shared.log_sanitize import safe_log_value
-from shared.raes.presentation import build_range_participant_runtime_projection, build_range_raes_projection
+from shared.raes.presentation import build_range_raes_projection
 
 logger = logging.getLogger(__name__)
 
@@ -93,16 +93,12 @@ class CurrentRangeView(MissionControlReadAPIView):
                     "range": None,
                     "connection_urls": [],
                     "raes_projection": None,
-                    "raes_participant_runtime": None,
                     "lifecycle": None,
                     "vpn_profile_available": False,
                     "scenario_name": None,
                 }
             )
         projection = build_range_raes_projection(active_range.request_id)
-        participant_runtime = build_range_participant_runtime_projection(
-            active_range.request_id, active_range.instances
-        )
         lease = get_mission_control_range_lease(credential)
         return Response(
             {
@@ -110,7 +106,6 @@ class CurrentRangeView(MissionControlReadAPIView):
                 "range": active_range.model_dump(mode="json"),
                 "connection_urls": build_connection_urls(active_range.instances),
                 "raes_projection": projection.to_payload() if projection else None,
-                "raes_participant_runtime": participant_runtime.to_payload() if participant_runtime else None,
                 "lifecycle": lease.to_payload() if lease else None,
                 "vpn_profile_available": has_mission_control_openvpn_profile(
                     credential, request_id=active_range.request_id

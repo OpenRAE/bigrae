@@ -42,7 +42,6 @@ describe("useCurrentRange", () => {
       range: null,
       connection_urls: [],
       raes_projection: null,
-      raes_participant_runtime: null,
       lifecycle: null,
       vpn_profile_available: false,
       scenario_name: null,

@@ -36,6 +36,7 @@ from shared.audit import (
     audit_log,
     get_client_ip,
 )
+from shared.identity_platform_email import identity_platform_email_domain, is_allowed_identity_email
 from shared.verified_identity import VerifiedIdentity
 
 if TYPE_CHECKING:
@@ -157,26 +158,6 @@ def _lookup_identity_account(*, id_token: str) -> dict[str, Any]:
     if not users:
         raise IdentityPlatformAuthError("Identity Platform lookup returned no user record")
     return users[0]
-
-
-def _allowed_email_domain() -> str:
-    """Return the configured corporate email domain, lowercased."""
-    return getattr(settings, "IDENTITY_ALLOWED_EMAIL_DOMAIN", "paloaltonetworks.com").strip().lower()
-
-
-def _allowed_emails() -> set[str]:
-    """Return the configured per-address email allow-list, lowercased."""
-    return {email.strip().lower() for email in getattr(settings, "IDENTITY_ALLOWED_EMAILS", []) if email.strip()}
-
-
-def is_allowed_identity_email(email: str) -> bool:
-    """Return True when the email belongs to the configured corporate allow-list."""
-    normalized = email.strip().lower()
-    if not normalized:
-        return False
-    if normalized in _allowed_emails():
-        return True
-    return normalized.endswith(f"@{_allowed_email_domain()}")
 
 
 def identity_platform_client_config() -> dict[str, Any]:
@@ -313,7 +294,7 @@ class IdentityPlatformBackend(BaseBackend):
         identity = _build_verified_identity(identity_claims, source="identity_platform")
         if not is_allowed_identity_email(identity.email):
             raise IdentityPlatformAuthError(
-                f"Only corporate users from @{_allowed_email_domain()} may log in through the portal"
+                f"Only corporate users from @{identity_platform_email_domain()} may log in through the portal"
             )
 
         # Resolution, first-login user creation / email persistence, binding,

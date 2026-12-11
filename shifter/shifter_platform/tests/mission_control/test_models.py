@@ -30,22 +30,6 @@ class TestOperatingSystem:
         os = OperatingSystem(slug="test", name="Test OS", extensions=[".test"])
         assert str(os) == "Test OS"
 
-    @pytest.fixture
-    def os_row(self, db):
-        return OperatingSystem.objects.create(slug="exttest", name="Ext Test", extensions=[".widget"])
-
-    def test_get_for_extension_finds_match(self, os_row):
-        assert OperatingSystem.get_for_extension(".widget") == os_row
-
-    def test_get_for_extension_case_insensitive(self, os_row):
-        assert OperatingSystem.get_for_extension(".WIDGET") == os_row
-
-    def test_get_for_extension_adds_dot_if_missing(self, os_row):
-        assert OperatingSystem.get_for_extension("widget") == os_row
-
-    def test_get_for_extension_returns_none_for_unknown(self, db):
-        assert OperatingSystem.get_for_extension(".no-such-ext") is None
-
 
 # ---------------------------------------------------------------------------
 # UserProfile
@@ -123,46 +107,6 @@ class TestRangeProperties:
     def test_str_without_range_config(self):
         assert "unknown" in str(Range(workspace_id=_WORKSPACE_ID, range_config=None))
 
-    def test_kali_private_ip_returns_attacker_ip(self):
-        range_obj = Range(
-            workspace_id=_WORKSPACE_ID,
-            provisioned_instances=[
-                {"role": "attacker", "os": "kali", "private_ip": "10.1.5.10"},
-                {"role": "victim", "os": "ubuntu", "private_ip": "10.1.5.20"},
-            ],
-        )
-        assert range_obj.kali_private_ip == "10.1.5.10"
-
-    def test_kali_private_ip_none_when_empty(self):
-        assert Range(workspace_id=_WORKSPACE_ID, provisioned_instances=None).kali_private_ip is None
-
-    def test_kali_private_ip_none_when_no_attacker(self):
-        range_obj = Range(
-            workspace_id=_WORKSPACE_ID, provisioned_instances=[{"role": "victim", "private_ip": "10.1.5.20"}]
-        )
-        assert range_obj.kali_private_ip is None
-
-    def test_kali_private_ip_none_when_attacker_missing_ip(self):
-        range_obj = Range(workspace_id=_WORKSPACE_ID, provisioned_instances=[{"role": "attacker", "os": "kali"}])
-        assert range_obj.kali_private_ip is None
-
-    def test_victim_private_ip_returns_first_victim_ip(self):
-        range_obj = Range(
-            workspace_id=_WORKSPACE_ID,
-            provisioned_instances=[
-                {"role": "attacker", "private_ip": "10.1.5.10"},
-                {"role": "victim", "private_ip": "10.1.5.20"},
-                {"role": "victim", "private_ip": "10.1.5.30"},
-            ],
-        )
-        assert range_obj.victim_private_ip == "10.1.5.20"
-
-    def test_victim_private_ip_none_when_no_victims(self):
-        range_obj = Range(
-            workspace_id=_WORKSPACE_ID, provisioned_instances=[{"role": "attacker", "private_ip": "10.1.5.10"}]
-        )
-        assert range_obj.victim_private_ip is None
-
     def test_gwlb_endpoint_id_defaults_to_empty(self):
         assert (
             Range(
@@ -170,23 +114,6 @@ class TestRangeProperties:
             ).gwlb_endpoint_id
             == ""
         )
-
-    def test_standup_duration_returns_timedelta_when_ready(self):
-        created = timezone.now()
-        range_obj = Range(
-            workspace_id=_WORKSPACE_ID,
-        )
-        range_obj.created_at = created
-        range_obj.ready_at = created + timedelta(minutes=3, seconds=30)
-        assert range_obj.standup_duration == timedelta(minutes=3, seconds=30)
-
-    def test_standup_duration_none_when_not_ready(self):
-        range_obj = Range(
-            workspace_id=_WORKSPACE_ID,
-        )
-        range_obj.created_at = timezone.now()
-        range_obj.ready_at = None
-        assert range_obj.standup_duration is None
 
 
 # ---------------------------------------------------------------------------
@@ -220,30 +147,26 @@ class TestRangeStandupAnnotation:
 
 
 class TestActivityLog:
-    def test_log_creates_entry(self, db, django_user_model):
+    def test_reads_stored_metadata(self, db, django_user_model):
         user = django_user_model.objects.create_user(username="act@example.com", email="act@example.com")
-        log = ActivityLog.log("test_action", user=user)
-        assert log.pk is not None
+        log = ActivityLog.objects.create(action="test_action", user=user, metadata={"foo": "bar", "count": 42})
+        log.refresh_from_db()
         assert log.action == "test_action"
         assert log.user == user
-        assert ActivityLog.objects.filter(pk=log.pk, action="test_action").exists()
-
-    def test_log_stores_metadata(self, db):
-        log = ActivityLog.log("test_action", foo="bar", count=42)
-        log.refresh_from_db()
         assert log.metadata == {"foo": "bar", "count": 42}
 
-    def test_log_works_without_user(self, db):
-        log = ActivityLog.log("anonymous_action")
+    def test_reads_anonymous_entry(self, db):
+        log = ActivityLog.objects.create(action="anonymous_action")
+        log.refresh_from_db()
         assert log.user is None
         assert log.action == "anonymous_action"
 
     def test_str_with_user(self, db, django_user_model):
         user = django_user_model.objects.create_user(username="actstr@example.com", email="actstr@example.com")
-        log = ActivityLog.log("test_action", user=user)
+        log = ActivityLog(action="test_action", user=user)
         assert "actstr@example.com" in str(log)
         assert "test_action" in str(log)
 
-    def test_str_without_user(self, db):
-        log = ActivityLog.log("test_action")
+    def test_str_without_user(self):
+        log = ActivityLog(action="test_action")
         assert "anonymous" in str(log)

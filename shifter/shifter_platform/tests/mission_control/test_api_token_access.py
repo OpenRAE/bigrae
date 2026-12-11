@@ -56,7 +56,6 @@ class TestRangeTokenAccess:
             "range": None,
             "connection_urls": [],
             "raes_projection": None,
-            "raes_participant_runtime": None,
             "lifecycle": None,
             "vpn_profile_available": False,
             "scenario_name": None,

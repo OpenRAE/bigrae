@@ -339,9 +339,8 @@ def _bind_socket_credential(
             raise ValueError("Socket session identity changed")
         scope["credential_context"] = current
     else:
-        from shared.remote_access import TERMINAL_TARGET_PATH_RE
+        from config.socket_authority import binds_session_credential
 
-        if (
-            TERMINAL_TARGET_PATH_RE.fullmatch(str(scope.get("path", ""))) or scope.get("path") == "/ws/notifications/"
-        ) and getattr(session, "credential_uuid", None) is not None:
+        path = str(scope.get("path", ""))
+        if binds_session_credential(path) and getattr(session, "credential_uuid", None) is not None:
             scope["credential_context"] = session_credential(user, session)

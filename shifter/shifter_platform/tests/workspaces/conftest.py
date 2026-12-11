@@ -7,6 +7,21 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.workspaces.policy_support import (
+    create_account_workspace,
+    create_invitation_recipient,
+    create_policy_invitation,
+)
+from workspaces import services
+from workspaces.services._invitations import _token
+
+
+@pytest.fixture
+def staged_invitation(monkeypatch):
+    row = create_policy_invitation(monkeypatch, create_account_workspace(), "recipient@example.test")
+    user, principal, identity = create_invitation_recipient(row.email)
+    return row, user, principal, identity, services.stage_workspace_invitation_token(_token(row))
+
 
 @pytest.fixture
 def recorded_workspace_email():

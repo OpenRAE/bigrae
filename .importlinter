@@ -153,7 +153,7 @@ layers =
     _launch
     _cleanup : _feature_artifacts : _gcp_project : _preparation : _principal : _raes : _range_credentials : _runtime_plugin : _runtime_plugin_operations : _vpn : _worker
     _authorization_inventory : _launch_authority : _range
-    _admin : _capacity : _common : _device_authority : _identity_cutover : _inventory_scope : _launch_interrupt : _operation_admission : _public_api : _queries : _subnet_coordination : operation_policy
+    _admin : _capacity : _common : _device_authority : _identity_cutover : _inventory_scope : _launch_interrupt : _operation_admission : _public_api : _queries : _subnet_coordination
 exhaustive = True
 
 [importlinter:contract:engine-root-back-edges]

@@ -314,6 +314,38 @@ class TestParticipantManagementApi:
         )
         assert resp.status_code == 200
 
+    @pytest.mark.parametrize("status_code", [403, 503])
+    def test_import_rolls_back_if_policy_changes_during_import(
+        self, authenticated_organizer_client, ctf_event, monkeypatch, status_code
+    ):
+        from shared.authorization import AuthorizationDecision, DecisionKind, configured_authorization_provider
+
+        provider = configured_authorization_provider()
+        check = provider.check
+        first_email = "first@example.test"
+
+        def check_current_policy(request):
+            if (
+                request.action != "event.manage_participants"
+                or not ctf_event.participants.filter(email=first_email).exists()
+            ):
+                return check(request)
+            if status_code == 403:
+                return AuthorizationDecision(DecisionKind.DENIED, "policy_denied")
+            return AuthorizationDecision(DecisionKind.EVALUATOR_ERROR, "evaluator_unavailable")
+
+        monkeypatch.setattr(provider, "check", check_current_policy)
+        resp = _json(
+            authenticated_organizer_client,
+            "post",
+            "api_participant_import",
+            kwargs={"event_id": ctf_event.pk},
+            body={"participants": [{"name": "First", "email": first_email}, {"name": "Second", "email": "b@test.com"}]},
+        )
+
+        assert resp.status_code == status_code, resp.content
+        assert not ctf_event.participants.exists()
+
     def test_detail_get(self, authenticated_organizer_client: Client, ctf_participant: CTFParticipant):
         resp = _json(
             authenticated_organizer_client,

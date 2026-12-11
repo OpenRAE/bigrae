@@ -23,7 +23,8 @@ Invitation-based registration is essential for private or enterprise CTF events 
 
 ## Traceability
 
-- DOCUMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/participant/lifecycle.py` (Historical: add_participant and resend_login_info)
+- DOCUMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/participant/lifecycle.py` (`add_participant` provisions the account immediately.)
+- DOCUMENTS → CODE_FILE `shifter/shifter_platform/ctf/api/organizer/participants.py` (`ParticipantResendLoginInfoView` serves the retired resend route.)
 - DOCUMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/notification/` (Historical: invitation sending, now retired by ADR-065)
 - DOCUMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (Historical: invite token fields, removed by the isolated-account migration)
 - DOCUMENTS → CODE_FILE `shifter/shifter_platform/ctf/views/` (Historical: invitation registration views)
