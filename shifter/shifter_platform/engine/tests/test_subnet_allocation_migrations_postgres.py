@@ -234,12 +234,36 @@ def _reset_database(container_name: str) -> None:
     )
 
 
+_ORIG_LOADER_SNIPPET = (
+    "from django.db import connection; "
+    "from django.db.migrations.executor import MigrationExecutor; "
+    "from django.db.migrations.loader import MigrationLoader; "
+    "class _L(MigrationLoader):\n"
+    "  def load_disk(self):\n"
+    "    super().load_disk()\n"
+    "    for k, m in list(self.disk_migrations.items()):\n"
+    "      if m.replaces and k[0] in {'shared','management','mission_control','workspaces','cms','ctf','engine'}:\n"
+    "        self.disk_migrations.pop(k, None)\n"
+    "ex = MigrationExecutor(connection); ex.loader = _L(connection, replace_migrations=False); "
+)
+
+
+def _migrate_original(port: str, target_name: str) -> None:
+    _run_manage_py(
+        POSTGRES_DATABASE,
+        port,
+        "shell",
+        "-c",
+        _ORIG_LOADER_SNIPPET + f"ex.migrate([('engine', '{target_name}')])",
+    )
+
+
 def test_engine_migrations_reach_0020_from_zero(postgres_container: tuple[str, str]) -> None:
     container_name, port = postgres_container
     _reset_database(container_name)
     _prepare_migration_prerequisites(port)
 
-    _run_manage_py(POSTGRES_DATABASE, port, "migrate", "engine", "0020", "--noinput")
+    _migrate_original(port, "0020_remove_subnetallocation_unique_active_cidr_per_vpc_and_more")
     _assert_schema_after_0020(container_name, POSTGRES_DATABASE)
 
     # Insert through the model *as of 0020*, not the live one. The database is
@@ -252,10 +276,9 @@ def test_engine_migrations_reach_0020_from_zero(postgres_container: tuple[str, s
         port,
         "shell",
         "-c",
-        (
-            "from django.db import connection; "
-            "from django.db.migrations.executor import MigrationExecutor; "
-            "state = MigrationExecutor(connection).loader.project_state("
+        _ORIG_LOADER_SNIPPET
+        + (
+            "state = ex.loader.project_state("
             "('engine', '0020_remove_subnetallocation_unique_active_cidr_per_vpc_and_more')"
             "); "
             "SubnetAllocation = state.apps.get_model('engine', 'SubnetAllocation'); "
@@ -274,8 +297,8 @@ def test_engine_migrations_resume_cleanly_from_0019(postgres_container: tuple[st
     _reset_database(container_name)
     _prepare_migration_prerequisites(port)
 
-    _run_manage_py(POSTGRES_DATABASE, port, "migrate", "engine", "0019", "--noinput")
+    _migrate_original(port, "0019_simplify_subnet_allocation")
     _assert_schema_after_0019(container_name, POSTGRES_DATABASE)
 
-    _run_manage_py(POSTGRES_DATABASE, port, "migrate", "engine", "0020", "--noinput")
+    _migrate_original(port, "0020_remove_subnetallocation_unique_active_cidr_per_vpc_and_more")
     _assert_schema_after_0020(container_name, POSTGRES_DATABASE)

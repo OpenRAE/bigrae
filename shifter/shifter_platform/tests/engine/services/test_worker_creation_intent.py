@@ -18,6 +18,27 @@ __all__ = ["apparatus", "tenant"]
 def test_migration_recovers_original_trial_and_accepts_legacy_inserts(apparatus):
     from django.db import IntegrityError, connection, transaction
     from django.db.migrations.executor import MigrationExecutor
+    from django.db.migrations.loader import MigrationLoader
+
+    class _OriginalLoader(MigrationLoader):
+        def load_disk(self):
+            super().load_disk()
+            for key, mig in list(self.disk_migrations.items()):
+                if mig.replaces and key[0] in {
+                    "shared",
+                    "management",
+                    "mission_control",
+                    "workspaces",
+                    "cms",
+                    "ctf",
+                    "engine",
+                }:
+                    self.disk_migrations.pop(key, None)
+
+    def _orig_executor():
+        ex = MigrationExecutor(connection)
+        ex.loader = _OriginalLoader(connection, replace_migrations=False)
+        return ex
 
     from engine.models import DisposableWorker, OperationInput
     from engine.services import bind_worker_trial
@@ -29,13 +50,13 @@ def test_migration_recovers_original_trial_and_accepts_legacy_inserts(apparatus)
     envelopes = list(OperationInput.objects.order_by("pk").values_list("envelope", flat=True))
     before = [("engine", "0123_worker_host_observations")]
     after = [("engine", "0124_worker_creation_intent")]
-    executor = MigrationExecutor(connection)
+    executor = _orig_executor()
     try:
         executor.migrate(before)
         legacy = executor.loader.project_state(before).apps.get_model("engine", "DisposableWorker")
         # Later migrations change the range table, so the range row uses the schema at 0124.
         historical_range = executor.loader.project_state(after).apps.get_model("engine", "Range")
-        MigrationExecutor(connection).migrate(after)
+        _orig_executor().migrate(after)
 
         original = DisposableWorker.objects.get(pk=first.worker_id)
         later = DisposableWorker.objects.get(pk=second.worker_id)
@@ -70,8 +91,9 @@ def test_migration_recovers_original_trial_and_accepts_legacy_inserts(apparatus)
         captured = DisposableWorker.objects.get(pk=inserted.pk)
         assert captured.initial_trial_id == captured.trial_id == bound
     finally:
-        restore = MigrationExecutor(connection)
+        restore = _orig_executor()
         restore.migrate(restore.loader.graph.leaf_nodes())
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 
 def test_sqlite_creation_intent_guards_preserve_initial_value():

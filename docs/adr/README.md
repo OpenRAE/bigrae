@@ -5,6 +5,10 @@ Decision rationale remains in the linked ADR explanations.
 The registry records each decision's status, rules, evidence, and supersession.
 An accepted decision defines policy; it does not prove implementation or live qualification.
 
+The [#3053 migration squash preflight](../design/django-migration-squash-preflight-3053.md)
+applies existing persistence, audit, identity, import, and deployment boundaries.
+It adds no ADR rule, checker, exception, or tenant qualification claim.
+
 Current architecture is explained in the [handbook](../technical/architecture.md).
 [ADR-070](070-github-less-gcp-deployment.md) and [ADR-073](073-github-less-aws-deployment.md) are accepted deployment decisions.
 [ADR-067](067-model-access-enforcement-optional.md) is superseded by [ADR-068](068-model-access-broker-parked.md).

@@ -1488,7 +1488,6 @@
       "shifter/shifter_platform/shared/migrations/0009_raes_hard_cutover_cleanup.py",
       "shifter/shifter_platform/openapi/v1.retirements.json",
       "shifter/shifter_platform/tests/shared/test_api_contract.py",
-      "shifter/shifter_platform/tests/test_raes_cutover_migrations.py",
       "scripts/adr_guard/_guard/checks/documentation.py",
       "scripts/adr_guard/tests/test_adr_guard.py"
     ]
@@ -2924,7 +2923,6 @@
       "shifter/shifter_platform/tests/shared/test_audit_policy.py",
       "shifter/shifter_platform/tests/shared/test_audit_store.py",
       "shifter/shifter_platform/tests/shared/test_audit_integrity.py",
-      "shifter/shifter_platform/tests/shared/test_audit_integrity_migration.py",
       "shifter/shifter_platform/tests/shared/test_audit_integrity_postgres.py"
     ]
   },
@@ -4490,7 +4488,6 @@
       "docs/technical/shifter_platform/access-credentials.md",
       "shifter/shifter_platform/tests/shared/test_credential_db_guards.py",
       "shifter/shifter_platform/tests/shared/test_principal_audit.py",
-      "shifter/shifter_platform/tests/shared/test_principal_audit_migration.py",
       ".github/workflows/_quality.yml",
       "shifter/shifter_platform/scripts/run_openfga_integration.sh",
       "shifter/shifter_platform/workspaces",
