@@ -3945,40 +3945,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/mission-control/range/{request_id}/raes/participant-implementations/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Return newest-first redacted records for the owned range's request_id. */
-        get: operations["api_v1_mission_control_raes_participant_implementations_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/mission-control/range/{request_id}/raes/participant-runtimes/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Return newest-first redacted records for the owned range's request_id. */
-        get: operations["api_v1_mission_control_raes_participant_runtimes_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/mission-control/range/{request_id}/raes/snapshots/": {
         parameters: {
             query?: never;
@@ -5764,9 +5730,6 @@ export interface components {
             range: components["schemas"]["RangePresentation"] | null;
             connection_urls: components["schemas"]["ConnectionUrl"][];
             raes_projection: {
-                [key: string]: unknown;
-            } | null;
-            raes_participant_runtime: {
                 [key: string]: unknown;
             } | null;
             lifecycle: components["schemas"]["RangeLease"] | null;
@@ -7688,48 +7651,6 @@ export interface components {
             record_kind: string;
             results: components["schemas"]["RaesOperationRecord"][];
         };
-        /**
-         * @description Read-only projection of one RAES participant-runtime sidecar record (#1288).
-         *
-         *     Serializes an ``RaesParticipantRuntimeRecordProjection`` (already redacted
-         *     by the shared read seam); it never touches the raw model ``payload``.
-         */
-        RaesParticipantRuntimeRecord: {
-            /** Format: uuid */
-            readonly id: string;
-            /** Format: uuid */
-            readonly request_id: string;
-            /** Format: uuid */
-            readonly range_id: string | null;
-            /** Format: uuid */
-            readonly range_instance_id: string | null;
-            readonly participant_ref: string;
-            readonly record_kind: string;
-            readonly contract_kind: string;
-            readonly contract_version: string;
-            readonly contract_profile: string;
-            readonly participant_runtime_profile: string;
-            /** Format: date-time */
-            readonly source_timestamp: string;
-            /** Format: date-time */
-            readonly created_at: string;
-            /** Format: date-time */
-            readonly updated_at: string;
-            readonly payload_digest: string;
-            readonly payload: {
-                [key: string]: unknown;
-            };
-            readonly diagnostic_refs: {
-                [key: string]: unknown;
-            };
-        };
-        /** @description Response body shared by ``mission_control.api.raes_participant`` list endpoints. */
-        RaesParticipantRuntimeRecordListResponse: {
-            /** Format: uuid */
-            request_id: string;
-            record_kind: string;
-            results: components["schemas"]["RaesParticipantRuntimeRecord"][];
-        };
         /** @description Redirect pointer to the mission_control Guacamole RDP endpoint. */
         RangeAccessResponse: {
             readonly redirect: string;
@@ -8675,6 +8596,14 @@ export interface operations {
                     "application/json": components["schemas"]["PolicyInvitationPage"];
                 };
             };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Authentication failed. */
             401: {
                 headers: {
@@ -8686,6 +8615,14 @@ export interface operations {
             };
             /** @description Permission denied. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8720,6 +8657,14 @@ export interface operations {
                     "application/json": components["schemas"]["PolicyWorkspaceInvitation"];
                 };
             };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Authentication failed. */
             401: {
                 headers: {
@@ -8731,6 +8676,32 @@ export interface operations {
             };
             /** @description Permission denied. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8760,6 +8731,14 @@ export interface operations {
                     "application/json": components["schemas"]["PolicyWorkspaceInvitation"];
                 };
             };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Authentication failed. */
             401: {
                 headers: {
@@ -8771,6 +8750,32 @@ export interface operations {
             };
             /** @description Permission denied. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8800,6 +8805,14 @@ export interface operations {
                     "application/json": components["schemas"]["PolicyWorkspaceInvitation"];
                 };
             };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Authentication failed. */
             401: {
                 headers: {
@@ -8811,6 +8824,14 @@ export interface operations {
             };
             /** @description Permission denied. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21070,84 +21091,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RaesOperationRecordListResponse"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_mission_control_raes_participant_implementations_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                request_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RaesParticipantRuntimeRecordListResponse"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    api_v1_mission_control_raes_participant_runtimes_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                request_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RaesParticipantRuntimeRecordListResponse"];
                 };
             };
             /** @description Authentication failed. */

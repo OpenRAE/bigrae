@@ -14,7 +14,7 @@ from ._authorization import (
 )
 from ._hierarchy_publication import HierarchyPublication
 from ._identity_cutover import IdentityCutoverState
-from ._invitation import InvitationDeliveryStatus, WorkspaceInvitation
+from ._invitation import InvitationDeliveryStatus, WorkspaceInvitation, WorkspaceInvitationRemovalFence
 from ._membership import WorkspaceMembership
 from ._organization import Organization
 from ._organization_membership import OrganizationMembership
@@ -72,6 +72,7 @@ __all__ = [
     "OrganizationMembership",
     "Workspace",
     "WorkspaceInvitation",
+    "WorkspaceInvitationRemovalFence",
     "WorkspaceMembership",
     "WorkspaceOwnership",
     "WorkspaceQuotaDecision",

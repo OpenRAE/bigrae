@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.log_sanitize import safe_log_fingerprint
+from shared.principal_port import principal_identity_for_user
 from workspaces.models import Workspace, WorkspaceMembership
 from workspaces.roles import WorkspaceOperation, WorkspaceRole, role_permits
 
@@ -20,6 +21,7 @@ from ._authorization import (
     _DENIED_MESSAGE,
     WorkspaceAuthorizationError,
 )
+from ._invitations import _invalidate_removed_member_invitations
 from ._quota import (
     WorkspaceQuotaAuditContext,
     WorkspaceQuotaRejected,
@@ -219,8 +221,6 @@ def _insert_workspace_membership(
     target: User,
     role_value: str,
     audit: MembershipAuditContext,
-    *,
-    exact_existing_is_idempotent: bool,
 ) -> WorkspaceMembershipProjection:
     """Insert and strict-audit one membership under the caller-held workspace lock."""
     existing = (
@@ -230,7 +230,7 @@ def _insert_workspace_membership(
         .first()
     )
     if existing is not None:
-        if exact_existing_is_idempotent and existing.role == role_value:
+        if existing.role == role_value:
             return _projection(existing)
         raise _error("membership_exists", "The account already has a workspace membership")
 
@@ -254,9 +254,9 @@ def _insert_workspace_membership(
             .filter(workspace=workspace, user=target)
             .first()
         )
-        if concurrent is not None and exact_existing_is_idempotent and concurrent.role == role_value:
-            return _projection(concurrent)
         if concurrent is not None:
+            if concurrent.role == role_value:
+                return _projection(concurrent)
             raise _error("membership_exists", "The account already has a workspace membership") from None
         raise
 
@@ -331,13 +331,7 @@ def add_workspace_member(
             if len(targets) != 1:
                 raise _error("member_add_failed", "Active workspace member account not found")
             target = targets[0]
-            return _insert_workspace_membership(
-                workspace,
-                target,
-                role_value,
-                audit,
-                exact_existing_is_idempotent=True,
-            )
+            return _insert_workspace_membership(workspace, target, role_value, audit)
     except WorkspaceQuotaRejected as rejected:
         raise_member_seats_exhausted(rejected, audit)
 
@@ -407,7 +401,7 @@ def remove_workspace_member(
             .filter(workspace=workspace, user_id=target_user_id)
             .first()
         )
-        if target is None:
+        if target is None or target.user is None:
             raise _error("membership_not_found", "Workspace membership not found")
         _require_not_personal_owner(workspace, target)
         if target.user_id == actor.pk:
@@ -419,6 +413,8 @@ def remove_workspace_member(
         result = _projection(target)
         previous = _membership_state(target)
         _write_audit(target, AuditAction.DELETE, audit, previous_state=previous)
+        principal = principal_identity_for_user(target.user)
+        _invalidate_removed_member_invitations(workspace, principal.uuid, target.user.email, audit)
         target.delete()
         logger.info(
             "workspace membership removed workspace_id=%s user_id=%s",
@@ -446,6 +442,8 @@ def leave_workspace(
         result = _projection(actor_membership)
         previous = _membership_state(actor_membership)
         _write_audit(actor_membership, AuditAction.DELETE, audit, previous_state=previous)
+        principal = principal_identity_for_user(actor)
+        _invalidate_removed_member_invitations(workspace, principal.uuid, actor.email, audit)
         actor_membership.delete()
         logger.info(
             "workspace membership left workspace_id=%s user_id=%s",

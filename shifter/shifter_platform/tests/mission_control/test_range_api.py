@@ -21,12 +21,9 @@ from django.utils import timezone
 from cms.models import RaesPackageSource
 from engine.models import Range
 from shared.audit import AuditAction
-from shared.models import AuditLog, RaesOperationRecord, RaesParticipantRuntimeRecord
+from shared.models import AuditLog, RaesOperationRecord
 from shared.raes.contracts import SHIFTER_BACKEND_PROFILE
 from shared.schemas.raes_operation import canonical_raes_payload_digest
-from shared.schemas.raes_participant_runtime import (
-    canonical_raes_payload_digest as canonical_participant_payload_digest,
-)
 
 pytestmark = pytest.mark.django_db
 
@@ -52,24 +49,6 @@ def _seed_raes_status(request_id, status="running"):
     )
 
 
-def _seed_participant_runtime(request_id, participant_ref="ctf-participant-1", status="running"):
-    """Seed one participant-runtime sidecar row for a range's request_id."""
-    payload = {"participant_ref": participant_ref, "status": status}
-    return RaesParticipantRuntimeRecord.objects.create(
-        request_id=request_id,
-        participant_ref=participant_ref,
-        idempotency_key=f"participant_runtime:{participant_ref}:{request_id}",
-        contract_kind=RaesParticipantRuntimeRecord.ContractKind.RAES,
-        contract_version="participant-runtime-v1",
-        contract_profile=SHIFTER_BACKEND_PROFILE,
-        participant_runtime_profile="shifter-provisioning",
-        record_kind=RaesParticipantRuntimeRecord.RecordKind.PARTICIPANT_RUNTIME,
-        source_timestamp=timezone.now(),
-        payload_digest=canonical_participant_payload_digest(payload),
-        payload=payload,
-    )
-
-
 # ---------------------------------------------------------------------------
 # get_range
 # ---------------------------------------------------------------------------
@@ -91,6 +70,7 @@ class TestGetRange:
         assert data["lifecycle"] is None
         assert data["vpn_profile_available"] is False
         assert data["scenario_name"] is None
+        assert "raes_participant_runtime" not in data
 
     def test_returns_active_range_after_launch(self, authenticated_client, launch_range_via_api):
         client, user = authenticated_client(email="active@example.com")
@@ -101,6 +81,7 @@ class TestGetRange:
         assert response.status_code == 200
         data = _json(response)
         assert data["has_range"] is True
+        assert "raes_participant_runtime" not in data
         assert data["range"]["scenario_id"] == scenario_id
         assert data["range"]["user_id"] == user.id
         # CMS records the user-visible dispatch state before handing off to
@@ -147,34 +128,6 @@ class TestGetRange:
         assert projection is not None
         assert projection["status"] == "succeeded"
         assert projection["status_label"] == "Operation succeeded"
-
-    def test_raes_participant_runtime_null_when_no_range(self, authenticated_client):
-        client, _ = authenticated_client(email="no-range-participant-runtime@example.com")
-        data = _json(client.get(reverse("v1:mission_control:range-current")))
-        assert data["has_range"] is False
-        assert data["raes_participant_runtime"] is None
-
-    def test_raes_participant_runtime_present_when_records_exist(self, authenticated_client, launch_range_via_api):
-        client, user = authenticated_client(email="participant-runtime-backed@example.com")
-        launch_resp, _agent, _scenario_id = launch_range_via_api(client, user)
-        request_id = _json(launch_resp)["range"]["request_id"]
-        _seed_participant_runtime(request_id, status="running")
-
-        data = _json(client.get(reverse("v1:mission_control:range-current")))
-        assert data["has_range"] is True
-        participant_runtime = data["raes_participant_runtime"]
-        assert participant_runtime is not None
-        assert participant_runtime["participants"][0]["participant_ref"] == "ctf-participant-1"
-        assert participant_runtime["participants"][0]["runtime"]["status"] == "running"
-        # The fixture plan has no interactive members, so only the range-level
-        # backend command channel is projected.
-        channels = {c["channel"] for c in participant_runtime["access_channels"]}
-        assert channels == {"backend_command"}
-        backend_commands = [c for c in participant_runtime["access_channels"] if c["channel"] == "backend_command"]
-        assert len(backend_commands) == 1
-        assert backend_commands[0]["target_ref"] == request_id
-        # Shifter range status stays untouched by the RAES participant/runtime projection.
-        assert data["range"]["status"] == "provisioning"
 
 
 class TestExtendRangeLease:

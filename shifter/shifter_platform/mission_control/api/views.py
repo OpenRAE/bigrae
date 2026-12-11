@@ -16,10 +16,6 @@ from mission_control.api.raes import (
     RaesRuntimeSnapshotListView,
     RangeCleanupOutcomeView,
 )
-from mission_control.api.raes_participant import (
-    RaesParticipantImplementationListView,
-    RaesParticipantRuntimeListView,
-)
 from mission_control.api.range_history import RangeHistoryView
 from mission_control.api.ranges import (
     AgentListView,
@@ -91,8 +87,6 @@ __all__ = (
     "PauseRangeView",
     "RaesOperationReceiptListView",
     "RaesOperationStatusListView",
-    "RaesParticipantImplementationListView",
-    "RaesParticipantRuntimeListView",
     "RaesRuntimeSnapshotListView",
     "RangeCleanupOutcomeView",
     "RangeHistoryView",

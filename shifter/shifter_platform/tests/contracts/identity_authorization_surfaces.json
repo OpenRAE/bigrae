@@ -2767,26 +2767,6 @@
         "target": "range"
       },
       "method": "GET",
-      "operation_id": "api_v1_mission_control_raes_participant_implementations_list",
-      "path": "/api/v1/mission-control/range/{request_id}/raes/participant-implementations/"
-    },
-    {
-      "authority": {
-        "decision": "range.read",
-        "scope": "sql:range_request",
-        "target": "range"
-      },
-      "method": "GET",
-      "operation_id": "api_v1_mission_control_raes_participant_runtimes_list",
-      "path": "/api/v1/mission-control/range/{request_id}/raes/participant-runtimes/"
-    },
-    {
-      "authority": {
-        "decision": "range.read",
-        "scope": "sql:range_request",
-        "target": "range"
-      },
-      "method": "GET",
       "operation_id": "api_v1_mission_control_raes_runtime_snapshots_list",
       "path": "/api/v1/mission-control/range/{request_id}/raes/snapshots/"
     },

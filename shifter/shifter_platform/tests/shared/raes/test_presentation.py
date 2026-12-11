@@ -74,7 +74,7 @@ class TestBuildRangeRaesProjection:
         assert proj is not None
         assert proj.status == RAES_STATE_SUCCEEDED
         assert proj.status_label == RAES_OPERATION_STATUS_LABELS[RAES_STATE_SUCCEEDED]
-        assert proj.status_reason == "done"
+        assert "status_reason" not in proj.to_payload()
         assert proj.observed_at is not None
 
     def test_status_label_is_distinct_from_resource_status(self):
