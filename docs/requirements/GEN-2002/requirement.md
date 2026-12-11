@@ -33,3 +33,8 @@ A backend-aware setup and doctor flow gives OSS users actionable feedback before
 - DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#730` (Replace branch-targeted deployment docs and CI routing)
 - DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#731` (Define initial local backend scope)
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#723` (Define root installation config schema)
+
+- IMPLEMENTS → DOCUMENTATION `docs/how-to/validate-onprem-contract.md` (Local dedicated-contract validation procedure)
+- IMPLEMENTS → DOCUMENTATION `docs/technical/dev/onprem-installation-contract.md` (Dedicated inputs and operating limits)
+- IMPLEMENTS → CODE_FILE `shifter/installation/doctor.py` (Run the root-config check against the selected installation file)
+- TESTS → TEST `shifter/installation/tests/test_onprem.py` (Selected-file doctor validation and sanitized operator diagnostics)
