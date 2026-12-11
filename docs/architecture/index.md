@@ -11,6 +11,9 @@ Their status notes apply at direct links as well as through this index.
 They do not prove implementation, activation, support, or live qualification.
 Original evidence and paths remain available for traceability.
 
+The [#3050 retirement boundary](design-record-retirement-boundary-3050.md) explains the proposed cleanup of retired design records.
+It records constraints, not completed removal decisions.
+
 Accepted ADRs and durable designs also live here.
 They retain their stated authority until amended or superseded.
 An accepted ADR can retain constraints first recorded in a preflight.

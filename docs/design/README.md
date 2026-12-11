@@ -26,7 +26,6 @@ An approved design does not establish production activation or live qualificatio
 | Submission history | [Attempt history preflight](ctf-submission-history-preflight-539.md) defines organizer search and participant access for #537; [history design](ctf-submission-history-537.md) adds the organizer log, challenge attempts, and the event setting |
 | Challenge layouts | [Layout preflight](ctf-challenge-layout-preflight-3012.md) separates cards, list, and table from grouping, with shared data and navigation boundaries; [layout design](ctf-challenge-list-layout-3012.md) adds the card, list, and table layouts |
 | Challenge navigation | [Navigation preflight](ctf-challenge-navigation-preflight-2999.md) records event scope, response boundaries, and challenge-specific browser state; [navigation design](ctf-challenge-navigation-2999.md) adds previous and next buttons in the list order |
-| Visual examples | [Design-system artifacts](design-system/README.md) describe the HTML/CSS reference examples and their limits |
 | UX research | [Research personas](ux-003-oss-shifter-research-personas.md) and [information architecture](ux-003-information-architecture-sitemap.md) retain their dated research context |
 
 The [ADR registry](../adr/README.md) records governing decisions and supersession.
