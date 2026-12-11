@@ -18,7 +18,6 @@ docs/ctf/README.md
 docs/design/README.md
 docs/design/ctf-submission-history-537.md
 docs/design/ctf-submission-history-preflight-539.md
-docs/design/design-system/README.md
 docs/dev/aws-deployment.md
 docs/dev/aws-teardown-runbook.md
 docs/dev/aws-tenant-standup-gotchas.md

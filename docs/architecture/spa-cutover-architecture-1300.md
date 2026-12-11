@@ -68,7 +68,8 @@ constraints of this repo:
   `shifter_platform/package.json`). Any SPA framework is a greenfield addition,
   so ecosystem depth and testing maturity matter more than incremental fit.
 - The design system (#1299) is framework-neutral plain CSS custom properties
-  (`docs/design/design-system/tokens.css`, `components.css`). It attaches to
+  (the original example assets were removed in #3050; the SPA uses
+  `frontend/src/index.css`). It attaches to
   React with no adapter: components consume semantic role tokens via ordinary
   `className`. No CSS-in-JS is introduced; the token layer stays the single
   source of truth.
