@@ -74,13 +74,6 @@ def adapt_raes_plan_for_gce(
     return plan
 
 
-def requires_allocated_gce_network(plan: RaesPlan, config: GCERangeCellConfig) -> bool:
-    """Return whether this plan needs the tenant shared-VPC allocator."""
-    return config.network_mode == "shared-vpc" and bool(
-        plan.networks or any(node.network_selection_open for node in plan.nodes)
-    )
-
-
 def _default_network_cidr(
     plan: RaesPlan,
     config: GCERangeCellConfig,

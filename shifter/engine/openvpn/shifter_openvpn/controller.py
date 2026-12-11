@@ -295,7 +295,3 @@ class Controller:
             except (ValueError, PortalRefused, PortalUnavailable) as error:
                 _LOGGER.warning("CRL refresh unavailable exc_type=%s", type(error).__name__)
         return self._crl.valid()
-
-    def session_count(self) -> int:
-        with self._lock:
-            return len(self._sessions)

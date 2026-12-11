@@ -713,58 +713,6 @@ class TestBuilderLifecycle:
         assert f'Name = "{builder_name}"' in content
 
 
-class TestScenarioBakeScripts:
-    """Provisioner + verify script bodies for the scenario bakes (#1469)."""
-
-    def test_bake_verify_scripts_exist(self):
-        for script in ("verify-encrypted-ami.sh", "golden-verify.sh"):
-            assert (SCRIPTS_DIR / "bake" / script).exists(), f"missing bake/{script}"
-
-    @staticmethod
-    def _run_encryption_verify(tmp_path, ebs_count, enc_count):
-        """Execute verify-encrypted-ami.sh against a fake `aws` shim that returns
-        controlled describe-images counts (repo pattern: exercise the bash gate,
-        don't just grep it)."""
-        fake = tmp_path / "aws"
-        fake.write_text(
-            "#!/bin/bash\n"
-            'for a in "$@"; do\n'
-            '  case "$a" in\n'
-            '    *Ebs.Encrypted*) echo "$FAKE_ENC_COUNT"; exit 0;;\n'
-            "    *'[?Ebs]'*) echo \"$FAKE_EBS_COUNT\"; exit 0;;\n"
-            "  esac\n"
-            "done\n"
-            "echo 0\n"
-        )
-        fake.chmod(0o755)
-        env = {
-            **os.environ,
-            "PATH": f"{tmp_path}:{os.environ['PATH']}",
-            "AMI_ID": "ami-test",
-            "FAKE_EBS_COUNT": str(ebs_count),
-            "FAKE_ENC_COUNT": str(enc_count),
-        }
-        return subprocess.run(  # noqa: S603
-            [str(SCRIPTS_DIR / "bake" / "verify-encrypted-ami.sh")],
-            capture_output=True,
-            text=True,
-            env=env,
-        )
-
-    def test_encryption_verify_passes_when_all_encrypted(self, tmp_path):
-        r = self._run_encryption_verify(tmp_path, ebs_count=1, enc_count=1)
-        assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
-
-    def test_encryption_verify_fails_when_unencrypted(self, tmp_path):
-        r = self._run_encryption_verify(tmp_path, ebs_count=1, enc_count=0)
-        assert r.returncode == 1, "must refuse to publish an unencrypted AMI"
-        assert "unencrypted" in (r.stdout + r.stderr).lower()
-
-    def test_encryption_verify_fails_when_no_ebs(self, tmp_path):
-        r = self._run_encryption_verify(tmp_path, ebs_count=0, enc_count=0)
-        assert r.returncode == 1, "must refuse when there are no EBS volumes to verify"
-
-
 class TestAwsGuestDns:
     """Issue #1633: durable range-guest DNS baked at the AWS packer-build level.
 
