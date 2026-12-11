@@ -117,7 +117,7 @@ store the password value in environment tfvars.
 |------|---------|
 | `shifter/packer/dc-amis.json` | Historical DC AMI IDs |
 | `shifter/engine/provisioner/range_terraform/ami.py` | `get_ami_id()` function |
-| `shifter/engine/provisioner/catalog/instances.py` | Instance type definitions |
+| `shifter/engine/provisioner/catalog/instances.py` | Environment-based AWS instance type getters |
 | `shifter/engine/provisioner/plans/dc_setup.py` | DC verification (no promotion step) |
 
 ## GCP

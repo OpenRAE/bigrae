@@ -210,7 +210,7 @@ protected image responses after permission changes.
 
 The canonical control-plane package is the shared Helm chart, hosted on GKE for
 GCP or EKS for AWS. Provisioner Jobs use the selected cluster; CI runner placement
-is a separate concern. Older ECS files do not define the current AWS package.
+is a separate concern. Retired ECS/EC2 portal files and operator tools do not define the current AWS package.
 
 The AWS bundle owns the Terraform modules and the four parameterized roots under
 `platform/terraform/environments/aws`. Vendor connector templates are not part

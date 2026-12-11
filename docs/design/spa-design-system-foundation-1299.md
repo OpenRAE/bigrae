@@ -10,9 +10,7 @@ Status: Design artifact for review
 Architecture preflight:
 [`docs/_deprecated/architecture/spa-design-system-foundation-preflight-1299.md`](../_deprecated/architecture/spa-design-system-foundation-preflight-1299.md)
 
-Reference implementation:
-[`docs/design/design-system/`](design-system/) (`tokens.css`,
-`components.css`, `index.html`)
+(The standalone example assets from #1299 were removed in #3050; the SPA uses `frontend/src/index.css`.)
 
 ## Purpose
 
@@ -66,8 +64,7 @@ standardized error envelope.
 
 ## Token inventory
 
-Tokens are CSS custom properties in
-[`design-system/tokens.css`](design-system/tokens.css), which is the source of
+Tokens are CSS custom properties, which are the source of
 truth for values. They are layered: primitive raw scales feed semantic role
 tokens; components consume only the semantic layer.
 
@@ -172,9 +169,7 @@ or a badge with text), so it is legible to color-blind users and in monochrome.
 
 ## Component inventory
 
-Primitives live in [`design-system/components.css`](design-system/components.css)
-as `.ds-*` classes and are rendered in every state in
-[`design-system/index.html`](design-system/index.html). Ownership is either a
+Primitives are `.ds-*` classes. Ownership is either a
 **shared primitive** (the design-system boundary) or a **shell/frame primitive**
 (the shared platform navigation contract, per ADR-013). Feature modules compose
 these; they do not fork them.
@@ -324,7 +319,7 @@ shell-hosting mechanics to #1300.
   large text / UI components) and pass. The check is a small relative-luminance
   script over the token values; re-run it after any token-value change (and
   after a reskin) before claiming AA.
-- **Rendering.** `design-system/index.html` renders every token and every
+- **Rendering.** The #1299 reference HTML rendered every token and every
   component in both themes with no build step; the theme toggle switches
   `data-theme`. It was verified rendering correctly in light and dark.
 - **Repo gates.** `python3 scripts/adr_guard/adr_guard.py --all --level ci` and

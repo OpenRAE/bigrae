@@ -238,12 +238,6 @@ def collect_instance_ids_from_tf_outputs_payload(payload: dict) -> list[str]:
     return ids
 
 
-def collect_instance_ids_from_tf_outputs(outputs_path: Path) -> list[str]:
-    """Extract DB instance IDs from a `terraform output -json` JSON file."""
-    payload = json.loads(outputs_path.read_text(encoding="utf-8"))
-    return collect_instance_ids_from_tf_outputs_payload(payload)
-
-
 def _terraform_outputs_payload(working_dir: Path) -> dict:
     """Run `terraform output -json` in `working_dir` and return the parsed dict.
 

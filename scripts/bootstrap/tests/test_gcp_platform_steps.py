@@ -12,7 +12,7 @@ from installation.capacity_profiles_gcp import resolve_capacity_profile
 
 import gcp_terraform
 from gcp_inputs import load_deployment_inputs
-from gcp_kube import apply_manifest, cluster_name, kube_env, kubectl_json, read_job_log
+from gcp_kube import cluster_name, kube_env, read_job_log
 from gcp_prereqs import (
     STATE_RETENTION_SECONDS,
     PrerequisiteError,
@@ -478,13 +478,6 @@ class TestKube:
         assert runner.calls[0].argv[:6] == ["gcloud", "container", "fleet", "memberships", "get-credentials", "c"]
         assert runner.calls[0].env["KUBECONFIG"] == env["KUBECONFIG"]
         assert cluster_name("acme") == "shifter-acme-gke"
-        assert kubectl_json(FakeRunner().on(["kubectl"], ProcessResult(0, '{"a": 1}')), {}, "get", "x") == {"a": 1}
-        assert kubectl_json(FakeRunner().on(["kubectl"], ProcessResult(0, "[]")), {}, "get", "x") == {}
-        assert kubectl_json(FakeRunner().on(["kubectl"], ProcessResult(0, "bad")), {}, "get", "x") == {}
-        applier = FakeRunner()
-        apply_manifest(applier, {}, {"kind": "Secret", "data": {"k": "v"}})
-        assert applier.calls[0].argv == ["kubectl", "apply", "-f", "-"]
-        assert json.loads(applier.calls[0].input_text)["kind"] == "Secret"
 
     def test_job_log_read_retries_and_reports_only_kubectl_errors(self, capsys):
         """#2687: the read is idempotent; container output stays out of the failure."""

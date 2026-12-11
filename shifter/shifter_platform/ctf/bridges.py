@@ -279,7 +279,7 @@ def cms_get_range_spec(range_instance_id: int) -> dict | None:
     return cms_services.get_range_spec_by_id(range_instance_id)
 
 
-def cms_get_openvpn_profile(user: User | CredentialContext, range_instance_id: int) -> OpenVpnProfile:
+def cms_get_openvpn_profile(user: CredentialContext, range_instance_id: int) -> OpenVpnProfile:
     """Resolve a participant profile through the public CMS service boundary."""
     try:
         return cms_services.get_ctf_openvpn_profile(user, range_instance_id)
@@ -293,7 +293,7 @@ def cms_get_openvpn_profile(user: User | CredentialContext, range_instance_id: i
         raise CTFRangeError("VPN profile is unavailable") from exc
 
 
-def cms_has_openvpn_profile(user: User | CredentialContext, range_instance_id: int) -> bool:
+def cms_has_openvpn_profile(user: CredentialContext, range_instance_id: int) -> bool:
     """Project only safe OpenVPN readiness through CMS."""
     return cms_services.has_ctf_openvpn_profile(user, range_instance_id)
 
@@ -347,7 +347,7 @@ def cms_fence_pack_reference(scenario_id: str) -> None:
         ) from None
 
 
-def cms_list_scenarios(user: User | CredentialContext, *, scope: ResourceScope | None = None) -> list[tuple[str, str]]:
+def cms_list_scenarios(user: CredentialContext, *, scope: ResourceScope | None = None) -> list[tuple[str, str]]:
     """List CTF-event-selectable scenarios as (id, name) tuples for form choices.
 
     CTF event creation is a launch workflow, so this returns only scenarios that

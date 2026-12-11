@@ -25,13 +25,11 @@ from shared.raes.project_parameters import required_project_parameters, select_p
 from shared.runtime_plugin_binding import RuntimePluginScope
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
     from shared.identity_scope import ResourceScope
 
 
 def validate_registered_pack_conformance(
-    *, user: User | CredentialContext, scenario_id: str, expected_package_digest: str
+    *, user: CredentialContext, scenario_id: str, expected_package_digest: str
 ) -> str:
     """Verify current private bytes, compile through the actual backend, then CAS.
 

@@ -11,6 +11,9 @@ Their status notes apply at direct links as well as through this index.
 They do not prove implementation, activation, support, or live qualification.
 Original evidence and paths remain available for traceability.
 
+The [#3050 retirement boundary](design-record-retirement-boundary-3050.md) explains the proposed cleanup of retired design records.
+It records constraints, not completed removal decisions.
+
 Accepted ADRs and durable designs also live here.
 They retain their stated authority until amended or superseded.
 An accepted ADR can retain constraints first recorded in a preflight.
@@ -38,6 +41,13 @@ records deployment boundaries, required decisions, and existing contracts before
 The [dedicated design](on-prem-deployment-design-3083.md) proposes the supplied stack after the maintainer selected dedicated servers.
 The [delivery plan](on-prem-deployment-delivery-3083.md) lists one-PR implementation boundaries and dependencies.
 Full-design agreement is pending in [ADR-075](../adr/075-dedicated-on-premises-deployment.md).
+
+The [User branch removal preflight (#3042)](dead-user-branches-preflight-3042.md)
+records caller reachability, credential boundaries, and retained system paths.
+
+The [retired AWS portal operations design (#3051)](aws-retired-portal-ops-design-3051.md)
+records removal boundaries and deferred diagnostics before implementation.
+The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) distinguishes removable helpers from retained validation and workflow behavior.
 
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.

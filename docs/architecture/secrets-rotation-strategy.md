@@ -85,4 +85,3 @@ value.
 
 - [Secrets rotation runbook](../dev/secrets-rotation-runbook.md)
 - [GitHub-less AWS deployment design](github-less-aws-deployment-design-2573.md)
-- [API token authentication](api-token-authentication-677.md)

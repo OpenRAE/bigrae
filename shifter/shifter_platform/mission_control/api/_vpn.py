@@ -6,7 +6,6 @@ import logging
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from django.contrib.auth.models import User
 from django.http import HttpResponse
 from django.utils.cache import patch_vary_headers
 from drf_spectacular.types import OpenApiTypes
@@ -35,12 +34,12 @@ _VPN_PROFILE_FILENAME = "bigrae-range.ovpn"
 
 
 def _credential_delivery_error(
-    view: MissionControlAPIView, actor: User | CredentialContext, *, consume: bool
+    view: MissionControlAPIView, actor: CredentialContext, *, consume: bool
 ) -> Response | None:
     """Return a fail-closed delivery response, consuming only for a ready profile."""
     from shared.credential_delivery import credential_delivery_allowed, credential_delivery_available
 
-    actor_key = actor.principal.uuid if isinstance(actor, CredentialContext) else actor.pk
+    actor_key = actor.principal.uuid
     try:
         allowed = credential_delivery_allowed(actor_key) if consume else credential_delivery_available(actor_key)
     except Exception:
@@ -65,7 +64,7 @@ def _credential_delivery_error(
 
 def _mission_control_profile_result(
     view: MissionControlAPIView,
-    actor: User | CredentialContext,
+    actor: CredentialContext,
     request_id: UUID | None = None,
 ) -> tuple[OpenVpnProfile, int] | Response:
     """Resolve a profile or translate the CMS failure into its API response."""
@@ -104,14 +103,14 @@ def _mission_control_profile_result(
 
 
 def _vpn_profile_download_response(
-    actor: User | CredentialContext, profile: OpenVpnProfile, range_instance_id: int
+    actor: CredentialContext, profile: OpenVpnProfile, range_instance_id: int
 ) -> HttpResponse:
     """Audit and build the non-cacheable OpenVPN credential response."""
     from shared.credential_delivery import audit_openvpn_profile_download
 
     audit_openvpn_profile_download(
-        actor_id=None if isinstance(actor, CredentialContext) else actor.pk,
-        principal=actor.principal if isinstance(actor, CredentialContext) else None,
+        actor_id=None,
+        principal=actor.principal,
         range_instance_id=range_instance_id,
         generation=profile.generation,
         profile_version=profile.profile_version,

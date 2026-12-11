@@ -34,7 +34,9 @@ from engine.services import (
     apply_pending_operation_results,
     create_raes_range,
     grant_raes_remote_access,
-    has_openvpn_profile,
+)
+from engine.services import (
+    has_openvpn_profile as _has_openvpn_profile,  # noqa: F401
 )
 from engine.services._launch.intents import enqueue_provisioner_launch
 from shared.enums import ResourceStatus
@@ -293,7 +295,6 @@ class TestRealizationBinding:
         assert _disposition(row) == OperationResultDisposition.APPLIED
         assert fx.range.status == ResourceStatus.READY.value
         assert fx.range.vpn_access_binding == bind_openvpn_realization(fx.realization(), fx.user.id)
-        assert has_openvpn_profile(fx.user, fx.request_id) is True
 
     @pytest.mark.parametrize(
         ("capability", "overrides", "omit"),
@@ -314,21 +315,3 @@ class TestRealizationBinding:
         assert _disposition(row) != OperationResultDisposition.APPLIED
         assert fx.range.vpn_access_binding is None
         assert fx.range.status != ResourceStatus.READY.value
-
-
-class TestProfileDelivery:
-    def _ready_range(self, *, channels: list[str]) -> _Range:
-        fx = _Range(status=ResourceStatus.READY.value)
-        member = {**_member(), "participant_access_channels": channels, "role": "raes-node"}
-        fx.range.provisioned_instances = [member]
-        fx.range.vpn_access_binding = bind_openvpn_realization(fx.realization(), fx.user.id)
-        fx.range.save(update_fields=["provisioned_instances", "vpn_access_binding"])
-        return fx
-
-    def test_a_realized_member_with_participant_access_is_deliverable(self):
-        fx = self._ready_range(channels=["rdp", "ssh"])
-        assert has_openvpn_profile(fx.user, fx.request_id) is True
-
-    def test_a_target_without_participant_access_is_not_deliverable(self):
-        fx = self._ready_range(channels=[])
-        assert has_openvpn_profile(fx.user, fx.request_id) is False

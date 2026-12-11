@@ -31,8 +31,6 @@ from shared.errors import classify_user_message
 from shared.log_sanitize import safe_log_fingerprint, safe_log_value
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
     from mission_control.guacamole import GuacamoleClient
 
 logger = logging.getLogger(__name__)
@@ -58,26 +56,14 @@ class _SSHConn(Protocol):
 # ---------------------------------------------------------------------------
 
 
-def guacamole_identity(user: User | CredentialContext) -> str:
-    """Return the Guacamole JSON-auth session identity for ``user``.
-
-    The Guacamole session username is an identity label, not an email. Platform
-    (OIDC) users carry an email and use it, but isolated temporary CTF accounts
-    (issue #1206) are created with a blank ``email`` and a unique ``range-<hex>``
-    username. Passing the blank email to Guacamole is rejected with
-    ``400 "The username must not be blank."``, so fall back to the account's
-    unique username, which is also a correct per-user-isolated session identity.
-    """
-    if isinstance(user, CredentialContext):
-        return f"principal-{user.principal.uuid}"
-    return user.email or user.get_username()
+def guacamole_identity(user: CredentialContext) -> str:
+    """Return the Guacamole JSON-auth session identity for ``user``."""
+    return f"principal-{user.principal.uuid}"
 
 
-def _actor_log_ref(user: User | CredentialContext) -> object:
-    """Return a non-secret actor reference for logs: the user id, or a principal fingerprint."""
-    if isinstance(user, CredentialContext):
-        return safe_log_fingerprint(user.principal.uuid)
-    return user.pk
+def _actor_log_ref(user: CredentialContext) -> object:
+    """Return a non-secret actor reference for logs: a principal fingerprint."""
+    return safe_log_fingerprint(user.principal.uuid)
 
 
 # ---------------------------------------------------------------------------
@@ -103,9 +89,7 @@ def _actor_log_ref(user: User | CredentialContext) -> object:
 _RDP_SECURITY_MODE = "any"
 
 
-def _resolve_rdp_conn(
-    user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
-) -> dict[str, Any]:
+def _resolve_rdp_conn(user: CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None) -> dict[str, Any]:
     """Resolve the RDP connection info or raise ``BootstrapFailure``."""
     from cms.services import get_range_rdp_connection_info
 
@@ -162,7 +146,7 @@ def _generate_rdp_url(
 
 def _build_rdp_url(
     *,
-    user: User | CredentialContext,
+    user: CredentialContext,
     instance_uuid: str,
     guac_client: GuacamoleClient,
     session_identity: str | None = None,
@@ -205,7 +189,7 @@ def _build_rdp_url(
 # ---------------------------------------------------------------------------
 
 
-def _resolve_ngfw_ssh(user: User | CredentialContext, app_id: str) -> _SSHConn:
+def _resolve_ngfw_ssh(user: CredentialContext, app_id: str) -> _SSHConn:
     """Look up the NGFW SSH connection details or raise ``BootstrapFailure``."""
     from engine.services import connect_ngfw_terminal
 
@@ -283,7 +267,7 @@ def _generate_ngfw_ssh_url(
 
 
 def _build_ngfw_ssh_url(
-    *, user: User | CredentialContext, app_id: str, guac_client: GuacamoleClient, session_identity: str | None = None
+    *, user: CredentialContext, app_id: str, guac_client: GuacamoleClient, session_identity: str | None = None
 ) -> str:
     """Resolve NGFW SSH credentials and build the signed URL — runs in the worker.
 
@@ -305,7 +289,7 @@ def _build_ngfw_ssh_url(
 
 
 def _resolve_range_ssh(
-    user: User | CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
+    user: CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
 ) -> dict[str, Any]:
     """Look up the range SSH connection info or raise ``BootstrapFailure``."""
     from cms.services import get_range_ssh_connection_info
@@ -385,7 +369,7 @@ def _generate_range_ssh_url(
 
 def _build_range_ssh_url(
     *,
-    user: User | CredentialContext,
+    user: CredentialContext,
     instance_uuid: str,
     guac_client: GuacamoleClient,
     session_identity: str | None = None,

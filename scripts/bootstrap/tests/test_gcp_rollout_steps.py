@@ -10,7 +10,6 @@ import yaml
 
 import gcp_helm
 from bootstrap_core import get_repo_root
-from gcp_control_plane import _load_python_script_module
 from gcp_evidence import EvidenceRun
 from gcp_helm import (
     MANAGED_BY_LABEL,
@@ -42,7 +41,15 @@ from gcp_rollout import (
 )
 from gcp_runtime import compose_runtime_env, gdc_config, renderer_inputs
 from gcp_smoke import run_smoke
-from tests.gcp_test_support import PROJECT, REVISION, FakeRunner, root_config, sample_gcp_outputs, write_bundle
+from tests.gcp_test_support import (
+    PROJECT,
+    REVISION,
+    FakeRunner,
+    load_python_script_module,
+    root_config,
+    sample_gcp_outputs,
+    write_bundle,
+)
 
 
 @pytest.fixture
@@ -99,7 +106,7 @@ class TestRuntimeEnv:
 
 class TestHelm:
     def _runtime_env(self, outputs) -> dict[str, str]:
-        renderer = _load_python_script_module(get_repo_root() / "scripts/gcp/render_runtime_env.py", "test_render")
+        renderer = load_python_script_module(get_repo_root() / "scripts/gcp/render_runtime_env.py", "test_render")
         rendered = renderer.render_env(outputs, engine_image="sha256:" + "2" * 64)
         return dict(line.split("=", 1) for line in rendered.splitlines() if line)
 
@@ -201,7 +208,7 @@ class TestHelm:
 
 class TestRolloutChecks:
     def test_restarts_complete_release_inventory(self):
-        verifier = _load_python_script_module(
+        verifier = load_python_script_module(
             get_repo_root() / "scripts/gcp/verify_running_image_ids.py", "test_restart_inventory"
         )
         inventory = verifier.release_deployments()

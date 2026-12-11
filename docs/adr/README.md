@@ -10,6 +10,10 @@ Current architecture is explained in the [handbook](../technical/architecture.md
 [ADR-067](067-model-access-enforcement-optional.md) is superseded by [ADR-068](068-model-access-broker-parked.md).
 A document's status and amendments determine its authority, including decisions first recorded in preflights.
 
+ADR-044 retires the legacy AWS portal compatibility path.
+The [#3051 preflight](../architecture/aws-retired-portal-ops-design-3051.md) records operator-tool dependencies and existing security boundaries.
+It adds no executable check or exception and does not qualify replacement diagnostics.
+
 Source review: 2026-11-09 at `5954ab13763deaba52a257d4ed8bde5bb1402ea6`.
 Historical verification notes below retain their original evidence.
 This review did not repeat deployment probes or establish current branch-protection settings.

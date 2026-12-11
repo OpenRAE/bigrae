@@ -11,7 +11,6 @@ from ctf.bridges import cms_get_openvpn_profile
 from ctf.models import CTFParticipant
 from ctf.models.participant_eligibility import eligible_participant_q
 from ctf.services.principal_participation import participant_for_credential
-from ctf.services.range.status import _get_participant_with_range
 from shared.credentials import resolve_current_credential
 from shared.remote_access import OpenVpnProfile
 
@@ -50,17 +49,11 @@ def vpn_participant_for_credential(credential: CredentialContext, *, event_uuid:
     return participant_for_credential(credential, event_uuid)
 
 
-def get_vpn_profile(participant_id: UUID, *, credential: CredentialContext | None = None) -> OpenVpnProfile:
+def get_vpn_profile(participant_id: UUID, *, credential: CredentialContext) -> OpenVpnProfile:
     """Resolve the current participant-owned profile; accept no caller target ids."""
-    if credential is not None:
-        current = resolve_current_credential(credential)
-        target = CTFParticipant.objects.get(pk=participant_id)
-        participant = participant_for_credential(current, target.event_id)
-        if participant.pk != participant_id or participant.range_instance_id is None:
-            raise ValueError(_PARTICIPATION_DENIED)
-        return cms_get_openvpn_profile(current, participant.range_instance_id)
-
-    participant = _get_participant_with_range(participant_id)
-    assert participant.user is not None
-    assert participant.range_instance_id is not None
-    return cms_get_openvpn_profile(participant.user, participant.range_instance_id)
+    current = resolve_current_credential(credential)
+    target = CTFParticipant.objects.get(pk=participant_id)
+    participant = participant_for_credential(current, target.event_id)
+    if participant.pk != participant_id or participant.range_instance_id is None:
+        raise ValueError(_PARTICIPATION_DENIED)
+    return cms_get_openvpn_profile(current, participant.range_instance_id)
