@@ -173,6 +173,27 @@ def test_result_projection_requires_exact_immutable_targets(apparatus, guest, ch
 def test_migration_refuses_active_workers_and_clears_only_retired_references(apparatus, guest):
     from django.db import connection
     from django.db.migrations.executor import MigrationExecutor
+    from django.db.migrations.loader import MigrationLoader
+
+    class _OriginalLoader(MigrationLoader):
+        def load_disk(self):
+            super().load_disk()
+            for key, mig in list(self.disk_migrations.items()):
+                if mig.replaces and key[0] in {
+                    "shared",
+                    "management",
+                    "mission_control",
+                    "workspaces",
+                    "cms",
+                    "ctf",
+                    "engine",
+                }:
+                    self.disk_migrations.pop(key, None)
+
+    def _orig_executor():
+        ex = MigrationExecutor(connection)
+        ex.loader = _OriginalLoader(connection, replace_migrations=False)
+        return ex
 
     from engine.models import OperationInput
 
@@ -180,7 +201,7 @@ def test_migration_refuses_active_workers_and_clears_only_retired_references(app
     original = immutable.envelope
     before = [("engine", "0122_merge_worker_and_cloud_custody")]
     after = [("engine", "0124_worker_creation_intent")]
-    executor = MigrationExecutor(connection)
+    executor = _orig_executor()
     executor.migrate(before)
     old = executor.loader.project_state(before).apps
     try:
@@ -193,10 +214,10 @@ def test_migration_refuses_active_workers_and_clears_only_retired_references(app
             },
         )
         with pytest.raises(RuntimeError, match="Retire existing"):
-            MigrationExecutor(connection).migrate(after)
+            _orig_executor().migrate(after)
         assert old.get_model("engine", "RangeManagementAccess").objects.count() >= 1
         old.get_model("engine", "DisposableWorker").objects.filter(pk=guest.row.pk).update(terminal_at=timezone.now())
-        MigrationExecutor(connection).migrate(after)
+        _orig_executor().migrate(after)
         from engine.models import WorkerHostObservation
 
         assert not WorkerHostObservation.objects.exists()
@@ -204,8 +225,9 @@ def test_migration_refuses_active_workers_and_clears_only_retired_references(app
         assert immutable.envelope == original
     finally:
         old.get_model("engine", "DisposableWorker").objects.filter(pk=guest.row.pk).update(terminal_at=timezone.now())
-        restore = MigrationExecutor(connection)
+        restore = _orig_executor()
         restore.migrate(restore.loader.graph.leaf_nodes())
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 
 @pytest.mark.parametrize("identity", ["vm_identity", "machine_identity", "daemon_identity"])
