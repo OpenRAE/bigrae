@@ -952,7 +952,7 @@ It does not repeat retained source excerpts.
 Later rewrites add full pages to `.ste-required.txt` after both checks pass.
 No baseline or second inventory is introduced.
 
-The narrow file exclusions preserve generated root and provisioner changelogs, retained release fragments, Contributor Covenant text, and one vendored README.
+The narrow file exclusions preserve generated root and provisioner changelogs, Contributor Covenant text, and one vendored README.
 `.vale.ini` records their reasons. `make docs-report` uses the same exclusions.
 Preserve exact quotations and evidence with supported inline checker directives when needed.
 Document the reason beside each directive.
