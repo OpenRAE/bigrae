@@ -50,17 +50,20 @@ __all__ = [
 ]
 
 
+_CREDENTIAL_REQUIRED_MSG = "user must be a CredentialContext"
+
+
 def list_ranges(user: CredentialContext, *, scope: ResourceScope | None = None) -> list[RangeInstance]:
     """Get user's range instances."""
     if not isinstance(user, CredentialContext):
-        raise TypeError("user must be a CredentialContext")
+        raise TypeError(_CREDENTIAL_REQUIRED_MSG)
     return list_scoped_ranges(user, scope)
 
 
 def get_range(user: CredentialContext, range_id: int) -> RangeInstance:
     """Get single range instance by range ID."""
     if not isinstance(user, CredentialContext):
-        raise TypeError("user must be a CredentialContext")
+        raise TypeError(_CREDENTIAL_REQUIRED_MSG)
     return get_scoped_range(user, range_id)
 
 
@@ -111,7 +114,7 @@ def has_ready_active_range(
     """Return whether the caller's latest active range for a source is READY, cheaply."""
 
     if not isinstance(user, CredentialContext):
-        raise TypeError("user must be a CredentialContext")
+        raise TypeError(_CREDENTIAL_REQUIRED_MSG)
     if range_source is None:
         range_source = RangeSource.MISSION_CONTROL
 

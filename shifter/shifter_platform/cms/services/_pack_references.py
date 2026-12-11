@@ -54,6 +54,8 @@ def find_pack_blockers(scenario_id: str, actor: CredentialContext) -> PackBlocke
         shared.pack_references.PackReferenceUnavailable: when a domain cannot
             establish its references; removal must then be refused.
     """
+    if not isinstance(actor, CredentialContext):
+        raise TypeError("actor must be a CredentialContext")
     buckets = _warm_pool_references(scenario_id)
     ranges = _active_ranges(scenario_id)
     # The native removal transaction must not make a second policy request

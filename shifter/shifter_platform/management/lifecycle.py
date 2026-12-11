@@ -259,14 +259,17 @@ def available_actions(user: User, actor: CredentialContext | None) -> list[str]:
     return actions
 
 
+_LIFECYCLE_AUTHORITY_DENIED = "Lifecycle authority denied"
+
+
 def _require_transition_policy(actor: CredentialContext, provider: AuthorizationProvider | None) -> CredentialContext:
     """Require principal administration policy before lifecycle state changes."""
     if not isinstance(actor, CredentialContext):
-        raise AccountLifecycleError("authority_denied", "Lifecycle authority denied")
+        raise AccountLifecycleError("authority_denied", _LIFECYCLE_AUTHORITY_DENIED)
     try:
         return require_principal_administration(actor, provider)
     except PermissionError as exc:
-        raise AccountLifecycleError("authority_denied", "Lifecycle authority denied") from exc
+        raise AccountLifecycleError("authority_denied", _LIFECYCLE_AUTHORITY_DENIED) from exc
 
 
 def transition_account(
@@ -354,4 +357,4 @@ def _fence_transition_actor(actor: CredentialContext) -> None:
     try:
         fence_principal_administration(actor)
     except PermissionError as exc:
-        raise AccountLifecycleError("authority_denied", "Lifecycle authority denied") from exc
+        raise AccountLifecycleError("authority_denied", _LIFECYCLE_AUTHORITY_DENIED) from exc
