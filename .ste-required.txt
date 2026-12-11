@@ -170,11 +170,6 @@ docs/scenarios/ngfw-range.md
 .claude/skills/stage/SKILL.md
 .gc/plan-rules.md
 .github/copilot-instructions.md
-.specify/templates/agent-file-template.md
-.specify/templates/checklist-template.md
-.specify/templates/plan-template.md
-.specify/templates/spec-template.md
-.specify/templates/tasks-template.md
 AGENTS.md
 CLAUDE.md
 SECURITY.md

@@ -72,6 +72,11 @@ There is also agent-specific wiring:
 - `AGENTS.md` gives Codex a repo-local policy file, including Ground Control project context for the `/implement` workflow. The GC project pointer (and matching `.ground-control.yaml` `project:` field) names the `shifter` project (id `df4e718f-1f67-46f8-a375-3ba53fabc9c4`) with `CTF-*`, `PLAT-*`, `GEN-*` UID prefixes by subsystem; an earlier draft incorrectly pointed both at `aphelion` (a separate, unrelated project).
 - `.ground-control.yaml` is validated as a whole by the Ground Control context reader, so an unrecognized key fails the entire file closed rather than being ignored: the reader returns `invalid_ground_control_yaml`, and `/implement` loses the project, SonarCloud, and plan-rules context along with the offending block. The `routing:` block accepts only `enabled`, `default_provider`, and `stages`. Routing is advisory under ADR-036. It records a stage capability tier for telemetry without selecting an executor. Remove stale routing keys instead of reinterpreting them. The `workflow:` block accepts only the `*_command` keys (`test`, `completion`, `lint`, `format`, `policy`, and `precommit`), `base_branch`, `codex_review`, `pr_title`, `integration_manager`, and `dev_start_gate`. `codex_review` accepts only `timeout_ms`. Issue #3045 removed the `review_disposition` block and the `codex_review` cap and diff-size keys because the reader no longer accepts them.
 
+`.claude/hooks/` contains only the hooks that `.claude/settings.json` invokes:
+`protect_files.sh`, `ruff_format.sh`, and `adr_guard_hook.py`.
+Issue #3052 removed `aws_write_guard.py`, `venv_enforcer.py`, and `listen_to_user.py`, which no configuration invoked.
+The [#3052 retirement design](../../design/contributor-tooling-retirement-preflight-3052.md) records the boundaries.
+
 Review controls:
 
 Ground Control schema version 1 (1.13.2) accepts the optional `workflow.codex_review.timeout_ms` setting.
@@ -967,7 +972,7 @@ Local staging uses `pre-commit run`, while full suites and corpus reports remain
 The user retains feature-PR merge approval. The separately invoked release skill retains its bounded release-script exception.
 
 
-Legacy Spec Kit and scenario-editor records have direct-link applicability notes and current task routes.
+Legacy scenario-editor records have direct-link applicability notes and current task routes.
 Their preserved bodies do not authorize current deployment, SQL mutations, or removed workflow paths.
 
 Structured records, source docstrings, command help, and generator inputs also need reader-purpose and meaning review.
