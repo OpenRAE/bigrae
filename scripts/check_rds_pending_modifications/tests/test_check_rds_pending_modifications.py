@@ -6,7 +6,6 @@ Run via the package's uv environment from the repo root:
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 from unittest import mock
@@ -18,7 +17,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from check_rds_pending_modifications import (
     InstanceCheck,
     check_instance,
-    collect_instance_ids_from_tf_outputs,
     collect_instance_ids_from_tf_outputs_payload,
     main,
 )
@@ -177,13 +175,6 @@ def test_collect_instance_ids_from_tf_outputs_empty_when_none() -> None:
     """No db_instance_id outputs → empty list (helper does not invent IDs)."""
     payload = {"vpc_id": {"value": "vpc-abc"}}
     assert collect_instance_ids_from_tf_outputs_payload(payload) == []
-
-
-def test_collect_instance_ids_from_tf_outputs_path_wrapper(tmp_path: Path) -> None:
-    """The Path wrapper preserves the in-memory parser's behavior."""
-    out_file = tmp_path / "outputs.json"
-    out_file.write_text(json.dumps({"db_instance_id": {"value": "dev-portal-db", "type": "string"}}))
-    assert collect_instance_ids_from_tf_outputs(out_file) == ["dev-portal-db"]
 
 
 def test_main_succeeds_when_all_instances_clean() -> None:

@@ -7,7 +7,6 @@ working directory, so a deploy never changes the operator's default kubeconfig c
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -62,16 +61,6 @@ def kube_env(
     return env
 
 
-def kubectl_json(runner: ProcessRunner, env: Mapping[str, str | None], *args: str) -> dict[str, object]:
-    """Run ``kubectl ... -o json`` and return the parsed object."""
-    result = runner.run(["kubectl", *args, "-o", "json"], env=env)
-    try:
-        value = json.loads(result.stdout or "{}")
-    except json.JSONDecodeError:
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
 def read_job_log(
     runner: ProcessRunner,
     job: str,
@@ -99,8 +88,3 @@ def read_job_log(
             )
             sleep(_LOG_READ_DELAY_SECONDS)
     raise GcpCommandError(f"kubectl logs failed with exit status {result.returncode}: {detail}")
-
-
-def apply_manifest(runner: ProcessRunner, env: Mapping[str, str | None], manifest: Mapping[str, object]) -> None:
-    """Apply one manifest from stdin, so its content never reaches argv."""
-    runner.run(["kubectl", "apply", "-f", "-"], env=env, input_text=json.dumps(manifest), sensitive=True)
