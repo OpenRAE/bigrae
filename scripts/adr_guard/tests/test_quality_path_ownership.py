@@ -808,6 +808,11 @@ class RealRepositoryTests(unittest.TestCase):
             str(jobs["container-images-lint-security"]),
         )
 
+    def test_root_ruff_config_selects_the_full_matrix(self):
+        contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
+        outputs = C.compute_outputs(contract, ["ruff.toml"])
+        self.assertEqual(outputs["run_all"], "true")
+
     def test_real_contract_estate_is_complete(self):
         contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
         tracked = ADR_GUARD._git_tracked_all(_REPO_ROOT)

@@ -71,7 +71,6 @@ exclude_docs: |
   technical/notes/
   technical/plans/
   adr/*.yaml
-  adr/complexity-backlog.md
   adr-enforcement-plan.md
   requirements.txt
 
