@@ -36,6 +36,8 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 ## Find implementation history
 
+The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) distinguishes removable helpers from retained validation and workflow behavior.
+
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.
 

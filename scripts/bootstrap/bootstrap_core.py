@@ -1,6 +1,5 @@
 """Shared support for the bootstrap deployment CLI."""
 
-import getpass
 import ipaddress
 import json
 import os
@@ -101,11 +100,6 @@ def set_assume_yes(value: bool) -> None:
     _ASSUME_YES["enabled"] = bool(value)
 
 
-def assume_yes_enabled() -> bool:
-    """Return whether non-interactive proceed is enabled."""
-    return _ASSUME_YES["enabled"]
-
-
 def confirm(msg: str, default_yes: bool = False) -> bool:
     """Prompt for yes/no confirmation.
 
@@ -177,28 +171,6 @@ def wait_for_user(msg: str) -> None:
             warn("Step skipped - you'll need to complete this manually later")
             return
         print("Press Enter to continue, or type 'skip' to skip this step")
-
-
-def prompt_required_value(prompt: str, *, secret: bool = False) -> str:
-    """Prompt until a non-empty value is provided."""
-    if not sys.stdin.isatty():
-        raise RuntimeError(f"{prompt} must be provided via environment for non-interactive bootstrap")
-
-    while True:
-        value = (
-            getpass.getpass(f"{Colors.CYAN}{prompt}: {Colors.END}")
-            if secret
-            else input(f"{Colors.CYAN}{prompt}: {Colors.END}")
-        )
-        value = value.strip()
-        if value:
-            return value
-        print("Value is required")
-
-
-def _format_sample_env_assignment(key: str, value: str = "") -> str:
-    """Build sample env entries without embedding credential literals in source."""
-    return f"{key}={value}"
 
 
 def _sample_guest_access_defaults() -> list[str]:

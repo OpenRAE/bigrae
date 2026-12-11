@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 
 import yaml
 
@@ -328,13 +330,23 @@ _IMAGE_ROOT_KEYS = {
 }
 
 
+def load_python_script_module(script_path: Path, module_name: str) -> ModuleType:
+    """Load a local Python script as a module for test assertions."""
+    spec = importlib.util.spec_from_file_location(module_name, script_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load Python module from {script_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def generated_helm_values(inputs, outputs: Mapping[str, Mapping[str, object]]) -> dict[str, object]:
     """Build the generated Helm values that gcp-deploy renders for ``inputs`` and ``outputs``."""
-    from gcp_control_plane import _load_python_script_module, parse_env_contract, render_gcp_platform_runtime_env
+    from gcp_control_plane import parse_env_contract, render_gcp_platform_runtime_env
     from gcp_helm import build_values
     from gcp_runtime import gdc_config
 
-    renderer = _load_python_script_module(
+    renderer = load_python_script_module(
         Path(__file__).resolve().parents[2] / "gcp" / "render_runtime_env.py", "gcp_test_support_runtime_renderer"
     )
     runtime = parse_env_contract(render_gcp_platform_runtime_env(gdc_config(inputs)))

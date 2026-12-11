@@ -1,6 +1,5 @@
 """GCP control-plane Terraform, Helm, identity, and runtime bootstrap operations."""
 
-import importlib.util
 import ipaddress
 import json
 import os
@@ -12,7 +11,6 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
 from urllib import error as urllib_error
 from urllib import parse as urllib_parse
 from urllib import request as urllib_request
@@ -51,16 +49,6 @@ _GUACAMOLE_RUNTIME_RESOURCE_NAME = "guacamole-runtime"
 _GCP_MIGRATION_TMP_DIR = "/var/run/shifter-migrate"
 _K8S_COMPONENT_LABEL = "app.kubernetes.io/component"
 _K8S_PART_OF_LABEL = "app.kubernetes.io/part-of"
-
-
-def _load_python_script_module(script_path: Path, module_name: str) -> ModuleType:
-    """Load a local Python script as a module without changing repo packaging."""
-    spec = importlib.util.spec_from_file_location(module_name, script_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Unable to load Python module from {script_path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _get_output_value(outputs: dict[str, dict[str, object]], key: str) -> object:
@@ -195,16 +183,6 @@ def parse_env_contract(rendered: str) -> dict[str, str]:
             raise ValueError(f"Invalid env contract line: {raw_line!r}")
         values[key] = value
     return values
-
-
-def validate_image_tag(image_tag: str) -> str:
-    """Return a non-moving image tag suitable for deployment manifests."""
-    tag = image_tag.strip()
-    if not tag:
-        raise ValueError("image tag must be non-empty")
-    if tag == "latest":
-        raise ValueError("image tag must be immutable; refusing to use latest")
-    return tag
 
 
 def _resolve_operator_email_domain(outputs: dict[str, dict[str, object]] | None) -> tuple[str, str]:
@@ -438,62 +416,12 @@ def _helm_image_values(image_identities: dict[str, str]) -> dict[str, str]:
     return dict(image_identities)
 
 
-def _helm_ingress_values(
-    outputs: dict[str, dict[str, object]],
-    *,
-    public_hostname: str,
-    managed_tls_enabled: bool,
-) -> dict[str, object]:
-    """Return public ingress chart values."""
-    return {
-        "enabled": True,
-        "class": "gce",
-        "staticIpName": _get_output_value(outputs, "public_ingress_ip_name"),
-        "host": public_hostname,
-        "managedTls": {
-            "enabled": managed_tls_enabled,
-            "certificateName": "platform-managed-cert",
-            "frontendConfigName": "platform-frontend-config",
-        },
-    }
-
-
 def _helm_backend_config_values(edge_policy_name: str) -> dict[str, object]:
     """Return backend-config values for public services."""
     backend = {"enabled": True, "securityPolicyName": edge_policy_name}
     return {
         "portal": {"backendConfig": {**backend, "name": "portal-web"}},
         "guacamoleClient": {"backendConfig": {**backend, "name": "guacamole-client"}},
-    }
-
-
-def _helm_network_policy_values(
-    private_service_cidrs: list[str],
-    kubernetes_api_cidrs: list[str],
-    range_cluster_api_cidrs: list[str],
-    range_cluster_api_port: int,
-    range_access_cidrs: list[str],
-) -> dict[str, object]:
-    """Return network-policy CIDR values for the Helm release."""
-    return {
-        "enabled": True,
-        "gclbSourceRanges": [
-            "35.191.0.0/16",  # NOSONAR - Google Cloud Load Balancer health check/proxy range.
-            "130.211.0.0/22",  # NOSONAR - Google Cloud Load Balancer health check/proxy range.
-        ],
-        "googleApiCidrs": [
-            "199.36.153.4/30",  # NOSONAR - restricted.googleapis.com VIP range.
-            "199.36.153.8/30",  # NOSONAR - private.googleapis.com VIP range.
-        ],
-        "privateServiceCidrs": private_service_cidrs,
-        "kubernetesApiCidrs": kubernetes_api_cidrs,
-        "rangeClusterApiCidrs": range_cluster_api_cidrs,
-        "rangeClusterApiPort": range_cluster_api_port,
-        # Participant/operator range access (issue #1349): the portal and guacd
-        # workloads dial range guests on the range network for browser SSH and
-        # Guacamole SSH/RDP. Scope egress to the range network CIDR; the chart
-        # defaults the ports (22/3389). Empty list -> no policy rendered.
-        "rangeAccessCidrs": range_access_cidrs,
     }
 
 
