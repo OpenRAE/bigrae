@@ -77,14 +77,14 @@ class**:
 | Class | What it covers |
 |-------|----------------|
 | `observability` | CloudWatch logs, `describe-*`, `list-*`—no writes, no secrets |
-| `named_db_read` | Named, parameterized read-only DB diagnostics (for example range lookups) |
-| `named_db_write` | Named, parameterized DB mutations |
+| `named_db_read` | Reserved for named, parameterized read-only DB diagnostics (no active tools) |
+| `named_db_write` | Reserved for named, parameterized DB mutations (no active tools) |
 | `secret_handle` | `get_secret`, `list_secrets`—returns references, not raw values |
-| `ssm_named` | Allowlisted Django manage.py commands via SSM |
+| `ssm_named` | Reserved for allowlisted named SSM commands (no active tools) |
 | `ssm_arbitrary` | Free-form SSM `send-command` / `get-command-invocation` |
-| `db_arbitrary` | `query`, `execute`, `list_tables`, `describe_table` |
-| `infra_mutation` | `start_ec2_instance`, `stop_ec2_instance`, `terminate_ec2_instance`, `restart_ecs_service`, `reconcile_ranges`, `build_ami`, `promote_ami`, `build_gce_image` |
-| `dev_bypass_tunnel` | `start_portal_test_tunnel`, `stop_portal_test_tunnel` (agent auth without MFA in dev) |
+| `db_arbitrary` | Reserved for arbitrary DB inspection/query tools (no active tools) |
+| `infra_mutation` | `start_ec2_instance`, `stop_ec2_instance`, `terminate_ec2_instance`, `build_ami`, `promote_ami`, `build_gce_image` |
+| `dev_bypass_tunnel` | Reserved for dev-only auth-bypass tunnels (no active tools) |
 
 Class membership drives the gates the policy wrapper composes around
 each handler:
@@ -105,7 +105,6 @@ each handler:
 - **Secret handles.** `secret_handle` tools return an opaque handle
   (`shf-secret:<uuid>`) resolvable only inside the server process.
   Successful responses contain references instead of raw secret bytes.
-  Internal helpers (`fetchCredentials` for the DB pool open) resolve the handle server-side.
   Error responses have the separate boundary described below.
 - **Idempotency keys.** `named_db_write` mutations require an
   `idempotency_key` argument. Same key on retry returns the cached
@@ -124,11 +123,10 @@ each handler:
 - **Untrusted-input fencing.** Tools that return text from untrusted
   sources (logs, S3 objects, SSM stdout, web fetches) wrap their
   output in `[UNTRUSTED:<source>:BEGIN] ... [UNTRUSTED:<source>:END]`
-  fences. Free-form consumers include `query`, `execute`, `ssm_send_command`, and `run_manage_command`. They refuse fenced text unless `acknowledge_untrusted_input: true` is set. This forces acknowledgment before acting on untrusted source text.
+  fences. Free-form consumers include `ssm_send_command`. They refuse fenced text unless `acknowledge_untrusted_input: true` is set. This forces acknowledgment before acting on untrusted source text.
 - **Apex out-of-band confirmation.** A small set of apex operations
-  (`terminate_ec2_instance` against prod, `execute_plan` for
-  `db_arbitrary` writes against prod, `restart_ecs_service` against
-  prod) require operator-terminal confirmation before executing: the
+  (`terminate_ec2_instance` against prod, `promote_ami` against prod,
+  and `db_arbitrary` writes against prod) require operator-terminal confirmation before executing: the
   server prints a token to stderr and pauses up to 60 seconds waiting for
   the operator to type it back via a dedicated `approve` tool. Fails
   closed on timeout.
@@ -139,21 +137,20 @@ fails closed if a tool is registered without a class, or if
 
 ## Database TLS
 
-`mcp/ops` connects to the per-environment RDS Postgres database
-through an SSM port forward (`localhost:<local_port>` → RDS endpoint
-`:5432`). The pool is constructed by
-`mcp/ops/lib.js::buildPoolConfig`, which is the single source of
-truth for the TLS configuration.
+The built-in SSM port-forward DB tunnel was withdrawn with the retired
+`${env}-portal-ec2` instance (#3051). `mcp/ops/lib.js::buildPoolConfig`
+remains the single source of truth for any future RDS Postgres TLS
+configuration over an SSM port forward (`localhost:<local_port>` → RDS
+endpoint `:5432`).
 
 **Trust model.**
 
 - TLS verification stays on (`rejectUnauthorized: true`). Disabling
   verification—even as a documented exception—is rejected by
   ADR-014-R7 and by the `mcp-ops-tls-strict` adr_guard check.
-- The tunnel terminates at `localhost`, but the RDS-issued cert
+- When a tunnel terminates at `localhost`, the RDS-issued cert
   carries the RDS endpoint in its CN/SAN. `buildPoolConfig` sets
-  `ssl.servername` to the RDS endpoint discovered when the SSM
-  tunnel was started (`tunnels[env].rdsHost`). Node's `tls.connect` uses `servername` for SNI and the default `checkServerIdentity` hostname check. Verification therefore targets the actual RDS endpoint, not the forwarded localhost address.
+  `ssl.servername` to the captured RDS endpoint. Node's `tls.connect` uses `servername` for SNI and the default `checkServerIdentity` hostname check. Verification therefore targets the actual RDS endpoint, not the forwarded localhost address.
 - The certificate chain is rooted at Amazon Root CA 1, available in mainstream OS root stores. The default Node trust store verifies that chain. No bundled CA is shipped in this repo at
   present.
 
@@ -180,11 +177,8 @@ layer:
 - Shared AWS helpers accept structured argv segments, not a pre-joined
   command string. Call sites pass JSON values as a single argv element
   after `JSON.stringify`.
-- Shell escaping is not a remediation strategy. Remote-shell interpretation through SSM is limited to the remote command payload. It must never pass through the local MCP host shell. Named SSM tools such as
-  `run_manage_command` have a narrower contract: user input must be
-  parsed as structured management-command argv and rejected before
-  SSM rendering when it contains shell-control syntax. See
-  `docs/_deprecated/architecture/mcp-ops-manage-command-ssm-boundary-preflight-1176.md`.
+- Shell escaping is not a remediation strategy. Remote-shell interpretation through SSM is limited to the remote command payload. It must never pass through the local MCP host shell. See
+  `docs/_deprecated/architecture/mcp-ops-manage-command-ssm-boundary-preflight-1176.md` for historical context on the retired named SSM wrapper.
 - Do not add a second AWS command builder. Extend the shared helpers
   in `mcp/shared/aws-helpers.js`.
 - `execSync` import remains forbidden in this package per ADR-010-R1
@@ -195,13 +189,12 @@ layer:
 Capability-class gates, profile selection, confirmation fields, and schema composition are implemented in the owning policy modules.
 The source and active `.shifter.yaml` define their current scope.
 
-- Reuse the existing Zod schemas in `index.js` for tool input shape
+- Reuse the existing Zod schemas in `schemas.js` for tool input shape
   and the shared helpers in `lib.js` for domain constraints
   (`resolveLogGroup`, `buildInstanceFilters`, `getSsmDocument`,
-  `validateManageCommand`, `MAX_S3_READ_SIZE`, `isBinaryContentType`).
+  `MAX_S3_READ_SIZE`, `isBinaryContentType`).
   The policy wrapper adds `confirm_env`, `idempotency_key`, and `acknowledge_untrusted_input` when their policy conditions apply.
   Two-phase execution schemas require `plan_id` instead of accepting the original domain arguments again.
-  A tool-specific `execute` argument, such as `reconcile_ranges` uses, is separate from this wrapper contract.
 - Zod validation is defense in depth, not the authorization boundary.
   The policy layer enforces capability selection and operation gates on this trusted operator surface.
 - Keep capability policy separate from syntax validation. Read-only

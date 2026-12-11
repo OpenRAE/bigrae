@@ -18,7 +18,6 @@ docs/ctf/README.md
 docs/design/README.md
 docs/design/ctf-submission-history-537.md
 docs/design/ctf-submission-history-preflight-539.md
-docs/design/design-system/README.md
 docs/dev/aws-deployment.md
 docs/dev/aws-teardown-runbook.md
 docs/dev/aws-tenant-standup-gotchas.md
@@ -30,8 +29,6 @@ docs/dev/gcp-ci-adapter.md
 docs/dev/gcp-contributor-deploy.md
 docs/dev/gcp-range-cell-deploy.md
 docs/dev/secrets-rotation-runbook.md
-docs/dev/service-discovery-forcenew.md
-docs/how-to/aws-ecs-to-eks-migration.md
 docs/how-to/bigrae-rename-cutover.md
 docs/how-to/manage-raes-image-registry.md
 docs/how-to/ngfw-demo.md

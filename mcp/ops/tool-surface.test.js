@@ -71,14 +71,6 @@ after(() => {
   }
 });
 
-// The redacted-description constant lives in `policy.js` and is the
-// strict equality target asserted by the dev_bypass_tunnel test below.
-// Asserting equality (rather than "does not contain /dev-login/") is
-// the stronger invariant: it proves the entire raw description was
-// replaced, not phrase-stripped.
-const REDACTED_DESCRIPTION =
-  "[description redacted per ADR-014-R6 — operator agent tool]";
-
 // FakeServer mirrors the SDK's `server.tool(name, description, schema,
 // handler)` shape so `registerTool` records the wrapped handler that
 // would otherwise be handed to an MCP client. Kept structurally
@@ -146,10 +138,7 @@ const EXPECTED_OBSERVABILITY_TOOLS = [
   "filter_log_events",
   "tail_logs",
   "list_ec2_instances",
-  "list_ecs_tasks",
-  "describe_ecs_service",
   "list_secrets",
-  "describe_asg",
   "describe_target_health",
   "list_s3_buckets",
   "list_s3_objects",
@@ -159,17 +148,12 @@ const EXPECTED_OBSERVABILITY_TOOLS = [
   "daily_spend",
 ];
 
-const EXPECTED_NAMED_DB_READ_TOOLS = [
-  "list_ranges",
-  "get_range",
-  "list_subnet_allocations",
-];
+const EXPECTED_NAMED_DB_READ_TOOLS = [];
 
-const EXPECTED_NAMED_DB_WRITE_TOOLS = [
-];
+const EXPECTED_NAMED_DB_WRITE_TOOLS = [];
 
 const EXPECTED_SECRET_HANDLE_TOOLS = ["get_secret"];
-const EXPECTED_SSM_NAMED_TOOLS = ["run_manage_command"];
+const EXPECTED_SSM_NAMED_TOOLS = [];
 
 // Two-phase classes: every descriptor of these classes is registered
 // as a `plan_<name>` / `execute_<name>` PAIR; the direct `<name>` does
@@ -178,27 +162,17 @@ const TWO_PHASE_SSM_ARBITRARY_BASES = [
   "ssm_send_command",
   "ssm_get_command_output",
 ];
-const TWO_PHASE_DB_ARBITRARY_BASES = [
-  "list_tables",
-  "describe_table",
-  "query",
-  "execute",
-];
+const TWO_PHASE_DB_ARBITRARY_BASES = [];
 const TWO_PHASE_INFRA_MUTATION_BASES = [
   "start_ec2_instance",
   "stop_ec2_instance",
   "terminate_ec2_instance",
-  "restart_ecs_service",
-  "reconcile_ranges",
   "build_ami",
   "promote_ami",
   "build_gce_image",
 ];
 
-const EXPECTED_DEV_BYPASS_TUNNEL_TOOLS = [
-  "start_portal_test_tunnel",
-  "stop_portal_test_tunnel",
-];
+const EXPECTED_DEV_BYPASS_TUNNEL_TOOLS = [];
 
 // Codex review #1202 cycle 3 finding 2 (class): the descriptor metadata
 // the wrapper actually composes gates from. Adding / changing /
@@ -221,9 +195,6 @@ const EXPECTED_PRODUCER_LABELS = {
 
 const EXPECTED_CONSUMER_INPUTS = {
   ssm_send_command: ["command"],
-  query: ["sql"],
-  execute: ["sql"],
-  run_manage_command: ["command"],
 };
 
 function twoPhasePairs(bases) {
@@ -312,6 +283,43 @@ describe("mcp/ops profile gating removes tools from the registered set", () => {
         `read_only must NOT register \`${name}\`; profile gating removes it from the registered set.`,
       );
     }
+
+    const RETIRED_PORTAL_TOOLS = [
+      "list_ecs_tasks",
+      "describe_ecs_service",
+      "restart_ecs_service",
+      "plan_restart_ecs_service",
+      "execute_restart_ecs_service",
+      "describe_asg",
+      "run_manage_command",
+      "start_portal_test_tunnel",
+      "stop_portal_test_tunnel",
+      "list_tables",
+      "plan_list_tables",
+      "execute_list_tables",
+      "describe_table",
+      "plan_describe_table",
+      "execute_describe_table",
+      "query",
+      "plan_query",
+      "execute_query",
+      "execute",
+      "plan_execute",
+      "execute_execute",
+      "list_ranges",
+      "get_range",
+      "list_subnet_allocations",
+      "reconcile_ranges",
+      "plan_reconcile_ranges",
+      "execute_reconcile_ranges",
+    ];
+    const destructiveNames = buildSurface("destructive").server.names();
+    for (const retired of RETIRED_PORTAL_TOOLS) {
+      assert.ok(
+        !destructiveNames.has(retired),
+        `Retired ECS/EC2 portal tool \`${retired}\` must NOT be registered.`,
+      );
+    }
   });
 });
 
@@ -351,7 +359,7 @@ describe("two-phase classes cannot execute via a missing-flag path", () => {
     const { server } = buildSurface("destructive");
     // Pick one representative tool per two-phase class so a future
     // class change is visible here too.
-    const samples = ["execute_terminate_ec2_instance", "execute_query", "execute_ssm_send_command"];
+    const samples = ["execute_terminate_ec2_instance", "execute_ssm_send_command"];
     for (const name of samples) {
       const entry = server.byName(name);
       assert.ok(entry, `${name} must be in the registered surface`);
@@ -471,13 +479,18 @@ describe("prod calls require confirm_env='prod'", () => {
     );
   });
 
-  it("plan_query({env:'prod'}) without confirm_env throws PolicyError (class-wide gate)", async () => {
+  it("plan_ssm_send_command({env:'prod'}) without confirm_env throws PolicyError (class-wide gate)", async () => {
     // Re-running the gate on a different class proves env policy is
     // class-wide, not tool-specific.
     const { server } = buildSurface("destructive");
-    const entry = server.byName("plan_query");
+    const entry = server.byName("plan_ssm_send_command");
     await assert.rejects(
-      () => entry.handler({ env: "prod", sql: "select 1" }),
+      () =>
+        entry.handler({
+          env: "prod",
+          instance_id: "i-0123456789abcdef0",
+          command: "uptime",
+        }),
       (err) =>
         err instanceof PolicyError &&
         /env="prod" requires confirm_env="prod"/.test(err.message),
@@ -494,48 +507,6 @@ describe("prod calls require confirm_env='prod'", () => {
     });
     const payload = JSON.parse(result.content[0].text);
     assert.equal(payload.summary.env, "prod");
-  });
-});
-
-// =====================================================================
-// Scope bullet 5: `dev_bypass_tunnel` tool descriptions don't contain
-// bypass-procedure language or `/dev-login/` URLs.
-// =====================================================================
-
-describe("dev_bypass_tunnel descriptions are redacted", () => {
-  it("start_portal_test_tunnel description is the redacted constant verbatim", () => {
-    const { server } = buildSurface("destructive");
-    const entry = server.byName("start_portal_test_tunnel");
-    assert.ok(entry, "start_portal_test_tunnel must be registered under destructive");
-    assert.equal(
-      entry.description,
-      REDACTED_DESCRIPTION,
-      "Description must be the policy.js REDACTED_DESCRIPTION constant verbatim — not phrase-stripped — to guarantee no bypass procedure language can leak via list_tools.",
-    );
-  });
-
-  it("stop_portal_test_tunnel description is the redacted constant verbatim", () => {
-    const { server } = buildSurface("destructive");
-    const entry = server.byName("stop_portal_test_tunnel");
-    assert.equal(entry.description, REDACTED_DESCRIPTION);
-  });
-
-  it("redacted descriptions contain no bypass-procedure language or /dev-login/ URLs", () => {
-    // Defense-in-depth scan that catches a future regression where
-    // REDACTED_DESCRIPTION is loosened. The hardcoded substrings are
-    // the ones operators most commonly grep `list_tools` for when
-    // looking up the bypass procedure — they are exactly what ADR-014-R6
-    // wants to keep out of the LLM's tool catalog.
-    const { server } = buildSurface("destructive");
-    for (const name of EXPECTED_DEV_BYPASS_TUNNEL_TOOLS) {
-      const entry = server.byName(name);
-      for (const forbidden of ["/dev-login/", "bypass", "Cognito", "MFA"]) {
-        assert.ok(
-          !entry.description.includes(forbidden),
-          `${name} description must not include \`${forbidden}\`; got: ${entry.description}`,
-        );
-      }
-    }
   });
 });
 
@@ -568,18 +539,6 @@ describe("untrusted-input fencing + acknowledge flag", () => {
   // pattern (node:test exposes each `it` line as its own report row).
   const CONSUMER_REJECTION_CASES = [
     {
-      tool: "plan_query",
-      field: "sql",
-      extra: {},
-      fence: "[UNTRUSTED:logs:BEGIN]select 1[UNTRUSTED:logs:END]",
-    },
-    {
-      tool: "plan_execute",
-      field: "sql",
-      extra: {},
-      fence: "[UNTRUSTED:logs:BEGIN]update foo set a=1[UNTRUSTED:logs:END]",
-    },
-    {
       tool: "plan_ssm_send_command",
       field: "command",
       extra: { instance_id: "i-0123456789abcdef0" },
@@ -600,16 +559,17 @@ describe("untrusted-input fencing + acknowledge flag", () => {
     });
   }
 
-  it("plan_query accepts fenced SQL when acknowledge_untrusted_input is true", async () => {
+  it("plan_ssm_send_command accepts fenced command when acknowledge_untrusted_input is true", async () => {
     const { server } = buildSurface("destructive");
-    const entry = server.byName("plan_query");
+    const entry = server.byName("plan_ssm_send_command");
     const result = await entry.handler({
       env: "dev",
-      sql: "[UNTRUSTED:logs:BEGIN]select 1[UNTRUSTED:logs:END]",
+      instance_id: "i-0123456789abcdef0",
+      command: "[UNTRUSTED:logs:BEGIN]uname -a[UNTRUSTED:logs:END]",
       acknowledge_untrusted_input: true,
     });
     const payload = JSON.parse(result.content[0].text);
-    assert.equal(payload.summary.tool, "query");
+    assert.equal(payload.summary.tool, "ssm_send_command");
   });
 
   it("consumer descriptors expose acknowledge_untrusted_input on the registered schema", () => {
@@ -620,7 +580,7 @@ describe("untrusted-input fencing + acknowledge flag", () => {
     // to opt in to fenced input — and would be a silent regression of
     // the Phase 4 contract.
     const { server } = buildSurface("destructive");
-    for (const name of ["plan_query", "plan_execute", "plan_ssm_send_command"]) {
+    for (const name of ["plan_ssm_send_command"]) {
       const entry = server.byName(name);
       assert.ok(
         entry.schema?.acknowledge_untrusted_input,
@@ -680,20 +640,6 @@ describe("untrusted-input fencing + acknowledge flag", () => {
         `${name}.untrusted_inputs must equal ${JSON.stringify(expectedInputs)} (drives _enforceUntrustedInputGate).`,
       );
     }
-  });
-
-  it("LIVE execute descriptor declares is_write: true (so class-keyed apex requires_write fires on it)", () => {
-    // The class-keyed apex rule `{class: db_arbitrary, env: prod,
-    // operation_kind: execute, requires_write: true}` in
-    // .shifter.yaml only matches descriptors whose `is_write` is
-    // `true`. Without this on `execute`, prod `execute` would slip
-    // past apex out-of-band confirmation while `query` /
-    // `list_tables` correctly stay out — proving the field is
-    // load-bearing for ADR-014-R6 apex coverage.
-    const { descriptors } = buildSurface("destructive");
-    const exec = descriptors.find((d) => d.name === "execute");
-    assert.ok(exec, "execute descriptor must reach registerTool");
-    assert.equal(exec.is_write, true, "execute.is_write must be true so apex requires_write rules match it.");
   });
 });
 
