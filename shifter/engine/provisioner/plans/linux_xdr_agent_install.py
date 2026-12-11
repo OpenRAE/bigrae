@@ -324,12 +324,13 @@ class LinuxXDRAgentInstallPlan:
         """Get template variables for XDR install scripts.
 
         Args:
-            config: Dict with agent_presigned_url
+            config: Dict with agent_presigned_url and agent_sha256
 
         Returns:
-            Dict with agent_presigned_url
+            Dict with agent_presigned_url and agent_sha256
 
         Raises:
-            ValueError: If agent_presigned_url is missing or empty
+            ValueError: If the URL is missing or the digest is invalid
         """
-        return agent_install_context(config)
+        context = agent_install_context(config)
+        return {"agent_presigned_url": context["agent_presigned_url"], "agent_sha256": context["agent_sha256"]}
