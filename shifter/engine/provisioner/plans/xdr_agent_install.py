@@ -6,7 +6,7 @@ instances via SSM Run Command.
 
 from typing import Any, ClassVar
 
-from .agent_integrity import agent_install_context
+from .agent_integrity import agent_install_context, agent_install_steps
 from .base import SetupStep
 
 # PowerShell script to download XDR agent from S3 presigned URL
@@ -184,28 +184,9 @@ class XDRAgentInstallPlan:
     - Check XDR service is running
     """
 
-    steps: ClassVar[list[SetupStep]] = [
-        SetupStep(
-            name="download_xdr_agent",
-            script=DOWNLOAD_XDR_SCRIPT,
-            # 5 min for download
-            timeout_seconds=300,
-        ),
-        SetupStep(
-            name="install_xdr_agent",
-            script=INSTALL_XDR_SCRIPT,
-            # 10 min for install
-            timeout_seconds=600,
-        ),
-    ]
-
-    verify_step: ClassVar[SetupStep] = SetupStep(
-        name="verify_xdr_agent",
-        script=VERIFY_XDR_SCRIPT,
-        # 2 min for verification
-        timeout_seconds=120,
-        is_verification=True,
-    )
+    steps: ClassVar[list[SetupStep]]
+    verify_step: ClassVar[SetupStep]
+    steps, verify_step = agent_install_steps(DOWNLOAD_XDR_SCRIPT, INSTALL_XDR_SCRIPT, VERIFY_XDR_SCRIPT)
 
     @staticmethod
     def get_context(config: dict[str, Any]) -> dict[str, Any]:

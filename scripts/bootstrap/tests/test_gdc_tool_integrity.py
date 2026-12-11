@@ -26,6 +26,8 @@ def approved_config(**overrides):
     [
         ("kubectl_version", "stable"),
         ("docker_package_version", ""),
+        ("docker_package_version", "1\u0661"),
+        ("kubectl_version", "v\uff11.2.3"),
         ("kubectl_sha256", ""),
         ("bmctl_sha256", "not-a-hash"),
     ],

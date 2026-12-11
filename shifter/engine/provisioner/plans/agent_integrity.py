@@ -3,6 +3,21 @@
 import re
 from typing import Any
 
+from .base import SetupStep
+
+
+def agent_install_steps(
+    download_script: str, install_script: str, verify_script: str
+) -> tuple[list[SetupStep], SetupStep]:
+    """Use the same download, install, and verification stages on each guest OS."""
+    return (
+        [
+            SetupStep(name="download_xdr_agent", script=download_script, timeout_seconds=300),
+            SetupStep(name="install_xdr_agent", script=install_script, timeout_seconds=600),
+        ],
+        SetupStep(name="verify_xdr_agent", script=verify_script, timeout_seconds=120, is_verification=True),
+    )
+
 
 def agent_install_context(config: dict[str, Any]) -> dict[str, str]:
     """Require a retained SHA-256 before any installer script is rendered."""

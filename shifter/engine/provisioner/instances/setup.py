@@ -199,8 +199,7 @@ def _install_xdr_or_raise(
     plan_cls: type[SetupPlan],
     agent_presigned_url: str,
     xdr_required: bool,
-    failure_prefix: str,
-    success_log: str,
+    platform: str,
     agent_sha256: str = "",
 ) -> None:
     """Install the XDR agent or raise/log according to ``xdr_required``."""
@@ -232,7 +231,7 @@ def _install_xdr_or_raise(
                 return
             raise
         if result.success:
-            logger.info(success_log, instance_id)
+            logger.info("%s XDR agent installed on %s", platform, instance_id)
             return
         if is_gdc:
             logger.warning(
@@ -243,7 +242,7 @@ def _install_xdr_or_raise(
                 result.error,
             )
             return
-        raise SetupError(f"{failure_prefix}: {result.error}")
+        raise SetupError(f"{platform} XDR install failed: {result.error}")
     if xdr_required:
         raise SetupError(f"XDR agent required but no URL provided for {instance_id}")
     logger.info("No XDR agent URL provided for %s (not required)", instance_id)
@@ -283,8 +282,7 @@ def _setup_linux_victim(
         LinuxXDRAgentInstallPlan,
         agent_presigned_url,
         xdr_required,
-        failure_prefix="Linux XDR install failed",
-        success_log="Linux XDR agent installed on %s",
+        platform="Linux",
         agent_sha256=ctx.agent_sha256,
     )
 
@@ -366,8 +364,7 @@ def _setup_windows_victim(
         XDRAgentInstallPlan,
         agent_presigned_url,
         xdr_required,
-        failure_prefix="Windows XDR install failed",
-        success_log="Windows XDR agent installed on %s",
+        platform="Windows",
         agent_sha256=ctx.agent_sha256,
     )
     _join_windows_domain(orchestrator, execution, dj)

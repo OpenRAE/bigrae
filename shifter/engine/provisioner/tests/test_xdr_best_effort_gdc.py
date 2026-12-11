@@ -55,8 +55,7 @@ def _call(transport_name, *, success, error=""):
         _FakePlan,
         agent_presigned_url="https://example.invalid/agent",
         xdr_required=True,
-        failure_prefix="Linux XDR install failed",
-        success_log="Linux XDR agent installed on %s",
+        platform="Linux",
     )
 
 
@@ -67,8 +66,7 @@ def _call_raising(transport_name, error):
         _FakePlan,
         agent_presigned_url="https://example.invalid/agent",
         xdr_required=True,
-        failure_prefix="Linux XDR install failed",
-        success_log="Linux XDR agent installed on %s",
+        platform="Linux",
     )
 
 

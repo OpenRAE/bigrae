@@ -998,6 +998,10 @@ The unused CloudFormation connectors retired with their dedicated validation
 and security jobs. Their quality unit, template-specific tests and live-identifier
 exception retired in the same change. Maintained IaC keeps its existing gates.
 
+The provisioner plan-template check scans direct `SetupStep` scripts and all three arguments to `agent_install_steps`.
+It rejects unresolved context keys in the shared download, install, and verification stages.
+Its regression tests cover missing keys in each stage.
+
 To add a production path:
 
 1. Add a quality unit to `quality_units` with its `paths` and the real

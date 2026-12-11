@@ -28,6 +28,11 @@ logger = logging.getLogger(__name__)
 _API_EXCEPTIONS_MODULE = "google.api_core.exceptions"
 
 
+def _downloaded_size(destination: str | BinaryIO | RawIOBase) -> int:
+    """Measure a file or caller-owned stream after a completed download."""
+    return os.path.getsize(destination) if isinstance(destination, (str, os.PathLike)) else destination.tell()
+
+
 def _authoritative_size_and_generation(blob: GCSBlob, identity: dict[str, Any]) -> tuple[int | None, int | None]:
     """Return (size, generation) for ``blob``, reloading metadata when needed.
 
@@ -226,7 +231,7 @@ class GCPObjectStorage:
                 open(dest_path, "wb") if isinstance(dest_path, (str, os.PathLike)) else nullcontext(dest_path) as handle
             ):
                 blob.download_to_file(handle, **download_kwargs)
-            written = os.path.getsize(dest_path) if isinstance(dest_path, (str, os.PathLike)) else dest_path.tell()
+            written = _downloaded_size(dest_path)
             if written > max_bytes:
                 raise CloudStorageError(f"GCS object exceeds max_bytes={max_bytes}")
         except api_exceptions.PreconditionFailed as e:

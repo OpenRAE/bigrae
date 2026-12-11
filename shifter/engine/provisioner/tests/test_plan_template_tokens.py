@@ -125,17 +125,32 @@ def _call_arg(call, name, pos):
     return None
 
 
+def _rendered_call_fields(call, consts):
+    """Locate scripts passed to the step constructor or the shared installer factory."""
+    if call.func.id == "SetupStep":
+        step_name = _resolve_str(_call_arg(call, "name", 0), consts) or "<unnamed step>"
+        return [(field, step_name, _call_arg(call, field, pos)) for field, pos in RENDERED_STEP_FIELDS.items()]
+    if call.func.id == "agent_install_steps":
+        return [
+            ("script", step_name, _call_arg(call, field, pos))
+            for pos, (field, step_name) in enumerate(
+                (
+                    ("download_script", "download_xdr_agent"),
+                    ("install_script", "install_xdr_agent"),
+                    ("verify_script", "verify_xdr_agent"),
+                )
+            )
+        ]
+    return []
+
+
 def _collect_tokens(tree, consts):
-    """Collect (field, step_name, token) for every {{word}} in a SetupStep field."""
+    """Collect template tokens from direct steps and shared installer stages."""
     tokens = []
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
             continue
-        if node.func.id != "SetupStep":
-            continue
-        step_name = _resolve_str(_call_arg(node, "name", 0), consts) or "<unnamed step>"
-        for field_name, pos in RENDERED_STEP_FIELDS.items():
-            value_node = _call_arg(node, field_name, pos)
+        for field_name, step_name, value_node in _rendered_call_fields(node, consts):
             if value_node is None:
                 continue
             text = _resolve_str(value_node, consts)
@@ -342,6 +357,22 @@ def test_template_pattern_matches_bare_tokens_only():
 
 def test_clean_synthetic_plan_passes():
     assert _lint_tree(ast.parse(_SYNTHETIC_OK), "ok.py") == []
+
+
+@pytest.mark.parametrize("field", ["download_script", "install_script", "verify_script"])
+def test_shared_installer_factory_rejects_unresolved_tokens_in_each_stage(field):
+    scripts = dict.fromkeys(("download_script", "install_script", "verify_script"), "echo {{hostname}}")
+    scripts[field] = "echo {{unresolved}}"
+    args = ", ".join(f"{name}={script!r}" for name, script in scripts.items())
+    source = f"""
+class FactoryPlan:
+    steps, verify_step = agent_install_steps({args})
+    def get_context(self, instance):
+        return {{"hostname": instance.hostname}}
+"""
+    violations = _lint_tree(ast.parse(source), "factory.py")
+    assert len(violations) == 1
+    assert "unresolved" in violations[0]
 
 
 def test_bad_token_is_flagged():
