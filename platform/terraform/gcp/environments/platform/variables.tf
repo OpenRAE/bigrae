@@ -446,7 +446,7 @@ variable "messaging_notification_channels" {
 # script (scripts/bootstrap/gcp_control_plane.py), which reads these keys from
 # the gitignored local.auto.tfvars overlay as the authoritative source. They are
 # declared here only so Terraform does not warn about undeclared variables when
-# it auto-loads the overlay. Rendered from GitHub secrets by _gcp-dev.yml.
+# an existing bundle supplies them.
 variable "gcp_bootstrap_admin_email" {
   description = "Email of the first Identity Platform operator; consumed by the bootstrap script, not Terraform."
   type        = string

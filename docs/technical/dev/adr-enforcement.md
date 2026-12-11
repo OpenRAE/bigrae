@@ -180,24 +180,20 @@ prove a live repository, publisher or workload-identity cutover.
   packaging retain their own blocking jobs. Released OpenFGA/PostgreSQL tests run in their mandatory job and contribute `coverage-openfga.xml`. Native browser and built-image smoke gates retain real service and image entrypoints. Sharding changes execution cost,
   not the required evidence or coverage thresholds. Full suites and image
   smoke run in CI; local development uses focused regressions.
-- `.github/workflows/_gcp-dev.yml` is a thin wrapper over the GCP deploy
-  commands (ADR-070). The deploy renders each image by its
-  exact digest from the release manifest, so a mutable tag never selects a
-  running image.
+- `scripts/bootstrap/deploy.py gcp-deploy` renders each GCP image by its exact
+  digest from the release manifest (ADR-070), so a mutable tag never selects a
+  running image. `.github/workflows/_gcp-dev.yml` is retired (#2672).
 
 Deploy-time enforcement (ADR-035):
 
-- `scripts/bootstrap/preflight.py` is a shared, fail-safe deploy preflight. It is
-  the single source of truth for deployment prerequisites (tools, secrets, config)
-  and runs the same checks locally (the deploy CLI runs it at the start of
-  `bootstrap`/`terraform`/`full`, and `deploy.py preflight` runs it on demand) and
-  in CI (each reusable deploy workflow runs `python -m preflight` before any
-  Terraform apply). It reports all missing prerequisites before execution. Skips are explicit and logged through `SHIFTER_SKIP_OPERATOR_BOOTSTRAP`, never silent conditional omissions. This
-  is a runtime gate rather than an `adr_guard` static check; `docs/dev/deploy-secrets.md`
-  and the spec are kept in step by the parity test in
-  `scripts/bootstrap/tests/test_preflight.py`. For GCP, `deploy.py preflight
-  --cloud gcp` validates the deployment input bundle (`--store` or `--inputs`)
-  with the same loader that `deploy.py gcp-deploy` uses (ADR-070).
+- `scripts/bootstrap/preflight.py` is the shared, fail-safe deploy preflight.
+  It checks operator CLI tools and external deployment input bundles before
+  infrastructure changes (`deploy.py preflight` on demand, and at the start of
+  operator deploy commands). Since AWS (#2573, ADR-073) and GCP (#2672, ADR-070)
+  retired GitHub Actions tenant deployments, `preflight.py` requires zero CI
+  deploy secrets on both clouds. For GCP, `deploy.py preflight --cloud gcp`
+  validates the deployment input bundle (`--store` or `--inputs`) with the same
+  loader that `deploy.py gcp-deploy` uses (ADR-070).
 
 Documentation site (ADR-038):
 
@@ -382,8 +378,6 @@ The first slice intentionally stays small:
 
 - `actionlint`
   Lints GitHub Actions workflows beyond plain YAML validation.
-  This includes the GCP deploy workflow's Terraform state-backend hardening
-  (`_gcp-dev.yml`) so retention and IAM policy bootstrap logic remains valid.
 
 - Django i18n/static artifact tests enforce ADR-016-R3. The owners are `tests/config/test_i18n_configuration.py` and `tests/platform/test_portal_dockerfile.py` under `shifter/shifter_platform/`. They require image builds to run `compilemessages` before `collectstatic`. They also prohibit runtime static-artifact rebuilding in `entrypoint.sh`.
 
@@ -427,26 +421,18 @@ The first slice intentionally stays small:
   credentials would make the workload apply time out after successful
   Terraform and image-build stages (#1850).
 
-  `TestManualDeployDispatch` (#730) requires that no `workflow_dispatch` input
-  names a deployment target: AWS (#2573) and GCP (#2668) deploy from a release
-  with `deploy.py`. Push, pull-request, and dispatch events validate only,
-  without run/apply flags.
-
-  The optional `gcp_reconcile_foundation_image_network` dispatch input is
-  forwarded only to the selected tenant's reusable GCP deploy workflow. Its
-  foundation stage runs on that tenant's protected runner and Environment,
-  authenticates with the existing deploy identity, and checks a saved
-  `cicd-oidc` plan with `scripts/gcp/check_image_network_plan.py` before apply.
-  The checker permits only the six image-network address moves and the exact
-  IAP TCP port-2222 addition. Other resource or output changes fail the run;
-  ordinary deployments skip the foundation stage.
+  `TestManualDeployDispatch` (#730, #2573, #2672) requires that `deploy.yml`
+  runs validation only: AWS (ADR-073) and GCP (ADR-070) deploy from a published
+  release with `deploy.py`. No `workflow_dispatch` input names a deployment
+  target or GCP deploy flag, and `deploy.yml` holds no cloud-deploy job,
+  `id-token: write`, or tenant secret forwarding.
 
   The GCP deployment-input guardrail
-  (`test_gcp_workflows_keep_sensitive_tfvars_out_of_the_checkout`) requires the
-  deployment inputs of `_gcp-dev.yml` in a private directory under
-  `RUNNER_TEMP`, which the job removes. The CI adapter must create exclusive
-  0600 files in a 0700 directory. No GitHub workflow tears down a GCP
-  deployment after #2668; an operator runs `deploy.py gcp-destroy` (ADR-070).
+  (`test_gcp_deploy_keeps_sensitive_tfvars_out_of_the_checkout`) requires
+  `gcp_inputs.py` and `gcp_terraform.py` to write exclusive 0600 files in a
+  private 0700 working directory outside the checkout. No GitHub workflow
+  deploys or tears down a GCP deployment (#2668, #2672); an operator runs
+  `deploy.py gcp-deploy` and `deploy.py gcp-destroy` (ADR-070).
   The destroy command renders `cloud_sql_deletion_protection = false`, which
   the shared GCP root declares (default true), so teardown lifts deletion
   protection.
@@ -1098,25 +1084,19 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
   Platform blocking function now lives in `portal/identity-platform`. Both moves
   have `moved` blocks. The guard allowlists only the cross-module
   `terraform_data.network_topology_invariant`, which creates no cloud resource.
-- **GCP deploy overlay consumers (`scripts/adr_guard/tests/test_deploy_workflow.py`)**:
-  #2535 adds a fourth ephemeral `bigrae.yaml` consumer to `_gcp-dev.yml`, the
-  range telemetry env render. It applies `SHIFTER_CONFIG_OVERLAY_JSON` like the
-  other three consumers, so the exact consumer count changes from 3 to 4. The
-  invariant does not change: every consumer applies the overlay.
 - **GitHub-less GCP deploy (`scripts/adr_guard/tests/test_deploy_workflow.py`)**:
-  #2571 moves the GCP deploy logic from `_gcp-dev.yml` to the deploy commands
-  (ADR-070). The tests now read these sources for the same invariants:
+  #2571 moves the GCP deploy logic to the deploy commands (ADR-070), and #2672
+  retires `.github/workflows/_gcp-dev.yml` and `scripts/gcp/render_ci_deployment_inputs.py`.
+  The tests read these sources for the invariants:
 
     | Invariant | Source that the tests read |
     | --- | --- |
-    | HIGH and CRITICAL release scan | `gcp_release_scan.py` |
+    | HIGH and CRITICAL release scan | `gcp_deploy.py`, `gcp_release_scan.py` |
     | Running-image evidence after superseded pods finish | `gcp_rollout.py`, `gcp_deploy_stages.py` |
-    | Private input files | `scripts/gcp/render_ci_deployment_inputs.py`, `gcp_terraform.py` |
+    | Private input files | `gcp_inputs.py`, `gcp_terraform.py` |
     | Connect Gateway credentials | `gcp_kube.py` |
-    | Operator password by variable name; Secrets through stdin | `_gcp-dev.yml`, `gcp_control_plane.py` |
-    | Single range-zone input (`settings.range_cells.zones`) | `scripts/gcp/render_ci_deployment_inputs.py`, `settings_gcp_deploy.py` |
-
-    The overlay invariant counted CI adapter runs until #2909 removed the overlay.
+    | Operator password by variable name; Secrets through stdin | `gcp_cli.py`, `gcp_control_plane.py` |
+    | Single range-zone input (`settings.range_cells.zones`) | `settings_gcp_deploy.py` |
 - **GCP running-image check (`scripts/adr_guard/tests/test_deploy_workflow.py`)**:
   #2698 adds the OpenFGA policy servers to the running-image check
   (ADR-037-R8). `gcp_rollout.py` passes a fourth `--expected-image` argument,

@@ -6,7 +6,7 @@ release. Neither cloud needs GitHub access to deploy.
 - AWS: [Deploy BigRAE on AWS](../../dev/aws-deployment.md) (ADR-073).
 - GCP: [Install on Google Cloud](../../getting-started/install-gcp.md) (ADR-070).
 
-The GCP CI adapter is retained, but no GitHub workflow selects a deployment.
+No GitHub Actions workflow deploys a tenant on AWS (#2573) or GCP (#2668, #2672).
 
 ## Before You Start
 
@@ -49,15 +49,15 @@ standup fails partway if an item is missing, so confirm all of them first.
 
 A release-driven GCP installation needs only the
 [installation prerequisites](../../getting-started/install-gcp.md#before-you-start).
-The retained GCP CI adapter prerequisites are in
-[Retained GCP CI deploy adapter](../../dev/gcp-ci-adapter.md).
 
 ### Configuration values
 
 - An AWS deployment keeps its values in its deployment input bundle. The
   [AWS guide](../../dev/aws-deployment.md#3-write-the-deployment-input-bundle)
   lists them.
-- The retained GCP CI adapter's secrets and variables are in
+- A GCP deployment keeps its values in its deployment config bucket and Secret
+  Manager. The [GCP deployment handbook](../handbook/gcp-github-less-deployment.md)
+  lists them. Repository variables for CI quality and image builds are in
   [`deploy-secrets.md`](../../dev/deploy-secrets.md).
 
 ## Root Installation Config
@@ -113,14 +113,10 @@ Run it on demand before deploying:
 
 The preflight is interactive by default: it prints the results and asks you to
 confirm the manual prerequisites it cannot verify (cloud authentication, DNS
-access). Pass `--headless` (or run without a TTY, as CI does) to skip the prompts
-and fail on any missing required prerequisite instead.
+access). Pass `--headless` (or run without a TTY) to skip the prompts and fail
+on any missing required prerequisite instead.
 
-In CI, the first Identity Platform operator credentials
-(`GCP_BOOTSTRAP_ADMIN_EMAIL` / `GCP_BOOTSTRAP_ADMIN_PASSWORD`) are required. To
-deliberately skip operator creation, set the `SHIFTER_SKIP_OPERATOR_BOOTSTRAP`
-repository variable to `true`; the skip is logged, never silent. A GCP
-deployment without GitHub declares the operator in
+A GCP deployment declares the initial Identity Platform operator in
 `settings.operator_bootstrap`; set `enabled: false` to skip it.
 
 ## Environments and Terraform Layout
@@ -153,12 +149,9 @@ See [CI/CD](../platform_infrastructure/cicd.md) for the trigger matrix.
 
 ### Adding a GCP environment
 
-A GCP deployment without GitHub needs no change to this repository. Apply its
-foundation, publish its deployment input bundle, and deploy a release
+A GCP deployment needs no change to this repository. Apply its foundation,
+publish its deployment input bundle, and deploy a release
 ([GitHub-less GCP deployment guide](../handbook/gcp-github-less-deployment.md)).
-
-A future GCP CI deployment needs reviewed repository changes. See
-[Retained GCP CI deploy adapter](../../dev/gcp-ci-adapter.md).
 
 ## AWS Deployment
 
@@ -264,5 +257,4 @@ Helm chart `platform/charts/shifter/` is the only Kubernetes renderer. The
 | Commands, inputs, deploy stages, and retained resources | [GCP deployment handbook](../handbook/gcp-github-less-deployment.md) |
 | Failures | [RB023](../../runbooks/rb023-gcp-deployment.md) |
 | Releases, checkout deploys, and test deploys | [Contributor GCP releases and test deploys](../../dev/gcp-contributor-deploy.md) |
-| The retained GitHub CI adapter (`_gcp-dev.yml`) | [Retained GCP CI deploy adapter](../../dev/gcp-ci-adapter.md) |
 | Participant OpenVPN access | [Participant OpenVPN access](../../dev/gcp-range-cell-deploy.md#participant-openvpn-access) |

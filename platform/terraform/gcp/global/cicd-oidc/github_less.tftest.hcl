@@ -41,7 +41,7 @@ run "impersonation_only_foundation" {
     error_message = "The provider output must be null without GitHub federation."
   }
   assert {
-    condition     = length(google_service_account_iam_member.deploy_wif) == 0 && length(google_service_account_iam_member.destroy_wif) == 0 && length(google_service_account_iam_member.release_scan_wif) == 0
+    condition     = length(google_service_account_iam_member.packer_build_wif) == 0 && length(google_service_account_iam_member.validate_wif) == 0
     error_message = "No federated binding may exist without GitHub federation."
   }
   assert {
@@ -199,10 +199,10 @@ run "federation_requires_repository_ids" {
     github_org  = "example"
     github_repo = "product"
     purpose_contexts = {
-      deploy = [{
-        environment           = "customer-deploy"
+      build = [{
+        environment           = "gcp-image-build"
         ref                   = "refs/heads/main"
-        workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/main"
+        workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
         reusable_workflow_ref = ""
       }]
     }
@@ -264,6 +264,28 @@ run "release_purpose_is_retired" {
         environment           = "gcp-release"
         ref                   = "refs/heads/main"
         workflow_ref          = "example/product/.github/workflows/release-gcp.yml@refs/heads/main"
+        reusable_workflow_ref = ""
+      }]
+    }
+  }
+  expect_failures = [var.purpose_contexts]
+}
+
+run "federated_lifecycle_purposes_are_retired" {
+  command = plan
+  module {
+    source = "../../modules/cicd-oidc-identity"
+  }
+  variables {
+    github_org           = "example"
+    github_repo          = "product"
+    github_repository_id = "123"
+    github_owner_id      = "456"
+    purpose_contexts = {
+      deploy = [{
+        environment           = "customer-deploy"
+        ref                   = "refs/heads/main"
+        workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/main"
         reusable_workflow_ref = ""
       }]
     }

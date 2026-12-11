@@ -4,7 +4,7 @@
 # only knows the GitHub-hosted labels and the generic `self-hosted` label by
 # default, so any custom label must be declared here or actionlint reports it as
 # unknown (runner-label rule).
-# No custom label is in use. The GCP deploy workflow selects its runner through
-# its environment input, and no GitHub-deployed GCP tenant exists (#2668).
+# No custom label is in use. No GitHub workflow deploys AWS (#2573) or GCP
+# (#2672).
 self-hosted-runner:
   labels: []

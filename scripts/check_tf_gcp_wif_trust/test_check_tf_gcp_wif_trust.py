@@ -85,12 +85,12 @@ class GenericSourceTests(unittest.TestCase):
                 "principalSet://iam.googleapis.com/projects/",
             ),
             (
-                "local.purpose_subject_principals.deploy",
+                "local.purpose_subject_principals.validate",
                 "local.purpose_subject_principals.build",
             ),
             (
-                "local.service_account_names.destroy",
-                "local.service_account_names.deploy",
+                "local.service_account_names.validate",
+                "local.service_account_names.build",
             ),
         ]:
             with self.subTest(after=after):
@@ -230,6 +230,29 @@ class GenericSourceTests(unittest.TestCase):
         self.assert_violation(
             self.check_changed(before, before + "\n  default = {}", "inventory.tf"),
             "purpose_contexts must have no default",
+        )
+
+    def test_retired_federated_lifecycle_bindings_and_contexts_are_rejected(self):
+        resource = (MODULE / "main.tf").read_text()
+        addition = (
+            '\nresource "google_service_account_iam_member" "deploy_wif" {\n'
+            '  for_each = {}\n'
+            '  service_account_id = local.service_account_names.deploy\n'
+            '  role = "roles/iam.workloadIdentityUser"\n'
+            '  member = "principal://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/subject/s"\n'
+            '}\n'
+        )
+        self.assert_violation(
+            self.check_changed(resource, resource + addition),
+            "deploy_wif: only image purposes (build, validate) may bind Workload Identity Federation",
+        )
+        self.assert_violation(
+            self.check_changed(
+                'contains(["build", "validate"], purpose)',
+                'contains(["build", "validate", "deploy"], purpose)',
+                "inventory.tf",
+            ),
+            "purpose_contexts must admit only build and validate image purposes",
         )
 
     def test_deploy_and_destroy_role_sets_must_be_independently_derived(self):

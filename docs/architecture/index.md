@@ -33,6 +33,11 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 ## Find implementation history
 
+The [GitHub tenant deployment preflight (#2672)](deploy-to-tenant-preflight-2672.md)
+records the existing AWS/GCP boundaries and conditions for the pending deployment decision.
+The [GitHub tenant deployment retirement design (#2672)](deploy-to-tenant-retirement-design-2672.md)
+records the decision to retire GitHub Actions tenant deployment on both clouds.
+
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.
 

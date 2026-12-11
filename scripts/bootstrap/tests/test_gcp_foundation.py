@@ -10,16 +10,16 @@ from pathlib import Path
 import pytest
 
 from bootstrap_core import get_repo_root, set_assume_yes
-from gcp_foundation import DESTROY_PROTECTED_REFS, bootstrap_gcp_foundation, expected_trust
+from gcp_foundation import IMAGE_PROTECTED_REFS, bootstrap_gcp_foundation, expected_trust
 
 
-def _destroy(ref, workflow_ref=None):
+def _validate(ref, workflow_ref=None):
     return {
-        "destroy": [
+        "validate": [
             {
-                "environment": "example-destroy",
+                "environment": "gcp-image-validate",
                 "ref": ref,
-                "workflow_ref": workflow_ref or f"example/shifter/.github/workflows/gcp-dev-destroy.yml@{ref}",
+                "workflow_ref": workflow_ref or f"example/bigrae/.github/workflows/packer-gcp.yml@{ref}",
                 "reusable_workflow_ref": "",
             }
         ]
@@ -40,7 +40,8 @@ def _write_inputs(path, purpose_contexts):
                 "github_owner_id": "789",
                 "purpose_contexts": purpose_contexts,
                 "terraform_state_bucket_name": "example-project-state",
-                "release_evidence_bucket_name": "example-project-evidence",
+                "release_evidence_bucket_name": "example-project-release-evidence",
+                "image_export_qualification_build_id": "00000000-0000-4000-8000-000000000001",
             }
         )
     )
@@ -49,7 +50,7 @@ def _write_inputs(path, purpose_contexts):
 
 @pytest.fixture
 def inputs(tmp_path):
-    return _write_inputs(tmp_path / "foundation.json", _destroy("refs/heads/dev"))
+    return _write_inputs(tmp_path / "foundation.json", _validate("refs/heads/dev"))
 
 
 def _plan_document(inputs_path, *, extra_binding=False):
@@ -108,11 +109,12 @@ def _plan_document(inputs_path, *, extra_binding=False):
             for member in members
         ]
     if extra_binding:
+        target_account = build or next(iter(accounts.values()))
         resources.append(
             (
                 "google_service_account_iam_member",
                 {
-                    "service_account_id": build,
+                    "service_account_id": target_account,
                     "role": "roles/iam.workloadIdentityUser",
                     "member": principal + "repo:another/repo:environment:x",
                 },
@@ -135,7 +137,22 @@ def _plan_document(inputs_path, *, extra_binding=False):
 _EVIDENCE_KEY = (
     "projects/example-project/locations/us-central1/keyRings/shifter-example-foundation-gcs/cryptoKeys/release-evidence"
 )
-_CMEK_BUCKETS = {"example-project-evidence": _EVIDENCE_KEY}
+_CMEK_BUCKETS = {"example-project-release-evidence": _EVIDENCE_KEY}
+
+
+def _default_outputs(project_id: str) -> dict:
+    return {
+        "storage_cmek_buckets": _CMEK_BUCKETS,
+        "workload_identity_provider": (
+            "projects/123/locations/global/workloadIdentityPools/shifter-example-github/providers/github"
+        ),
+        "packer_build_service_account_email": f"shifterexample-packer@{project_id}.iam.gserviceaccount.com",
+        "packer_validate_service_account_email": f"shifterexample-validate@{project_id}.iam.gserviceaccount.com",
+        "image_build_network_name": "shifter-example-image-build",
+        "image_build_subnetwork_name": "shifter-example-image-build",
+        "image_build_network_id": "1234567890123456789",
+        "image_export_bucket_name": f"{project_id}-shifter-example-image-export",
+    }
 
 
 class FoundationProcess:
@@ -145,7 +162,9 @@ class FoundationProcess:
         self, inputs_path, *, outputs=None, extra_binding=False, bucket_exists=False, federation=None, applies=None
     ):
         self.inputs_path = inputs_path
-        self.outputs = {"storage_cmek_buckets": _CMEK_BUCKETS, **(outputs or {})}
+        parsed = json.loads(Path(inputs_path).read_text()) if Path(inputs_path).exists() else {}
+        self.project_id = str(parsed.get("project_id") or "example-builds")
+        self.outputs = {**_default_outputs(self.project_id), **(outputs or {})}
         self.extra_binding = extra_binding
         self.bucket_exists = bucket_exists
         # The state of each federation resource ("pools", "providers"); a missing key means absent.
@@ -169,7 +188,7 @@ class FoundationProcess:
                 "id": argv[3],
                 "status": "SUCCESS",
                 "startTime": "2026-01-02T10:00:00Z",
-                "serviceAccount": f"projects/example-builds/serviceAccounts/{service_account}",
+                "serviceAccount": f"projects/{self.project_id}/serviceAccounts/{service_account}",
                 "steps": [
                     {
                         "name": "gcr.io/compute-image-import/gce_vm_image_export:release",
@@ -200,7 +219,7 @@ class FoundationProcess:
             network = {
                 "id": self.outputs["image_build_network_id"],
                 "name": self.outputs["image_build_network_name"],
-                "selfLink": f"projects/example-builds/global/networks/{self.outputs['image_build_network_name']}",
+                "selfLink": f"projects/{self.project_id}/global/networks/{self.outputs['image_build_network_name']}",
                 "autoCreateSubnetworks": False,
                 "creationTimestamp": "2026-01-01T10:00:00Z",
             }
@@ -209,9 +228,9 @@ class FoundationProcess:
             subnet_name = self.outputs["image_build_subnetwork_name"]
             subnet = {
                 "name": subnet_name,
-                "selfLink": f"projects/example-builds/regions/us-central1/subnetworks/{subnet_name}",
-                "network": f"projects/example-builds/global/networks/{self.outputs['image_build_network_name']}",
-                "region": "projects/example-builds/regions/us-central1",
+                "selfLink": f"projects/{self.project_id}/regions/us-central1/subnetworks/{subnet_name}",
+                "network": f"projects/{self.project_id}/global/networks/{self.outputs['image_build_network_name']}",
+                "region": f"projects/{self.project_id}/regions/us-central1",
                 "ipCidrRange": "10.201.0.0/24",
                 "privateIpGoogleAccess": True,
                 "creationTimestamp": "2026-01-01T10:00:00Z",
@@ -265,7 +284,8 @@ def test_new_foundation_creates_backend_and_checks_the_saved_plan_before_apply(i
     create = next(i for i, c in enumerate(calls) if c[:4] == ["gcloud", "storage", "buckets", "create"])
     (init,), (plan_index,), (show,), (apply,) = (process.terraform(verb) for verb in ("init", "plan", "show", "apply"))
     assert create < init < plan_index < show < apply
-    assert calls[plan_index][2:5] == ["plan", "-input=false", f"-var-file={inputs}"]
+    assert calls[plan_index][2:4] == ["plan", "-input=false"]
+    assert calls[plan_index][4].startswith("-var-file=") and calls[plan_index][4].endswith("/foundation.tfvars.json")
     plan = calls[plan_index][-1].removeprefix("-out=")
     assert plan.startswith(tempfile.gettempdir())
     assert calls[show][2:] == ["show", "-json", plan]
@@ -277,12 +297,16 @@ def test_new_foundation_creates_backend_and_checks_the_saved_plan_before_apply(i
     migrated = [
         i for i, c in enumerate(calls) if c[:4] == ["gcloud", "storage", "buckets", "describe"] and "--raw" in c
     ]
-    assert [calls[i][4] for i in migrated] == ["gs://example-project-evidence"] and min(migrated) > apply
-    assert any(c[:5] == ["gcloud", "storage", "objects", "list", "gs://example-project-evidence/**"] for c in calls)
-    # A destroy-only foundation writes no image Environment.
-    assert not any(call[:2] == ["gh", "secret"] for call in calls)
+    assert [calls[i][4] for i in migrated] == ["gs://example-project-release-evidence"] and min(migrated) > apply
+    assert any(
+        c[:5] == ["gcloud", "storage", "objects", "list", "gs://example-project-release-evidence/**"] for c in calls
+    )
+    # Federated image foundations write their image GitHub Environment secrets on stdin.
+    assert any(call[:2] == ["gh", "secret"] for call in calls)
     # Every child uses the foundation project as its quota project (#2584).
-    assert {env.get("GOOGLE_CLOUD_QUOTA_PROJECT") for env in process.envs} == {"example-project"}
+    assert {env.get("GOOGLE_CLOUD_QUOTA_PROJECT") for env in process.envs if "GOOGLE_CLOUD_QUOTA_PROJECT" in env} == {
+        "example-project"
+    }
     assert os.environ["GOOGLE_CLOUD_QUOTA_PROJECT"] == "stale-project"
     # Terraform keeps its backend configuration in a private data directory (#2586).
     data_dirs = {
@@ -321,7 +345,7 @@ def test_a_soft_deleted_pool_is_restored_and_imported_before_the_plan(inputs, mo
         ["module.cicd_oidc_identity.google_iam_workload_identity_pool.github[0]", pool],
         ["module.cicd_oidc_identity.google_iam_workload_identity_pool_provider.github[0]", f"{pool}/providers/github"],
     ]
-    assert f"-var-file={inputs}" in calls[imports[0]]
+    assert any(arg.startswith("-var-file=") and arg.endswith("/foundation.tfvars.json") for arg in calls[imports[0]])
     # An absent pool needs no restore: a new foundation goes straight to the plan.
     fresh = FoundationProcess(inputs)
     _bootstrap(inputs, fresh, monkeypatch)
@@ -682,32 +706,36 @@ def test_incomplete_inputs_fail_before_commands(tmp_path, monkeypatch):
     assert calls == []
 
 
-@pytest.mark.parametrize("ref", DESTROY_PROTECTED_REFS)
+@pytest.mark.parametrize("ref", IMAGE_PROTECTED_REFS)
 def test_dry_run_executes_no_commands(ref, tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: calls.append(args))
-    bootstrap_gcp_foundation(str(_write_inputs(tmp_path / "foundation.json", _destroy(ref))), dry_run=True)
+    bootstrap_gcp_foundation(str(_write_inputs(tmp_path / "foundation.json", _validate(ref))), dry_run=True)
     assert calls == []
 
 
-@pytest.mark.parametrize(
-    "purpose_contexts",
-    [
-        _destroy("refs/heads/balrog"),
-        _destroy("refs/heads/dev", "example/shifter/.github/workflows/gcp-dev-destroy.yml@refs/heads/balrog"),
-    ],
-)
-def test_unprotected_destroy_tuple_fails_before_commands(purpose_contexts, tmp_path, monkeypatch):
+@pytest.mark.parametrize("purpose", ["deploy", "release_scan", "destroy", "promote", "release"])
+def test_retired_federated_purposes_fail_before_commands(purpose, tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: calls.append(args))
-    with pytest.raises(ValueError, match="Destroy purpose tuple"):
+    purpose_contexts = {
+        purpose: [
+            {
+                "environment": f"example-{purpose}",
+                "ref": "refs/heads/main",
+                "workflow_ref": "example/bigrae/.github/workflows/deploy.yml@refs/heads/main",
+                "reusable_workflow_ref": "",
+            }
+        ]
+    }
+    with pytest.raises(ValueError, match="supports only image purposes"):
         bootstrap_gcp_foundation(str(_write_inputs(tmp_path / "foundation.json", purpose_contexts)))
     assert calls == []
 
 
-def test_destroy_refs_match_the_terraform_contract():
+def test_image_protected_refs_match_the_terraform_contract():
     root = get_repo_root()
-    allowed = "contains([" + ", ".join(f'"{ref}"' for ref in DESTROY_PROTECTED_REFS) + "], context.ref)"
+    allowed = "contains([" + ", ".join(f'"{ref}"' for ref in IMAGE_PROTECTED_REFS) + "], context.ref)"
     for inventory in (
         "platform/terraform/gcp/global/cicd-oidc/inventory.tf",
         "platform/terraform/gcp/modules/cicd-oidc-identity/inventory.tf",
@@ -804,7 +832,7 @@ def test_github_less_requires_the_config_bucket(tmp_path, monkeypatch):
     ],
 )
 def test_invalid_gcp_name_fails_before_commands(field, value, tmp_path, monkeypatch):
-    path = _write_inputs(tmp_path / "foundation.json", _destroy("refs/heads/dev"))
+    path = _write_inputs(tmp_path / "foundation.json", _validate("refs/heads/dev"))
     path.write_text(json.dumps({**json.loads(path.read_text()), field: value}))
     calls = []
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: calls.append(args))

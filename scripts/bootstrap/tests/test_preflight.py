@@ -1,6 +1,7 @@
 """Behavior tests for the shared deploy/bootstrap preflight (preflight.py)."""
 
-import re
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,20 +13,6 @@ from preflight import Cloud, Mode, PreflightHost, Status
 from tests.gcp_test_support import write_bundle
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-GCP_CI_ADAPTER_DOC = REPO_ROOT / "docs" / "dev" / "gcp-ci-adapter.md"
-
-# Full set of GCP secrets present in a healthy CI environment.
-GCP_CI_ENV = {
-    "GCP_PROJECT_ID": "example-gcp-project",
-    "SHIFTER_CONFIG_GCP_DEV": "backend: gcp\nsettings: {}\n",
-    "GCP_PUBLIC_HOSTNAME": "gcp.example.test",
-    "GCP_IDENTITY_ALLOWED_EMAIL_DOMAIN": "example.test",
-    "GCP_DEPLOY_SERVICE_ACCOUNT": "deploy@example-gcp-project.iam.gserviceaccount.com",
-    "GCP_RELEASE_SCAN_SERVICE_ACCOUNT": "scan@example-gcp-project.iam.gserviceaccount.com",
-    "GCP_WORKLOAD_IDENTITY_PROVIDER": "projects/1/locations/global/workloadIdentityPools/p/providers/gh",
-    "GCP_BOOTSTRAP_ADMIN_EMAIL": "operator@example.test",
-    "GCP_BOOTSTRAP_ADMIN_PASSWORD": "example-admin-password",
-}
 
 
 @pytest.fixture
@@ -62,80 +49,56 @@ class TestAwsEnvironmentValidation:
             preflight.preflight_gate(Cloud.AWS, Mode.CI, "Invalid_Name", headless=True)
         assert exc.value.code == 1
 
-    def test_aws_ci_mode_reads_no_github_secrets(self):
-        # A GitHub-less AWS deployment reads its inputs from the bundle (#2573).
+    def test_aws_ci_mode_fails_closed_after_ci_deploy_retirement(self):
+        # GitHub Actions tenant deployment is retired (#2573, ADR-073); Mode.CI must not false-pass.
         report = preflight.run_preflight(Cloud.AWS, Mode.CI, "example", host=PreflightHost(env={}))
-        assert report.ok
-        assert report.results == []
+        assert not report.ok
+        assert [r.name for r in report.failures] == ["mode"]
+        assert "retired" in report.failures[0].message
 
 
 class TestRunPreflightGcpCi:
-    def test_all_secrets_present_passes(self):
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=dict(GCP_CI_ENV)))
-        assert report.ok
-        assert report.failures == []
-
-    def test_missing_required_secret_fails(self):
-        env = dict(GCP_CI_ENV)
-        del env["GCP_PROJECT_ID"]
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=env))
+    def test_gcp_ci_mode_fails_closed_after_ci_deploy_retirement(self):
+        # GitHub Actions tenant deployment is retired (#2672, ADR-070); Mode.CI must not false-pass.
+        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "example", host=PreflightHost(env={}))
         assert not report.ok
-        assert any("GCP_PROJECT_ID" in r.message and r.status is Status.FAIL for r in report.results)
+        assert [r.name for r in report.failures] == ["mode"]
+        assert "retired" in report.failures[0].message
+        assert preflight.secret_checks(Cloud.GCP) == []
+        assert preflight.secret_checks(Cloud.GCP, component="deploy") == []
 
-    def test_missing_shifter_config_fails(self):
-        env = dict(GCP_CI_ENV)
-        del env["SHIFTER_CONFIG_GCP_DEV"]
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=env))
-        assert not report.ok
-        assert any("SHIFTER_CONFIG_GCP_DEV" in r.message and r.status is Status.FAIL for r in report.results)
+    def test_eval_secret_required_present_passes(self):
+        check = preflight.SecretCheck("REQUIRED_INPUT", "Required input", True, "Set REQUIRED_INPUT.")
+        result = preflight._eval_secret(check, {"REQUIRED_INPUT": "present"})
+        assert result.status is Status.OK
 
-    def test_shared_gcp_service_account_does_not_satisfy_deploy_preflight(self):
-        env = dict(GCP_CI_ENV)
-        del env["GCP_DEPLOY_SERVICE_ACCOUNT"]
-        env["GCP_SERVICE_ACCOUNT"] = "legacy@example-gcp-project.iam.gserviceaccount.com"
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=env))
-        assert not report.ok
-        assert any("GCP_DEPLOY_SERVICE_ACCOUNT" in check.message for check in report.failures)
+    def test_eval_secret_required_missing_fails_without_optout(self):
+        check = preflight.SecretCheck(
+            "OPERATOR_PASSWORD",
+            "Bootstrap operator password",
+            True,
+            "Set OPERATOR_PASSWORD.",
+            opt_out_env=preflight.SKIP_OPERATOR_ENV,
+        )
+        result = preflight._eval_secret(check, {})
+        assert result.status is Status.FAIL
+        assert "OPERATOR_PASSWORD" in result.message
 
-    def test_missing_release_scan_identity_fails(self):
-        env = dict(GCP_CI_ENV)
-        del env["GCP_RELEASE_SCAN_SERVICE_ACCOUNT"]
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=env))
-        assert not report.ok
-        assert any("GCP_RELEASE_SCAN_SERVICE_ACCOUNT" in check.message for check in report.failures)
-
-    def test_deploy_boundary_does_not_require_release_scan_identity(self):
-        env = dict(GCP_CI_ENV)
-        del env["GCP_RELEASE_SCAN_SERVICE_ACCOUNT"]
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", component="deploy", host=PreflightHost(env=env))
-        assert report.ok
-        assert all("GCP_RELEASE_SCAN_SERVICE_ACCOUNT" not in check.message for check in report.results)
-
-    def test_missing_operator_creds_fail_without_optout(self):
-        env = dict(GCP_CI_ENV)
-        del env["GCP_BOOTSTRAP_ADMIN_PASSWORD"]
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=env))
-        assert not report.ok
-        assert any("GCP_BOOTSTRAP_ADMIN_PASSWORD" in r.message and r.status is Status.FAIL for r in report.results)
-
-    def test_operator_optout_downgrades_to_warn(self):
-        env = dict(GCP_CI_ENV)
-        del env["GCP_BOOTSTRAP_ADMIN_EMAIL"]
-        del env["GCP_BOOTSTRAP_ADMIN_PASSWORD"]
-        env[preflight.SKIP_OPERATOR_ENV] = "true"
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=env))
-        assert report.ok
-        warns = [r for r in report.results if r.status is Status.WARN]
-        assert any("opt-out" in r.message for r in warns)
+    def test_eval_secret_operator_optout_downgrades_to_warn(self):
+        check = preflight.SecretCheck(
+            "OPERATOR_EMAIL",
+            "Bootstrap operator email",
+            True,
+            "Set OPERATOR_EMAIL.",
+            opt_out_env=preflight.SKIP_OPERATOR_ENV,
+        )
+        result = preflight._eval_secret(check, {preflight.SKIP_OPERATOR_ENV: "true"})
+        assert result.status is Status.WARN
+        assert "opt-out" in result.message
 
     def test_optional_secret_missing_is_warn_not_fail(self):
         check = preflight.SecretCheck("OPTIONAL_INPUT", "Optional input", False, "Optional.")
         assert preflight._eval_secret(check, {}).status is Status.WARN
-
-    def test_unused_cidr_secret_is_not_checked(self):
-        """CI never applied GCP_MASTER_AUTHORIZED_CIDRS; the private endpoint needs no CIDRs (#2571)."""
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=dict(GCP_CI_ENV)))
-        assert all("GCP_MASTER_AUTHORIZED_CIDRS" not in result.message for result in report.results)
 
 
 class TestRunPreflightLocal:
@@ -205,40 +168,34 @@ class TestRunPreflightLocal:
 
 class TestReport:
     def test_render_reports_pass_and_fail(self):
-        env = dict(GCP_CI_ENV)
-        del env["GCP_PROJECT_ID"]
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=env))
+        report = preflight.run_preflight(
+            Cloud.GCP, Mode.LOCAL, "acme", host=PreflightHost(env={}, tool_exists=lambda n: None)
+        )
         rendered = report.render()
         assert "[FAIL]" in rendered
         assert "Result: FAIL" in rendered
 
     def test_render_reports_clean_pass(self):
-        report = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=dict(GCP_CI_ENV)))
-        assert "Result: PASS" in report.render()
+        report = preflight.run_preflight(
+            Cloud.AWS, Mode.LOCAL, "dev", host=PreflightHost(env={}, tool_exists=lambda n: "/bin/x")
+        )
+        rendered = report.render()
+        assert "[ ok ]" in rendered
+        assert "Result: PASS" in rendered
 
 
 # --- Gate (interactive / headless) --------------------------------------------
 
 
 class TestPreflightGate:
-    def _set_gcp_env(self, monkeypatch, omit=()):
-        """Put a healthy GCP secret set on the real process env (the gate reads os.environ)."""
-        monkeypatch.delenv(preflight.SKIP_OPERATOR_ENV, raising=False)
-        for key, value in GCP_CI_ENV.items():
-            if key in omit:
-                monkeypatch.delenv(key, raising=False)
-            else:
-                monkeypatch.setenv(key, value)
-
-    def test_headless_pass_returns_report(self, mock_stdin_non_tty, monkeypatch):
-        self._set_gcp_env(monkeypatch)
-        report = preflight.preflight_gate(Cloud.GCP, Mode.CI, "gcp-dev")
+    def test_headless_pass_returns_report(self, mock_stdin_non_tty):
+        with patch("shutil.which", return_value="/usr/bin/tool"):
+            report = preflight.preflight_gate(Cloud.AWS, Mode.LOCAL, "dev")
         assert report.ok
 
-    def test_headless_failure_exits(self, mock_stdin_non_tty, monkeypatch):
-        self._set_gcp_env(monkeypatch, omit=("GCP_PROJECT_ID",))
+    def test_headless_failure_exits(self, mock_stdin_non_tty):
         with pytest.raises(SystemExit) as exc:
-            preflight.preflight_gate(Cloud.GCP, Mode.CI, "gcp-dev", headless=True)
+            preflight.preflight_gate(Cloud.GCP, Mode.LOCAL, "acme", headless=True)
         assert exc.value.code == 1
 
     def test_interactive_confirms_manual_prereqs(self, mock_stdin_tty):
@@ -284,61 +241,54 @@ class TestConfigEntrypoint:
         assert cloud is Cloud.GCP
         assert environment == "prod"
 
+    def test_standalone_cli_defaults_to_local_and_rejects_missing_gcp_bundle(self):
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "scripts" / "bootstrap" / "preflight.py"),
+                "--cloud",
+                "gcp",
+                "--env",
+                "acme",
+                "--headless",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 1
+        combined = proc.stdout + proc.stderr
+        assert "GCP deployment inputs" in combined
+        assert "Preflight passed." not in combined
+
+    def test_standalone_cli_ci_mode_fails_closed(self):
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "scripts" / "bootstrap" / "preflight.py"),
+                "--cloud",
+                "gcp",
+                "--env",
+                "acme",
+                "--mode",
+                "ci",
+                "--headless",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 1
+        combined = proc.stdout + proc.stderr
+        assert "CI deploy preflight is retired" in combined
+        assert "Preflight passed." not in combined
+
 
 class TestFacade:
     def test_deploy_reexports_run_preflight(self):
-        expected = preflight.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=dict(GCP_CI_ENV)))
-        actual = deploy.run_preflight(Cloud.GCP, Mode.CI, "gcp-dev", host=PreflightHost(env=dict(GCP_CI_ENV)))
+        expected = preflight.run_preflight(Cloud.GCP, Mode.CI, "acme", host=PreflightHost(env={}))
+        actual = deploy.run_preflight(Cloud.GCP, Mode.CI, "acme", host=PreflightHost(env={}))
 
         assert actual == expected
         assert deploy.run_preflight._facade_original is preflight.run_preflight
         assert deploy.preflight_gate._facade_original is preflight.preflight_gate
-
-
-# --- Parity with docs/dev/deploy-secrets.md and docs/dev/gcp-ci-adapter.md ----
-
-
-def _required_secrets_in_section(text: str, heading: str) -> set[str]:
-    """Extract secret names marked required=yes in a markdown table under a heading."""
-    section = _slice_section(text, heading)
-    names: set[str] = set()
-    name_idx = required_idx = None
-    for row in section.splitlines():
-        if not row.lstrip().startswith("|"):
-            continue
-        cells = [c.strip() for c in row.strip().strip("|").split("|")]
-        header_cells = [c.lower() for c in cells]
-        if "required" in header_cells and ("name" in header_cells or "secret" in header_cells):
-            required_idx = header_cells.index("required")
-            name_idx = header_cells.index("name") if "name" in header_cells else header_cells.index("secret")
-            continue
-        if name_idx is None or set("".join(cells)) <= set("-: "):
-            continue
-        if required_idx < len(cells) and cells[required_idx].lower() in {"yes", "required", "y"}:
-            names.add(cells[name_idx].strip("`").strip())
-    return names
-
-
-def _slice_section(text: str, heading: str) -> str:
-    """Return the text from a heading line to the next same-or-higher heading."""
-    lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if heading in line and line.startswith("#"))
-    level = len(re.match(r"#+", lines[start]).group())
-    end = len(lines)
-    for i in range(start + 1, len(lines)):
-        match = re.match(r"#+", lines[i])
-        if match and len(match.group()) <= level:
-            end = i
-            break
-    return "\n".join(lines[start:end])
-
-
-def _spec_required(cloud: Cloud) -> set[str]:
-    return {c.env_var for c in preflight.secret_checks(cloud) if c.required}
-
-
-class TestDocParity:
-    def test_gcp_spec_matches_gcp_ci_adapter_doc(self):
-        text = GCP_CI_ADAPTER_DOC.read_text()
-        doc_required = _required_secrets_in_section(text, "GitHub secrets and variables")
-        assert _spec_required(Cloud.GCP) == doc_required

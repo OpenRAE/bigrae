@@ -108,3 +108,9 @@ The GCP bundle no longer owns `.github/workflows/gcp-dev-destroy.yml`, which is 
 It now owns `.github/workflows/packer-gcp.yml` and `.github/workflows/packer-gcp-validate.yml`, which build, validate, and publish the guest images of a release.
 The bundle schema and settings schema remain unchanged.
 The current artifact is regenerated; the version-1 frozen snapshot remains unchanged.
+
+## Contract version 2 GCP CI deploy retirement (issue #2672)
+
+The GCP bundle no longer owns `.github/workflows/_gcp-dev.yml`, which is retired so every GCP deployment runs from a published release with `scripts/bootstrap/deploy.py` (ADR-070).
+The bundle schema and settings schema remain unchanged.
+The current artifact is regenerated; the frozen `v1` and `v2` snapshots remain unchanged.

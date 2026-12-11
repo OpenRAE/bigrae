@@ -54,6 +54,9 @@ def _expected_impersonation(expected: dict[str, Any]) -> set[tuple[str, str]]:
     }
 
 
+FEDERATED_PURPOSES = frozenset({"build", "validate"})
+
+
 def _unauthorized_account_removal(kind: str, actions: list[str], change: dict[str, Any], expected: dict[str, Any]) -> bool:
     """True for a plain delete of a service account that the record does not authorize."""
     if kind != "google_service_account" or actions != ["delete"]:
@@ -63,6 +66,15 @@ def _unauthorized_account_removal(kind: str, actions: list[str], change: dict[st
         return False
     name = before.get("name") or f"projects/{before.get('project', '')}/serviceAccounts/{before.get('email', '')}"
     return bool(before.get("email")) and name not in expected["service_accounts"].values()
+
+
+def _retired_federation_removal(kind: str, actions: list[str], federated: bool) -> bool:
+    """True when a GitHub-less migration deletes a legacy WIF pool or provider (ADR-070)."""
+    return (
+        not federated
+        and actions == ["delete"]
+        and kind in {"google_iam_workload_identity_pool", "google_iam_workload_identity_pool_provider"}
+    )
 
 
 def check_resolved_plan(plan: dict[str, Any], expected: dict[str, Any]) -> list[str]:
@@ -80,6 +92,9 @@ def check_resolved_plan(plan: dict[str, Any], expected: dict[str, Any]) -> list[
     if not isinstance(resources, list) or not resources:
         return ["Plan has no inspectable resource changes"]
     errors: list[str] = []
+    if any(subjects for purpose, subjects in expected["purpose_subjects"].items() if purpose not in FEDERATED_PURPOSES):
+        errors.append("Lifecycle purposes cannot use GitHub federation (ADR-070)")
+    federated = any(expected["purpose_subjects"].values())
     providers = []
     bindings: list[tuple[str, str]] = []
     grants: list[tuple[str, str]] = []
@@ -92,7 +107,12 @@ def check_resolved_plan(plan: dict[str, Any], expected: dict[str, Any]) -> list[
             "google_iam_workload_identity_pool", "google_iam_workload_identity_pool_provider",
             "google_service_account", "google_storage_bucket", "google_project_iam_custom_role",
         }
-        if foundation and "delete" in actions and not _unauthorized_account_removal(kind, actions, change, expected):
+        if (
+            foundation
+            and "delete" in actions
+            and not _unauthorized_account_removal(kind, actions, change, expected)
+            and not _retired_federation_removal(kind, actions, federated)
+        ):
             errors.append("Migration would delete or replace an identity foundation")
         if actions == ["delete"]:
             continue
@@ -128,7 +148,6 @@ def check_resolved_plan(plan: dict[str, Any], expected: dict[str, Any]) -> list[
                     and role in {"roles/iam.serviceAccountUser", "roles/iam.serviceAccountTokenCreator"}
                 ):
                     errors.append("Unexpected cross-purpose service-account authority")
-    federated = any(expected["purpose_subjects"].values())
     if not federated:
         if providers:
             errors.append("A deployment without federated subjects must contain no WIF provider")

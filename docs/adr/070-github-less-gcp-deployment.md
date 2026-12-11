@@ -6,11 +6,14 @@ Accepted 2026-10-28. Amended 2026-10-29 by
 [#2659](https://github.com/Brad-Edwards/bigrae/issues/2659): the release
 registry is public. Amended 2026-10-30 by
 [#2679](https://github.com/Brad-Edwards/bigrae/issues/2679): one command
-installs a tenant from a release and one bundle. Amends ADR-003-R6, ADR-004-R5, ADR-004-R23, ADR-006,
-ADR-007, ADR-033-R2, ADR-037, ADR-053-R3, and ADR-069-R3. Issue
+installs a tenant from a release and one bundle. Amended 2026-12-11 by
+[#2672](https://github.com/OpenRAE/bigrae/issues/2672): the GitHub Actions GCP
+deploy-to-tenant adapter is retired. Amends ADR-003-R5, ADR-003-R6, ADR-004-R5, ADR-004-R23, ADR-006,
+ADR-007, ADR-033-R2, ADR-035-R3, ADR-037, ADR-053-R3, and ADR-069-R3. Issue
 [#2571](https://github.com/Brad-Edwards/bigrae/issues/2571) records the work.
 The [design](https://github.com/Brad-Edwards/bigrae/blob/dev/docs/architecture/github-less-gcp-deployment-design-2571.md)
-records the architecture, the data flows, and the security controls.
+and the [retirement design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/deploy-to-tenant-retirement-design-2672.md)
+record the architecture, the data flows, and the security controls.
 
 ## Context
 
@@ -66,9 +69,8 @@ tracks the AWS path.
    deployer scan without exceptions.
 2. **One deploy implementation serves every deploy.** `deploy.py gcp-deploy` is
    the deploy for the first install and for each update. An operator runs it from
-   the deployer image or from a clean checkout of the release revision. The GCP
-   CI workflows call the same commands: `gcp-deploy`, `gcp-release-scan`,
-   `gcp-smoke`, and `gcp-destroy`. They hold no inline deploy logic. The Helm
+   the deployer image or from a clean checkout of the release revision. No GitHub
+   Actions workflow deploys or tears down a GCP tenant (#2668, #2672). The Helm
    chart is the only GCP Kubernetes renderer.
    The S8 identity cutover (#2321) uses this same command. A conclusive identity
    probe precedes workload changes. The command drains old application
@@ -82,26 +84,24 @@ tracks the AWS path.
    and `terraform.tfvars.json`, `range-images.json`, and optional inputs. Secret
    values stay in Secret Manager. `bigrae.yaml` refers to them by reference. The
    commands read no per-deployment file from this repository, so a new deployment
-   needs no repository change. In CI, `scripts/gcp/render_ci_deployment_inputs.py`
-   renders the same bundle from the GitHub secrets and variables and the
-   committed per-deployment values. It fails when a GitHub value conflicts with
-   the root config.
+   needs no repository change. The CI input adapter (`scripts/gcp/render_ci_deployment_inputs.py`)
+   is retired with `.github/workflows/_gcp-dev.yml` (#2672).
 4. **Operators use the purpose identities through impersonation.** Each command
    stage runs as the deploy, release-scan, or destroy identity through
    service-account impersonation. No service-account key exists. Only the
    principals in `impersonation_principals` receive the token-creator role, each
    only on the identity of its own purpose. GitHub federation is optional: an
-   empty `purpose_contexts` creates no Workload Identity pool or provider. CI uses
-   `--identity ambient`, because federation already gives each job its purpose
-   identity. The release scanner may hold only
+   empty `purpose_contexts` creates no Workload Identity pool or provider.
+   `purpose_contexts` admits only the guest-image `build` and `validate`
+   purposes; federated `deploy`, `release_scan`, and `destroy` bindings are
+   removed (#2668, #2672). The release scanner may hold only
    `roles/serviceusage.serviceUsageConsumer` at project scope, on its configured
    deployment project (#2789). This permits quota use; it grants no access to
    stored evidence or images. Its data access remains at repository, bucket,
    and object-prefix scope. The trust checker rejects other project roles.
 5. **The command runs the ADR-037 gates and fails closed.** Before rollout, the
    release-scan identity scans each exact digest for HIGH and CRITICAL findings.
-   Every operator rollout scans, also with `--stage rollout`. CI scans in its
-   release-scan job, which the rollout job needs.
+   Every rollout scans, also with `--stage rollout`.
    The deploy then verifies the Sigstore bundle that is stored with each image.
    The policy binds the GitHub Actions issuer and the immutable repository and
    owner IDs in `settings.release_trust`. It also binds the release revision, the
@@ -111,23 +111,23 @@ tracks the AWS path.
    compares each running workload and container with the approved digests. No
    gate has a bypass. The raw evidence and the redacted verdicts go to the private
    release-evidence bucket, not to Actions artifacts.
-6. **Release tooling runs one deploy at a time.** In operator mode, `gcp-deploy`
-   and `gcp-destroy` run only from tooling whose source revision equals the
-   release revision. Exception (#2689): `gcp-deploy --allow-unreleased-tooling`
-   accepts tooling at another clean commit, only when `settings.deployment_tier`
-   is `test`. A production deployment and a CI run refuse the flag. Each such run
-   stores `tooling-override.json` with the release and tooling revisions under
-   the `deployments/` prefix of the release-evidence bucket, before any change.
-   The flag is never the default, and it does not change the release-image
-   gates. Every operator stage needs the release manifest. Before any
-   change, it checks the tooling revision and verifies the release images. A lock object in the deployment config bucket allows one
-   deploy or destroy at a time. Generation preconditions create and remove the
-   lock. CI keeps its workflow concurrency group and uses `--lock external`.
+6. **Release tooling runs one deploy at a time.** `gcp-deploy` and `gcp-destroy`
+   run only from tooling whose source revision equals the release revision.
+   Exception (#2689): `gcp-deploy --allow-unreleased-tooling` accepts tooling at
+   another clean commit, only when `settings.deployment_tier` is `test`. A
+   production deployment refuses the flag. Each such run stores
+   `tooling-override.json` with the release and tooling revisions under the
+   `deployments/` prefix of the release-evidence bucket, before any change. The
+   flag is never the default, and it does not change the release-image gates.
+   Every stage needs the release manifest. Before any change, it checks the
+   tooling revision and verifies the release images. A lock object in the
+   deployment config bucket allows one deploy or destroy at a time. Generation
+   preconditions create and remove the lock.
 7. **Teardown uses the destroy identity.** `gcp-destroy` requires `--confirm`
    with the deployment name. It removes the platform resources and keeps the
-   foundation identities and the state, evidence, and config buckets. In
-   operator mode, the release tooling check replaces the protected-branch rule of
-   the destroy workflow.
+   foundation identities and the state, evidence, and config buckets. The
+   release tooling check replaces the protected-branch rule of the retired
+   destroy workflow (#2668).
 8. **Guest images ship as releases (#2668).** A developer builds and validates
    the guest images with their own GitHub repository and a build project that
    they supply. `deploy.py gcp-foundation` creates the build project with only
@@ -183,15 +183,26 @@ leaves catalog work pending with a warning while the active application remains
 available for administrator login. Private credential files and transient
 Secret mounts stay outside the deployment input bundle and logs.
 
-## Environment retirement (#2668)
+## Environment and GitHub deploy retirement (#2668, #2672)
 
 The GitHub-deployed tenants `balrog`, `gcp-dev`, `orthanc`, and `sauron` do
 not exist. Issue #2668 removes their committed values, workflow choices,
 GitHub Environments, and the `orthanc` and `sauron` branches. It also removes
 `gcp-dev-destroy.yml` and `packer-gcp-promote.yml`. The validated release of
-decision 8 replaces promotion. The reusable deploy roots, the generic Helm
-profiles, and the deploy commands stay. Issue #2672 decides whether the GitHub
-deploy-to-tenant path stays.
+decision 8 replaces promotion. Issue #2672 retires the GitHub Actions
+deploy-to-tenant adapter on GCP (`.github/workflows/_gcp-dev.yml`, the `gcp-dev`
+job in `deploy.yml`, `scripts/gcp/render_ci_deployment_inputs.py`, and
+`docs/dev/gcp-ci-adapter.md`) while keeping AWS operator-only under
+[ADR-073](073-github-less-aws-deployment.md). `deploy.yml` runs validation only;
+`release-gcp.yml`, `packer-gcp.yml`, and `packer-gcp-validate.yml` remain the
+GitHub Actions build and publication workflows. The generic Helm profiles and
+the operator deploy commands stay. `cicd-oidc`, `cicd-oidc-identity`, and
+`gcp_foundation.py` remove federated `deploy`, `release_scan`, and `destroy`
+bindings so only `build` and `validate` may federate. Existing GCP tenant
+projects that previously federated lifecycle identities must re-apply
+`deploy.py gcp-foundation` with GitHub-less inputs and read back live IAM to
+confirm zero Workload Identity pools and zero `roles/iam.workloadIdentityUser`
+bindings remain on the `deploy`, `scan`, and `destroy` service accounts.
 
 ## Consequences
 
@@ -202,10 +213,8 @@ deploy-to-tenant path stays.
   Environment, and no release identity.
 - A deployment trusts releases through `settings.release_trust`, not through a
   GitHub token or the GitHub API.
-- CI deploys and operator deploys run the same code, the same gates, and the same
-  renderer.
-- No CI deployment exists after #2668. Every deployment runs the deploy
-  commands from a release.
+- No GitHub Actions workflow deploys or tears down a GCP or AWS tenant (#2573,
+  #2668, #2672). Every deployment runs the deploy commands from a release.
 - A release with unchanged guest images carries the same guest digests, and an
   import reuses the images that it created before.
 - The `release-workflow-provenance` and `workflow-action-sha-pinning` ADR guard

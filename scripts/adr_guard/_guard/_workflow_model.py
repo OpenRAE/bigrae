@@ -50,10 +50,9 @@ from ._workflow_model_expr import (
 # matrix, and #913 change-filter invariants. No cloud calls, no Actions
 # execution - only literal event/branch strings ever reach the env script.
 # ===========================================================================
-_GCP_DEV_WORKFLOW_PATH = ".github/workflows/_gcp-dev.yml"
-# The GitHub AWS deploy workflows were removed with the GitHub-less AWS
-# deployment (#2573, ADR-073).
-_DW_REUSABLE_WORKFLOW_PATHS = (_GCP_DEV_WORKFLOW_PATH,)
+# The GitHub AWS (#2573, ADR-073) and GCP (#2672, ADR-070) reusable tenant
+# deploy workflows are retired.
+_DW_REUSABLE_WORKFLOW_PATHS: tuple[str, ...] = ()
 
 # The top-level deploy workflow, used as the error-message name for the jobs and
 # steps this model reads out of it.
@@ -107,25 +106,44 @@ def _dw_runs_on(job: dict[str, object]) -> str | list[str] | None:
     return job.get("runs-on")
 
 
-# Runner labels the ADR-003-R5 exposure check treats as self-hosted-class. A
-# GCP-native runners (issue #1546) register with `--no-default-labels` + a
-# deployment label, so a job selecting one never carries the literal
-# `self-hosted` label. GCP deploy jobs use the allowlisted environment input as
-# that label so each tenant selects its own runner. Without these exact selectors
-# the exposure check would skip those jobs and leave a pull_request-reachability
-# blind spot. New dynamic self-hosted selectors MUST be added here so the gate
-# cannot be bypassed.
+# Standard GitHub-hosted runner labels. Every non-reusable job whose `runs-on`
+# is not exclusively drawn from this closed set — including literal `self-hosted`,
+# custom deployment labels (`deploy.py runners --labels ...`), runner-group
+# mappings, and computed expressions (`${{ inputs.environment }}`,
+# `${{ matrix.runner }}`) — fails closed as self-hosted-class for ADR-003-R5
+# pull_request exposure and ADR-037-R1 cloud-credentialed action SHA pinning.
+_GITHUB_HOSTED_RUNNER_LABELS = frozenset(
+    {
+        "ubuntu-latest",
+        "ubuntu-24.04",
+        "ubuntu-22.04",
+        "ubuntu-20.04",
+        "ubuntu-24.04-arm",
+        "ubuntu-22.04-arm",
+        "ubuntu-slim",
+        "macos-latest",
+        "macos-15",
+        "macos-14",
+        "macos-13",
+        "windows-latest",
+        "windows-2025",
+        "windows-2022",
+        "windows-2019",
+    }
+)
 _SELF_HOSTED_CLASS_LABELS = frozenset({"self-hosted", "gcp-dev", "${{ inputs.environment }}"})
 
 
 def _dw_is_self_hosted(job: dict[str, object]) -> bool:
-    """True iff the job selects a runner label treated as self-hosted-class."""
+    """True iff the job is not proven to run exclusively on GitHub-hosted runners."""
+    if "runs-on" not in job and isinstance(job.get("uses"), str):
+        return False
     ro = _dw_runs_on(job)
     if isinstance(ro, str):
-        return ro in _SELF_HOSTED_CLASS_LABELS
+        return ro not in _GITHUB_HOSTED_RUNNER_LABELS
     if isinstance(ro, (list, tuple)):
-        return any(label in _SELF_HOSTED_CLASS_LABELS for label in ro)
-    return False
+        return not ro or any(not isinstance(label, str) or label not in _GITHUB_HOSTED_RUNNER_LABELS for label in ro)
+    return True
 
 
 def _dw_upstream_gating_violations(wf: dict[str, object], deploy_job_ids: Iterable[str]) -> list[tuple[str, str, str]]:
@@ -208,72 +226,6 @@ def _dw_path_matches_any(path: str, patterns: Iterable[str]) -> bool:
     return False
 
 
-# --- branch/event routing (#892) ------------------------------------------- #
-def _dw_extract_set_environment_script(wf: dict[str, object], name: str = _DW_DEPLOY_WORKFLOW_NAME) -> str:
-    """Return the ``run`` body of the ``changes`` job's ``Set environment`` step."""
-    job = _dw_get_job(wf, "changes", name)
-    for step in job.get("steps", []) or []:
-        if step.get("id") == "env" or step.get("name") == "Set environment":
-            run = step.get("run")
-            if not isinstance(run, str):
-                raise _DwShapeError(f"{name}: 'Set environment' step has no run script")
-            return run
-    raise _DwShapeError(f"{name}: no 'Set environment' step in 'changes' job")
-
-
-_DW_SET_ENVIRONMENT_PROGRAM = (
-    'GCP_ENV=""',
-    'GCP_GITHUB_ENV=""',
-    'GCP_RELEASE_SCAN_GITHUB_ENV=""',
-    'RUN_GCP="false"',
-    'DEPLOY_GCP="false"',
-    '{',
-    'echo "gcp_environment=$GCP_ENV"',
-    'echo "gcp_github_environment=$GCP_GITHUB_ENV"',
-    'echo "gcp_release_scan_github_environment=$GCP_RELEASE_SCAN_GITHUB_ENV"',
-    'echo "run_gcp=$RUN_GCP"',
-    'echo "deploy_gcp=$DEPLOY_GCP"',
-    '} >> "$GITHUB_OUTPUT"',
-)
-
-
-def _dw_evaluate_env(
-    script: str,
-    event_name: str,
-    ref: str = "",
-    base_ref: str = "",
-    environment_input: str = "",
-) -> dict[str, str]:
-    """Statically model the deploy-environment router.
-
-    The workflow body is untrusted repository input during pull-request CI, so
-    the guard must never execute it.  Fail closed unless every non-comment line
-    matches the reviewed router program, then evaluate that program as data.
-    """
-    # Retained in the public test-model API for compatibility.
-    del ref, base_ref
-    program = tuple(
-        line.strip()
-        for line in script.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    )
-    if program != _DW_SET_ENVIRONMENT_PROGRAM:
-        raise _DwShapeError(
-            "deploy.yml: unsupported Set environment program; update the static model before changing the router"
-        )
-
-    # No GitHub-deployed tenant exists: AWS (#2573) and GCP (#2668) deploy from
-    # a release with deploy.py. Every event, including a dispatch, validates only.
-    del event_name, environment_input
-    return {
-        "gcp_environment": "",
-        "gcp_github_environment": "",
-        "gcp_release_scan_github_environment": "",
-        "run_gcp": "false",
-        "deploy_gcp": "false",
-    }
-
-
 # Public surface of the workflow-as-data model, including the names re-exported
 # from ``_workflow_model_expr`` so importers see one module.
 __all__ = [
@@ -283,17 +235,15 @@ __all__ = [
     "_DW_EXPR_WRAPPER",
     "_DW_RESULT_REF",
     "_DW_REUSABLE_WORKFLOW_PATHS",
-    "_GCP_DEV_WORKFLOW_PATH",
+    "_GITHUB_HOSTED_RUNNER_LABELS",
     "_SELF_HOSTED_CLASS_LABELS",
     "_DwExprError",
     "_DwParser",
     "_DwScenario",
     "_DwShapeError",
     "_dw_call_function",
-    "_dw_evaluate_env",
     "_dw_evaluate_if",
     "_dw_evaluate_scenario",
-    "_dw_extract_set_environment_script",
     "_dw_get_job",
     "_dw_glob_to_regex",
     "_dw_head_repo_full_name",

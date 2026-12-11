@@ -276,18 +276,12 @@ Current mechanisms:
   `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`, `build`,
   `perf`, `revert`. Subject must start with a lowercase letter.
 
-- `.github/workflows/deploy.yml`: deploy router. Pull-request events are
-  hosted-only (`changes`, pre-commit, Quality, PR Gate) and never route
-  GCP reusable deploy jobs. No workflow deploys AWS (ADR-073).
-  GCP manual dispatches use the same allowlisted name for the Terraform root
-  and protected GitHub Environment (`gcp-dev` or `nazgul`), preserving the
-  environment-bound deploy identity. The router separately selects the
-  purpose-scoped `gcp-release-scan-*` Environment, and the reusable workflow
-  accepts inventory-published `GCP_WIF_PROVIDER` / `GCP_SERVICE_ACCOUNT`
-  variables while retaining the legacy secret names as a compatibility path.
-  Deploy preflight checks stop at the deploy Environment boundary; the scanner
-  job validates its own identity only after entering its purpose Environment.
-  The deploy router passes `skip_tests: false` literally into
+- `.github/workflows/deploy.yml`: validation router. Pull-request, merge-group,
+  push, and manual `workflow_dispatch` events run GitHub-hosted validation only
+  (`changes`, `precommit`, `quality`, `accessibility`, `pr-gate`). No GitHub
+  Actions workflow deploys a tenant on AWS (ADR-073) or GCP (ADR-070, #2672).
+  A manual `workflow_dispatch` forces the full test matrix and stack smoke in
+  `_quality.yml`. The router passes `skip_tests: false` literally into
   `_quality.yml`; commit-message flags such as `[skip tests]` are not
   accepted on protected branches. Inside `_quality.yml`, `skip_tests` may
   only skip unit-test, coverage, SonarCloud, and stack-smoke jobs; lint,
@@ -864,7 +858,11 @@ The guardrails change as follows:
 - The deploy workflow guard tests read the GCP command modules for the
   properties that `_gcp-dev.yml` held before #2571. These are the HIGH and
   CRITICAL release scan, the running-image evidence, the private input files,
-  the Connect Gateway credentials, and the single range-zone input.
+  the Connect Gateway credentials, and the single range-zone input. Issue #2672
+  retires `.github/workflows/_gcp-dev.yml`, `scripts/gcp/render_ci_deployment_inputs.py`,
+  and the `gcp-dev` job in `deploy.yml`; `deploy-workflow-runner-exposure`
+  evaluates every workflow in `.github/workflows/` and fails closed when
+  `deploy.yml` is missing or any workflow is unparseable.
 
 ## GitHub-less AWS deployment (ADR-073)
 

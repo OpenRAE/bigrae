@@ -19,16 +19,16 @@ variables {
   release_evidence_bucket_name = "example-customer-evidence"
   terraform_state_bucket_name  = "example-platform-state"
   purpose_contexts = {
-    deploy = [{
-      environment           = "customer-deploy"
+    build = [{
+      environment           = "gcp-image-build"
       ref                   = "refs/heads/main"
-      workflow_ref          = "example/product/.github/workflows/deploy.yml@refs/heads/main"
+      workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
       reusable_workflow_ref = ""
     }]
-    destroy = [{
-      environment           = "customer-destroy"
+    validate = [{
+      environment           = "gcp-image-validate"
       ref                   = "refs/heads/main"
-      workflow_ref          = "example/product/.github/workflows/gcp-dev-destroy.yml@refs/heads/main"
+      workflow_ref          = "example/product/.github/workflows/packer-gcp.yml@refs/heads/main"
       reusable_workflow_ref = ""
     }]
   }
@@ -40,12 +40,12 @@ run "immutable_repository_subjects" {
     source = "../../modules/cicd-oidc-identity"
   }
   assert {
-    condition     = strcontains(google_iam_workload_identity_pool_provider.github[0].attribute_condition, "assertion.sub == 'repo:example@456/product@123:environment:customer-deploy'")
+    condition     = strcontains(google_iam_workload_identity_pool_provider.github[0].attribute_condition, "assertion.sub == 'repo:example@456/product@123:environment:gcp-image-build'")
     error_message = "Immutable trust must bind the reviewed owner and repository IDs."
   }
   assert {
-    condition     = google_service_account_iam_member.deploy_wif["repo:example@456/product@123:environment:customer-deploy"].member == "principal://iam.googleapis.com/projects/789/locations/global/workloadIdentityPools/cust-unseen-github/subject/repo:example@456/product@123:environment:customer-deploy"
-    error_message = "The deploy binding must use the same exact immutable subject."
+    condition     = google_service_account_iam_member.packer_build_wif["repo:example@456/product@123:environment:gcp-image-build"].member == "principal://iam.googleapis.com/projects/789/locations/global/workloadIdentityPools/cust-unseen-github/subject/repo:example@456/product@123:environment:gcp-image-build"
+    error_message = "The build binding must use the same exact immutable subject."
   }
 }
 
@@ -57,11 +57,11 @@ run "renamed_repository_subjects" {
   variables {
     github_repo = "renamed-product"
     purpose_contexts = {
-      deploy = [{
-        environment           = "customer-deploy"
+      validate = [{
+        environment           = "gcp-image-validate"
         ref                   = "refs/heads/main"
-        workflow_ref          = "example/renamed-product/.github/workflows/deploy.yml@refs/heads/main"
-        reusable_workflow_ref = "example/renamed-product/.github/workflows/_gcp-dev.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        workflow_ref          = "example/renamed-product/.github/workflows/packer-gcp.yml@refs/heads/main"
+        reusable_workflow_ref = "example/renamed-product/.github/workflows/_packer-gcp-validate.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }]
     }
   }
@@ -70,7 +70,7 @@ run "renamed_repository_subjects" {
     error_message = "Trust must bind the exact configured repository name."
   }
   assert {
-    condition     = google_service_account_iam_member.deploy_wif["repo:example@456/renamed-product@123:environment:customer-deploy"].member == "principal://iam.googleapis.com/projects/789/locations/global/workloadIdentityPools/cust-unseen-github/subject/repo:example@456/renamed-product@123:environment:customer-deploy"
+    condition     = google_service_account_iam_member.validate_wif["repo:example@456/renamed-product@123:environment:gcp-image-validate"].member == "principal://iam.googleapis.com/projects/789/locations/global/workloadIdentityPools/cust-unseen-github/subject/repo:example@456/renamed-product@123:environment:gcp-image-validate"
     error_message = "The new name must use the same purpose-scoped identity."
   }
 }
@@ -84,7 +84,7 @@ run "explicit_legacy_repository_subjects" {
     github_subject_format = "default"
   }
   assert {
-    condition     = strcontains(google_iam_workload_identity_pool_provider.github[0].attribute_condition, "assertion.sub == 'repo:example/product:environment:customer-deploy'")
+    condition     = strcontains(google_iam_workload_identity_pool_provider.github[0].attribute_condition, "assertion.sub == 'repo:example/product:environment:gcp-image-build'")
     error_message = "Explicit legacy trust must use only the selected legacy subject."
   }
   assert {

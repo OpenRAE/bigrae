@@ -9,28 +9,13 @@ on:
   merge_group:
     types: [checks_requested]
   push:
-    # Validation only. Env deploys are now manual (workflow_dispatch below);
-    # pushing dev/main runs quality/pre-commit but never a provider deploy.
+    # Validation only. Pushing dev/main runs quality/pre-commit and never a
+    # provider deploy.
     branches: [main, dev]
-  # A dispatch runs the full validation. No GitHub-deployed tenant exists: AWS
-  # (#2573) and GCP (#2668) deployments run from a release with deploy.py.
-  # Issue #2672 decides whether the GitHub GCP deploy path below stays.
+  # A dispatch runs full validation. No GitHub-deployed tenant exists: AWS
+  # (#2573, ADR-073) and GCP (#2668, #2672, ADR-070) deployments run from a
+  # published release with deploy.py.
   workflow_dispatch:
-    inputs:
-      gcp_require_active_certificate:
-        description: >-
-          Fail the GCP deploy if the GKE ManagedCertificate is not Active for the
-          public hostname. Set false only for first-time bootstrap, before DNS for
-          the hostname has been pointed at the ingress IP. Automatic (push) deploys
-          always require an active certificate.
-        type: boolean
-        default: true
-      gcp_reconcile_foundation_image_network:
-        description: >-
-          Reconcile only the selected tenant's foundation image-build network
-          through a saved, action-allowlisted Terraform plan.
-        type: boolean
-        default: false
 
 concurrency:
   # Dispatch deploys queue per environment so two deploys to the same env cannot
@@ -65,11 +50,6 @@ jobs:
       mcp: ${{ steps.filter.outputs.mcp }}
       quality_only: ${{ steps.filter.outputs.quality_only }}
       gcp: ${{ steps.filter.outputs.gcp }}
-      gcp_environment: ${{ steps.env.outputs.gcp_environment }}
-      gcp_github_environment: ${{ steps.env.outputs.gcp_github_environment }}
-      gcp_release_scan_github_environment: ${{ steps.env.outputs.gcp_release_scan_github_environment }}
-      run_gcp: ${{ steps.env.outputs.run_gcp }}
-      deploy_gcp: ${{ steps.env.outputs.deploy_gcp }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -202,7 +182,6 @@ jobs:
               - 'shifter/engine/provisioner/requirements.lock'
               - 'shifter/shifter_platform/Dockerfile'
               - 'shifter/engine/provisioner/Dockerfile'
-              - '.github/workflows/_gcp-dev.yml'
               - '.github/workflows/deploy.yml'
 
       # Quality runs by exclusion: ordinary docs-only diffs are the only
@@ -237,23 +216,6 @@ jobs:
               # Environment-pack Markdown is digest-covered pack content
               # (#2550), so a Markdown-only pack change still runs Quality.
               - 'shifter/environment-packs/**'
-
-      - name: Set environment
-        id: env
-        # No dispatch target exists; every event runs validation only.
-        run: |
-          GCP_ENV=""
-          GCP_GITHUB_ENV=""
-          GCP_RELEASE_SCAN_GITHUB_ENV=""
-          RUN_GCP="false"
-          DEPLOY_GCP="false"
-          {
-            echo "gcp_environment=$GCP_ENV"
-            echo "gcp_github_environment=$GCP_GITHUB_ENV"
-            echo "gcp_release_scan_github_environment=$GCP_RELEASE_SCAN_GITHUB_ENV"
-            echo "run_gcp=$RUN_GCP"
-            echo "deploy_gcp=$DEPLOY_GCP"
-          } >> "$GITHUB_OUTPUT"
 
   # Always-present CI enforcement for the fast local pre-commit baseline that
   # must not be bypassed by path filters: file hygiene and secret scanning.
@@ -445,64 +407,3 @@ jobs:
             exit 1
           fi
           echo "PR gate passed"
-
-  gcp-dev:
-    name: GCP Dev
-    needs: [changes, quality]
-    # `_gcp-dev.yml::prepare`, `release_scan`, and `deploy` request
-    # `id-token: write` (purpose-scoped GCP WIF); `prepare` also requests
-    # `attestations: write` (SBOM + provenance stored with each image,
-    # ADR-037-R5/R6). The deploy verifies them through the registry, not the
-    # GitHub API (ADR-070). `post-deploy-smoke` requests
-    # `issues: write` (smoke failure issues). Reusable workflows can't request
-    # higher GITHUB_TOKEN scopes than the caller grants — without this
-    # block the workflow fails at startup with
-    # `nested job 'deploy' is requesting 'id-token: write', but is only
-    # allowed 'id-token: none'`.
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      issues: write
-    if: |
-      always() &&
-      github.event_name != 'pull_request' &&
-      needs.changes.outputs.run_gcp == 'true' &&
-      (
-        needs.changes.outputs.gcp == 'true' ||
-        needs.changes.outputs.shifter_engine == 'true' ||
-        needs.changes.outputs.shifter_platform == 'true' ||
-        github.event_name == 'workflow_dispatch'
-      ) &&
-      (needs.quality.result == 'success' || needs.quality.result == 'skipped')
-    uses: ./.github/workflows/_gcp-dev.yml
-    with:
-      environment: ${{ needs.changes.outputs.gcp_environment }}
-      github_environment: ${{ needs.changes.outputs.gcp_github_environment }}
-      release_scan_github_environment: ${{ needs.changes.outputs.gcp_release_scan_github_environment }}
-      deploy_changes: ${{ needs.changes.outputs.deploy_gcp == 'true' }}
-      reconcile_foundation_image_network: ${{ github.event_name == 'workflow_dispatch' && inputs.gcp_reconcile_foundation_image_network }}
-      # Automatic deploys always require an active certificate; only a manual
-      # workflow_dispatch may opt into the first-time-bootstrap bypass.
-      require_active_certificate: ${{ github.event_name != 'workflow_dispatch' || inputs.gcp_require_active_certificate }}
-    secrets:
-      GCP_DEPLOY_SERVICE_ACCOUNT: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
-      GCP_RELEASE_SCAN_SERVICE_ACCOUNT: ${{ secrets.GCP_RELEASE_SCAN_SERVICE_ACCOUNT }}
-      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-      # Deployment-owned identity/config values that _gcp-dev.yml's CI adapter
-      # projects onto the deployment input bundle. Must be forwarded here: the
-      # reusable workflow only sees secrets the caller passes, so an omitted one
-      # renders empty and the deploy fails loud (e.g. "GCP_PROJECT_ID is not set").
-      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
-      GCP_PUBLIC_HOSTNAME: ${{ secrets.GCP_PUBLIC_HOSTNAME }}
-      GCP_IDENTITY_ALLOWED_EMAIL_DOMAIN: ${{ secrets.GCP_IDENTITY_ALLOWED_EMAIL_DOMAIN }}
-      GCP_RANGE_IMAGE_KEY_PROFILES_JSON: ${{ secrets.GCP_RANGE_IMAGE_KEY_PROFILES_JSON }}
-      SHIFTER_CONFIG_GCP_DEV: ${{ secrets.SHIFTER_CONFIG_GCP_DEV }}
-      IDENTITY_CUTOVER_FACTS_JSON: ${{ secrets.IDENTITY_CUTOVER_FACTS_JSON }}
-      IDENTITY_BOOTSTRAP_FACTS_JSON: ${{ secrets.IDENTITY_BOOTSTRAP_FACTS_JSON }}
-      CATALOG_CREDENTIAL: ${{ secrets.CATALOG_CREDENTIAL }}
-      GCP_BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.GCP_BOOTSTRAP_ADMIN_EMAIL }}
-      GCP_BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.GCP_BOOTSTRAP_ADMIN_PASSWORD }}
-      PLATFORM_BOOTSTRAP_STAFF_EMAILS: ${{ secrets.PLATFORM_BOOTSTRAP_STAFF_EMAILS }}
-      PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS: ${{ secrets.PLATFORM_BOOTSTRAP_SUPERUSER_EMAILS }}
-      SMOKE_TEST_USER_EMAIL: ${{ secrets.SMOKE_TEST_USER_EMAIL }}

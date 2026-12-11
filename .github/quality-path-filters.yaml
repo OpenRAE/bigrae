@@ -411,7 +411,7 @@ exclusions:
       - version.txt
       - sonar-project.properties
       # Exact-release Trivy exposure-management policy consumed by the
-      # release-scan gate in .github/workflows/_gcp-dev.yml (--ignorefile).
+      # release-scan gate (`deploy.py gcp-release-scan`, --ignorefile).
       - .trivyignore.yaml
       # Trivy configuration-scan absence-check exceptions consumed by the
       # Security (trivy config) quality job (--ignorefile, #2566).

@@ -205,6 +205,7 @@ class _DwScenario:
     """
 
     results: Mapping[str, str] | None = None
+    outputs: Mapping[tuple[str, str], str] | None = None
     event_name: str = "workflow_dispatch"
     ref: str = "refs/heads/aws-dev"
     base_ref: str = ""
@@ -224,7 +225,11 @@ def _dw_resolve_needs(parts: list[str], scenario: _DwScenario) -> str:
     job, field = parts[1], parts[2]
     if field == "result":
         return (scenario.results or {}).get(job, "success")
-    return "true" if field == "outputs" else "success"
+    if field == "outputs":
+        if len(parts) >= 4 and scenario.outputs is not None and (job, parts[3]) in scenario.outputs:
+            return scenario.outputs[(job, parts[3])]
+        return "true"
+    return "success"
 
 
 def _dw_head_repo_full_name(scenario: _DwScenario) -> str:

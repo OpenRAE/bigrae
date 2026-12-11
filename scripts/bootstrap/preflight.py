@@ -1,19 +1,15 @@
 """Shared, fail-safe preflight for Shifter bootstrap/deploy prerequisites.
 
 This module is the single source of truth for the question "is this environment
-ready to bootstrap or deploy?". It is executed from two places so local and CI
-can never diverge on what a fresh standup requires:
-
-- the local operator CLI (``scripts/bootstrap/cli.py`` -- ``deploy.py preflight``
-  and the gate that runs at the start of every deploy command), and
-- the retained GCP CI deploy adapter, which runs ``python -m preflight`` before
-  any Terraform apply.
+ready to bootstrap or deploy?". It runs from the operator CLI
+(``scripts/bootstrap/cli.py`` -- ``deploy.py preflight`` and the gate that runs
+at the start of every deploy command) and ``shifter-config doctor``.
 
 The checks are declarative and the evaluators are pure and injectable
 (``env`` / ``repo_root`` / ``tool_exists``) so tests assert observable behavior
-without patching first-party seams (ADR-019). The GCP CI prerequisite list
-is documented in ``docs/dev/gcp-ci-adapter.md``; the doc parity test keeps them
-in step. An AWS deployment reads its inputs from its deployment bundle.
+without patching first-party seams (ADR-019). Both AWS (ADR-073) and GCP
+(ADR-070, #2672) read their deployment inputs from external deployment bundles
+rather than GitHub Actions secrets.
 """
 
 from __future__ import annotations
@@ -150,73 +146,12 @@ class PreflightReport:
 
 # --- Declarative check spec ---------------------------------------------------
 
-_DOCS = "docs/dev/deploy-secrets.md"
-_GCP_CI_DOCS = "docs/dev/gcp-ci-adapter.md"
-
-
-def _gcp_secret_checks(component: str | None = None) -> list[SecretCheck]:
-    """Build GCP checks for the selected protected-environment boundary."""
-    checks = [
-        SecretCheck("GCP_PROJECT_ID", "GCP project", True, f"Set GCP_PROJECT_ID (see {_GCP_CI_DOCS})."),
-        SecretCheck(
-            "SHIFTER_CONFIG_GCP_DEV",
-            "Validated gcp-dev shifter.yaml payload",
-            True,
-            f"Set SHIFTER_CONFIG_GCP_DEV (see {_GCP_CI_DOCS}).",
-        ),
-        SecretCheck("GCP_PUBLIC_HOSTNAME", "Public hostname", True, f"Set GCP_PUBLIC_HOSTNAME (see {_GCP_CI_DOCS})."),
-        SecretCheck(
-            "GCP_IDENTITY_ALLOWED_EMAIL_DOMAIN",
-            "Identity allowed email domain",
-            True,
-            f"Set GCP_IDENTITY_ALLOWED_EMAIL_DOMAIN (see {_GCP_CI_DOCS}).",
-        ),
-        SecretCheck(
-            "GCP_DEPLOY_SERVICE_ACCOUNT",
-            "Deploy service account",
-            True,
-            f"Set GCP_DEPLOY_SERVICE_ACCOUNT (see {_GCP_CI_DOCS}).",
-        ),
-        SecretCheck(
-            "GCP_WORKLOAD_IDENTITY_PROVIDER",
-            "Workload identity provider",
-            True,
-            f"Set GCP_WORKLOAD_IDENTITY_PROVIDER (see {_GCP_CI_DOCS}).",
-        ),
-        SecretCheck(
-            "GCP_BOOTSTRAP_ADMIN_EMAIL",
-            "Bootstrap operator email",
-            True,
-            f"Set GCP_BOOTSTRAP_ADMIN_EMAIL, or opt out with {SKIP_OPERATOR_ENV}=true (see {_GCP_CI_DOCS}).",
-            opt_out_env=SKIP_OPERATOR_ENV,
-        ),
-        SecretCheck(
-            "GCP_BOOTSTRAP_ADMIN_PASSWORD",
-            "Bootstrap operator password",
-            True,
-            f"Set GCP_BOOTSTRAP_ADMIN_PASSWORD, or opt out with {SKIP_OPERATOR_ENV}=true (see {_GCP_CI_DOCS}).",
-            opt_out_env=SKIP_OPERATOR_ENV,
-        ),
-    ]
-    if component != "deploy":
-        checks.insert(
-            5,
-            SecretCheck(
-                "GCP_RELEASE_SCAN_SERVICE_ACCOUNT",
-                "Exact-release scan service account",
-                True,
-                f"Set GCP_RELEASE_SCAN_SERVICE_ACCOUNT (see {_GCP_CI_DOCS}).",
-            ),
-        )
-    return checks
-
 
 def secret_checks(cloud: Cloud, component: str | None = None) -> list[SecretCheck]:
     """Return the env-var/secret checks for a cloud and component."""
-    if cloud is Cloud.GCP:
-        return _gcp_secret_checks(component)
-    # A GitHub-less AWS deployment reads its inputs from the deployment bundle,
-    # not from CI secrets (#2573).
+    del cloud, component
+    # GitHub-less AWS (#2573, ADR-073) and GCP (#2672, ADR-070) deployments read
+    # their inputs from the external deployment bundle, not from CI secrets.
     return []
 
 
@@ -356,9 +291,16 @@ def run_preflight(
     env = os.environ if host.env is None else host.env
     tool_exists = shutil.which if host.tool_exists is None else host.tool_exists
 
+    del component
     results: list[CheckResult] = []
     if mode is Mode.CI:
-        results.extend(_eval_secret(check, env) for check in secret_checks(cloud, component))
+        results.append(
+            CheckResult(
+                "mode",
+                Status.FAIL,
+                "CI deploy preflight is retired (#2573, #2672); run local preflight against the deployment bundle",
+            )
+        )
     else:
         results.extend(_eval_tool(check, tool_exists) for check in tool_checks(cloud, env))
         if cloud is Cloud.GCP:
@@ -434,7 +376,7 @@ def _confirm_manual_prereqs(cloud: Cloud) -> None:
         raise SystemExit(1)
 
 
-# --- CI entrypoint (python -m preflight) --------------------------------------
+# --- Standalone CLI entrypoint (python -m preflight) --------------------------
 
 
 def cloud_env_from_root_config(config_path: str) -> tuple[Cloud, str]:
@@ -457,7 +399,7 @@ def cloud_env_from_root_config(config_path: str) -> tuple[Cloud, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the preflight gate from the command line (CI uses ``python -m preflight``)."""
+    """Run the preflight gate from the command line."""
     parser = argparse.ArgumentParser(description="Validate Shifter deploy prerequisites.")
     parser.add_argument("--cloud", choices=[c.value for c in Cloud], default=None)
     parser.add_argument("--env", dest="environment", default=None)
@@ -466,9 +408,12 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Derive --cloud and --env from a root shifter.yaml (mutually exclusive with --cloud/--env).",
     )
-    parser.add_argument("--component", choices=["deploy"], default=None)
-    parser.add_argument("--mode", choices=[m.value for m in Mode], default=Mode.CI.value)
+    parser.add_argument("--component", choices=["deploy", "eks"], default=None)
+    parser.add_argument("--mode", choices=[m.value for m in Mode], default=Mode.LOCAL.value)
     parser.add_argument("--headless", action="store_true", default=None)
+    gcp_inputs = parser.add_mutually_exclusive_group()
+    gcp_inputs.add_argument("--store", default="", help="GCP only: deployment config bucket prefix to validate")
+    gcp_inputs.add_argument("--inputs", default="", help="GCP only: local deployment input directory to validate")
     args = parser.parse_args(argv)
 
     if args.config is not None:
@@ -486,6 +431,7 @@ def main(argv: list[str] | None = None) -> int:
         environment,
         component=args.component,
         headless=args.headless,
+        gcp_inputs=args.store or args.inputs,
     )
     return 0
 

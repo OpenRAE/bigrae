@@ -171,9 +171,9 @@ jobs:
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      # The five control-plane images build exactly as the CI deploy builds them
-      # (_gcp-dev.yml): the same contexts, Dockerfiles, and build arguments, no
-      # cache, an SBOM, and maximum build provenance (ADR-037-R5).
+      # Build the five control-plane images from their canonical contexts,
+      # Dockerfiles, and build arguments with no cache, an SBOM, and maximum
+      # build provenance (ADR-037-R5, ADR-070).
       - name: Build and push portal image
         id: build-portal
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
