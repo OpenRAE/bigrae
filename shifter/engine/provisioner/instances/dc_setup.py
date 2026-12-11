@@ -122,12 +122,13 @@ def _install_dc_xdr(
     instance_id: str,
     agent_presigned_url: str,
     xdr_required: bool,
+    agent_sha256: str = "",
 ) -> None:
     """Install the XDR agent on the DC, or raise per the `xdr_required` policy."""
     if agent_presigned_url:
         logger.info("Installing XDR agent on DC instance_fp=%s...", safe_log_fingerprint(instance_id))
         xdr_plan = XDRAgentInstallPlan()
-        xdr_context = xdr_plan.get_context({"agent_presigned_url": agent_presigned_url})
+        xdr_context = xdr_plan.get_context({"agent_presigned_url": agent_presigned_url, "agent_sha256": agent_sha256})
         xdr_result = orchestrator.orchestrate(
             execution.target,
             xdr_plan,
@@ -151,6 +152,7 @@ def _run_dc_setup(
     agent_presigned_url: str,
     public_key: str = "",
     xdr_required: bool = False,
+    agent_sha256: str = "",
 ) -> bool:
     """Run setup for a DC instance."""
     logger.info("DC instance_fp=%s starting setup...", safe_log_fingerprint(instance_id))
@@ -188,6 +190,7 @@ def _run_dc_setup(
             instance_id=instance_id,
             agent_presigned_url=agent_presigned_url,
             xdr_required=xdr_required,
+            agent_sha256=agent_sha256,
         )
         return True
     finally:

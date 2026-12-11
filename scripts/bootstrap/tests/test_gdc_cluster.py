@@ -11,6 +11,7 @@ All external dependencies are mocked. No actual AWS calls, file operations,
 or subprocess executions occur during tests.
 """
 
+import hashlib
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -18,6 +19,17 @@ from unittest.mock import Mock, patch
 import pytest
 
 import deploy
+
+
+def _approved_config(**values):
+    return deploy.GDCBootstrapConfig(
+        docker_package_version="26.1.3-0ubuntu1",
+        kubectl_version="v1.34.2",
+        kubectl_sha256="a" * 64,
+        bmctl_sha256=hashlib.sha256(b"bmctl-binary").hexdigest(),
+        **values,
+    )
+
 
 PINNED_IMAGE_TAG = "abc1234"
 
@@ -267,7 +279,7 @@ class TestGdcBootstrapConfig:
 
     def test_derives_network_and_service_account_names(self):
         """Config should derive the default network, subnet, and service account names."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         assert config.resolved_network_name == "cluster1-gdc"
         assert config.resolved_subnetwork_name == "cluster1-gdc-us-central1"
@@ -277,7 +289,7 @@ class TestGdcBootstrapConfig:
 
     def test_exposes_expected_cluster_hosts(self):
         """Config should expose the expected workstation, control-plane, and worker hosts."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         assert config.workstation.name == "cluster1-abm-ws0-001"
         assert [host.vxlan_ip for host in config.control_plane_hosts] == ["10.200.0.3", "10.200.0.4", "10.200.0.5"]
@@ -289,7 +301,7 @@ class TestGdcRenderers:
 
     def test_cluster_config_includes_multi_network_and_vmruntime_prereqs(self):
         """The generated cluster config should include the validated networking settings."""
-        config = deploy.GDCBootstrapConfig(
+        config = _approved_config(
             project_id="example-gcp-project",
             cluster_id="cluster1",
             google_account_email="admin@example.com",
@@ -305,7 +317,7 @@ class TestGdcRenderers:
 
     def test_prepare_hosts_script_bakes_in_vxlan_and_inotify_fix(self):
         """The host prep script should contain both the vxlan setup and the inotify hardening."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         rendered = deploy.render_gdc_prepare_hosts_script(config)
 
@@ -320,7 +332,7 @@ class TestGdcRenderers:
 
     def test_prepare_workstation_script_installs_staged_bmctl(self):
         """The workstation prep must install the pinned staged bmctl binary, not curl it remotely."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         rendered = deploy.render_gdc_prepare_workstation_script(config)
 
@@ -332,7 +344,7 @@ class TestGdcRenderers:
 
     def test_rendered_gdc_shell_scripts_parse_with_bash(self, tmp_path):
         """Rendered bootstrap shell scripts must be syntactically valid bash."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
         rendered_scripts = {
             "prepare-workstation.sh": deploy.render_gdc_prepare_workstation_script(config),
             "prepare-hosts.sh": deploy.render_gdc_prepare_hosts_script(config),
@@ -354,7 +366,7 @@ class TestGdcRenderers:
 
     def test_create_cluster_script_is_safe_to_rerun(self):
         """The cluster create script should skip cluster creation if the kubeconfig already exists."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         rendered = deploy.render_gdc_create_cluster_script(config)
 
@@ -363,7 +375,7 @@ class TestGdcRenderers:
         assert "patch vmruntime vmruntime" in rendered
 
     def test_build_gdc_access_secret_payload_contains_cluster_and_vxlan_details(self):
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         rendered = deploy.build_gdc_access_secret_payload(config, "apiVersion: v1\nclusters: []\n")
 
@@ -412,7 +424,7 @@ class TestRewriteGdcKubeconfig:
         assert "    server: https://10.240.0.8:8443" in rewritten
 
     def test_sync_rewrites_when_endpoint_configured(self):
-        config = deploy.GDCBootstrapConfig(
+        config = _approved_config(
             project_id="example-gcp-project",
             cluster_id="cluster1",
             control_plane_platform_endpoint="10.240.0.8",
@@ -443,7 +455,7 @@ class TestGdcBootstrapCluster:
 
     def test_executes_bootstrap_steps_in_order(self, tmp_path):
         """The GDC bootstrap path should execute the expected sequence of substrate steps."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1", range_backend="gdc")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1", range_backend="gdc")
         staged_assets = {
             "assets_dir": tmp_path / "cluster1",
             "ssh_metadata": tmp_path / "cluster1" / "ssh-metadata",
@@ -510,7 +522,7 @@ class TestGdcClusterAccessHardening:
 
     def test_instance_create_uses_private_network_only(self, tmp_path):
         """GDC hosts must not receive public IP addresses."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         cmd = deploy.gdc_instance_create_command(config, config.workstation, tmp_path / "ssh-metadata")
 
@@ -518,7 +530,7 @@ class TestGdcClusterAccessHardening:
 
     def test_wait_for_gdc_ssh_uses_iap_tunnel(self):
         """Bootstrap SSH probes must go through IAP instead of direct public SSH."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
         ready = subprocess.CompletedProcess(["gcloud"], 0, stdout="ready", stderr="")
 
         with patch("deploy.subprocess.run", return_value=ready) as mock_run:
@@ -530,7 +542,7 @@ class TestGdcClusterAccessHardening:
 
     def test_run_gdc_workstation_script_uses_iap_tunnel(self):
         """Remote workstation scripts must go through IAP."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         with patch("deploy.run_cmd") as mock_run_cmd:
             deploy.run_gdc_workstation_script(config, "prepare-workstation.sh")
@@ -551,7 +563,7 @@ class TestGdcClusterAccessHardening:
 
     def test_fetch_gdc_kubeconfig_uses_iap_tunnel(self):
         """Kubeconfig fetches must go through IAP."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         with patch(
             "deploy.run_cmd",
@@ -575,7 +587,7 @@ class TestGdcClusterAccessHardening:
 
     def test_ensure_gdc_network_locks_ssh_to_iap_and_lb_to_internal_subnet(self):
         """The GDC network must not expose SSH or LB/admin ports to the internet."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         with (
             patch("deploy.gcloud_resource_exists", return_value=False),
@@ -593,7 +605,7 @@ class TestGdcClusterAccessHardening:
 
     def test_ensure_gdc_network_provisions_cloud_nat_for_private_host_egress(self):
         """Private GDC hosts must get outbound internet access through Cloud NAT."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         with (
             patch("deploy.gcloud_resource_exists", return_value=False),
@@ -650,7 +662,7 @@ class TestGdcBootstrapPrerequisites:
 
     def test_gdc_api_enablement_includes_cloud_storage(self):
         """Bootstrap must enable the Cloud Storage API used by GDC workflows."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         with patch("deploy.run_cmd") as mock_run_cmd:
             deploy.ensure_gdc_apis(config)
@@ -662,7 +674,7 @@ class TestGdcBootstrapPrerequisites:
 
     def test_gdc_service_account_grants_compute_viewer_for_bmctl(self):
         """The bootstrap service account must be able to read Compute zone metadata for bmctl."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         with (
             patch("deploy.gcloud_resource_exists", return_value=True),
@@ -679,7 +691,7 @@ class TestGdcBootstrapPrerequisites:
 
     def test_gdc_service_account_waits_for_visibility_after_create(self):
         """First-run bootstrap must wait for service-account propagation before IAM bindings."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         with (
             patch("deploy.gcloud_resource_exists", side_effect=[False, False, False, True]),
@@ -710,7 +722,7 @@ class TestGdcBootstrapAssetUpload:
 
     def test_creates_remote_staging_directory_before_recursive_scp(self, tmp_path):
         """The uploader must replace the staged bundle and transfer it through IAP."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
         assets_dir = tmp_path / "cluster1"
         assets_dir.mkdir()
 
@@ -755,7 +767,7 @@ class TestGdcStagedAssets:
 
     def test_reuses_existing_workstation_credentials_when_present(self, tmp_path):
         """Reruns must reuse the workstation bootstrap credentials instead of minting fresh ones."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
         existing_material = {
             "private_key": "PRIVATE KEY\n",
             "public_key": "ssh-rsa AAAAexisting bootstrap@ws\n",
@@ -783,9 +795,10 @@ class TestGdcStagedAssets:
         assert ["ssh-keygen", "-t", "rsa", "-N", "", "-f", str(staged_assets["private_key"])] not in executed
         assert not any(cmd[:5] == ["gcloud", "iam", "service-accounts", "keys", "create"] for cmd in executed)
 
-    def test_stages_bmctl_binary_from_gcs_into_bundle(self, tmp_path):
+    @pytest.mark.parametrize("corrupt", [False, True])
+    def test_stages_bmctl_binary_from_gcs_into_bundle(self, tmp_path, corrupt):
         """Asset staging must fetch the pinned bmctl binary into the uploaded bundle."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
 
         def fake_run_cmd(cmd, *args, **kwargs):
             if cmd[:4] == ["ssh-keygen", "-t", "rsa", "-N"]:
@@ -795,13 +808,18 @@ class TestGdcStagedAssets:
             elif cmd[:5] == ["gcloud", "iam", "service-accounts", "keys", "create"]:
                 Path(cmd[5]).write_text('{"type": "service_account"}\n')
             elif cmd[:3] == ["gcloud", "storage", "cp"]:
-                Path(cmd[4]).write_text("bmctl-binary")
+                Path(cmd[4]).write_text("replaced-binary" if corrupt else "bmctl-binary")
             return None
 
         with (
             patch("deploy._fetch_existing_gdc_bootstrap_material", return_value=None),
             patch("deploy.run_cmd", side_effect=fake_run_cmd) as mock_run_cmd,
         ):
+            if corrupt:
+                with pytest.raises(ValueError, match="integrity"):
+                    deploy.stage_gdc_bootstrap_assets(config, tmp_path)
+                assert not (tmp_path / config.cluster_id / "prepare-workstation.sh").exists()
+                return
             staged_assets = deploy.stage_gdc_bootstrap_assets(config, tmp_path)
 
         assert staged_assets["bmctl_binary"].read_text() == "bmctl-binary"
@@ -819,7 +837,7 @@ class TestGdcRerunSafety:
 
     def test_sync_instance_ssh_metadata_skips_hosts_already_in_sync(self, tmp_path):
         """Instance metadata writes should be skipped when the expected key is already present."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
         metadata_path = tmp_path / "ssh-metadata"
         metadata_path.write_text("root:ssh-rsa AAAAexisting atomik@Phoenix\n")
 
@@ -843,7 +861,7 @@ class TestGdcRerunSafety:
 
     def test_sync_gdc_access_secret_skips_unchanged_payload(self):
         """Bootstrap should not add a new secret version when the access payload is unchanged."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
         payload = deploy.build_gdc_access_secret_payload(config, "apiVersion: v1\nclusters: []\n")
 
         with (
@@ -858,7 +876,7 @@ class TestGdcRerunSafety:
 
     def test_sync_gdc_vm_image_secret_skips_unchanged_payload(self, tmp_path):
         """Bootstrap should not add a new VM image secret version when the key payload is unchanged."""
-        config = deploy.GDCBootstrapConfig(project_id="example-gcp-project", cluster_id="cluster1")
+        config = _approved_config(project_id="example-gcp-project", cluster_id="cluster1")
         key_path = tmp_path / "bm-gcr.json"
         key_path.write_text('{"private_key_id":"d6edc4b1cc096f95b105b810d838e786b040a3e9"}\n')
 

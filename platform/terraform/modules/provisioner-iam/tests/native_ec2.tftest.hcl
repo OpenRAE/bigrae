@@ -48,3 +48,24 @@ run "storage_bucket_reads_decrypt_only_its_key_through_s3" {
     error_message = "The provisioner may use only the storage bucket's SSE-KMS key, and only through S3."
   }
 }
+
+
+run "installer_version_reads_are_object_scoped" {
+  command = plan
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.s3_agent.policy).Statement :
+      try(contains(statement.Action, "s3:GetObjectVersion"), false) &&
+      statement.Resource == "${var.agent_s3_bucket_arn}/*"
+    ])
+    error_message = "Version-bound installer URLs need GetObjectVersion on agent objects only."
+  }
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_iam_role_policy.s3_agent.policy).Statement :
+      !try(contains(statement.Action, "s3:GetObjectVersion"), false) ||
+      !try(contains(statement.Action, "s3:ListBucket"), false)
+    ])
+    error_message = "Bucket listing and object-version reads must use separate resource scopes."
+  }
+}

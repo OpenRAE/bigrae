@@ -162,7 +162,7 @@ def decrypt_provisioning_spec(value: object) -> object:
     }
 
 
-def generate_presigned_url(bucket: str, key: str, expires_in: int = 3600) -> str:
+def generate_presigned_url(bucket: str, key: str, expires_in: int = 3600, *, object_version: str | None = None) -> str:
     """Generate a presigned URL for an S3 object.
 
     Delegates to the cloud abstraction layer's ObjectStorage implementation.
@@ -181,4 +181,6 @@ def generate_presigned_url(bucket: str, key: str, expires_in: int = 3600) -> str
     from cloud import get_object_storage
 
     storage = get_object_storage()
-    return storage.generate_presigned_download_url(bucket=bucket, key=key, expires_in=expires_in)
+    return storage.generate_presigned_download_url(
+        bucket=bucket, key=key, expires_in=expires_in, **({"object_version": object_version} if object_version else {})
+    )

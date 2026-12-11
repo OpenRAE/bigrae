@@ -46,6 +46,10 @@ The [identity and lifecycle contracts](shifter_platform/identity-lifecycle-contr
 define the DFDs, state transitions, failure recovery and lock order.
 The S8 proposal records integration corrections and verification limits.
 
+The [dedicated on-premises design](../architecture/on-prem-deployment-design-3083.md) proposes a third deployment target under ADR-075.
+The maintainer selected dedicated servers; the full stack remains proposed and unimplemented.
+It does not change current AWS/GCP support or qualify the retained GDC validation path.
+
 ## System context and trust boundaries
 
 The diagram shows browser, identity, control-plane, worker, guest, and access boundaries.

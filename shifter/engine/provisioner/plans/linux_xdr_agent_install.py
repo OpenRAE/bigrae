@@ -14,6 +14,7 @@ The download step is URL-agnostic and works with signed S3 or GCS object URLs.
 
 from typing import Any, ClassVar
 
+from .agent_integrity import agent_install_context
 from .base import SetupStep
 
 # Bash script to download XDR agent from a signed object URL
@@ -21,16 +22,19 @@ DOWNLOAD_XDR_SCRIPT = """#!/bin/bash
 set -euo pipefail
 
 presigned_url="{{ agent_presigned_url }}"
-installer_path="$(mktemp /tmp/agent-installer.XXXXXX)"
+install -d -m 700 /var/lib/bigrae-installer
+installer_path="$(mktemp /var/lib/bigrae-installer/agent.XXXXXX)"
 max_retries=5
 retry_delay_seconds=10
 
 echo "Downloading XDR agent installer..."
 
 last_error=""
+downloaded=false
 for attempt in $(seq 1 "$max_retries"); do
     echo "Download attempt $attempt of $max_retries..."
     if curl -sSfL --connect-timeout 30 --max-time 300 -o "$installer_path" "$presigned_url"; then
+        downloaded=true
         break
     fi
 
@@ -39,17 +43,27 @@ for attempt in $(seq 1 "$max_retries"); do
         delay=$((retry_delay_seconds * (2 ** (attempt - 1))))
         echo "Download failed, retrying in ${delay}s..."
         rm -f "$installer_path"
-        installer_path="$(mktemp /tmp/agent-installer.XXXXXX)"
+        installer_path="$(mktemp /var/lib/bigrae-installer/agent.XXXXXX)"
         sleep "$delay"
     fi
 done
+
+if [ "$downloaded" != true ]; then
+    rm -f "$installer_path"
+    echo "ERROR: Installer download failed"
+    exit 1
+fi
 
 if [ -f "$installer_path" ]; then
     file_size=$(stat -c%s "$installer_path" 2>/dev/null || stat -f%z "$installer_path")
     if [ "$file_size" -gt 0 ]; then
         echo "Download complete: $installer_path ($file_size bytes)"
-        # Store path for install step
-        echo "$installer_path" > /tmp/.xdr_installer_path
+        if ! printf '%s  %s\n' "{{ agent_sha256 }}" "$installer_path" | sha256sum --check --status; then
+            rm -f "$installer_path"
+            echo "ERROR: Installer integrity check failed"
+            exit 1
+        fi
+        echo "$installer_path" > /var/lib/bigrae-installer/path
     else
         echo "ERROR: Downloaded installer is empty"
         exit 1
@@ -68,12 +82,11 @@ exit 0
 INSTALL_XDR_SCRIPT = """#!/bin/bash
 set -euo pipefail
 
-# Read installer path from download step, fall back to legacy path
-if [ -f /tmp/.xdr_installer_path ]; then
-    installer_path="$(cat /tmp/.xdr_installer_path)"
-    rm -f /tmp/.xdr_installer_path
-else
-    installer_path="/tmp/agent-installer"
+installer_path="$(cat /var/lib/bigrae-installer/path)"
+rm -f /var/lib/bigrae-installer/path
+if ! printf '%s  %s\n' "{{ agent_sha256 }}" "$installer_path" | sha256sum --check --status; then
+    echo "ERROR: Installer integrity check failed"
+    exit 1
 fi
 extract_dir="$(mktemp -d /tmp/agent-extract.XXXXXX)"
 
@@ -161,8 +174,6 @@ install_agent() {
         text/x-shellscript|application/x-shellscript|application/x-sh)
             echo "Installing via shell script..."
             chmod +x "$file"
-            echo "Script contents (first 20 lines):"
-            head -20 "$file" || true
             echo "---"
             echo "File info:"
             file "$file" || true
@@ -321,8 +332,4 @@ class LinuxXDRAgentInstallPlan:
         Raises:
             ValueError: If agent_presigned_url is missing or empty
         """
-        url = config.get("agent_presigned_url")
-        if not url:
-            raise ValueError("config missing required key 'agent_presigned_url' for XDR install")
-
-        return {"agent_presigned_url": url}
+        return agent_install_context(config)

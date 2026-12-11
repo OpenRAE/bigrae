@@ -33,6 +33,12 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 ## Find implementation history
 
+The [on-prem deployment preflight (#3083)](on-prem-deployment-preflight-3083.md)
+records deployment boundaries, required decisions, and existing contracts before design agreement.
+The [dedicated design](on-prem-deployment-design-3083.md) proposes the supplied stack after the maintainer selected dedicated servers.
+The [delivery plan](on-prem-deployment-delivery-3083.md) lists one-PR implementation boundaries and dependencies.
+Full-design agreement is pending in [ADR-075](../adr/075-dedicated-on-premises-deployment.md).
+
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.
 

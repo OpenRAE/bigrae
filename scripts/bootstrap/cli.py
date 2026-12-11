@@ -386,6 +386,10 @@ def _add_gdc_bootstrap_subparser(subparsers: argparse._SubParsersAction) -> None
     gdc_parser.add_argument("--region", default="us-central1", help="Cluster region")
     gdc_parser.add_argument("--zone", default="us-central1-a", help="Compute Engine zone")
     gdc_parser.add_argument("--google-account-email", help="Optional Google identity to grant cluster-admin")
+    gdc_parser.add_argument("--docker-package-version", default="", help="Approved exact Ubuntu docker.io version")
+    gdc_parser.add_argument("--kubectl-version", default="", help="Approved exact kubectl release, including v prefix")
+    gdc_parser.add_argument("--kubectl-sha256", default="", help="Approved kubectl SHA-256")
+    gdc_parser.add_argument("--bmctl-sha256", default="", help="Approved bmctl SHA-256")
     gdc_parser.add_argument("--dry-run", action="store_true", help=HELP_DRY_RUN)
     gdc_parser.add_argument("--yes", action="store_true", help=HELP_YES)
 
@@ -562,6 +566,10 @@ def _build_gdc_bootstrap_config(args: argparse.Namespace) -> GDCBootstrapConfig:
         region=args.region,
         zone=args.zone,
         google_account_email=args.google_account_email,
+        docker_package_version=args.docker_package_version,
+        kubectl_version=args.kubectl_version,
+        kubectl_sha256=args.kubectl_sha256,
+        bmctl_sha256=args.bmctl_sha256,
         range_backend="gdc",
     )
 

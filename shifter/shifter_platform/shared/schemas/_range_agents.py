@@ -16,3 +16,5 @@ class _AgentSource(Protocol):
     s3_key: str
     original_filename: str
     sha256_hash: str | None
+
+    object_version: str

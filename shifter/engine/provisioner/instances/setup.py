@@ -52,6 +52,7 @@ class _InstanceSetupSpec:
     instance_name: str
     range_id: int
     domain_join: _DomainJoinSpec
+    agent_sha256: str = ""
     set_local_password: bool = True
     local_password_target_container: str | None = None
 
@@ -65,11 +66,13 @@ class _InstanceSetupCtx:
         public_key: str,
         agent_presigned_url: str,
         ssh_user: str,
+        agent_sha256: str = "",
     ) -> None:
         self.hostname = hostname
         self.public_key = public_key
         self.agent_presigned_url = agent_presigned_url
         self.ssh_user = ssh_user
+        self.agent_sha256 = agent_sha256
 
 
 def _resolve_setup_hostname(instance_name: str, instance_id: str) -> str:
@@ -198,12 +201,13 @@ def _install_xdr_or_raise(
     xdr_required: bool,
     failure_prefix: str,
     success_log: str,
+    agent_sha256: str = "",
 ) -> None:
     """Install the XDR agent or raise/log according to ``xdr_required``."""
     instance_id = execution.target
     if agent_presigned_url:
         plan = plan_cls()
-        ctx_obj = plan.get_context({"agent_presigned_url": agent_presigned_url})
+        ctx_obj = plan.get_context({"agent_presigned_url": agent_presigned_url, "agent_sha256": agent_sha256})
         # GDC range guests sit on an isolated L2 segment with no egress, so the
         # agent installer (fetched from GCS) and the agent's subsequent
         # phone-home to Cortex/PAN-OS are both unreachable. Per #615 the XDR
@@ -281,6 +285,7 @@ def _setup_linux_victim(
         xdr_required,
         failure_prefix="Linux XDR install failed",
         success_log="Linux XDR agent installed on %s",
+        agent_sha256=ctx.agent_sha256,
     )
 
 
@@ -363,6 +368,7 @@ def _setup_windows_victim(
         xdr_required,
         failure_prefix="Windows XDR install failed",
         success_log="Windows XDR agent installed on %s",
+        agent_sha256=ctx.agent_sha256,
     )
     _join_windows_domain(orchestrator, execution, dj)
 
@@ -445,6 +451,7 @@ def _run_single_instance_setup(
         public_key=spec.public_key,
         agent_presigned_url=spec.agent_presigned_url,
         ssh_user=get_ssh_username(spec.os_type, spec.role),
+        agent_sha256=spec.agent_sha256,
     )
 
     try:

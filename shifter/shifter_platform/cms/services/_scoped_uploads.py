@@ -14,7 +14,6 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from cms.assets.upload_token import generate_scoped_upload_token, verify_upload_token
-from cms.assets.validation import enforce_max_file_size_bytes, validate_file_extension
 from cms.content_authority import content_scope_fields, fence_content_scope, require_content_scope
 from cms.exceptions import CMSError
 from cms.models import AgentConfig, AgentUpload, AgentUploadBudget, NamedFileAsset
@@ -28,7 +27,6 @@ from shared.operation_authority import (
     credential_reference_from_record,
 )
 from shared.s3 import sanitize_s3_filename
-from shared.uploads.inspection import validate_magic_bytes
 
 from ._file_asset_records import (
     create_uploaded_file,
@@ -37,6 +35,7 @@ from ._file_asset_records import (
     retained_files,
     validate_file_object,
 )
+from ._installer_integrity import installer_digest, installer_version
 from ._scoped_agents import create_uploaded_installer
 from ._upload_cleanup import _cleanup_upload as _cleanup_upload
 from ._upload_cleanup import reconcile_upload_cleanup as reconcile_upload_cleanup
@@ -279,15 +278,7 @@ def _validated_object(row: AgentUpload, storage: ObjectStorage) -> tuple[dict[st
         raise CMSError("Uploaded object size does not match")
     if row.asset_kind == "file":
         return identity, validate_file_object(row, storage, identity)
-    enforce_max_file_size_bytes(row.file_size)
-    header = storage.read_object_header(
-        bucket=row.storage_bucket,
-        key=row.staging_key,
-        max_bytes=settings.UPLOAD_INSPECTION_MAX_HEADER_BYTES,
-        expected_identity=identity,
-    )
-    validate_magic_bytes(header, validate_file_extension(row.filename))
-    return identity, ""
+    return identity, installer_digest(row, storage, row.staging_key, identity)
 
 
 def _commit_asset(
@@ -319,7 +310,9 @@ def _commit_asset(
             asset = create_uploaded_file(row, scope, installed_identity)
             field = "file_asset"
         else:
-            asset = create_uploaded_installer(row, scope)
+            if installed_identity is None:
+                raise CMSError(_UPLOAD_UNAVAILABLE)
+            asset = create_uploaded_installer(row, scope, installer_version(installed_identity))
             field = "agent"
         setattr(row, field, asset)
         row.state = "completed"
@@ -383,9 +376,11 @@ def complete_scoped_upload(
             raise
         copy_settled = True
         storage.tag_object(bucket=row.storage_bucket, key=row.install_key, tags={"status": "completed"})
-        installed = (
-            storage.head_object(bucket=row.storage_bucket, key=row.install_key) if row.asset_kind == "file" else None
-        )
+        installed = storage.head_object(bucket=row.storage_bucket, key=row.install_key)
+        if row.asset_kind == "agent":
+            installer_version(installed)
+            if installer_digest(row, storage, row.install_key, installed) != row.validated_sha256:
+                raise CMSError("Installed installer digest does not match")
         return _commit_asset(admission.current, token, row, scope, installed)
     except Exception:  # noqa: BLE001  # value-free upload boundary; private storage and token causes are suppressed
         # Keep the original generation and both storage keys for bounded cleanup.

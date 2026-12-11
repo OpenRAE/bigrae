@@ -1,5 +1,6 @@
 """Google Distributed Cloud VM Runtime substrate bootstrap operations."""
 
+import hashlib
 import json
 import subprocess  # nosec B404
 import sys
@@ -26,6 +27,7 @@ from bootstrap_core import (
     run_cmd,
     warn,
 )
+from gdc_tool_integrity import validate_workstation_tools
 
 
 def render_gdc_cluster_config(config: GDCBootstrapConfig) -> str:
@@ -124,7 +126,8 @@ def render_gdc_cluster_config(config: GDCBootstrapConfig) -> str:
 
 
 def render_gdc_prepare_workstation_script(config: GDCBootstrapConfig) -> str:
-    """Render the workstation prep script."""
+    """Render the workstation prep script with approved executable identities."""
+    validate_workstation_tools(config)
     return dedent(
         f"""\
         #!/usr/bin/env bash
@@ -135,18 +138,17 @@ def render_gdc_prepare_workstation_script(config: GDCBootstrapConfig) -> str:
         apt-get -qq update
         apt-get -qq install -y ca-certificates curl jq
 
-        if ! command -v docker >/dev/null 2>&1; then
-          curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
-          sh /tmp/get-docker.sh
-        fi
+        apt-get -qq install -y --allow-downgrades 'docker.io={config.docker_package_version}'
+        test "$(dpkg-query -W -f='${{Version}}' docker.io)" = '{config.docker_package_version}'
         systemctl enable --now docker
 
-        if ! command -v kubectl >/dev/null 2>&1; then
-          KUBECTL_VERSION="$(curl -fsSL https://storage.googleapis.com/kubernetes-release/release/stable.txt)"
-          curl -fsSLo /usr/local/sbin/kubectl \
-            "https://storage.googleapis.com/kubernetes-release/release/${{KUBECTL_VERSION}}/bin/linux/amd64/kubectl"
-          chmod +x /usr/local/sbin/kubectl
-        fi
+        kubectl_tmp="$(mktemp)"
+        trap 'rm -f "$kubectl_tmp"' EXIT
+        curl --proto '=https' --tlsv1.2 -fsSLo "$kubectl_tmp" \
+          'https://dl.k8s.io/release/{config.kubectl_version}/bin/linux/amd64/kubectl'
+        printf '%s  %s\\n' '{config.kubectl_sha256}' "$kubectl_tmp" | sha256sum --check --status
+        install -m 755 "$kubectl_tmp" /usr/local/sbin/kubectl
+        printf '%s  %s\\n' '{config.bmctl_sha256}' '{config.staging_bundle_dir}/bmctl' | sha256sum --check --status
 
         install -d -m 700 /root/.ssh {config.staging_dir} {config.cluster_workspace_dir}
         install -m 600 {config.staging_bundle_dir}/id_rsa /root/.ssh/id_rsa
@@ -396,6 +398,7 @@ def _fetch_existing_gdc_bootstrap_material(config: GDCBootstrapConfig) -> dict[s
 
 def stage_gdc_bootstrap_assets(config: GDCBootstrapConfig, staging_dir: Path, dry_run: bool = False) -> dict[str, Path]:
     """Create the local assets that will be uploaded to the admin workstation."""
+    validate_workstation_tools(config)
     assets_dir = staging_dir / config.cluster_id
     assets_dir.mkdir(parents=True, exist_ok=True)
 
@@ -435,6 +438,9 @@ def stage_gdc_bootstrap_assets(config: GDCBootstrapConfig, staging_dir: Path, dr
                 ]
             )
         run_cmd(["gcloud", "storage", "cp", config.bmctl_gcs_source, str(bmctl_binary_path)])
+        with bmctl_binary_path.open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() != config.bmctl_sha256:
+                raise ValueError("bmctl integrity check failed")
         private_key_path.chmod(0o600)
         public_key_path.chmod(0o644)
         service_account_key_path.chmod(0o600)

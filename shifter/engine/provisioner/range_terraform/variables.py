@@ -133,7 +133,10 @@ def _resolve_agent_presigned_url(inst: dict[str, Any], egress_mode: str | None =
     agent_s3_key = agent_data.get("s3_key")
     if not agent_s3_key:
         return ""
+    if not agent_data.get("object_version") or not agent_data.get("sha256"):
+        raise ValueError("Agent immutable identity unavailable")
     return generate_presigned_url(
+        object_version=agent_data["object_version"],
         bucket=os.environ.get("AGENT_STORAGE_BUCKET") or os.environ.get("AGENT_S3_BUCKET", ""),
         key=agent_s3_key,
     )

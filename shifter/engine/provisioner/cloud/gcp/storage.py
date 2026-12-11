@@ -96,6 +96,7 @@ class GCPObjectStorage:
                 version="v4",
                 expiration=timedelta(seconds=expires_in),
                 method="GET",
+                generation=generation,
                 **self._iam_signing_kwargs(),
             )
         # signing refreshes credentials; their errors can carry proof

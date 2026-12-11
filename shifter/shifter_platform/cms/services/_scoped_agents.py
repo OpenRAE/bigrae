@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 _CONTENT_UNAVAILABLE = "Content unavailable"
 
 
-def create_uploaded_installer(row: AgentUpload, scope: ResourceScope) -> AgentConfig:
+def create_uploaded_installer(row: AgentUpload, scope: ResourceScope, object_version: str) -> AgentConfig:
     """Create only the catalog projection of an already-fenced upload."""
     return AgentConfig.objects.create(
         user=None,
@@ -37,6 +37,8 @@ def create_uploaded_installer(row: AgentUpload, scope: ResourceScope) -> AgentCo
         s3_key=row.install_key,
         original_filename=row.filename,
         file_size_bytes=row.file_size,
+        sha256_hash=row.validated_sha256,
+        object_version=object_version,
     )
 
 

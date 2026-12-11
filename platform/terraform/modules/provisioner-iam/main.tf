@@ -537,8 +537,8 @@ resource "aws_iam_role_policy" "s3_agent" {
     Statement = [
       {
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:ListBucket"]
-        Resource = [var.agent_s3_bucket_arn, "${var.agent_s3_bucket_arn}/*"]
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource = "${var.agent_s3_bucket_arn}/*"
       },
       {
         # The bucket encrypts objects with SSE-KMS: reading one (delivered RAES
@@ -550,6 +550,11 @@ resource "aws_iam_role_policy" "s3_agent" {
         Condition = {
           StringEquals = { "kms:ViaService" = "s3.${local.region}.amazonaws.com" }
         }
+      },
+      {
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = var.agent_s3_bucket_arn
       },
     ]
   })

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from contextlib import nullcontext
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, BinaryIO
 
@@ -188,7 +189,7 @@ class GCPObjectStorage:
         self,
         bucket: str,
         key: str,
-        dest_path: str,
+        dest_path: str | BinaryIO,
         *,
         max_bytes: int,
         expected_identity: dict[str, Any] | None = None,
@@ -220,9 +221,11 @@ class GCPObjectStorage:
             if expected_len is None or int(expected_len) > max_bytes:
                 raise CloudStorageError(f"GCS object exceeds max_bytes={max_bytes}")
             download_kwargs = {"if_generation_match": int(generation)} if generation else {}
-            with open(dest_path, "wb") as handle:
+            with (
+                open(dest_path, "wb") if isinstance(dest_path, (str, os.PathLike)) else nullcontext(dest_path) as handle
+            ):
                 blob.download_to_file(handle, **download_kwargs)
-            written = os.path.getsize(dest_path)
+            written = os.path.getsize(dest_path) if isinstance(dest_path, (str, os.PathLike)) else dest_path.tell()
             if written > max_bytes:
                 raise CloudStorageError(f"GCS object exceeds max_bytes={max_bytes}")
         except api_exceptions.PreconditionFailed as e:
