@@ -22,8 +22,6 @@ Preserve their original examples and findings as reference, rather than presenti
 `CONTRIBUTING.md` owns authoring setup and links to the released documentation skill.
 Other agent files link to that guidance. They must not duplicate the style guide.
 `AGENTS.md`, accepted ADRs, and `.ground-control.yaml` supply current repository rules.
-Legacy Spec Kit records do not override those rules.
-Retain template fields and markers that the existing shell scripts consume.
 
 Review template prose at its source before describing generated output as maintained.
 

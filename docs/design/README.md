@@ -8,6 +8,7 @@ An approved design does not establish production activation or live qualificatio
 
 | Subject | Explanation and applicability |
 | --- | --- |
+| Contributor tooling retirement | [Retirement preflight](contributor-tooling-retirement-preflight-3052.md) records the removed tools, the preserved hooks, and the quality-contract boundaries for #3052 |
 | Django migration history | [Squash preflight](django-migration-squash-preflight-3053.md) records replacement compatibility, physical schema ownership, database security controls, and tenant evidence for #3053 |
 | Provisioner packages | [Responsibility-package preflight](provisioner-packages-preflight-2864.md) records import, deployment, contract, and security boundaries for #2864 |
 | Identity | [Integrated identity cutover](identity-cutover-2321-proposal.md) records S8 approval, integration corrections, and verification limits |

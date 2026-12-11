@@ -122,10 +122,10 @@ manifest alone cannot establish completeness.
 Use native GitHub blocking relations and read them back for all five issues;
 prose links do not create dependencies. This preflight changes no issues.
 
-Scope includes root guidance; `.claude/`, `.gc/`, `.github/`, and `.specify/`
+Scope includes root guidance; `.claude/`, `.gc/`, and `.github/`
 prose; published and off-site `docs/` families; nested package, infrastructure,
 SDK, MCP, script, fixture, and UAT documents. Include maintained generator
-inputs such as `.specify/templates/` and `scripts/update-coverage-readme.py`.
+inputs.
 Distinguish prose from machine-valued `.txt` files and executable templates;
 do not send arbitrary configuration or program text to a Markdown checker.
 Keep generated values exact and edit maintained generator wording at source.
