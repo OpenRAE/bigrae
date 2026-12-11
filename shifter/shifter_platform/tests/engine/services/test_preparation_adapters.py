@@ -17,12 +17,12 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def administrator(monkeypatch):
-    from tests.engine.services._preparation_fixtures import preparation_policy
+    from tests.engine.services._preparation_fixtures import native_credential, preparation_policy
 
     preparation_policy(monkeypatch)
     actor = User.objects.create_user(username="adapter-admin")
     actor.user_permissions.add(Permission.objects.get(codename="manage_preparation_adapters"))
-    return actor
+    return native_credential(actor)
 
 
 @pytest.fixture
@@ -36,16 +36,18 @@ def grant():
     )
 
 
-def test_staff_and_content_authority_do_not_install_code(grant):
-    actor = User.objects.create_user(username="staff", is_staff=True)
+def test_staff_and_content_authority_do_not_install_code(monkeypatch, grant):
+    from tests.engine.services._preparation_fixtures import native_credential, preparation_policy
+
+    preparation_policy(monkeypatch)
+    actor = native_credential(User.objects.create_user(username="staff", is_staff=True))
     with pytest.raises(ValidationError):
         install_preparation_adapter(actor, grant.pk, manifest_payload())
     assert not PreparationAdapter.objects.exists()
 
 
 def test_inactive_administrator_cannot_install_code(administrator, grant):
-    administrator.is_active = False
-    administrator.save()
+    User.objects.filter(username="adapter-admin").update(is_active=False)
     with pytest.raises(ValidationError):
         install_preparation_adapter(administrator, grant.pk, manifest_payload())
     assert not PreparationAdapter.objects.exists()

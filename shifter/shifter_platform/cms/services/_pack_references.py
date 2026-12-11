@@ -17,20 +17,14 @@ actor read it; hidden records still count.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db.models import QuerySet
 
 from cms.models import RangeInstance
-from cms.services._range_workspace import authorized_range_workspace_ids
 from shared.credentials import CredentialContext
 from shared.enums import TERMINAL_STATUSES
 from shared.pack_references import PackReference, project_pack_references
-from workspaces.services import WorkspaceOperation
-
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
 
 #: Upper bound on blockers returned to the caller; the total is always exact.
 BLOCKER_LIMIT = 20
@@ -53,7 +47,7 @@ class PackBlockers:
     total: int
 
 
-def find_pack_blockers(scenario_id: str, actor: User | CredentialContext) -> PackBlockers:
+def find_pack_blockers(scenario_id: str, actor: CredentialContext) -> PackBlockers:
     """Return every active reference to ``scenario_id``, bounded for display.
 
     Raises:
@@ -62,23 +56,13 @@ def find_pack_blockers(scenario_id: str, actor: User | CredentialContext) -> Pac
     """
     buckets = _warm_pool_references(scenario_id)
     ranges = _active_ranges(scenario_id)
-    readable = (
-        set()
-        if isinstance(actor, CredentialContext)
-        else set(authorized_range_workspace_ids(actor, WorkspaceOperation.READ_RANGE))
-    )
     # The native removal transaction must not make a second policy request
     # while holding the source fence. Counts remain exact; labels require their
     # own read admission and are conservatively omitted here.
-    domain = project_pack_references(
-        scenario_id, BLOCKER_LIMIT, None if isinstance(actor, CredentialContext) else actor
-    )
+    domain = project_pack_references(scenario_id, BLOCKER_LIMIT, None)
     references = [
         *buckets,
-        *(
-            PackReference("range", status, str(uuid) if workspace_id in readable else None)
-            for uuid, status, workspace_id in ranges.values_list("uuid", "status", "workspace_id")[:BLOCKER_LIMIT]
-        ),
+        *(PackReference("range", status, None) for status in ranges.values_list("status", flat=True)[:BLOCKER_LIMIT]),
         *domain.references,
     ]
     total = len(buckets) + ranges.count() + domain.total

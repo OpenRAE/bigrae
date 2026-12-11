@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
 
 from cms.models import ScenarioMetadata
 from shared.credentials import CredentialContext
@@ -11,14 +10,11 @@ from shared.credentials import CredentialContext
 from ._common import ScenarioEditorError
 from ._scoped_metadata import update_scoped_metadata
 
-if TYPE_CHECKING:
-    from django.contrib.auth.models import User
-
 logger = logging.getLogger(__name__)
 
 
 def update_metadata(
-    user: User | CredentialContext,
+    user: CredentialContext,
     scenario_id: str,
     *,
     enabled: bool | None = None,

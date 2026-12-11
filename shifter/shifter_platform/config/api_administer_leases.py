@@ -224,10 +224,10 @@ def _error_response(request: Request, exc: MissionControlLeasePolicyAdminError) 
     )
 
 
-def _current_response(request: Request, actor: User | CredentialContext | None = None) -> Response:
+def _current_response(request: Request, actor: CredentialContext) -> Response:
     """Return the current settings projection after reauthorization."""
     try:
-        settings = get_mission_control_lease_settings(actor if actor is not None else request.user)
+        settings = get_mission_control_lease_settings(actor)
     except MissionControlLeasePolicyAdminError as exc:
         return _error_response(request, exc)
     return Response(MissionControlLeasePolicySettingsSerializer(_settings_payload(settings)).data)
