@@ -41,11 +41,9 @@ Organization profile management remains useful for shared team and enterprise ac
 - TESTS → TEST `shifter/shifter_platform/tests/workspaces/test_account_hierarchy.py` (Individual denial and organization default invariants)
 - IMPLEMENTS → GITHUB_ISSUE `1939`
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/workspaces/services/_organization.py` (Org profile read/update + authority seam (uuid-keyed, opaque denial, atomic locked update, strict audit))
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/workspaces/api/views.py` (GET/PATCH /organizations/<uuid>/ + administrable list; session-only; uuid-only wire)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/workspaces/models/_organization_membership.py` (Persisted org-admin authority model (ADR-048))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/frontend/src/features/administer/accounts/AccountAdministrationPage.tsx` (Policy-filtered account and organization profile administration)
 - IMPLEMENTS → ADR `ADR-048` (Organization administrator authority (persisted org-admin role + superuser override))
-- TESTS → TEST `shifter/shifter_platform/tests/workspaces/test_organization.py` (Service authority, opaque denial, PATCH mask, superuser override, strict audit, validation)
 - TESTS → TEST `shifter/shifter_platform/tests/workspaces/test_account_policy_admin.py` (UUID-only policy-native organization profile boundary and opaque denial)
 - TESTS → TEST `shifter/shifter_platform/frontend/src/features/administer/accounts/AccountAdministrationPage.test.tsx` (Policy-filtered account and organization profile UI)
 

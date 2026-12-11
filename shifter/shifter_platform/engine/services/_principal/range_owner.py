@@ -7,13 +7,12 @@ from uuid import UUID
 
 from django.db import transaction
 
-from engine.models import Range, Request
+from engine.models import DisposableWorker, Range, Request
 from engine.services._launch_authority.authority import (
     admit_launch_authority,
     admitted_range_authority_fields,
     assert_admitted_launch_binding,
 )
-from engine.services._principal.range_scope import _assert_move_supported
 from engine.services._range.authority import RangeAuthorityProjection, project_range_authority
 from engine.services._range.authority_history import record_range_authority_change
 from engine.services._range.binding_digest import range_runtime_binding_digest
@@ -26,6 +25,22 @@ from shared.credentials import CredentialContext, resolve_current_credential, re
 from shared.identity_scope import PrincipalRef
 from shared.principal_port import resolve_principal
 from workspaces.services import resolve_range_scope_binding
+
+MOVE_SUPPORTED_STATUSES = frozenset({"ready", "paused", "failed"})
+
+
+def _assert_move_supported(row: Range, *, allow_event: bool = False, allow_principal_vpn: bool = False) -> None:
+    """Reject scope changes for runtime states that cannot safely move."""
+    if DisposableWorker.objects.filter(range_id=row.pk).exists():
+        raise ValueError("Worker custody cannot move")
+    if row.status not in MOVE_SUPPORTED_STATUSES or (row.event_uuid is not None and not allow_event):
+        raise ValueError("Range scope move unavailable")
+    if row.gcp_project_uses.filter(released_at__isnull=True).exists():
+        raise ValueError("Range project custody must be retired first")
+    if not allow_principal_vpn and (
+        row.vpn_access_binding is not None or row.vpn_profiles.filter(secret_removed_at__isnull=True).exists()
+    ):
+        raise ValueError("Range VPN custody must be retired first")
 
 
 @dataclass(frozen=True, slots=True)

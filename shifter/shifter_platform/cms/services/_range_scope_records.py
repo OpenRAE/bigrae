@@ -16,17 +16,6 @@ _PROJECTION_INCONSISTENT = "Range projection is inconsistent"
 
 
 @dataclass(frozen=True, slots=True)
-class RangeScopeAuditContext:
-    """Request attribution for a scope-rebind audit event, supplied by the caller."""
-
-    actor_type: str
-    actor_id: int | None
-    request_id: str = ""
-    source_ip: str | None = None
-    user_agent: str = ""
-
-
-@dataclass(frozen=True, slots=True)
 class RangeRebindResult:
     """Bounded, secret-free result of a range workspace scope reassignment."""
 

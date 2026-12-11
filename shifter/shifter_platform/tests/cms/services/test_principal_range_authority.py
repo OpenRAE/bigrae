@@ -70,6 +70,8 @@ def principal_range(settings, monkeypatch, django_user_model):
         request_type="range",
         user=None,
         owner_principal_uuid=owner.uuid,
+        scope_kind="account",
+        account_id=account.id,
     )
     realized = Range.objects.create(
         request=engine_request,

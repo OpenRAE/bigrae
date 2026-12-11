@@ -24,9 +24,6 @@ from workspaces.services import OrganizationAuthorizationError
 from .permissions import CMS_WRITE_PERMISSIONS, cms_actor_credential
 from .preparation_adapters import PreparationSerializer, preparation_request_audit
 
-# Retained schema constant for session-only callers outside tenant pack services.
-SESSION_ONLY_SCHEMA_AUTH: list[dict[str, list[str]]] = [{"cookieAuth": []}]
-
 # These are public lifecycle scalars, never upstream exception messages. Domain
 # labels require independent read admission and remain omitted during removal.
 _BLOCKER_STATES = {

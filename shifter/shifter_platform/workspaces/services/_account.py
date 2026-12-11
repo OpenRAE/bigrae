@@ -79,9 +79,18 @@ def _validated_workspace(organization: Organization | None, workspace_id: int | 
 
 
 def resource_scope_from_ids(
-    *, kind: str, account_id: int | None, organization_id: int | None, workspace_id: int | None
+    *,
+    kind: str,
+    account_id: int | None,
+    organization_id: int | None,
+    workspace_id: int | None,
+    allow_archived: bool = False,
 ) -> ResourceScope:
-    """Project persisted scalar ancestry only after validating every relationship."""
+    """Project persisted scalar ancestry only after validating every relationship.
+
+    ``allow_archived`` admits an archived workspace. Only the source side of a range
+    evacuation sets it; every other caller keeps the live-workspace rule.
+    """
     if kind == "installation" and (account_id, organization_id, workspace_id) == (None, None, None):
         return ResourceScope("installation")
     if kind != "account" or account_id is None:
@@ -94,7 +103,7 @@ def resource_scope_from_ids(
     scope = ResourceScope(
         "account", account.uuid, organization.uuid if organization else None, workspace.uuid if workspace else None
     )
-    resolve_resource_scope(scope)
+    resolve_resource_scope(scope, allow_archived=allow_archived)
     return scope
 
 
@@ -423,7 +432,9 @@ def _resolve_individual_scope(account: Account, scope: ResourceScope) -> Resolve
     return ResolvedResourceScope("account", account.id, None, None)
 
 
-def _resolve_nested_scope(account: Account, scope: ResourceScope, *, for_update: bool = False) -> ResolvedResourceScope:
+def _resolve_nested_scope(
+    account: Account, scope: ResourceScope, *, for_update: bool = False, allow_archived: bool = False
+) -> ResolvedResourceScope:
     """Resolve optional organization and workspace ancestry below a shared account."""
     if scope.organization_uuid is None:
         return ResolvedResourceScope("account", account.id, None, None)
@@ -435,13 +446,19 @@ def _resolve_nested_scope(account: Account, scope: ResourceScope, *, for_update:
         return ResolvedResourceScope("account", account.id, organization.id, None)
     workspaces = Workspace.objects.select_for_update() if for_update else Workspace.objects
     workspace = workspaces.filter(uuid=scope.workspace_uuid, organization=organization).first()
-    if workspace is None or workspace.archived_at is not None:
+    if workspace is None or (workspace.archived_at is not None and not allow_archived):
         raise AccountScopeError(_DENIED)
     return ResolvedResourceScope("account", account.id, organization.id, workspace.id)
 
 
-def resolve_resource_scope(scope: ResourceScope, *, for_update: bool = False) -> ResolvedResourceScope:
-    """Validate account type and exact ancestry; never infer installation scope."""
+def resolve_resource_scope(
+    scope: ResourceScope, *, for_update: bool = False, allow_archived: bool = False
+) -> ResolvedResourceScope:
+    """Validate account type and exact ancestry; never infer installation scope.
+
+    ``allow_archived`` admits an archived workspace for the source of a range
+    evacuation only. A destination always resolves with the default.
+    """
     if not isinstance(scope, ResourceScope) or (for_update and not transaction.get_connection().in_atomic_block):
         raise AccountScopeError(_DENIED)
     if scope.kind == "installation":
@@ -449,7 +466,7 @@ def resolve_resource_scope(scope: ResourceScope, *, for_update: bool = False) ->
     account = _scope_account(scope, for_update=for_update)
     if account.kind == Account.Kind.INDIVIDUAL:
         return _resolve_individual_scope(account, scope)
-    return _resolve_nested_scope(account, scope, for_update=for_update)
+    return _resolve_nested_scope(account, scope, for_update=for_update, allow_archived=allow_archived)
 
 
 def assert_scope_principal_member(scope: ResourceScope, principal: PrincipalRef, *, for_update: bool = False) -> None:
@@ -460,7 +477,7 @@ def assert_scope_principal_member(scope: ResourceScope, principal: PrincipalRef,
 
 
 def resolve_range_scope_binding(
-    scope: ResourceScope, *, member: PrincipalRef | None = None, for_update: bool = False
+    scope: ResourceScope, *, member: PrincipalRef | None = None, for_update: bool = False, allow_archived: bool = False
 ) -> ResolvedResourceScope:
     """Read exact ancestry and optional owner membership, without policy or mutation.
 
@@ -470,7 +487,7 @@ def resolve_range_scope_binding(
     # Lock the selected ancestry even when application authority comes entirely
     # from policy and no SQL membership is required. Callers retain these locks
     # until their mutation commits, serializing with hierarchy and archive writes.
-    binding = resolve_resource_scope(scope, for_update=for_update)
+    binding = resolve_resource_scope(scope, for_update=for_update, allow_archived=allow_archived)
     if member is not None:
         if binding.account_id is None or not isinstance(member, PrincipalRef):
             raise AccountScopeError(_DENIED)

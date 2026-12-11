@@ -297,6 +297,16 @@
     ]
   },
   {
+    "rule_id": "ADR-040-R2",
+    "owner": "@Brad-Edwards",
+    "reason": "Maintainer-approved correction for #3038. GET /api/v1/cms/workspaces/{workspace_uuid}/range-scoping/ already returns null for results/items/owner_id when a principal has no Django user ID. The comparator accepts only this field becoming nullable in the 200 response. Regenerated client types accept integer or null and the administration panel labels principal owners. Remove the comparison exception after the corrected schema is present on the integration branch.",
+    "expires_on": "2027-01-31",
+    "paths": [
+      "shifter/shifter_platform/shared/api/contract.py",
+      "shifter/shifter_platform/openapi/v1.json"
+    ]
+  },
+  {
     "rule_id": "ADR-040-R3",
     "owner": "@Brad-Edwards",
     "reason": "Maintainer-approved whole-capability retirement of legacy CTF notification writes (#2100, ADR-065). Exact write operations return 410; new communication routes enforce exact scopes and report ledger acceptance. Historical reads remain compatible. Review the migration exception after consumer migration; the accepted retirement itself remains permanent.",

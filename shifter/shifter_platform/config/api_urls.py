@@ -12,9 +12,8 @@ from config.api_dashboard import DashboardSummaryView
 app_name = "api"
 
 urlpatterns = [
-    # S8 coordinated activation. Register the principal-aware administration
-    # composition before retained legacy includes so each colliding route has
-    # one authoritative handler.
+    # The principal-aware administration composition owns every administration
+    # route. Each route has one handler.
     path("", include(account_admin_urls.api_patterns)),
     path("schema/", SpectacularAPIView.as_view(api_version="v1"), name="openapi-schema"),
     path("docs/", SpectacularSwaggerView.as_view(url_name="v1:openapi-schema"), name="api-docs"),

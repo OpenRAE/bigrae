@@ -460,6 +460,42 @@ class TestBreakingChangeGate:
         is_compatible, _detail = contract.check_breaking_changes("{}", "{}")
         assert is_compatible
 
+    @pytest.mark.parametrize(
+        ("major", "old_type", "revision", "expected_exception"),
+        [
+            ("v1", "integer", {"type": "integer", "nullable": True}, True),
+            ("v2", "integer", {"type": "integer", "nullable": True}, False),
+            ("v1", "string", {"type": "integer", "nullable": True}, False),
+            ("v1", "integer", {"type": "string", "nullable": True}, False),
+        ],
+    )
+    def test_owner_id_exception_is_limited_to_the_approved_v1_change(
+        self, monkeypatch, tmp_path, major, old_type, revision, expected_exception
+    ) -> None:
+        def schema(owner_id):
+            return json.dumps(
+                {"components": {"schemas": {"RangeScopeBinding": {"properties": {"owner_id": owner_id}}}}}
+            )
+
+        def compare(argv, **kwargs):
+            assert argv[1] == "breaking"
+            assert argv[4:6] == ["--fail-on", "ERR"]
+            if expected_exception:
+                assert argv[6] == "--err-ignore"
+                assert Path(argv[7]).read_text() == (
+                    "GET /api/v1/cms/workspaces/{workspace_uuid}/range-scoping/ "
+                    "the response property `results/items/owner_id` became nullable for the status `200`\n"
+                )
+            else:
+                assert argv[6:] == []
+            return SimpleNamespace(returncode=1, stdout="Unrelated breaking change", stderr="")
+
+        (tmp_path / f"{major}.json").write_text(schema(revision))
+        monkeypatch.setattr(contract, "ARTIFACT_DIR", tmp_path)
+        monkeypatch.setattr(contract, "resolve_base_document", lambda *_: schema({"type": old_type}))
+        monkeypatch.setattr(contract.subprocess, "run", compare)
+        assert contract.check_breaking_against("origin/dev", major) == (False, "Unrelated breaking change")
+
     def test_new_major_skips_when_base_artifact_absent(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(contract, "resolve_base_document", lambda base_ref, major=contract.API_MAJOR: None)
         ok, detail = contract.check_breaking_against("origin/dev")

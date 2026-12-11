@@ -13,7 +13,6 @@ The context contains display and navigation hints, not credentials or permission
 Use `kind=workspace` for workspaces. A parent read grant is not inferred.
 
 The mounted source is `workspaces.api.account_admin_urls`.
-The old `/api/v1/workspaces/context/` controller is not mounted by the current composition.
 Native APIs accept admitted bearer credentials or current sessions as declared by each controller.
 Browser mutations retain CSRF checks. Invalid bearer proof fails before session fallback.
 Staff and legacy role flags do not replace current action policy.

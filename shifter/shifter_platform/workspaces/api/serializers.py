@@ -10,20 +10,12 @@ from workspaces.models import (
     QUOTA_RESOURCE_CHOICES,
     InvitationDeliveryStatus,
 )
-from workspaces.roles import WorkspaceRole
 
 AUTHORIZATION_OPERATION_STATES = ("requested", "confirmed", "denied", "unresolved")
 
 
 class ClosedCommandSerializer(ClosedSerializer):
     """Repository-canonical closed write contract."""
-
-
-class OrganizationRefSerializer(serializers.Serializer):
-    """Public organization projection (uuid + display name only)."""
-
-    uuid = serializers.UUIDField(read_only=True)
-    name = serializers.CharField(read_only=True)
 
 
 class OrganizationProfileSerializer(serializers.Serializer):
@@ -65,46 +57,6 @@ class OrganizationProfileUpdateSerializer(serializers.Serializer):
         return attrs
 
 
-class PrincipalWorkspaceContextSerializer(serializers.Serializer):
-    """One workspace the caller belongs to, with role and advisory capabilities.
-
-    ``role`` and ``capabilities`` are display/presentation hints derived from the
-    central role-to-operation policy; every resource endpoint still reauthorizes
-    the operation it performs (ADR-046-R11).
-    """
-
-    organization = OrganizationRefSerializer(read_only=True)
-    workspace_uuid = serializers.UUIDField(read_only=True)
-    workspace_name = serializers.CharField(read_only=True)
-    is_personal = serializers.BooleanField(read_only=True)
-    role = serializers.ChoiceField(read_only=True, choices=WorkspaceRole.choices)
-    capabilities = serializers.ListField(child=serializers.CharField(), read_only=True)
-
-
-class WorkspaceMembershipSerializer(serializers.Serializer):
-    """Minimum public membership projection."""
-
-    membership_id = serializers.IntegerField(read_only=True)
-    workspace_uuid = serializers.UUIDField(read_only=True)
-    user_id = serializers.IntegerField(read_only=True)
-    display_name = serializers.CharField(read_only=True)
-    role = serializers.ChoiceField(read_only=True, choices=WorkspaceRole.choices)
-    created_at = serializers.DateTimeField(read_only=True)
-
-
-class AddWorkspaceMemberSerializer(serializers.Serializer):
-    """Add-existing-account command."""
-
-    email = serializers.EmailField(max_length=254)
-    role = serializers.ChoiceField(choices=WorkspaceRole.choices)
-
-
-class ChangeWorkspaceMemberRoleSerializer(serializers.Serializer):
-    """Closed role-change command."""
-
-    role = serializers.ChoiceField(choices=WorkspaceRole.choices)
-
-
 class PolicyWorkspaceInvitationSerializer(serializers.Serializer):
     """A membership invitation exposes no legacy role or implicit authority grant."""
 
@@ -141,42 +93,6 @@ class WorkspaceSerializer(serializers.Serializer):
     updated_at = serializers.DateTimeField(read_only=True)
 
 
-class CreateWorkspaceSerializer(serializers.Serializer):
-    """Create-workspace command: an organization UUID and a display name.
-
-    The serializer owns HTTP shape (presence, length, UUID form);
-    ``workspaces.services`` owns authority and the name invariants.
-    """
-
-    organization_uuid = serializers.UUIDField()
-    name = serializers.CharField(max_length=200, allow_blank=False, trim_whitespace=True)
-
-
-class RenameWorkspaceSerializer(serializers.Serializer):
-    """Rename-workspace command (PATCH mask; a single writable field)."""
-
-    name = serializers.CharField(max_length=200, allow_blank=False, trim_whitespace=True)
-
-
-class SetWorkspaceEgressPolicySerializer(serializers.Serializer):
-    """Set-egress-policy command: one closed choice from the workspace subset (PLAT-238).
-
-    The workspace-selectable vocabulary is the contextual subset of the canonical
-    ``installation.range_egress.RangeEgressMode`` (``status-quo`` / ``none``). The
-    serializer owns HTTP shape and rejects unknown fields; ``workspaces.services``
-    re-validates against the canonical enum and owns authority and persistence.
-    """
-
-    egress_policy = serializers.ChoiceField(choices=EGRESS_POLICY_CHOICES)
-
-    def validate(self, attrs: dict[str, object]) -> dict[str, object]:
-        """Reject unknown fields so a stale or hostile client cannot smuggle keys."""
-        unknown = set(self.initial_data) - set(self.fields)
-        if unknown:
-            raise serializers.ValidationError(dict.fromkeys(sorted(unknown), "Unknown field."))
-        return attrs
-
-
 class WorkspaceQuotaResourceSerializer(serializers.Serializer):
     """Per-resource usage-against-limit projection (PLAT-239).
 
@@ -208,17 +124,6 @@ class WorkspaceQuotaSerializer(serializers.Serializer):
     workspace_uuid = serializers.UUIDField(read_only=True)
     resources = WorkspaceQuotaResourceSerializer(many=True, read_only=True)
     recent_decisions = WorkspaceQuotaDecisionSerializer(many=True, read_only=True)
-
-
-class TransferWorkspaceOwnershipSerializer(serializers.Serializer):
-    """Transfer-ownership command: the internal id of the new owner account.
-
-    The new owner is identified by the ``user_id`` already exposed on the
-    workspace membership roster projection, so no email or profile lookup is
-    performed at this boundary.
-    """
-
-    user_id = serializers.IntegerField(min_value=1)
 
 
 class AuthorizationActionSerializer(serializers.Serializer):

@@ -18,7 +18,7 @@ export function RangeScopePanel({ workspaceUuid }: Readonly<{ workspaceUuid: str
     {rows.isSuccess ? <>
       <p>{rows.data.count} ranges</p>
       <ul>{rows.data.results.map(row => <li key={row.request_id ?? row.scenario_id} className="space-y-2">
-        <p>{row.scenario_id} · {row.status} · Owner {row.owner_id}</p>
+        <p>{row.scenario_id} · {row.status} · {row.owner_id === null ? "Principal owner" : `Owner ${row.owner_id}`}</p>
         <Button disabled={!row.is_reassignable || !row.request_id || move.isPending} onClick={() => { move.reset(); setSelected(row); setDestination(""); }}>Move {row.scenario_id}</Button>
       </li>)}</ul>
       <nav aria-label="Range pages"><Button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous ranges</Button><Button disabled={!rows.data.next} onClick={() => setPage(page + 1)}>Next ranges</Button></nav>

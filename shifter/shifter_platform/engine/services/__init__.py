@@ -46,7 +46,13 @@ from engine.services._principal.range_owner import commit_range_owner_move as co
 from engine.services._principal.range_owner import prepare_event_range_owner_move as prepare_event_range_owner_move
 from engine.services._principal.range_owner import prepare_range_owner_move as prepare_range_owner_move
 from engine.services._principal.range_scope import commit_range_scope_move as commit_range_scope_move
+from engine.services._principal.range_scope import (
+    legacy_range_scope_move_candidates as legacy_range_scope_move_candidates,
+)
 from engine.services._principal.range_scope import prepare_range_scope_move as prepare_range_scope_move
+from engine.services._principal.range_scope import (
+    principal_range_scope_move_candidates as principal_range_scope_move_candidates,
+)
 from engine.services._principal_lifecycle import lifecycle as _api_principal_lifecycle
 from engine.services._principal_lifecycle import ngfw as _api_principal_ngfw
 from engine.services._principal_lifecycle import range_create as _api_principal_range_create
@@ -252,6 +258,7 @@ prepare_ngfw_lifecycle = _api_principal_ngfw.prepare_ngfw_lifecycle
 PreparedRaesRangeCreation = _api_principal_range_create.PreparedRaesRangeCreation
 prepare_raes_range_creation = _api_principal_range_create.prepare_raes_range_creation
 publish_range_relationships = _api_range_relationships.publish_range_relationships
+has_range_parent_publication = _api_range_relationships.has_range_parent_publication
 
 PreparedWarmRangeClaim = _api_principal_warm_claim.PreparedWarmRangeClaim
 commit_warm_range_claim = _api_principal_warm_claim.commit_warm_range_claim

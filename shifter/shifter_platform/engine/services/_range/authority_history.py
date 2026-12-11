@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 from uuid import UUID
 
-from engine.models import ProvisionerLaunchIntent, RangeAuthorityChange, WarmRangeGeneration
+from engine.models import ProvisionerLaunchIntent, RangeAuthorityChange, RangeParentPublication, WarmRangeGeneration
 from engine.services._range.authority import RangeAuthorityProjection, project_range_authority
 from engine.services._range.binding_digest import range_runtime_binding_digest
 from engine.services._range.creation_origin import _installation_creation_authority
@@ -21,7 +21,12 @@ from shared.raes.runtime_target import is_raes_provisioning_plan
 
 
 def record_range_authority_change(
-    row: Range, credential: CredentialContext, operation: str, previous_digest: str
+    row: Range,
+    credential: CredentialContext,
+    operation: str,
+    previous_digest: str,
+    *,
+    previous_parent: TargetRef | None = None,
 ) -> None:
     """Retain original custody as bounded cleanup evidence after an authorized move."""
 
@@ -36,7 +41,7 @@ def record_range_authority_change(
     if not isinstance(row.resource_generation, UUID) or not row.resource_generation.int:
         raise ValueError("Range generation unavailable")
     action, parent, target = _change_action_target(projection, operation, row.cms_range_uuid)
-    RangeAuthorityChange.objects.create(
+    receipt = RangeAuthorityChange.objects.create(
         range=row,
         request_uuid=row.request.request_id,
         resource="raes-range" if is_raes_provisioning_plan(row.range_config) else "range",
@@ -58,6 +63,12 @@ def record_range_authority_change(
         authority_resource_uuid=row.cms_range_uuid,
         authority_binding_digest=range_runtime_binding_digest(row),
     )
+    if previous_parent is not None:
+        if operation != "scope" or previous_parent.uuid is None:
+            raise ValueError("Invalid range parent move")
+        RangeParentPublication.objects.create(
+            receipt=receipt, previous_parent_type=previous_parent.type, previous_parent_uuid=previous_parent.uuid
+        )
 
 
 def _change_action_target(

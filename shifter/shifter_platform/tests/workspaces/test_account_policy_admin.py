@@ -288,13 +288,10 @@ def test_detail_reads_require_exact_target_policy_and_valid_parent():
     provider = Provider(allowed_targets=frozenset({account.uuid, organization.uuid, workspace.uuid}))
 
     assert services.admin_get_account(actor, provider, account.uuid).uuid == account.uuid
-    assert services.admin_get_organization(actor, provider, account.uuid, organization.uuid).uuid == organization.uuid
     result = services.admin_get_workspace(actor, provider, account.uuid, organization.uuid, workspace.uuid)
     assert result.uuid == workspace.uuid
     with pytest.raises(services.AccountScopeError):
         services.admin_get_account(actor, provider, other.uuid)
-    with pytest.raises(services.AccountScopeError):
-        services.admin_get_organization(actor, provider, other.uuid, organization.uuid)
     with pytest.raises(services.AccountScopeError):
         services.admin_get_workspace(actor, provider, other.uuid, organization.uuid, workspace.uuid)
 

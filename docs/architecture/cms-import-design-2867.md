@@ -110,7 +110,7 @@ New lower modules hold helpers that two callers share:
 | `cms.services._file_asset_records` | Named file records, storage accounting, and installation | `_file_assets`, `_scoped_uploads`, `_scoped_agents` |
 | `cms.services._ngfw_context` | NGFW projection and name validation | `_ngfws`, `_scoped_devices`, `_scoped_device_create` |
 | `cms.services._range_lifecycle_ops` | Pause and resume facts and the capability check | `_scoped_range_lifecycle` |
-| `cms.services._range_scope_records` | Rebind records and the locked range lookup | `_range_workspace_admin`, `_scoped_range_scope`, `_policy_range_scope` |
+| `cms.services._range_scope_records` | Rebind result and the locked range lookup | `_scoped_range_scope`, `_policy_range_scope` |
 
 Moved functions retain their logger names, levels, and messages.
 Each moved class keeps one identity.

@@ -121,6 +121,27 @@ class HierarchyRelationshipChange:
 
 
 @dataclass(frozen=True, slots=True)
+class RangeParentMove:
+    """Replace the exact old parent using a durable move identifier."""
+
+    receipt_uuid: UUID
+    source: HierarchyRelationshipChange
+    destination: HierarchyRelationshipChange
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.receipt_uuid, UUID)
+            or self.receipt_uuid.int == 0
+            or not self.source.object.startswith("range:")
+            or self.source.object != self.destination.object
+            or self.source == self.destination
+            or self.source.relation == "event"
+            or self.destination.relation != "workspace"
+        ):
+            raise AuthorizationContractError("Invalid range parent move")
+
+
+@dataclass(frozen=True, slots=True)
 class CutoverRelationshipChange:
     """One closed, grant-only relationship replayed by the S8 cutover.
 

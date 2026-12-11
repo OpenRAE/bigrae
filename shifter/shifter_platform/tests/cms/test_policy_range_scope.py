@@ -1,5 +1,7 @@
 """Prepared scope moves prove both scopes and reconcile every persisted projection."""
 
+from uuid import uuid4
+
 import pytest
 from django.db import transaction
 
@@ -96,11 +98,15 @@ def test_policy_range_list_and_prepared_http_rebind(owned_resources, monkeypatch
     audit = workspaces.WorkspaceQuotaAuditContext(
         actor_type="principal", actor_id=None, actor_principal_uuid=actor.principal.uuid
     )
+    list_url = f"/api/v1/cms/workspaces/{workspace.uuid}/range-scoping/"
+    with override_settings(ROOT_URLCONF="config.account_admin_urls"):
+        assert client.get(list_url).data["results"][0]["is_reassignable"] is False
     with transaction.atomic():
         workspaces.reserve_workspace_concurrent_range(workspace.pk, request.request_id, audit)
     with override_settings(ROOT_URLCONF="config.account_admin_urls"):
-        response = client.get(f"/api/v1/cms/workspaces/{workspace.uuid}/range-scoping/")
+        response = client.get(list_url)
         assert response.status_code == 200 and response.data["count"] == 1
+        assert response.data["results"][0]["is_reassignable"] is True
         response = client.post(
             f"/api/v1/cms/ranges/{request.request_id}/scope/",
             {"target_workspace_uuid": str(workspace.uuid)},
@@ -115,6 +121,19 @@ def test_policy_range_list_and_prepared_http_rebind(owned_resources, monkeypatch
             ).status_code
             == 400
         )
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_legacy_range_move_hides_an_unavailable_source(owned_resources, existing):
+    actor, _, _, workspace, request, _, _, _ = owned_resources
+    with pytest.raises(RangeScopeAdminError) as caught:
+        services.policy_rebind_range_workspace(
+            actor,
+            Provider(allowed_targets=frozenset()),
+            request_id=request.request_id if existing else uuid4(),
+            target_workspace_uuid=workspace.uuid,
+        )
+    assert caught.value.kind is RangeScopeAdminError.Kind.NOT_FOUND
 
 
 def test_archived_source_discovery_and_strict_audit_rollback(owned_resources, monkeypatch):

@@ -60,7 +60,7 @@ from engine.models._raes import (
     RaesParticipantAccessBinding,
 )
 from engine.models._range import Range
-from engine.models._range_authority_change import RangeAuthorityChange
+from engine.models._range_authority_change import RangeAuthorityChange, RangeParentPublication
 from engine.models._range_credential_rotation import RangeCredentialRotation
 from engine.models._receipt import ReceiptVerifierRegistration
 from engine.models._request import App, Instance, Instantiation, Request
@@ -115,6 +115,7 @@ __all__ = [
     "RangeCleanupVerification",
     "RangeCredentialRotation",
     "RangeEventOutbox",
+    "RangeParentPublication",
     "ReceiptVerifierRegistration",
     "Request",
     "RetryBindingStatus",

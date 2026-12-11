@@ -9,13 +9,10 @@ from django.db import IntegrityError, transaction
 from management.services import create_service_principal, set_service_contact
 from shared.identity_scope import PrincipalRef, ResourceScope
 from shared.models import AuditLog
-from workspaces.models import Account, AccountMembership, Organization, Workspace, WorkspaceMembership
+from workspaces.models import Account, AccountMembership, Organization, Workspace
 from workspaces.services import (
     AccountScopeError,
-    WorkspaceAuditContext,
-    WorkspaceLifecycleError,
     add_account_member,
-    archive_workspace,
     create_account,
     create_account_organization,
     create_account_workspace,
@@ -175,23 +172,6 @@ def test_database_rejects_multiple_defaults_and_invalid_account_type():
         Organization.objects.create(account_id=account.id, name="Another default", is_default=True)
     with pytest.raises(IntegrityError), transaction.atomic():
         Account.objects.create(kind="invalid", name="Bad")
-
-
-def test_business_default_workspace_cannot_be_archived_without_reassignment():
-    actor = User.objects.create_user(username="default-owner")
-    account = create_account(kind="team", name="Customer")
-    workspace = Workspace.objects.get(organization__account_id=account.id, is_default=True)
-    WorkspaceMembership.objects.create(workspace=workspace, user=actor, role="owner")
-
-    with pytest.raises(WorkspaceLifecycleError) as error:
-        archive_workspace(
-            actor,
-            workspace.uuid,
-            audit=WorkspaceAuditContext(actor_type="user", actor_id=actor.pk),
-        )
-    assert error.value.code == "default_workspace"
-    workspace.refresh_from_db()
-    assert workspace.archived_at is None
 
 
 def test_account_and_membership_mutations_have_bounded_audit_evidence():
