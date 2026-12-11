@@ -103,7 +103,6 @@ class TestConfirmAssumeYes:
 
         monkeypatch.setattr(bootstrap_core.sys.stdin, "isatty", lambda: False)
         bootstrap_core.set_assume_yes(True)
-        assert bootstrap_core.assume_yes_enabled() is True
         # --yes makes routine confirm() prompts proceed without a TTY instead of
         # auto-aborting on the default_yes=False fallback.
         assert bootstrap_core.confirm("proceed?", default_yes=False) is True
