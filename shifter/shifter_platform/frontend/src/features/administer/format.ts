@@ -1,4 +1,1 @@
-import { titleCase } from "@/lib/format";
-
-export { formatTimestamp } from "@/lib/format";
-export { titleCase };
+export { formatTimestamp, titleCase } from "@/lib/format";
