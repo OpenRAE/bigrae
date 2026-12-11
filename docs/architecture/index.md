@@ -40,6 +40,8 @@ The [retired AWS portal operations design (#3051)](aws-retired-portal-ops-design
 records removal boundaries and deferred diagnostics before implementation.
 The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) distinguishes removable helpers from retained validation and workflow behavior.
 
+The [root Ruff configuration design (#3054)](root-ruff-config-design-3054.md) explains how packages extend the shared Ruff policy.
+
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.
 
