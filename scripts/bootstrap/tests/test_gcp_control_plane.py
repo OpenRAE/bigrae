@@ -1171,8 +1171,8 @@ class TestGcpPlatformCoreContracts:
         assert 'for_each = toset(["portal", "workers", "ctf-scheduler", "provisioner-launcher"])' in native
         assert 'member  = "serviceAccount:${google_service_account.workload[each.key].email}"' in native
 
-    def test_identity_platform_self_signup_is_allowed_and_guarded_by_before_create_trigger(self):
-        """GCP corporate registration must stay open to eligible users and be gated by a blocking function."""
+    def test_identity_platform_self_signup_is_disabled_and_guarded_by_before_create_trigger(self):
+        """GCP public client self-signup must stay disabled to prevent account enumeration (#3056)."""
         module_path = (
             Path(__file__).resolve().parents[3]
             / "platform"
@@ -1186,7 +1186,7 @@ class TestGcpPlatformCoreContracts:
         module_main = module_path.read_text()
 
         identity_platform_section = module_main.split('resource "google_identity_platform_config" "platform" {', 1)[1]
-        assert "disabled_user_signup   = false" in identity_platform_section
+        assert "disabled_user_signup = true" in identity_platform_section
         assert "multi_tenant {" in identity_platform_section
         assert "allow_tenants = false" in identity_platform_section
         assert 'event_type   = "beforeCreate"' in identity_platform_section
