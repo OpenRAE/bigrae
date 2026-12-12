@@ -24,6 +24,7 @@ from shared.warm_pool.activation_input import (
     parse_activation_input,
 )
 
+from cloud.gcp.secrets import GCPSecretsStore
 from realization.gcp.activation import claimant_access
 from realization.gcp.activation.gce_ops import GceActivationOps
 from realization.gcp.network_allocation import GceNetworkAllocation
@@ -462,7 +463,9 @@ class TestProfilePresent:
 
         client = SimpleNamespace(access_secret_version=access)
         exceptions = SimpleNamespace(NotFound=_NotFound)
-        return secret_store.GCPVpnSecretOps(client=client, exceptions=exceptions, project_id="proj-1", issuer_secret="")
+        return secret_store.GCPVpnSecretOps(
+            store=GCPSecretsStore(client, exceptions), project_id="proj-1", issuer_secret=""
+        )
 
     def test_true_when_profile_secret_resolves(self):
         ops = self._ops(access=lambda request: SimpleNamespace(payload=SimpleNamespace(data=b"profile")))

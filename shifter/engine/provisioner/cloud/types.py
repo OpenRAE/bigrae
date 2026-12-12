@@ -7,7 +7,8 @@ has no Django dependency and different cloud service needs.
 
 from __future__ import annotations
 
-from typing import Any, Protocol, runtime_checkable
+from collections.abc import Callable
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
 
 @runtime_checkable
@@ -41,11 +42,26 @@ class DBAuth(Protocol):
     ) -> str: ...
 
 
+SecretContext = TypeVar("SecretContext", contravariant=True)
+
+
 @runtime_checkable
-class SecretsStore(Protocol):
-    """Protocol for secrets retrieval (Secrets Manager, Secret Manager, etc.)."""
+class SecretsStore(Protocol[SecretContext]):
+    """Secret operations with explicit provider-specific lifecycle context.
+
+    AWS context binds exact ownership and KMS identity. GCP context binds exact
+    migration locations. Providers never reinterpret each other's context.
+    """
 
     def get_secret(self, secret_id: str) -> str: ...
+
+    def read_or_create(self, context: SecretContext, factory: Callable[[], str], /) -> tuple[str, str]:
+        """Return the published winner; never replace an existing credential."""
+        ...
+
+    def delete_all(self, context: SecretContext, /) -> None:
+        """Delete exact authorized locations; ignore only provider absence."""
+        ...
 
 
 @runtime_checkable

@@ -6,6 +6,7 @@ This module provides:
 - Sample configuration objects
 """
 
+import base64
 import os
 import sys
 import tempfile
@@ -421,6 +422,10 @@ def mock_env_vars(mocker):
     """Fixture providing mock environment variables for testing."""
     env_vars = {
         "DB_HOST": "test-db.example.com",
+        "DB_SSLMODE": "verify-full",
+        "DB_SSL_ROOT_CERT_PEM_B64": base64.b64encode(
+            b"-----BEGIN CERTIFICATE-----\nSYNTHETIC\n-----END CERTIFICATE-----\n"
+        ).decode(),
         "DB_PORT": "5432",
         "DB_NAME": "shifter",
         "DB_USER": "shifter_app",
@@ -453,6 +458,10 @@ def mock_env_vars_minimal(mocker):
     """Fixture providing minimal required environment variables."""
     env_vars = {
         "DB_HOST": "test-db.example.com",
+        "DB_SSLMODE": "verify-full",
+        "DB_SSL_ROOT_CERT_PEM_B64": base64.b64encode(
+            b"-----BEGIN CERTIFICATE-----\nSYNTHETIC\n-----END CERTIFICATE-----\n"
+        ).decode(),
         "DB_NAME": "shifter",
         "DB_USER": "shifter_app",
         "AWS_REGION": "us-east-2",

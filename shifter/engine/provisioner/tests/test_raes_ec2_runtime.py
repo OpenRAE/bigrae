@@ -60,6 +60,15 @@ def test_wrong_provider_cannot_allocate_or_open_cloud_clients(configured, monkey
     reserve.assert_not_called()
 
 
+@pytest.mark.parametrize("provider", ["AWS", " aws "])
+def test_native_admission_uses_the_canonical_normalized_provider(configured, monkeypatch, provider):
+    run, clients, reserve, _apply, _secrets = configured
+    monkeypatch.setenv("CLOUD_PROVIDER", provider)
+    runtime.provision_ec2_run(run)
+    clients.assert_called_once()
+    reserve.assert_called_once()
+
+
 @pytest.mark.parametrize("outcome", ["VERIFIED_ABSENT", "RESIDUALS_FOUND", "INCOMPLETE"])
 def test_cleanup_does_not_need_network_settings_and_releases_only_after_absence(configured, monkeypatch, outcome):
     run, _clients, _, _, secrets = configured
