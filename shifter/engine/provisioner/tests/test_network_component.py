@@ -110,7 +110,7 @@ class TestDBConnectionSeam:
     @patch.dict(
         "os.environ",
         {
-            "DB_HOST": "db.internal",
+            "DB_HOST": "127.0.0.1",
             "DB_PORT": "5432",
             "DB_USER": "shifter",
             "DB_NAME": "shifter",
@@ -130,7 +130,7 @@ class TestDBConnectionSeam:
         with patch("psycopg.connect", return_value=sentinel) as connect:
             assert _get_db_connection() is sentinel
 
-        assert connect.call_args.kwargs["host"] == "db.internal"
+        assert connect.call_args.kwargs["host"] == "127.0.0.1"
         assert connect.call_args.kwargs["password"] == "local-dev"
 
     @patch.dict(

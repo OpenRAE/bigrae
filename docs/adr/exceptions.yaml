@@ -178,7 +178,7 @@
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
     "reason": "CKV_GCP_83 is a release exception for the platform-events and dead-letter Pub/Sub topics, which use Google-managed AES-256 encryption. A customer-managed messaging key adds key lifecycle and service-agent IAM that must be deployed and exercised before enforcement. Enforced by blocking Checkov and TestGcpReleaseSecurityClosure; adopt a dedicated rotating CMEK or renew explicitly before expiry (#2084).",
-    "expires_on": "2027-03-11",
+    "expires_on": "2027-01-11",
     "paths": [
       "platform/terraform/gcp/modules/portal/messaging/main.tf"
     ]

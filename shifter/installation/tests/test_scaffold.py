@@ -16,14 +16,14 @@ from installation.scaffold import (
 class TestAvailableBackends:
     def test_lists_backends_that_ship_an_example(self) -> None:
         backends = available_backends()
-        assert backends == ["aws", "gcp"]
+        assert backends == ["aws", "gcp", "onprem"]
 
     def test_is_sorted(self) -> None:
         assert available_backends() == sorted(available_backends())
 
 
 class TestScaffoldConfig:
-    @pytest.mark.parametrize("backend", ["aws", "gcp"])
+    @pytest.mark.parametrize("backend", ["aws", "gcp", "onprem"])
     def test_copies_the_checked_example_verbatim(self, backend: str, tmp_path: Path) -> None:
         dest = tmp_path / "shifter.yaml"
         result = scaffold_config(backend, dest)

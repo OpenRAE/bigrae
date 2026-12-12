@@ -3394,26 +3394,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/range/access/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * @deprecated
-         * @description Return the Guacamole RDP endpoint pointer (deprecated; see class docstring).
-         */
-        post: operations["ctf_range_access_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/ctf/range/status/": {
         parameters: {
             query?: never;
@@ -7586,11 +7566,6 @@ export interface components {
             request_id: string;
             record_kind: string;
             results: components["schemas"]["RaesOperationRecord"][];
-        };
-        /** @description Redirect pointer to the mission_control Guacamole RDP endpoint. */
-        RangeAccessResponse: {
-            readonly redirect: string;
-            readonly message: string;
         };
         /** @description Truthful range cleanup-outcome projection (#2086, ADR-063-R4). */
         RangeCleanupOutcomeResponse: {
@@ -19566,43 +19541,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeleteSuccess"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    ctf_range_access_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RangeAccessResponse"];
                 };
             };
             /** @description Authentication failed. */

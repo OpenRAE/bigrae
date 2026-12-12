@@ -12,7 +12,8 @@ Factories consume the validated Django setting and check the required capability
 They do not independently choose an AWS fallback.
 An unsupported capability raises `CloudProviderNotImplementedError`.
 
-The provisioner resolves its backend through its own configuration root and the same installation registry.
+The provisioner resolves its backend through `cloud.provider.resolve_cloud_provider` and the same installation registry.
+Resolution rejects registered bundles that have no runtime capabilities.
 It has no Django dependency.
 Keep platform and provisioner protocols separate because their process responsibilities differ.
 
@@ -27,7 +28,7 @@ Factories: `shifter/shifter_platform/shared/cloud/__init__.py`.
 | `TaskRunner` | `run_task`, `get_task_status`, `delete_completed_task`, `interrupt_task` | EKS Kubernetes Job | GKE Kubernetes Job |
 | `QueueConsumer` | `receive_messages`, `delete_message` | SQS | Pub/Sub |
 | `QueuePublisher` | `send_message` | SQS | Pub/Sub |
-| `SecretsStore` | `get_secret`, `create_owned_secret`, `retire_owned_secret` | Secrets Manager | Secret Manager |
+| `SecretsStore` | `get_secret` | Secrets Manager | Secret Manager |
 | `EventBus` | `publish` | SNS | Pub/Sub |
 | `CapacityInventory` | `observe` | AWS capacity observations | GCP capacity observations |
 
@@ -51,7 +52,7 @@ Factories: `shifter/engine/provisioner/cloud/__init__.py`.
 | `EventBus` | `publish` | SNS | Pub/Sub |
 | `ConfigStore` | `get_parameter` | SSM Parameter Store | Secret Manager |
 | `DBAuth` | `generate_auth_token` | RDS IAM authentication | Cloud SQL IAM authentication |
-| `SecretsStore` | `get_secret` | Secrets Manager | Secret Manager |
+| `SecretsStore[SecretContext]` | `get_secret`, `read_or_create`, `delete_all` | Secrets Manager | Secret Manager |
 | `ObjectStorage` | `generate_presigned_download_url`, `object_exists`, `upload_new_object`, `delete_object`, `head_object`, `download_object` | S3 | GCS |
 | `NetworkInventory` | `list_subnet_cidrs`, `publish_subnet_exhaustion_alarm` | EC2 VPC API | GCE Compute or GDC Kubernetes API |
 
@@ -59,6 +60,25 @@ Factories are `get_event_bus`, `get_config_store`, `get_db_auth`, `get_secrets_s
 An explicit object version binds a signed download URL to that immutable version.
 `upload_new_object` refuses replacement of an existing object.
 The protocol defines bounded download and identity-precondition failures.
+
+`read_or_create` returns the published winner without replacing an existing credential.
+`delete_all` removes exact locations and ignores only provider absence.
+The context type retains each provider's lifecycle controls.
+AWS `OwnedSecretContext` binds the exact name, tags, KMS key, and permission to create.
+GCP `SecretLocations` binds legacy reads, the creation target, and exact deletion locations.
+AWS does not interpret GCP migration locations.
+
+The GCP adapter also owns publication waits, existing-value reads, and presence checks.
+`AWSOwnedSecretsStore` owns metadata checks, current-value reads, staging, promotion, and exact deletion.
+Native EC2 code uses `AWSSecretsStore.open` to retain bounded client configuration and closure.
+Domain code keeps credential naming, password policy, key derivation, and guest installation order.
+See the [provisioner secret boundary](../../architecture/provisioner-secret-boundary-2872.md) for invariants and data flows.
+
+Password database authentication retains the provider transport controls.
+Remote AWS password connections require `verify-full` and the configured RDS CA.
+GCP password connections require the existing native Cloud SQL connector and its IAM login.
+Plaintext password development requires a literal loopback address and the established runtime-default predicate.
+An insecure remote password configuration fails before connection.
 
 ## Adding a New Provider
 

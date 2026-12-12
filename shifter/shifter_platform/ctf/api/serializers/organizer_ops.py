@@ -229,13 +229,6 @@ class RangeStatusResponseSerializer(serializers.Serializer):
     scenario_name = serializers.CharField(read_only=True, allow_null=True)
 
 
-class RangeAccessResponseSerializer(serializers.Serializer):
-    """Redirect pointer to the mission_control Guacamole RDP endpoint."""
-
-    redirect = serializers.CharField(read_only=True)
-    message = serializers.CharField(read_only=True)
-
-
 class RangeListItemSerializer(serializers.Serializer):
     """A single participant's range row in the organizer range list."""
 

@@ -345,7 +345,6 @@ urlpatterns = [
         name="api_event_transfer_ownership",
     ),
     path("range/status/", organizer.ParticipantRangeStatusView.as_view(), name="api_range_status"),
-    path("range/access/", organizer.ParticipantRangeAccessView.as_view(), name="api_range_access"),
     path(
         "range/vpn-profile/",
         organizer.ParticipantVpnProfileView.as_view(),

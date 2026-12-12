@@ -26,14 +26,17 @@ ADR-011-R5.
 ``range_egress`` is a *shared, cross-backend* platform setting owned and validated by
 :mod:`installation.range_egress` (verbatim, non-secret CIDR diagnostics, #775). It is not a
 backend-owned key, so the closed ``settings_model`` classes deliberately do not declare it;
-the loader strips it out of ``settings`` and validates it separately for every backend. The
-``local`` backend is #1119. Constrained by ADR-011.
+the loader strips it out of ``settings`` and validates it separately for every backend.
+The experimental ``onprem/dedicated`` entry recognizes installation intent only.
+It declares no executable capabilities or qualified support (ADR-075, #3093).
+Constrained by ADR-011.
 """
 
 from __future__ import annotations
 
 from .bundle_aws import AWS_BUNDLE
 from .bundle_gcp import GCP_BUNDLE
+from .bundle_onprem import ONPREM_BUNDLE
 from .contract import BackendBundle
 
 # Re-exported so existing importers keep resolving ``installation.registry.AwsSettings``.
@@ -53,6 +56,7 @@ __all__ = [
 BACKEND_BUNDLES: dict[str, BackendBundle] = {
     AWS_BUNDLE.name: AWS_BUNDLE,
     GCP_BUNDLE.name: GCP_BUNDLE,
+    ONPREM_BUNDLE.name: ONPREM_BUNDLE,
 }
 
 

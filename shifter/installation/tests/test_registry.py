@@ -27,7 +27,7 @@ _EXPECTED_PROFILES: dict[str, frozenset[str]] = {
 
 
 def test_registry_has_the_currently_supported_backends():
-    assert set(BACKEND_BUNDLES) == set(_EXPECTED_PROFILES)
+    assert set(BACKEND_BUNDLES) == {*_EXPECTED_PROFILES, "onprem"}
 
 
 def test_local_backend_is_not_registered_yet():
@@ -196,5 +196,6 @@ def test_bundle_capabilities_are_explicitly_enumerated_not_the_whole_enum():
 
     for bundle in BACKEND_BUNDLES.values():
         assert bundle.capabilities <= frozenset(BackendCapability)
-        assert BackendCapability.STORAGE in bundle.capabilities
-        assert BackendCapability.TASK_RUNNER in bundle.capabilities
+    for name in _EXPECTED_PROFILES:
+        assert BackendCapability.STORAGE in BACKEND_BUNDLES[name].capabilities
+        assert BackendCapability.TASK_RUNNER in BACKEND_BUNDLES[name].capabilities

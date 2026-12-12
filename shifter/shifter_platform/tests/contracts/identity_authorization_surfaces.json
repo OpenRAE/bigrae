@@ -2376,16 +2376,6 @@
         "scope": "sql:active_event",
         "target": "event"
       },
-      "method": "POST",
-      "operation_id": "ctf_range_access_create",
-      "path": "/api/v1/ctf/range/access/"
-    },
-    {
-      "authority": {
-        "decision": "event.participate",
-        "scope": "sql:active_event",
-        "target": "event"
-      },
       "method": "GET",
       "operation_id": "ctf_range_status_retrieve",
       "path": "/api/v1/ctf/range/status/"

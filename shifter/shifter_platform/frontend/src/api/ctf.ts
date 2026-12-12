@@ -18,7 +18,6 @@ import type {
   CtfOrganizerScoreboard,
   CtfParticipantProfile,
   CtfProfileUpdateRequest,
-  CtfRangeAccess,
   CtfRangeStatus,
   CtfRateChallengeResult,
   CtfScoreboard,
@@ -450,16 +449,6 @@ export function useRateChallenge(challengeId: string) {
       queryClient.invalidateQueries({
         queryKey: ctfKeys.challenge(challengeId),
       }),
-  });
-}
-
-export function useRangeAccess() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      apiFetch<CtfRangeAccess>(`${BASE}/range/access/`, { method: "POST" }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ctfKeys.rangeStatus() }),
   });
 }
 
