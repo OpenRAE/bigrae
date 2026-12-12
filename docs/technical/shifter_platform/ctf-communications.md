@@ -278,10 +278,10 @@ mandatory.
 ## Legacy cutover retirement
 
 Issue #3059 (ADR-065-R7) removed the legacy `CTFNotification` model, its
-read and retired-write endpoints, the `CommunicationCutover` and
-`LegacyCommunication` models, the `cutover_ctf_communications` command, and
-the PostgreSQL fence triggers after maintainer confirmation that no live tenant
-retained legacy rows or an unactivated cutover. The destructive migration
+read and retired-write endpoints, and the PostgreSQL fence triggers. It also
+removed the `CommunicationCutover` and `LegacyCommunication` models and the
+`cutover_ctf_communications` command. The maintainer confirmed that no live
+tenant retained legacy rows or an unactivated cutover. The destructive migration
 drops `ctf_legacy_communication`, `ctf_communication_cutover`, and
 `ctf_notification` and is irreversible.
 
