@@ -13,7 +13,6 @@ import type {
   CtfEventPage,
   CtfEventPagesResponse,
   CtfEventPageWrite,
-  CtfNotificationListResponse,
   CtfChallengeImportResult,
   CtfCleanupControlRequest,
   CtfEventLifecycleAction,
@@ -117,15 +116,6 @@ export function useTransferCtfEventOwnership(eventId: string) {
 }
 
 // --- Notifications --------------------------------------------------------
-
-export function useCtfNotifications(eventId: string, enabled = true) {
-  return useQuery({
-    queryKey: ctfKeys.notifications(eventId),
-    enabled: enabled && Boolean(eventId),
-    queryFn: ({ signal }) =>
-      apiFetch<CtfNotificationListResponse>(`${BASE}/events/${eventId}/notifications/`, { signal }),
-  });
-}
 
 export { useAnnounceCtfNotification } from "./ctfCommunications";
 

@@ -323,23 +323,6 @@ updates:
   # Node (npm) — one entry per package.json root
   # ------------------------------------------------------------------
   - package-ecosystem: "npm"
-    directory: "/shifter/shifter_platform"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 10
-    groups:
-      npm-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  # The SPA is its own package root, so it needs its own entry — the
-  # `/shifter/shifter_platform` block above does not reach it.
-  - package-ecosystem: "npm"
     directory: "/shifter/shifter_platform/frontend"
     target-branch: "dev"
     commit-message:

@@ -1679,6 +1679,7 @@
     ],
     "evidence": [
       "docs/architecture/spa-cutover-architecture-1300.md",
+      "docs/architecture/node-toolchain-boundary-3056.md",
       "docs/design/spa-design-system-foundation-1299.md",
       "docs/design/ctf-scoreboard-refresh-preflight-576.md",
       "docs/design/ctf-scoreboard-refresh-576.md"
@@ -4361,6 +4362,11 @@
         "id": "ADR-065-R6",
         "description": "The CTF-706 participant cancellation notice is a durable ledger declaration made in the cancel transaction, after event task cancellation and the communication fence, and released by a scheduled RELEASE_COMMUNICATION task with backpressure retry. It is the only exception to the ADR-051-R6 cancelled-event release and delivery fence. The exception requires the system_milestone origin, the immutable cancellation notice kind and exactly one cancelled target event; only the system campaign factory sets that kind, and only for a cancelled event. Campaign and intent cancellation, recipient revocation, tenancy and retention still apply. A notice failure never blocks cancellation or range cleanup, and transport failure never becomes successful delivery.",
         "checks": []
+      },
+      {
+        "id": "ADR-065-R7",
+        "description": "Issue #3059 retires the remaining legacy CTFNotification model and tables, PostgreSQL fence triggers and function, cutover models/service/command, retired write stubs, legacy read endpoints (/api/v1/ctf/events/{event_id}/notifications/ and /api/v1/ctf/me/announcements/), and legacy SPA hooks/views after maintainer confirmation that no live tenant retained legacy rows or an unactivated cutover. Both retired paths are recorded as whole-path retirements in openapi/v1.retirements.json. CTFWebhook, CTFScheduledTask, live ctf/services/notification/ helpers, and WebSocketNotification remain active.",
+        "checks": []
       }
     ],
     "exceptions": [],
@@ -4824,7 +4830,7 @@
     "title": "AWS deployments run from published releases without GitHub",
     "status": "accepted",
     "scope": "aws",
-    "decision": "An AWS deployment runs from a published release and a deployment input bundle, not from committed environment roots or GitHub. Four parameterized roots under platform/terraform/environments/aws take every value from the bundle. deploy.py aws-foundation creates the state and config buckets and a deploy role that only named operator principals can assume. deploy.py aws-deploy verifies, scans, and copies the release images into ECR by digest, applies each root from a saved plan, and rolls out the Helm chart; deploy.py aws-destroy tears the deployment down. Every Secrets Manager secret that the product Terraform creates rotates, and the provisioner rotates each ready native EC2 range's per-range credentials through a range-credentials rotate operation.",
+    "decision": "An AWS deployment runs from a published release and a deployment input bundle, not from committed environment roots or GitHub. Four parameterized roots under platform/terraform/environments/aws take every value from the bundle. deploy.py aws-foundation creates the state and config buckets and a deploy role that only named operator principals can assume. deploy.py aws-deploy verifies, scans, and copies the release images into ECR by digest, applies each root from a saved plan, and rolls out the Helm chart; deploy.py aws-destroy tears the deployment down. Every Secrets Manager secret that the product Terraform creates rotates, and the provisioner rotates each ready native EC2 range's per-range credentials through a range-credentials rotate operation. GitHub Actions cross-account AMI promotion is retired: #3047 removes the build_ami and promote_ami MCP ops tools and the promote_ami approval rule. Operator image inputs, runtime SSM pointers, and GCE image builds stay.",
     "rules": [
       {
         "id": "ADR-073-R1",
@@ -4866,6 +4872,9 @@
       "https://github.com/Brad-Edwards/bigrae/issues/2573",
       "docs/adr/073-github-less-aws-deployment.md",
       "docs/architecture/github-less-aws-deployment-design-2573.md",
+      "docs/architecture/aws-ami-promotion-retirement-3047.md",
+      "https://github.com/OpenRAE/bigrae/issues/2672",
+      "https://github.com/OpenRAE/bigrae/issues/3047",
       "scripts/bootstrap/aws_deploy.py",
       "scripts/bootstrap/aws_foundation.py",
       "platform/terraform/global/iam/operator-access.tf",

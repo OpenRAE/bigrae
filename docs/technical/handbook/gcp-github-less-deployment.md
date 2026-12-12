@@ -608,8 +608,8 @@ These items stay after a teardown:
 
 - the foundation: the purpose identities, the state bucket, the
   release-evidence bucket, the config bucket, and their key ring;
-- the Artifact Registry key ring and key, and the platform bucket key ring and
-  keys. The next deploy adopts them. A destroy that you run again after an
+- the Artifact Registry key ring and key, the platform bucket key ring and
+  keys, and the global Pub/Sub key ring and key. The next deploy adopts them. A destroy that you run again after an
   interruption also adopts them;
 - the resources that Terraform does not own, for example the operator password
   secret and the imported range guest images.

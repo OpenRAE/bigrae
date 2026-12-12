@@ -20,7 +20,6 @@ from ctf.models import (
     CTFChallenge,
     CTFEvent,
     CTFEventPage,
-    CTFNotification,
     CTFParticipant,
     CTFSpareRange,
 )
@@ -169,14 +168,12 @@ _CONTENT_IMAGE_FIELDS: dict[type[Model], frozenset[str]] = {
     CTFEvent: frozenset({"logo_url", "rules"}),
     CTFChallenge: frozenset({"description", "solution", "deleted_at", "event"}),
     CTFEventPage: frozenset({"body", "slug", "deleted_at", "event"}),
-    CTFNotification: frozenset({"body", "notification_type", "deleted_at", "event"}),
 }
 
 
 @receiver(post_save, sender=CTFEvent, dispatch_uid="ctf.content_images.event")
 @receiver(post_save, sender=CTFChallenge, dispatch_uid="ctf.content_images.challenge")
 @receiver(post_save, sender=CTFEventPage, dispatch_uid="ctf.content_images.page")
-@receiver(post_save, sender=CTFNotification, dispatch_uid="ctf.content_images.notification")
 def sync_content_images_on_save(
     sender: type[Model], instance: Model, update_fields: frozenset[str] | None = None, **kwargs: object
 ) -> None:

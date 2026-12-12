@@ -35,9 +35,9 @@ from django.utils import timezone
 
 import ctf.services.principal_participation as principal_participation
 from ctf.content_images import extract_image_urls, is_admissible_image_url
-from ctf.enums import EventCapability, NotificationStatus, NotificationType
+from ctf.enums import EventCapability
 from ctf.exceptions import CTFError, CTFPermissionError, CTFStateError, CTFValidationError
-from ctf.models import ContentImageStatus, CTFChallenge, CTFContentImage, CTFEvent, CTFEventPage, CTFNotification
+from ctf.models import ContentImageStatus, CTFChallenge, CTFContentImage, CTFEvent, CTFEventPage
 from ctf.models.event import RESERVED_BRIEFING_SLUG
 from ctf.services.challenge._access import assert_challenge_readable_for_participant
 from ctf.services.unified_authorization import require_event_action
@@ -144,14 +144,6 @@ def _page_bodies(event_id: UUID) -> list[str]:
     )
 
 
-def _announcement_bodies(event_id: UUID, *, sent_only: bool) -> list[str]:
-    """Return the announcement bodies of the event; only sent ones when ``sent_only``."""
-    rows = CTFNotification.objects.filter(event_id=event_id, notification_type=NotificationType.ANNOUNCEMENT.value)
-    if sent_only:
-        rows = rows.filter(status=NotificationStatus.SENT.value)
-    return list(rows.values_list("body", flat=True))
-
-
 def event_image_urls(event_id: UUID) -> list[str]:
     """Return every external image URL the event's organizer content uses."""
     event = CTFEvent.objects.filter(pk=event_id).only("logo_url", "rules").first()
@@ -160,7 +152,7 @@ def event_image_urls(event_id: UUID) -> list[str]:
     texts: list[str] = [event.rules]
     for description, solution in CTFChallenge.objects.filter(event_id=event_id).values_list("description", "solution"):
         texts.extend((description, solution))
-    texts += _page_bodies(event_id) + _announcement_bodies(event_id, sent_only=False)
+    texts += _page_bodies(event_id)
     return _collect_urls(event.logo_url, texts)
 
 
@@ -168,7 +160,7 @@ def participant_visible_image_urls(participant: CTFParticipant) -> set[str]:
     """Return the external image URLs in content the participant can read now.
 
     Mirrors the participant read surfaces: event logo and rules, generic pages,
-    sent announcements, readable challenges (``assert_challenge_readable_for_participant``),
+    readable challenges (``assert_challenge_readable_for_participant``),
     and solutions only once the event has ended (the detail projection's rule).
     """
     event = participant.event
@@ -182,7 +174,7 @@ def participant_visible_image_urls(participant: CTFParticipant) -> set[str]:
         texts.append(challenge.description)
         if show_solutions:
             texts.append(challenge.solution)
-    texts += _page_bodies(event.id) + _announcement_bodies(event.id, sent_only=True)
+    texts += _page_bodies(event.id)
     return set(_collect_urls(event.logo_url, texts))
 
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from ctf.enums import ChallengeCategory, ChallengeDifficulty, NotificationType
-from ctf.models import CTFChallenge, CTFContentImage, CTFEventPage, CTFNotification
+from ctf.enums import ChallengeCategory, ChallengeDifficulty
+from ctf.models import CTFChallenge, CTFContentImage, CTFEventPage
 
 
 def _urls(event):
@@ -31,18 +31,10 @@ def test_each_content_source_syncs_on_commit(ctf_event, django_capture_on_commit
         CTFEventPage.objects.create(
             event=ctf_event, title="Info", slug="info", body="![p](https://img.example.test/p.png)"
         )
-        CTFNotification.objects.create(
-            event=ctf_event,
-            notification_type=NotificationType.ANNOUNCEMENT.value,
-            created_by=ctf_event.created_by,
-            subject="Hi",
-            body="![a](https://img.example.test/a.png)",
-        )
     assert _urls(ctf_event) == {
         "https://img.example.test/logo.png",
         "https://img.example.test/desc.png",
         "https://img.example.test/p.png",
-        "https://img.example.test/a.png",
     }
 
     with django_capture_on_commit_callbacks(execute=True):

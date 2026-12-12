@@ -92,7 +92,7 @@ inherit `CTFBaseModel` with a `SoftDeleteManager` (soft delete by default).
 | `CTFSubmission`, `CTFReceiptConsumption`, `CTFAward` | Flag attempts, durable issuer-scoped signed-receipt replay evidence, and manual point awards |
 | `CTFChallengeRating` | Participant difficulty ratings |
 | `CTFHint`, `CTFHintUsage` | Optional, point-reducing hints and usage tracking |
-| `CTFNotification`, `CTFScheduledTask` | Announcements and scheduled work (legacy aggregate evidence; see Scoped communications) |
+| `CTFScheduledTask` | Scheduled event, challenge, reminder, and communication release work |
 | `CTFContentHydrationReceipt` | Digest, object-identity fingerprints, bounded counts, and pristine/drifted state for scenario-managed event content |
 | `CommunicationCampaign`, `CommunicationTargetEvent`, `MessageRevision`, `CommunicationIntent`, `RecipientSnapshot`, `DeliveryAttempt`, `RecipientReceipt` | Scoped communications (ADR-051). Campaigns have one explicit parent. Immutable content, normalized releases, server-resolved recipients, transport commands, and read/acknowledgement state. |
 
@@ -269,11 +269,10 @@ A planned feature is supported only when its owning service and contract admit i
   `CTF_COMMUNICATION_RETENTION_DAYS`, rather than leaving a restorable soft-deleted
   row.
 
-ADR-065 retires legacy notification writes. Historical `CTFNotification` reads
-remain available; retired write routes return bounded 410 responses. The scoped
-communication ledger owns new participant notices. The shared
-`WebSocketNotification` transport and topic projection are separate from the
-retired email writer. Legacy organizer email is retired.
+ADR-065 and its R7 revision (#3059) retire the legacy notification model,
+read/write endpoints, and cutover tooling. The scoped communication ledger owns
+all participant and organizer communications. The shared `WebSocketNotification`
+transport and topic projection are separate from the retired email writer.
 The native organizer-alert ledger is described in the [communication reference](ctf-communications.md#organizer-recipients).
 
 ### Notification and restricted scoreboard authority

@@ -38,3 +38,18 @@ import {
   to       = module.platform_core.module.portal_gcs.module.cmek.google_kms_crypto_key.keys[each.key]
   id       = "projects/${var.project_id}/locations/${lower(var.region)}/keyRings/shifter-${var.environment}-gcs/cryptoKeys/${each.key}"
 }
+
+# gcp-destroy removes the Pub/Sub key ring and key from state in the same way.
+# They are in the global KMS location. gcp-deploy sets adopt_messaging_kms when
+# the key ring exists but the state does not hold it (#3047).
+import {
+  for_each = var.adopt_messaging_kms ? toset(["adopt"]) : toset([])
+  to       = module.platform_core.module.portal_messaging.google_kms_key_ring.messaging
+  id       = "projects/${var.project_id}/locations/global/keyRings/shifter-${var.environment}-messaging"
+}
+
+import {
+  for_each = var.adopt_messaging_kms ? toset(["adopt"]) : toset([])
+  to       = module.platform_core.module.portal_messaging.google_kms_crypto_key.messaging
+  id       = "projects/${var.project_id}/locations/global/keyRings/shifter-${var.environment}-messaging/cryptoKeys/shifter-${var.environment}-pubsub"
+}

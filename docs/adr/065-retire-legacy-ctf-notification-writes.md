@@ -78,3 +78,16 @@ The API compatibility checker supports exact absent write-method retirements so
 retaining GET on the same URL does not exempt it from compatibility checking.
 Reintroducing any retired method fails the checker. All unrelated differences
 remain subject to the pinned compatibility oracle.
+
+Revision R7, 2026-12-12, issue #3059. The maintainer confirmed that no live tenant
+holds legacy `CTFNotification` rows or an unactivated communication cutover, and
+approved removing the legacy announcements panel from the participant event home
+page in favor of the participant inbox. The legacy `CTFNotification` model and
+table, the PostgreSQL fence triggers and function, the cutover models, service,
+and command, the retired write stubs, the legacy read endpoints
+(`/api/v1/ctf/events/{event_id}/notifications/` and
+`/api/v1/ctf/me/announcements/`), and the legacy SPA hooks and tables are
+retired and removed. Both retired paths are recorded as whole-path retirements
+in `openapi/v1.retirements.json`. `CTFWebhook`, `CTFScheduledTask`, live
+`ctf/services/notification/` ledger/realtime/reminder helpers, and
+`WebSocketNotification` remain active.

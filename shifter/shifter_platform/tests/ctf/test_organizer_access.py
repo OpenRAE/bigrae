@@ -35,7 +35,7 @@ class TestOwnerCanAccess:
         response = client.get(reverse("v1:ctf:api_range_list", kwargs={"event_id": ctf_event.id}))
         assert response.status_code == 200
 
-    def test_api_notification_list_allows_owner(self, client, organizer_user, ctf_event):
+    def test_api_notification_list_is_retired(self, client, organizer_user, ctf_event):
         client.force_login(organizer_user)
-        response = client.get(reverse("v1:ctf:api_notification_list", kwargs={"event_id": ctf_event.id}))
-        assert response.status_code == 200
+        response = client.get(f"/api/v1/ctf/events/{ctf_event.id}/notifications/")
+        assert response.status_code == 404

@@ -14,7 +14,7 @@ import shared.range_visibility as range_visibility
 import shared.range_workspace_aggregate as range_aggregate
 from cms.services import range_status_changed
 from ctf import signals as ctf_signals
-from ctf.models import CTFChallenge, CTFEvent, CTFEventPage, CTFNotification
+from ctf.models import CTFChallenge, CTFEvent, CTFEventPage
 from ctf.services import authorization_inventory as ctf_authorization_inventory
 from ctf.services import pack_references as ctf_pack_references
 from ctf.services.notification import realtime
@@ -48,5 +48,5 @@ def test_startup_connects_ctf_signal_receivers():
     status_receivers = _receivers(range_status_changed)
     assert ctf_signals.sync_ctf_participant_range_status in status_receivers
     assert ctf_signals.sync_ctf_spare_range_status in status_receivers
-    for sender in (CTFEvent, CTFChallenge, CTFEventPage, CTFNotification):
+    for sender in (CTFEvent, CTFChallenge, CTFEventPage):
         assert ctf_signals.sync_content_images_on_save in _receivers(post_save, sender)

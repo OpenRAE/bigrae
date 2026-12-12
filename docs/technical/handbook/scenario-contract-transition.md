@@ -43,9 +43,13 @@ serialized plan versions, the ownership boundary, or the migration contract.
 
 The December 2026 security update moves the platform, Packer, and provisioner
 locks to `semver` 3.1.3. The provisioner image lock uses the same version.
-The platform lock also moves to `filelock` 4.3.0, and the platform manifest
-requires `django` 6.0.11 or newer for CVE-2026-115868. The RAES package pins and
+The platform lock also moves to `filelock` 4.3.0. The RAES package pins and
 supported producer tuples stay the same.
+
+The 2026-12-12 dependency security update (#3047) raised the Django floor to
+6.0.10 for GHSA-cc89-hg86-h2hx and GHSA-gmp6-3w93-2w6x, and #2869 raised it to
+6.0.11 for CVE-2026-115868. It did not change the RAES package pins, the
+serialized plan versions, the ownership boundary, or the migration contract.
 
 Only `shared.raes` and `shared.contracts.raes` import the released RAES module family. That boundary validates and
 compiles authored intent into the RAES ProvisioningPlan. The independent

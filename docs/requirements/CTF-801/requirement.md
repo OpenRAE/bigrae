@@ -22,10 +22,8 @@ Email delivery is a platform capability. CTF defines when and what to send but d
 ## Traceability
 
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/notification/` (CTF Notification Service)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (CTF Models (CTFNotification, CTFParticipant))
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/views/` (CTF Views (notification endpoints))
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/communication.py` (Scoped communication ledger models)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/signals.py` (CTF Signals (range_status_changed))
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/enums.py` (CTF Enums (NotificationType, NotificationStatus))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/event/` (CTF Event Service (cancel_event))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/templates/ctf/email/notice/announcement.html` (Announcement notice email template (HTML) (#580))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/templates/ctf/email/notice/announcement.txt` (Announcement notice email template (text) (#580))

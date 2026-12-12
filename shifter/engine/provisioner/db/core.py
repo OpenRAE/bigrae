@@ -87,7 +87,7 @@ def _rds_tls_options() -> dict[str, str]:
 def _password_tls_options(db_host: str) -> dict[str, str]:
     """Apply authenticated transport before sending a database password."""
     provider = resolve_cloud_provider()
-    if db_host in {"127.0.0.1", "::1"} and runtime_allows_dev_defaults():
+    if db_host in {"127.0.0.1", "::1", "localhost"} and runtime_allows_dev_defaults():
         return {"sslmode": "disable"}
     if provider == "aws":
         return _rds_tls_options()

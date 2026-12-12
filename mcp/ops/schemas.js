@@ -8,7 +8,7 @@
 // findings the constants below were extracted to avoid).
 
 import { z } from "zod";
-import { BASE_AMI_TYPES, GCE_IMAGE_TYPES } from "./lib.js";
+import { GCE_IMAGE_TYPES } from "./lib.js";
 
 // SonarCloud S1192: extracted duplicated string literals.
 export const CMD_DESCRIBE_INSTANCES = "describe-instances";
@@ -37,9 +37,6 @@ export const SafePath = z
   .string()
   .regex(/^[\w/.:\-[\]#, ]+$/, MSG_INVALID_CHARACTERS);
 export const SafeName = z.string().regex(/^[\w.*?-]+$/, MSG_INVALID_CHARACTERS);
-export const AmiTypeSchema = z
-  .enum(BASE_AMI_TYPES)
-  .describe("AMI type (kali, ubuntu, windows, dc)");
 export const GceImageTypeSchema = z
   .enum(GCE_IMAGE_TYPES)
   .describe("GCE image type (ubuntu, kali, dc-prebaked)");

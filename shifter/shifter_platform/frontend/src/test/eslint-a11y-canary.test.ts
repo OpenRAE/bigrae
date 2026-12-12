@@ -36,17 +36,22 @@ const CANARY_SOURCE = `export function LintCanary() {
 }
 `;
 
-// Vitest runs with the SPA package root as its working directory, which is
-// also where `eslint.config.js` lives, so ESLint resolves the real config.
+// ESLint runs from the common platform root (`shifter/shifter_platform`)
+// with `frontend/eslint.config.js` so one config covers both `frontend/src`
+// and `static/js`.
 const FRONTEND_ROOT = process.cwd();
+const PLATFORM_ROOT = path.resolve(FRONTEND_ROOT, "..");
 
-// Never written to disk. The path only has to match the `src/**/*.{ts,tsx}`
+// Never written to disk. The path only has to match the `frontend/src/**/*.{ts,tsx}`
 // block in `eslint.config.js` so the fixture picks up the accessibility rules.
 const FIXTURE_PATH = path.join(FRONTEND_ROOT, "src", "lint-canary-fixture.tsx");
 
 describe("jsx-a11y lint canary", () => {
   it("keeps accessibility rules firing under the SPA's real ESLint config", async () => {
-    const eslint = new ESLint({ cwd: FRONTEND_ROOT });
+    const eslint = new ESLint({
+      cwd: PLATFORM_ROOT,
+      overrideConfigFile: path.join(FRONTEND_ROOT, "eslint.config.js"),
+    });
 
     let results: ESLint.LintResult[];
     try {

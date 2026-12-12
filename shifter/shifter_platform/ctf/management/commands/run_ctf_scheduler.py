@@ -61,7 +61,7 @@ from ctf.services.challenge._challenge_release import release_challenge
 from ctf.services.communication.scheduling import run_release_communication_task
 from ctf.services.event.automation import run_automatic_end, run_automatic_start
 from ctf.services.notification._participant import send_reminder
-from ctf.services.notification._scheduled import deliver_scheduled_notification, retired_write
+from ctf.services.notification._scheduled import retired_write
 from ctf.services.notification.delivery_milestones import send_cleanup_warning
 from ctf.services.notification.live import handle_live_notice_task, handle_position_reconcile_task
 from ctf.services.participant.accounts import purge_expired_participant_accounts
@@ -405,18 +405,6 @@ def _handle_cleanup_warning(
     )
 
 
-def _handle_send_notification(
-    task: CTFScheduledTask,
-    shutdown_check: ShutdownCheck | None = None,
-    heartbeat: Heartbeat | None = None,
-) -> None:
-    """Deliver a scheduled notification's drafted content (#667)."""
-    notification_id = (task.metadata or {}).get("notification_id")
-    if not notification_id:
-        raise ValueError(f"SEND_NOTIFICATION task {task.pk} has no notification_id")
-    deliver_scheduled_notification(notification_id)
-
-
 def _handle_send_reminder(
     task: CTFScheduledTask,
     shutdown_check: ShutdownCheck | None = None,
@@ -476,7 +464,7 @@ TASK_HANDLERS: dict[str, Any] = {
     ScheduledTaskType.EVENT_START.value: _handle_event_start,
     ScheduledTaskType.EVENT_END.value: _handle_event_end,
     ScheduledTaskType.SEND_REMINDER.value: _handle_send_reminder,
-    ScheduledTaskType.SEND_NOTIFICATION.value: _handle_send_notification,
+    ScheduledTaskType.SEND_NOTIFICATION.value: retired_write,
     ScheduledTaskType.RELEASE_CHALLENGE.value: _handle_release_challenge,
     ScheduledTaskType.RELEASE_COMMUNICATION.value: _handle_release_communication,
     ScheduledTaskType.LIVE_NOTICE.value: handle_live_notice_task,

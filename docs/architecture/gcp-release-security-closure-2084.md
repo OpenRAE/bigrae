@@ -35,7 +35,7 @@ payloads, SARIF, SBOM contents, cloud identifiers, or reproduction details.
 | CodeQL | Python and JavaScript `security-extended` analyses at the selected commit | `not-yet-demonstrated` | The candidate removes `continue-on-error`. Record both exact workflow jobs and reconcile their alert keys after the PR run. |
 | Source dependencies | All 8 `package-lock.json` and 12 `uv.lock` roots | `candidate-captured` | OSV-Scanner v2.4.0 lockfile-only scan reported no findings locally on the implementation tree; npm audit reported zero vulnerabilities for all npm roots. The release result must come from the selected-commit Quality run. |
 | OCI artifacts | Portal, provisioner, guacd, guacamole-client, and openvpn repository plus digest (the release manifest images) | `not-yet-demonstrated` | The release workflow (`release-gcp.yml`) or the CI build in `_gcp-dev.yml` stores each digest's SBOM and provenance attestation in the registry (`push-to-registry: true`). `gcp-release-scan` then scans every exact digest as the release-scan identity with checksum-pinned Trivy 0.76.1 before rollout. It runs in the separate `gcp-release-scan-<deployment suffix>` CI job or in the scan stage of `gcp-deploy` (#2571). Raw reports go to `release-scans/<revision>/<run>/<attempt>/` in the retained private evidence bucket, with the redacted `verdict.json` beside them. Record the immutable run/attempt, the verdict, and the private object generations/digests. |
-| Running GKE workloads | Closed workload/component/container map; declared and runtime repository plus digest | `not-yet-demonstrated` | After every rollout succeeds, record the redacted `verdict.json` under `deployments/<revision>/<run>/<attempt>/` in the private evidence bucket. Also record the generations/digests of the corresponding evidence objects. The verdict is there instead of in an Actions artifact (#2571). Every normal, init, and ephemeral container in the namespace must belong to the checked-in release map and report the exact approved `repository@sha256`; an extra workload or sidecar fails the gate. Provisioner is a task image and is covered by its digest scan/attestation and admission policy rather than a continuously running pod. |
+| Running GKE workloads | Closed workload/component/container map; declared and runtime repository plus digest | `not-yet-demonstrated` | After every rollout succeeds, record the redacted `verdict.json` under `deployments/<revision>/<run>/<attempt>/` in the private evidence bucket. Also record the generations/digests of the corresponding evidence objects. The verdict is there instead of in an Actions artifact (#2571). Every normal, init, and ephemeral container in the namespace must belong to the checked-in release map. Each must report the exact approved `repository@sha256`. An extra workload or sidecar fails the gate. Provisioner is a task image and is covered by its digest scan/attestation and admission policy rather than a continuously running pod. |
 | GCE guest images | Project, name, numeric image ID, family/type, immutable build-source record, source revision, validation run/attempt and exact verdict-artifact ID | `not-yet-demonstrated` | The build identity writes an immutable private record under the server-assigned numeric image ID. Protected validation requires that record, the candidate label, its own checked-out revision/ref, and the exact candidate identity to agree before booting or publishing evidence. Its redacted GitHub artifact binds the full private-evidence digest to the candidate project/name/numeric ID/family/type/revision. Promotion fetches that exact artifact ID from the successful protected run; a lifecycle GCP credential cannot mint or substitute it. Record every selected profile's build, validation, and promotion run. A family or mutable label is not evidence. |
 | Guest SBOMs | Non-empty SPDX JSON, SHA-256, source-pinned Syft version/archive digest, exact candidate-derived disk and validation evidence | `not-yet-demonstrated` | Validation evidence schema 3 binds `guest-sbom.spdx.json` to the exact candidate numeric image ID. A separate credentialless trusted scanner receives a candidate-derived disk attached read-only and mounts it `ro,nosuid,nodev,noexec`; candidate code never executes in the SBOM producer. Raw evidence is retained in private GCS and only a redacted verdict is public. Promotion verifies the protected run, private-evidence digest, file metadata, collection boundary, source image ID, scanner identity, SBOM digest, SPDX shape, and packages. Record each private object generation/digest and observed result. |
 | Effective GCP authorization | Exact GitHub Environment subject, or the named impersonation principals of a deployment without GitHub; service account, grants, allowed and denied operations | `not-yet-demonstrated` | Capture provider/binding readback, protected Environment policy, effective IAM/Policy Troubleshooter results, and Audit Logs for build, validate, promote, release-scan, deploy, and destroy. Where a deployment sets `impersonation_principals`, also capture their `roles/iam.serviceAccountTokenCreator` bindings (#2571). Terraform source alone is insufficient. |
@@ -76,7 +76,7 @@ resolved in the candidate and remains `fixed-pending-rescan`:
 
 CodeQL analysis/upload is now blocking. These rows become `fixed` only when
 the selected-commit Python and JavaScript jobs complete and the current alert
-instances are absent; a workflow failure is not interpreted as zero findings.
+instances are absent. A workflow failure is not interpreted as zero findings.
 
 ### Dependency findings and ownership
 
@@ -85,10 +85,10 @@ That total is historical branch signal, not the candidate dependency verdict.
 The implementation updates the affected current locks, including AsyncSSH
 2.24.0, Django REST Framework 3.18.1, sqlparse 0.6.0, Hono 4.13.7, qs
 6.16.0, fast-uri 3.1.7, and Vitest 4.1.11. Other alert families already resolve
-above their published fixed versions in the `dev` locks, including Django,
-cryptography, h2, daphne, pyasn1, browserslist, js-yaml, postcss, nanoid,
-DOMPurify, Mermaid, `@hono/node-server`, `ip-address`, `body-parser`, and
-`brace-expansion`.
+above their published fixed versions in the `dev` locks. These include Django,
+cryptography, h2, daphne, pyasn1, browserslist, js-yaml, and postcss. They also
+include nanoid, DOMPurify, Mermaid, `@hono/node-server`, `ip-address`,
+`body-parser`, and `brace-expansion`.
 
 The blocking OSV job discovers every lock root instead of scanning only the
 repository root. Dependabot now assigns weekly uv update ownership to every
@@ -101,10 +101,10 @@ does not replace the four OCI scans or guest SBOM review.
 
 | Issue | Current evidence and decision | Release status |
 | --- | --- | --- |
-| #94 | Closed through PR #2101 (`9b4517081c40ce31f488a612f0276915d9dcc297`). The server-owned byte limit is enforced before presign and at finalization; signed Content-Length, authoritative object HEAD, oversize cleanup, bounded inspection, and immutable-copy tests cover the supported GCP path. | Source mechanism `captured`; selected-commit tests and deployed path still required. |
+| #94 | Closed through PR #2101 (`9b4517081c40ce31f488a612f0276915d9dcc297`). The server-owned byte limit is enforced before presign and at finalization. Signed Content-Length, authoritative object HEAD, oversize cleanup, bounded inspection, and immutable-copy tests cover the supported GCP path. | Source mechanism `captured`; selected-commit tests and deployed path still required. |
 | #1645 | The universal-shared-password premise is no longer current. PR #1933 (`e9888dae876855e90e2a27a9a2cfe6cb933002af`) and current tests prove unique CSPRNG credentials by default, one-time reset/display, hash-only persistence, session/API-token invalidation, audit redaction, and force-change state. | The GCP adoption baseline selects generated credentials. The encrypted event-local shared-password override remains an explicit organizer policy and is excluded from deployment config, Terraform, bootstrap defaults, and the adoption profile. |
 | #1621 / #1646 | PRs #1623 and #1685 established protected-ref validation and evidence-bound promotion; #1699/PR #2145 added purpose identities and strict run/evidence/image-ID verification. This candidate adds an immutable build-identity/source record and binds an externally produced read-only disk SBOM through evidence schema 3. | Source mechanism `captured`; protected selected-commit build/validation/promotion runs remain required. Open issue state is context, not a release veto. |
-| #1699 | Closed through PR #2145 (`f6f0b7b340cd3dd81f9de8b3bd49368ad5e2e774`). Build, validate, promote, deploy, and destroy use distinct subjects and accounts. This candidate adds a sixth isolated release-scan subject/account, repository-scoped read grants, and object-prefix-conditioned evidence access; build alone creates immutable build-source records, validation can only read those records and create validation records, and promotion remains read-only. Deploy/destroy role sets are independently derived; neither receives broad Compute Admin or Storage Admin. Compute lifecycle is limited to network/security roles; storage mutation is condition-bound to the deterministic assets, audit-log, and GDC-image buckets, while workload-IAM administration is granted only on the exact state and configured external content buckets. Destroy does not receive Service Usage Admin. | Source mechanism `captured`; live effective-permission and denied-path proof remains unresolved and blocks release. |
+| #1699 | Closed through PR #2145 (`f6f0b7b340cd3dd81f9de8b3bd49368ad5e2e774`). Build, validate, promote, deploy, and destroy use distinct subjects and accounts. This candidate adds a sixth isolated release-scan subject/account, repository-scoped read grants, and object-prefix-conditioned evidence access. Build alone creates immutable build-source records. Validation can only read those records and create validation records. Promotion remains read-only. Deploy/destroy role sets are independently derived; neither receives broad Compute Admin or Storage Admin. Compute lifecycle is limited to network/security roles. Storage mutation is condition-bound to the deterministic assets, audit-log, and GDC-image buckets. Workload-IAM administration is granted only on the exact state and configured external content buckets. Destroy does not receive Service Usage Admin. | Source mechanism `captured`; live effective-permission and denied-path proof remains unresolved and blocks release. |
 | #1752 | Original alerts 1117/1164 were fixed through PR #1754. The newer CSP alert 1165 is separately addressed above. | `fixed-pending-rescan`. |
 | #1756 / #1758 | Merged fixes are identified above; their open state does not supersede native Sonar evidence. | `fixed-pending-rescan`. |
 | #1768 | Coverage hygiene remains useful and owned, but its own issue states that it is not a failing release gate. | `reviewed-unaffected` only if the selected-commit gate passes. |
@@ -127,12 +127,14 @@ with `docs/adr/exceptions.yaml`; the prior global GCP skip list is removed.
 
 | Owner | Findings and affected artifact | Rationale / compensating verification | Expiry |
 | --- | --- | --- | --- |
-| `@Brad-Edwards` | CKV_GCP_6, CKV_GCP_79, CKV_GCP_109, and CKV_GCP_111, portal Cloud SQL instance | `ssl_mode=ENCRYPTED_ONLY` supersedes legacy `require_ssl`; the supported PostgreSQL major is an explicit migration decision; error-statement and all-statement logging are excluded because queries can contain participant data or credentials, while connection, severity, duration, lock-wait, and pgaudit logging remain enabled. Blocking Checkov, Terraform validation, and release tests. | 2027-03-11 |
-| `@Brad-Edwards` | CKV_GCP_12, CKV_GCP_21, CKV_GCP_65, portal GKE cluster | Dataplane V2 enforces NetworkPolicy; labels are caller-supplied through the module contract; human RBAC groups are intentionally absent in favor of IAM Connect Gateway and KSA/GSA. | 2027-03-11 |
+| `@Brad-Edwards` | CKV_GCP_6, CKV_GCP_79, CKV_GCP_109, and CKV_GCP_111, portal Cloud SQL instance | `ssl_mode=ENCRYPTED_ONLY` supersedes legacy `require_ssl`. The supported PostgreSQL major is an explicit migration decision. Error-statement and all-statement logging are excluded because queries can contain participant data or credentials. Connection, severity, duration, lock-wait, and pgaudit logging remain enabled. Blocking Checkov, Terraform validation, and release tests. | 2027-03-11 |
+| `@Brad-Edwards` | CKV_GCP_12, CKV_GCP_21, CKV_GCP_65, portal GKE cluster | Dataplane V2 enforces NetworkPolicy. Labels are caller-supplied through the module contract. Human RBAC groups are intentionally absent in favor of IAM Connect Gateway and KSA/GSA. | 2027-03-11 |
 | `@Brad-Edwards` | CKV_GCP_62, audit-log GCS bucket | This is the terminal access-log sink; self-logging recurses. The Google-managed usage-log principal has only `roles/storage.objectCreator` on the sink, and source buckets depend on that binding. | 2027-03-11 |
-| `@Brad-Edwards` | CKV_GCP_62, foundational release-evidence GCS bucket | The private evidence bucket must precede and outlive platform-core, including its audit sink; depending on that sink breaks bootstrap/destroy, while self-logging recurses. PAP, uniform access, versioning, locked 90-day retention, 365-day lifecycle, object-prefix-conditioned create-only producers, build-record-only validation read access, digest-anchored deploy evidence, and validation-record-only promotion read access remain enforced. | 2027-03-11 |
+| `@Brad-Edwards` | CKV_GCP_62, foundational release-evidence GCS bucket | The private evidence bucket must precede and outlive platform-core, including its audit sink; depending on that sink breaks bootstrap/destroy, while self-logging recurses. PAP, uniform access, versioning, locked 90-day retention, and 365-day lifecycle remain enforced. Object-prefix-conditioned create-only producers, build-record-only validation read access, digest-anchored deploy evidence, and validation-record-only promotion read access also remain enforced. | 2027-03-11 |
 | `@Brad-Edwards` | CKV_GCP_107, CKV_GCP_124, CKV2_GCP_10, optional Identity Platform gen1 beforeCreate hook | Google-managed Identity Platform requires the public invoker; the portal independently enforces the domain allowlist and policy-constrained deployments disable the hook. | 2027-03-11 |
-| `@Brad-Edwards` | CKV_GCP_83, platform-events and dead-letter Pub/Sub topics | Google-managed encryption is retained until a dedicated messaging CMEK lifecycle is deployed and exercised. | 2026-12-11 |
+
+The platform-events and dead-letter Pub/Sub topics use a customer-managed
+global Cloud KMS key, so CKV_GCP_83 has no exception (#3047).
 
 No exception changes a native scanner result. At release time each active row
 must still be applicable to the selected artifact, unexpired, and supported by
@@ -147,14 +149,15 @@ Before changing this record's verdict, the release owner must record:
 - the blocking all-lock OSV result plus exact OCI digest scan/attestation/SBOM
   private object generations/digests and the redacted `verdict.json` objects;
 - the matching GKE running-image private object and its redacted `verdict.json`;
-- every selected GCE image's numeric ID, immutable build-source object,
-  protected build/validation/promotion run, exact schema-2 redacted verdict
-  artifact ID, schema-3 private validation object, external read-only scanner
-  identity, and guest-SBOM digest;
-- effective WIF membership or impersonation principals, Environment branch
-  policy, allowed operations, denied wrong-ref/wrong-purpose operations, and
-  Audit Log locators for every purpose identity, including the release
-  publisher; and
+- every selected GCE image's numeric ID, immutable build-source object, and
+  protected build/validation/promotion run;
+- each selected GCE image's exact schema-2 redacted verdict artifact ID,
+  schema-3 private validation object, external read-only scanner identity, and
+  guest-SBOM digest;
+- effective WIF membership or impersonation principals and Environment branch
+  policy for every purpose identity, including the release publisher;
+- allowed operations, denied wrong-ref/wrong-purpose operations, and Audit Log
+  locators for each of those identities; and
 - each active exception's owner acceptance and expiry check.
 
 Only then may every row be changed from `not-yet-demonstrated` or

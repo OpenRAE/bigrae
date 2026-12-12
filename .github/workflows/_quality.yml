@@ -809,35 +809,6 @@ jobs:
           DJANGO_SECRET_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
         run: uv run python manage.py makemigrations --check --dry-run
 
-  shifter-platform-lint-js:
-    permissions:
-      contents: read
-    name: Lint JavaScript/CSS (shifter_platform)
-    needs: [paths]
-    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '20.19'
-          cache: 'npm'
-          cache-dependency-path: shifter/shifter_platform/package-lock.json
-
-      - name: Install dependencies
-        working-directory: shifter/shifter_platform
-        run: npm ci
-
-      - name: Lint JavaScript
-        working-directory: shifter/shifter_platform
-        run: npx eslint static/js/
-
-      - name: Lint CSS
-        working-directory: shifter/shifter_platform
-        run: npx stylelint static/css/
-
   shifter-platform-spa:
     permissions:
       contents: read
@@ -862,6 +833,10 @@ jobs:
       - name: Lint (ESLint)
         working-directory: shifter/shifter_platform/frontend
         run: npm run lint
+
+      - name: Lint CSS (Stylelint)
+        working-directory: shifter/shifter_platform/frontend
+        run: npm run lint:css
 
       - name: Typecheck
         working-directory: shifter/shifter_platform/frontend
@@ -1671,7 +1646,7 @@ jobs:
     permissions:
       contents: read
     name: Tests (shifter_platform, PostgreSQL ${{ matrix.group }}/6)
-    needs: [paths, shifter-platform-lint, shifter-platform-lint-js, shifter-platform-sast]
+    needs: [paths, shifter-platform-lint, shifter-platform-spa, shifter-platform-sast]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -2545,39 +2520,6 @@ jobs:
   # JavaScript Tests
   # ===========================================================================
 
-  shifter-platform-js-tests:
-    permissions:
-      contents: read
-    name: Tests JavaScript (shifter_platform)
-    needs: [paths, shifter-platform-lint-js]
-    if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '20.19'
-          cache: 'npm'
-          cache-dependency-path: shifter/shifter_platform/package-lock.json
-
-      - name: Install dependencies
-        working-directory: shifter/shifter_platform
-        run: npm ci
-
-      - name: Run JavaScript tests
-        working-directory: shifter/shifter_platform
-        run: npm run test:coverage
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: coverage-shifter-platform-js
-          path: shifter/shifter_platform/coverage/lcov.info
-          if-no-files-found: error
-          retention-days: 1
-
   mcp-lint:
     permissions:
       contents: read
@@ -2973,7 +2915,6 @@ jobs:
       - paths
       - shifter-platform-coverage
       - shifter-platform-openfga
-      - shifter-platform-js-tests
       - shifter-platform-spa
       - shifter-engine-tests
       - packer-tests
@@ -3011,14 +2952,6 @@ jobs:
         with:
           name: coverage-shifter-platform-openfga
           path: shifter/shifter_platform
-      - name: Download shifter_platform JS coverage
-        if: >-
-          ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true')
-          && needs.shifter-platform-js-tests.result == 'success' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: coverage-shifter-platform-js
-          path: shifter/shifter_platform/coverage
       - name: Download shifter_platform SPA coverage
         if: >-
           ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true')

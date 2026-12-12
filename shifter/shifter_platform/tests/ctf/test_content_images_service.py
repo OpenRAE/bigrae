@@ -15,8 +15,8 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
-from ctf.enums import ChallengeCategory, ChallengeDifficulty, NotificationType
-from ctf.models import ContentImageStatus, CTFChallenge, CTFContentImage, CTFEventPage, CTFNotification
+from ctf.enums import ChallengeCategory, ChallengeDifficulty
+from ctf.models import ContentImageStatus, CTFChallenge, CTFContentImage, CTFEventPage
 from ctf.services import content_images as svc
 from ctf.validators import _ssrf
 from shared.cloud.exceptions import CloudStorageError
@@ -121,13 +121,6 @@ def test_sync_tracks_every_organizer_content_source(ctf_event):
     CTFEventPage.objects.create(
         event=ctf_event, title="Briefing", slug="briefing", body="![b](https://img.example.test/briefing.png)"
     )
-    CTFNotification.objects.create(
-        event=ctf_event,
-        notification_type=NotificationType.ANNOUNCEMENT.value,
-        created_by=ctf_event.created_by,
-        subject="Hi",
-        body="![a](https://img.example.test/ann.png) ![dup](https://img.example.test/logo.png)",
-    )
 
     svc.sync_event_content_images(ctf_event.id)
 
@@ -138,7 +131,6 @@ def test_sync_tracks_every_organizer_content_source(ctf_event):
         "https://img.example.test/desc.png",
         "https://img.example.test/sol.png",
         "https://img.example.test/page.png",
-        "https://img.example.test/ann.png",
     }
     assert set(CTFContentImage.objects.values_list("status", flat=True)) == {ContentImageStatus.PENDING}
 
