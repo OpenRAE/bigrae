@@ -57,6 +57,7 @@ _GCS_URL_RE = re.compile(r"^gs://[a-z0-9][a-z0-9._-]{1,61}[a-z0-9](?:/[A-Za-z0-9
 _ENVIRONMENT_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _RANGE_IMAGE_RE = re.compile(r"^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/global/images/(?:family/)?[a-z][a-z0-9-]{0,62}$")
 _MAX_INPUT_BYTES = 1_048_576
+_HCL_TOKEN_RE = re.compile(r'"(?:\\.|[^"\\])*"|/\*[\s\S]*?(?:\*/|$)|(?:#|//)[^\n]*')
 RETIRED_TERRAFORM_INPUT_KEYS = frozenset(
     {
         "gcp_bootstrap_admin_email",
@@ -156,39 +157,7 @@ def _read_json_object(path: Path, what: str) -> dict[str, object]:
 
 def _strip_hcl_comments(text: str) -> str:
     """Strip ``#``, ``//``, and ``/* ... */`` comments outside double-quoted strings."""
-    out: list[str] = []
-    i = 0
-    n = len(text)
-    in_string = False
-    while i < n:
-        ch = text[i]
-        if in_string:
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if ch == '"':
-                in_string = False
-            i += 1
-        elif ch == '"':
-            in_string = True
-            out.append(ch)
-            i += 1
-        elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            if end == -1:
-                break
-            i = end + 2
-        elif ch == "#" or text.startswith("//", i):
-            end = text.find("\n", i)
-            if end == -1:
-                break
-            i = end
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
+    return _HCL_TOKEN_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
 
 
 def terraform_assignment_names(path: Path) -> set[str]:
