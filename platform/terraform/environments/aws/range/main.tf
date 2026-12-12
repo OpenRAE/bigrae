@@ -31,7 +31,6 @@ module "vpc" {
 
   name_prefix              = local.name_prefix
   iam_name_prefix          = local.iam_name_prefix
-  environment              = var.environment
   permissions_boundary_arn = local.ci_role_permissions_boundary_arn
   vpc_cidr                 = var.vpc_cidr
   portal_vpc_cidr          = var.portal_vpc_cidr
@@ -65,11 +64,9 @@ module "vpc" {
 module "engine_state" {
   source = "../../../modules/engine-state"
 
-  name_prefix        = local.name_prefix
-  environment        = var.environment
-  tags               = local.tags
-  log_retention_days = var.log_retention_days
-  access_log_bucket  = module.s3_access_logs.bucket
+  name_prefix       = local.name_prefix
+  tags              = local.tags
+  access_log_bucket = module.s3_access_logs.bucket
 }
 
 # S3 server access log destination for this root's buckets (#2566). Range keeps

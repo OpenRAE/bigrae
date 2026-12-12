@@ -182,11 +182,6 @@ output "staging_bucket_name" {
   value       = google_storage_bucket.staging.name
 }
 
-output "daisy_scratch_bucket_name" {
-  description = "Daisy scratch bucket that gcloud compute images export reuses."
-  value       = google_storage_bucket.daisy_export_scratch.name
-}
-
 output "storage_cmek_buckets" {
   description = "Customer-managed key of each export bucket; gcp-foundation rewrites the live objects that do not use it (#2564)."
   value = {
