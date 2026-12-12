@@ -39,6 +39,8 @@ def test_importlinter_forbids_django_and_drf_in_shared_contracts():
 
 
 def test_shared_compatibility_reexports_preserve_object_identity():
+    import importlib
+
     import shared.contracts.enums as c_enums
     import shared.contracts.exceptions as c_exc
     import shared.contracts.runtime_file_inputs as c_rfi
@@ -58,6 +60,24 @@ def test_shared_compatibility_reexports_preserve_object_identity():
     assert s_rfi.RuntimeFileBinding is c_rfi.RuntimeFileBinding
     assert not hasattr(c_rfi, "bind_file_input_provider")
     assert not hasattr(c_rfi, "load_file_input_material")
+
+    contracts_root = REPO_ROOT / "shifter" / "shifter_platform" / "shared" / "contracts"
+    checked_modules = 0
+    for py_file in sorted(contracts_root.rglob("*.py")):
+        rel_parts = list(py_file.relative_to(contracts_root).with_suffix("").parts)
+        if rel_parts[-1] == "__init__":
+            rel_parts = rel_parts[:-1]
+        if not rel_parts:
+            continue
+        suffix = ".".join(rel_parts)
+        contract_mod = importlib.import_module(f"shared.contracts.{suffix}")
+        shim_mod = importlib.import_module(f"shared.{suffix}")
+        exported_names = getattr(contract_mod, "__all__", None)
+        if exported_names is not None:
+            for symbol in exported_names:
+                assert getattr(shim_mod, symbol) is getattr(contract_mod, symbol), f"{suffix}.{symbol}"
+        checked_modules += 1
+    assert checked_modules >= 70
 
 
 def test_quality_routing_activates_provisioner_and_consumers_for_contract_edits():

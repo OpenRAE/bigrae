@@ -176,19 +176,21 @@ class ValidatedRaesOperationRecord:
 
 def _validate_payload_keys(record_kind: str, payload: dict[object, object]) -> None:
     """Validate payload key types, secret-key exclusions, and record-kind key sets."""
+    keys: set[str] = set()
     for key in payload:
         if not isinstance(key, str):
             raise RaesOperationRecordError("payload keys must be strings")
         _reject_secret_key("payload", key, error_cls=RaesOperationRecordError)
+        keys.add(key)
     allowed_keys = PAYLOAD_KEYS_BY_RECORD_KIND[record_kind]
-    extra_keys = set(payload) - allowed_keys
+    extra_keys = keys - allowed_keys
     if extra_keys:
         if record_kind == "execution_plan_ref":
             raise RaesOperationRecordError("execution_plan_ref payload is reference-only")
         raise RaesOperationRecordError(
             f"payload keys {sorted(extra_keys)} are not allowed for record_kind {record_kind!r}"
         )
-    missing_keys = REQUIRED_PAYLOAD_KEYS_BY_RECORD_KIND[record_kind] - set(payload)
+    missing_keys = REQUIRED_PAYLOAD_KEYS_BY_RECORD_KIND[record_kind] - keys
     if missing_keys:
         raise RaesOperationRecordError(
             f"payload keys {sorted(missing_keys)} are required for record_kind {record_kind!r}"
