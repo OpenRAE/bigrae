@@ -29,7 +29,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunPython(drop_legacy_notification_fence),
+        migrations.RunPython(drop_legacy_notification_fence, migrations.RunPython.noop),
         migrations.DeleteModel(name="LegacyCommunication"),
         migrations.DeleteModel(name="CommunicationCutover"),
         migrations.DeleteModel(name="CTFNotification"),
