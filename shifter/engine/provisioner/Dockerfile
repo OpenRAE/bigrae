@@ -1,8 +1,10 @@
 # ---------------------------------------------------------------------------
-# Terraform from the commit of its release tag, built with a fixed Go toolchain.
-# Every HashiCorp build of Terraform 1.17 uses a Go standard library before
-# 1.26.11 / 1.27.4 (CVE-2026-97054). Return to the vendor binary when one
-# passes the image scan without exceptions.
+# Terraform from the commit of its release tag, built with a fixed Go toolchain
+# and github.com/klauspost/compress 1.20.2 (CVE-2026-116591), as in
+# platform/deployer/gcp/Dockerfile.
+# Every HashiCorp build of Terraform 1.17.1 uses a Go standard library before
+# 1.26.11 / 1.27.4 (CVE-2026-97054) and klauspost/compress 1.19.1. Return to the
+# vendor binary when one passes the image scan without exceptions.
 # ---------------------------------------------------------------------------
 # base image: golang:1.27.4-trixie
 FROM golang@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS terraform-source
@@ -11,14 +13,29 @@ ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 ARG TERRAFORM_VERSION=1.17.1
 # The commit that tag v1.17.1 points to.
 ARG TERRAFORM_COMMIT=ff6329e4c2a159b46ec2b73d36bfa3d0ef6560c9
+ARG KLAUSPOST_COMPRESS_VERSION=v1.20.2
 WORKDIR /src
 RUN git init -q . && \
     git fetch -q --depth 1 https://github.com/hashicorp/terraform.git \
       "refs/tags/v${TERRAFORM_VERSION}:refs/tags/v${TERRAFORM_VERSION}" && \
     test "$(git rev-parse "v${TERRAFORM_VERSION}^{commit}")" = "${TERRAFORM_COMMIT}" && \
     git checkout -q "${TERRAFORM_COMMIT}" && \
+    go get "github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}" && \
+    go mod tidy && \
     go build -trimpath -ldflags "-s -w -X github.com/hashicorp/terraform/version.dev=no" -o /out/terraform . && \
     /out/terraform version | head -n 1 | grep -Fx "Terraform v${TERRAFORM_VERSION}"
+
+# ---------------------------------------------------------------------------
+# Python dependency export (#3060). uv.lock is the only dependency lock. Export
+# it, with the `gcp` extra and without dependency groups, to a hash-pinned
+# requirements file. Only that file enters the runtime stage; uv does not.
+# ---------------------------------------------------------------------------
+# base image: python3.12-trixie-slim (uv)
+FROM ghcr.io/astral-sh/uv@sha256:3137a0b606f65a74ee0245f43dae219b09e8af98fc37fef20841cbceef35a646 AS python-requirements
+WORKDIR /src
+COPY engine/provisioner/pyproject.toml engine/provisioner/uv.lock ./
+RUN uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gcp \
+        --output-file requirements.txt
 
 # base image: python:3.12-slim-trixie
 FROM python@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea
@@ -115,22 +132,17 @@ RUN apt-get update && \
     mkdir -p /var/run/provisioner/workspace && \
     chown -R appuser:appgroup /var/run/provisioner
 
-# Install Python dependencies from reviewed, hash-pinned locks (ADR-037-R4).
-# requirements.lock is `uv export --frozen --no-dev` from uv.lock;
-# requirements-gcp.lock is `uv pip compile --generate-hashes` of the GCP extras,
-# constrained to the same resolved versions. `--require-hashes` makes pip refuse
-# any artifact whose hash is not listed. Regenerate both per
-# docs/architecture/rev1-build-deployment-provenance.md.
+# Install Python dependencies from the hash-pinned uv.lock export (ADR-037-R4).
+# `--require-hashes` makes pip refuse any artifact whose hash is not listed.
 WORKDIR /app
-COPY engine/provisioner/requirements.lock engine/provisioner/requirements-gcp.lock ./
-RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.lock && \
-    pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements-gcp.lock
+COPY --from=python-requirements /src/requirements.txt ./
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
 
 # First-party installation config on PYTHONPATH — the same pattern as
 # shifter_platform/Dockerfile.
 # `config.resolve_cloud_provider` validates CLOUD_PROVIDER against
 # installation.registry (PLAT-2005), which needs pydantic; pydantic is a declared
-# provisioner runtime dependency (requirements.lock), installed above.
+# provisioner runtime dependency, installed above.
 COPY installation /opt/shifter-libs/installation
 COPY shifter_adapter_sdk /opt/shifter-libs/shifter_adapter_sdk
 

@@ -3,33 +3,73 @@
 from __future__ import annotations
 
 import re
-import tomllib
+import shlex
+import shutil
+import subprocess
 from pathlib import Path
 
-from packaging.markers import Marker
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DOCKERFILE = REPO_ROOT / "shifter" / "shifter_platform" / "Dockerfile"
 
 
-def test_cloud_lock_preserves_platform_versions_for_container_python() -> None:
-    """A second cloud install must not downgrade shared runtime dependencies."""
-    platform = DOCKERFILE.parent
-    packages = tomllib.loads((platform / "uv.lock").read_text())["package"]
-    environment = {"python_version": "3.12", "python_full_version": "3.12.0", "sys_platform": "linux"}
-    versions = {
-        package["name"]: package["version"]
-        for package in packages
-        if not package.get("resolution-markers")
-        or any(Marker(marker).evaluate(environment) for marker in package["resolution-markers"])
+def _dockerfile_export_argv() -> list[str]:
+    """Return the image's ``uv export`` command, without its output file."""
+    lines = DOCKERFILE.read_text(encoding="utf-8").splitlines(keepends=True)
+    logical = "".join(line for line in lines if not line.lstrip().startswith("#")).replace("\\\n", " ")
+    match = re.search(r"\buv export\b[^&|>\n]*", logical)
+    assert match, "The portal image must export its dependencies with uv export"
+    argv = shlex.split(match.group(0))
+    if "--output-file" in argv:
+        index = argv.index("--output-file")
+        del argv[index : index + 2]
+    return argv
+
+
+def _image_requirements() -> list[Requirement]:
+    """Run the image's export command against the committed lock."""
+    uv = shutil.which("uv")
+    assert uv, "uv must be on PATH to export the image requirements"
+    result = subprocess.run(  # noqa: S603 - absolute uv path, argv parsed from the Dockerfile, no shell
+        [uv, *_dockerfile_export_argv()[1:], "--quiet"],
+        cwd=DOCKERFILE.parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.replace("\\\n", " ").splitlines()
+    pins = [line for line in lines if line and not line.startswith(("#", " "))]
+    unhashed = [line for line in pins if " --hash=sha256:" not in line]
+    assert pins and not unhashed, f"Every exported requirement must carry a hash: {unhashed}"
+    return [Requirement(line.split(" --hash=")[0]) for line in pins]
+
+
+def test_image_export_is_frozen_hashed_and_selects_the_gcp_extra() -> None:
+    """The image installs one hash-pinned export of uv.lock, GCP extra included (#3060)."""
+    argv = _dockerfile_export_argv()
+    assert {"--frozen", "--no-dev", "--no-default-groups", "--no-emit-project"} <= set(argv)
+    assert argv[argv.index("--extra") + 1] == "gcp"
+    assert "--no-hashes" not in argv
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    assert "--require-hashes" in dockerfile
+    assert "requirements-gcp" not in dockerfile
+
+
+def test_image_requirements_include_gcp_sdks_and_exclude_dev_tools() -> None:
+    environment = {"python_version": "3.14", "python_full_version": "3.14.0", "sys_platform": "linux"}
+    pins = {
+        canonicalize_name(req.name): next(iter(req.specifier)).version
+        for req in _image_requirements()
+        if req.marker is None or req.marker.evaluate(environment)
     }
-    cloud = dict(re.findall(r"^([\w-]+)==([^\s]+)", (platform / "requirements-gcp.lock").read_text(), re.MULTILINE))
-    mismatches = {
-        name: (version, versions[name])
-        for name, version in cloud.items()
-        if name in versions and version != versions[name]
-    }
-    assert not mismatches, f"Cloud lock replaces platform dependencies: {mismatches}"
+    gcp = {"google-cloud-pubsub", "google-cloud-secret-manager", "google-cloud-storage", "kubernetes", "google-auth"}
+    assert gcp <= pins.keys()
+    assert not {"pytest", "ruff", "mypy", "pre-commit"} & pins.keys()
+    assert Version(pins["oauthlib"]) >= Version("4.0.1")
 
 
 def test_portal_image_creates_owned_appuser_home() -> None:

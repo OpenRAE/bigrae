@@ -39,6 +39,19 @@ dependencies = [
     "urllib3>=2.6.3",
 ]
 
+[project.optional-dependencies]
+# GCP runtime SDKs. The provisioner image installs this extra (Dockerfile
+# `uv export --extra gcp`).
+gcp = [
+    "google-auth>=2.55.2",
+    "google-cloud-compute>=1.49.0",
+    "google-cloud-iam>=2.24.0",
+    "google-cloud-pubsub>=2.39.0",
+    "google-cloud-secret-manager>=2.29.0",
+    "google-cloud-storage>=3.12.1",
+    "pycdlib>=1.16.0",
+]
+
 [dependency-groups]
 dev = [
     "debugpy>=1.8.20",
@@ -113,6 +126,14 @@ warn_unused_ignores = true
 show_error_codes = true
 # Disable untyped library checks - stubs not worth installing for these
 disable_error_code = ["import-untyped"]
+
+[tool.uv]
+constraint-dependencies = [
+    # Transitive via kubernetes -> requests-oauthlib. oauthlib < 4.0.1 is vulnerable
+    # to CVE-2026-49264 (JSONP reflection XSS) and CVE-2026-49265 (PKCE timing
+    # side-channel).
+    "oauthlib>=4.0.1",
+]
 
 [tool.uv.sources]
 shifter-openvpn = { path = "../openvpn", editable = true }
