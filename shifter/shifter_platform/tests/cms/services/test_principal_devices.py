@@ -274,11 +274,12 @@ def test_native_sql_reader_decodes_persisted_service_device_specs(provisioned_de
 
     root = Path(__file__).resolve().parents[4]
     db = connection.settings_dict
+    db_host = str(db["HOST"])
     environment = {
         "PATH": os.environ["PATH"],
         "TESTING": "1",
         "PYTHONPATH": os.pathsep.join(map(str, [root / "engine/provisioner", root, root / "shifter_platform"])),
-        "DB_HOST": str(db["HOST"]),
+        "DB_HOST": "127.0.0.1" if db_host == "localhost" else db_host,
         "DB_PORT": str(db["PORT"]),
         "DB_NAME": str(db["NAME"]),
         "DB_USER": str(db["USER"]),
