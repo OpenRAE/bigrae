@@ -4,6 +4,9 @@
 # The build context is the repository root. Only the deploy tooling below goes
 # into the context; all other paths stay out.
 *
+# The root uv workspace and its lock (#3061).
+!pyproject.toml
+!uv.lock
 !scripts/bootstrap/
 !scripts/gcp/
 # gcp-foundation compares its saved plan with this trust check (#2668).

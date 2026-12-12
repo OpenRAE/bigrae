@@ -1,0 +1,23 @@
+# One uv workspace and one uv.lock for the Python packages that can share a
+# dependency resolution (#3061). The workspace has one requires-python: the
+# intersection of the member values. These packages keep their own uv.lock:
+# - shifter/shifter_platform and shifter/packer require Python 3.14. The
+#   provisioner and GCP deployer images run Python 3.12.
+# - platform/terraform/modules/portal/eks/lambda requires Python 3.12 only.
+# See docs/architecture/python-workspace-design-3061.md.
+[tool.uv.workspace]
+members = [
+    "scripts/assert_portal_inspection",
+    "scripts/bootstrap",
+    "scripts/check_layer_imports",
+    "scripts/check_rds_pending_modifications",
+    "scripts/gcp",
+    "scripts/handle_sd_replacement",
+    "shifter/engine/openvpn",
+    "shifter/engine/provisioner",
+    "shifter/installation",
+    "shifter/shifter_adapter_sdk",
+    "shifter/shifter_client",
+    "uat/event-load-harness",
+    "uat/range-functional-smoke",
+]

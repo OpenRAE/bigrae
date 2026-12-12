@@ -9,7 +9,7 @@ from pathlib import Path
 
 from scripts.check_provisioner_locks import check_provisioner_locks as locks
 
-_FILES = ("pyproject.toml", "uv.lock", "requirements.lock", "requirements-gcp.lock")
+_FILES = ("requirements.lock", "requirements-gcp.lock")
 
 
 class TestProvisionerLocks(unittest.TestCase):

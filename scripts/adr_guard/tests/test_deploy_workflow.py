@@ -30,6 +30,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from typing import ClassVar
@@ -744,7 +745,11 @@ class TestGcpReleaseSecurityClosure(unittest.TestCase):
             text=True,
         ).stdout.split("\0")
         discovered = {Path(path).parent.as_posix() for path in tracked if path}
-        self.assertEqual(configured, discovered)
+        # The root uv workspace (#3061) owns its members: one `/` entry covers them.
+        root = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        members = set(root["tool"]["uv"]["workspace"]["members"])
+        self.assertTrue(members <= discovered, members - discovered)
+        self.assertEqual(configured, discovered - members)
 
     def test_gcp_deploy_scans_each_exact_oci_digest(self):
         """#2084, #2571: the deploy command scans every exact digest before rollout."""
