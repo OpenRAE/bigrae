@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from cloud.gcp.secrets import GCPSecretsStore
 from gcp.range_cell.vertex_creds import delete_range_vertex_key
 
 
@@ -26,7 +27,7 @@ def test_cleanup_uses_only_secret_deletion_boundary(monkeypatch, missing):
                 raise NotFound()
 
     delete_range_vertex_key(
-        42, secret_client=Secrets(), google_exceptions=SimpleNamespace(NotFound=NotFound), project_id="platform-project"
+        42, store=GCPSecretsStore(Secrets(), SimpleNamespace(NotFound=NotFound)), project_id="platform-project"
     )
     assert set(calls) == {
         "projects/platform-project/secrets/shifter-range-42-vertex-key",

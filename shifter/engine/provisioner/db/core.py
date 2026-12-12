@@ -25,6 +25,7 @@ from psycopg import sql
 from shared.contracts.aws_database_duties import rds_ca_path
 from shared.contracts.enums import ResourceStatus
 
+from cloud.provider import resolve_cloud_provider, runtime_allows_dev_defaults
 from config import has_ngfw_attachment_state
 from db.appends import OperationRef, append_range_destroy_result, append_range_provision_result
 from log_redact import safe_log_fingerprint
@@ -47,7 +48,7 @@ def _connect_cloud_sql_proxy(
 ) -> psycopg.Connection:
     """Use only the attached native connector and its normalized IAM login."""
     if (
-        os.environ.get("CLOUD_PROVIDER", "").strip().lower() != "gcp"
+        resolve_cloud_provider() != "gcp"
         or db_host != "127.0.0.1"
         or not db_name
         or not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam", db_user or "")
@@ -83,11 +84,21 @@ def _rds_tls_options() -> dict[str, str]:
         raise RuntimeError(str(invalid)) from None
 
 
+def _password_tls_options(db_host: str) -> dict[str, str]:
+    """Apply authenticated transport before sending a database password."""
+    provider = resolve_cloud_provider()
+    if db_host in {"127.0.0.1", "::1"} and runtime_allows_dev_defaults():
+        return {"sslmode": "disable"}
+    if provider == "aws":
+        return _rds_tls_options()
+    raise RuntimeError("GCP password connections require DB_AUTH_MODE cloud-sql-proxy and its IAM login")
+
+
 def get_db_connection() -> psycopg.Connection:
     """Get database connection.
 
     Explicit GCP native mode connects through the attached local IAM proxy.
-    Otherwise, a configured password uses the stock driver and the existing
+    Otherwise, a configured password requires authenticated transport and the existing
     password-free AWS path uses RDS IAM authentication.
     """
     db_host = os.environ.get("DB_HOST")
@@ -115,12 +126,17 @@ def get_db_connection() -> psycopg.Connection:
             raise RuntimeError(f"Missing env vars: {', '.join(missing)}")
 
         logger.debug("get_db_connection: password auth to %s:%s/%s", db_host, db_port, db_name)
+        # Validated above.
+        assert db_host is not None
+        tls = _password_tls_options(db_host)
         return psycopg.connect(
             host=db_host,
             port=db_port,
             dbname=db_name,
             user=db_user,
             password=db_password,
+            sslmode=tls["sslmode"],
+            sslrootcert=tls.get("sslrootcert"),
         )
 
     cloud_region = os.environ.get("CLOUD_REGION") or os.environ.get("AWS_REGION")
@@ -145,7 +161,7 @@ def get_db_connection() -> psycopg.Connection:
     from cloud import get_db_auth
 
     # AWS RDS verifies the server identity with the published RDS CA bundle.
-    tls = _rds_tls_options() if os.environ.get("CLOUD_PROVIDER") == "aws" else {"sslmode": "require"}
+    tls = _rds_tls_options() if resolve_cloud_provider() == "aws" else {"sslmode": "require"}
     auth = get_db_auth()
     token = auth.generate_auth_token(
         hostname=db_host,

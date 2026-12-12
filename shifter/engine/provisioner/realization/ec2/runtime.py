@@ -19,6 +19,8 @@ from shared.contracts.range_instantiation_policy import (
     evaluate_range_backend_admission,
 )
 
+from cloud.aws.secrets import AWSSecretsStore
+from cloud.provider import resolve_cloud_provider
 from db import RaesOperationRun
 from realization.ec2.apply import RaesEc2ApplyOptions, apply_raes_ec2_range, delete_ec2_guest_credentials
 from realization.ec2.cleanup import Ec2CleanupScope, destroy_ec2_resources, inventory_ec2_resources
@@ -34,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 def _scope(run: RaesOperationRun) -> Ec2CleanupScope:
     """Require a deployment-bound native EC2 live-fire operation."""
-    if os.environ.get("CLOUD_PROVIDER") != "aws" or run.input.range_backend != "ec2":
+    if resolve_cloud_provider() != "aws" or run.input.range_backend != "ec2":
         raise ValueError("Native EC2 lifecycle requires the bound AWS provider")
     purpose = InstantiationPurpose(run.input.instantiation_purpose)
     if purpose is not InstantiationPurpose.LIVE_FIRE or not evaluate_range_backend_admission("ec2", purpose).admitted:
@@ -61,8 +63,7 @@ def _clients(scope: Ec2CleanupScope) -> Iterator[tuple[BaseClient, Ec2GuestSecre
     with ExitStack() as stack:
         ec2 = session.client("ec2", region_name=scope.region, config=config)
         stack.callback(ec2.close)
-        store = session.client("secretsmanager", region_name=scope.region, config=config)
-        stack.callback(store.close)
+        store = stack.enter_context(AWSSecretsStore.open(session, region=scope.region, config=config))
         yield ec2, Ec2GuestSecrets(store, environment=scope.environment, kms_key=os.environ["SECRETS_KMS_KEY_ARN"])
 
 

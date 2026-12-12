@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from kubernetes.client.exceptions import ApiException
 
 from cloud.gcp.base import get_project_id, import_google_module
+from cloud.gcp.secrets import GCPSecretsStore
 from config import (
     GDCPaloAltoVMSeriesConfig,
 )
@@ -32,7 +33,6 @@ from gcp import (
     SecretLocations,
     canonical_secret_id,
     dynamic_secret_project_id,
-    read_or_create,
     secret_locations,
 )
 from gdc.vm_runtime.assets import (
@@ -50,7 +50,6 @@ from gdc.vmseries.common import (
     _INIT_CFG_FILENAME,
     _KEEP_FILENAME,
     _MGMT_INTERFACE_NAME,
-    _SECRETMANAGER_MODULE,
     _ssh_secret_id,
 )
 from log_redact import safe_log_fingerprint
@@ -96,13 +95,9 @@ def _ensure_ssh_secret(user_id: int | None, instance_id: str) -> tuple[str, str]
     if not project_id:
         raise RuntimeError("GCP project ID is required to manage GDC VM-Series SSH secrets")
 
-    secretmanager = import_google_module(_SECRETMANAGER_MODULE)
-    google_exceptions = import_google_module(_GOOGLE_EXCEPTIONS_MODULE)
-    client = secretmanager.SecretManagerServiceClient()
+    store = GCPSecretsStore()
     locations = _ssh_secret_locations(project_id, user_id, instance_id)
-    full_secret_name, private_key = read_or_create(
-        client,
-        google_exceptions,
+    full_secret_name, private_key = store.read_or_create(
         locations,
         lambda: generate_ssh_keypair()[0],
     )
@@ -153,17 +148,9 @@ def _delete_ssh_secret(secret_ref: str) -> None:
     """Delete the VM-Series SSH secret, ignoring an already-absent secret."""
     if not secret_ref:
         return
-    secretmanager = import_google_module(_SECRETMANAGER_MODULE)
-    google_exceptions = import_google_module(_GOOGLE_EXCEPTIONS_MODULE)
-    client = secretmanager.SecretManagerServiceClient()
-    try:
-        client.delete_secret(request={"name": secret_ref})
-        # secret_ref is a Secret Manager resource name; fingerprint it so the
-        # delete is auditable without logging the secret path in clear text
-        # (CodeQL py/clear-text-logging-sensitive-data).
-        logger.info("Deleted GDC VM-Series SSH secret %s", safe_log_fingerprint(secret_ref))
-    except google_exceptions.NotFound:
-        return
+    store = GCPSecretsStore()
+    store.delete_secret(secret_ref)
+    logger.info("Deleted GDC VM-Series SSH secret %s", safe_log_fingerprint(secret_ref))
 
 
 def _build_init_cfg(*, hostname: str, app_spec: dict[str, Any]) -> str:

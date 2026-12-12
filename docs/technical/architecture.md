@@ -200,6 +200,11 @@ requires current eligible participation and visible content. Provider failure
 cannot become a membership fallback, and normal HTTP caches must not retain
 protected image responses after permission changes.
 
+The provisioner's `cloud/` adapters own secret-store SDK calls and validated provider selection.
+Credential domain code supplies exact names, ownership metadata, migration locations, and value factories.
+It retains guest installation and rotation ordering.
+The [cloud adapter reference](dev/cloud-adapters.md#provisioner-adapters) defines the storage operations.
+
 ## Deployables and cloud boundaries
 
 | Process or workload | Owner and responsibility |

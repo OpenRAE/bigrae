@@ -94,7 +94,7 @@ def _provision_env(provider: str, subnet_cidr: str):
     env = {
         "CLOUD_PROVIDER": provider,
         "AWS_REGION": "us-east-2",
-        "DB_HOST": "db.internal",
+        "DB_HOST": "127.0.0.1",
         "DB_PORT": "5432",
         "DB_USER": "shifter",
         "DB_NAME": "shifter",

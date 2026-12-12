@@ -44,7 +44,7 @@ class TestResumeNgfwStartFailure:
 
     def test_driver_error_text_stays_out_of_the_terminal_diagnostic(self, mock_psycopg_connect, monkeypatch):
         for key, value in {
-            "DB_HOST": "test-db",
+            "DB_HOST": "127.0.0.1",
             "DB_USER": "shifter_app",
             "DB_NAME": "shifter",
             "DB_PASSWORD": "local-dev-password",
@@ -172,7 +172,7 @@ class TestGcpRangeLifecycle:
         monkeypatch,
     ):
         for key, value in {
-            "DB_HOST": "test-db",
+            "DB_HOST": "127.0.0.1",
             "DB_USER": "shifter_app",
             "DB_NAME": "shifter",
             "DB_PASSWORD": "local-dev-password",
@@ -251,7 +251,7 @@ class TestGcpRangeLifecycle:
         monkeypatch,
     ):
         for key, value in {
-            "DB_HOST": "test-db",
+            "DB_HOST": "127.0.0.1",
             "DB_USER": "shifter_app",
             "DB_NAME": "shifter",
             "DB_PASSWORD": "local-dev-password",

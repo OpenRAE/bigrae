@@ -65,7 +65,7 @@ def mock_db_connection():
     conn.__enter__ = MagicMock(return_value=conn)
     conn.__exit__ = MagicMock(return_value=False)
     db_env = {
-        "DB_HOST": "db.internal",
+        "DB_HOST": "127.0.0.1",
         "DB_PORT": "5432",
         "DB_USER": "shifter",
         "DB_NAME": "shifter",
