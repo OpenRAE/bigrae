@@ -473,7 +473,6 @@ module "backup_alerts" {
   source = "../../../modules/portal/backup-alerts"
 
   name_prefix = local.name_prefix
-  environment = var.environment
   alarm_email = var.alarm_email
 
   db_instance_identifiers = compact([
@@ -518,8 +517,6 @@ module "ssm" {
 
   environment    = var.environment
   cloud_provider = var.cloud_provider
-  name_prefix    = local.name_prefix
-  aws_region     = var.aws_region
   tags           = local.tags
 
   # ECR configuration
@@ -559,9 +556,6 @@ module "ssm" {
   # Database endpoint (direct RDS connection - hostname only, not endpoint with port)
   db_host_override        = module.rds.db_instance_address
   enable_db_host_override = true
-
-  # Logging level (DEBUG for dev, INFO for prod)
-  log_level = var.log_level
 
   # Email configuration
   email_backend  = var.email_backend

@@ -20,25 +20,6 @@ output "public_subnet_cidrs" {
   value       = aws_subnet.public[*].cidr_block
 }
 
-output "alb_ingress_subnet_cidrs" {
-  description = <<-EOT
-    CIDR blocks of the ALB ingress tier (the `public` subnets), the only
-    CIDR source the portal target-service security groups (Django:8000,
-    Guacamole client:8080) may admit. AWS Network Firewall breaks SG
-    referencing across the routed inspection path, so the inspected
-    ALB->target flow needs a CIDR rule; this output scopes that rule to the
-    ALB tier and deliberately EXCLUDES the public-workload tier where CTFd
-    lives (#911 NET-2 / #933). Consume this, never `public_subnet_cidrs`,
-    for target-service ingress.
-  EOT
-  value       = aws_subnet.public[*].cidr_block
-}
-
-output "public_workload_subnet_ids" {
-  description = "IDs of the public-workload subnets (CTFd and future standalone public EC2). Separate from the ALB ingress tier so target-service SGs do not admit these workloads."
-  value       = aws_subnet.public_workload[*].id
-}
-
 output "private_subnet_ids" {
   description = "IDs of private subnets"
   value       = aws_subnet.private[*].id
@@ -67,16 +48,6 @@ output "availability_zones" {
 output "private_route_table_ids" {
   description = "IDs of the per-AZ private route tables (ordered by availability_zones)."
   value       = aws_route_table.private[*].id
-}
-
-output "gateway_endpoint_ids" {
-  description = "Map of private-tier gateway VPC endpoint service key to endpoint ID."
-  value       = { for service, endpoint in aws_vpc_endpoint.gateway : service => endpoint.id }
-}
-
-output "interface_endpoint_ids" {
-  description = "Map of private-tier interface VPC endpoint service key to endpoint ID."
-  value       = { for service, endpoint in aws_vpc_endpoint.interface : service => endpoint.id }
 }
 
 output "flow_logs_log_group_name" {

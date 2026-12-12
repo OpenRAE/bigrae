@@ -14,11 +14,6 @@ output "cluster_ca_certificate" {
   sensitive   = true
 }
 
-output "oidc_provider_arn" {
-  description = "EKS workload identity OIDC provider ARN."
-  value       = aws_iam_openid_connect_provider.cluster.arn
-}
-
 output "workload_role_arns" {
   description = "IAM role ARN keyed by process-specific workload identity, including the dedicated cluster-autoscaler role."
   value = merge(

@@ -38,11 +38,6 @@ variable "engine_secrets_kms_key_arn" {
   type        = string
 }
 
-variable "secrets_manager_kms_key_arn" {
-  description = "ARN of the portal Secrets Manager CMK the provisioner decrypts secrets through."
-  type        = string
-}
-
 variable "db_resource_id" {
   description = "RDS DbiResourceId used to scope the rds-db:connect grant for the provisioner_lambda DB user."
   type        = string

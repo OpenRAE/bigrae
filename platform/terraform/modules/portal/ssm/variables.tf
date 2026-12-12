@@ -8,22 +8,12 @@ variable "environment" {
   type        = string
 }
 
-variable "name_prefix" {
-  description = "Prefix for resource names"
-  type        = string
-}
-
 variable "cloud_provider" {
   # Backend identity published to Parameter Store so the deploy script's
   # migrate/run containers receive the same CLOUD_PROVIDER the ASG boot path
   # sets (portal/ec2 user_data). Rendered from shifter.yaml's settings.backend
   # by shifter-config render-runtime; must not be hardcoded or defaulted here.
   description = "Backend identity for the portal container's CLOUD_PROVIDER env var"
-  type        = string
-}
-
-variable "aws_region" {
-  description = "AWS region"
   type        = string
 }
 
@@ -180,12 +170,6 @@ variable "enable_db_host_override" {
   default     = false
 }
 
-variable "log_level" {
-  description = "Django log level (DEBUG, INFO, WARNING, ERROR). Use DEBUG in dev for detailed event tracing."
-  type        = string
-  default     = "INFO"
-}
-
 variable "email_backend" {
   description = "Django email backend (e.g., django_ses.SESBackend)"
   type        = string
@@ -201,22 +185,6 @@ variable "ctf_from_email" {
 variable "range_events_topic_id" {
   description = "SNS topic ARN for range events (RANGE_EVENTS_TOPIC_ID). The outbox drainer and reconciler fail closed without it."
   type        = string
-}
-
-# ------------------------------------------------------------------------------
-# ASG Lifecycle Hook Configuration
-# ------------------------------------------------------------------------------
-
-variable "lifecycle_hook_name" {
-  description = "Name of the ASG lifecycle hook (empty if not using lifecycle hooks)"
-  type        = string
-  default     = ""
-}
-
-variable "asg_name" {
-  description = "Name of the Auto Scaling Group (empty if single instance mode)"
-  type        = string
-  default     = ""
 }
 
 # ------------------------------------------------------------------------------

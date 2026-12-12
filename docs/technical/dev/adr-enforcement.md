@@ -57,7 +57,7 @@ The `_guard` package uses relative imports and can be imported independently. Th
 6. Existing ecosystem tooling
    - `import-linter` for Python package contracts
    - `actionlint` for GitHub Actions workflows
-   - `TFLint` for Terraform linting, including GCP resources through `tflint-ruleset-google`. CI initialization supplies the job-scoped `github.token` as `GITHUB_TOKEN`. Plugin release lookups use the authenticated GitHub API allowance instead of the shared runner IP's unauthenticated limit.
+   - `TFLint` for Terraform linting (`.tflint.hcl` enables `terraform_unused_declarations`), including GCP resources through `tflint-ruleset-google`. CI initialization supplies the job-scoped `github.token` as `GITHUB_TOKEN`. Plugin release lookups use the authenticated GitHub API allowance instead of the shared runner IP's unauthenticated limit.
    - `gitleaks` for new secret leakage detection
    - `helm lint` for Helm chart validation where files are templates rather than plain YAML
    - `kubeconform` for Kubernetes manifest schema validation
