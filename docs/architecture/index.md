@@ -65,6 +65,7 @@ The [root Ruff configuration design (#3054)](root-ruff-config-design-3054.md) ex
 The [Python workspace preflight (#3061)](python-workspace-preflight-3061.md) records resolution domains, runtime isolation, and dependency-consumer boundaries.
 The [Python workspace design (#3061)](python-workspace-design-3061.md) records the workspace members, the excluded packages, and the lock consumers.
 The [platform Node.js toolchain boundary (#3056)](node-toolchain-boundary-3056.md) records lint, test, coverage, and runtime constraints for consolidation.
+The [MCP npm workspace boundary (#3062)](mcp-workspace-boundary-3062.md) records dependency, quality-routing, and server-process constraints before consolidation.
 
 The [legacy CTF notification removal preflight (#3059)](legacy-ctf-notification-removal-preflight-3059.md)
 records data-retirement conditions, scheduler fences, and the retained communication ledger boundaries.

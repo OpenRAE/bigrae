@@ -88,9 +88,9 @@ tool registrations and the absent Secrets Manager API references
 `buildAwsArgv`/`awsExec`/`awsJson`/`awsText`/`buildSsmSendCommandArgs`,
 plus `REGION` and `getProfile`, live in `mcp/shared/aws-helpers.js` and
 are re-exported by both `mcp/ngfw/lib.js` and `mcp/ops/lib.js`. Each
-MCP server keeps its own npm package and `node_modules`; the shared
-module imports only `node:`-prefixed built-ins so there is no
-cross-package npm dependency.
+MCP server is a package in the `mcp/` npm workspace, with one lockfile.
+The shared module imports only `node:`-prefixed built-ins, so it has no
+npm dependency.
 
 One shared implementation keeps the ADR-010 argument-vector contract consistent across MCP servers. Shell-string arguments raise TypeError; execution uses spawn. `awsJson` appends `--output json` last. Errors identify the operation as `aws <service> <op>: <stderr>`. Any future MCP server in
 this repo MUST import from `mcp/shared/aws-helpers.js`; do not

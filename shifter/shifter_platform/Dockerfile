@@ -46,8 +46,8 @@ RUN uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gc
 # dependency; the production image ships no Node runtime. Digest-pinned for
 # build provenance (ADR-037-R2); digest-only satisfies docker:S8431. Refresh
 # per docs/architecture/rev1-build-deployment-provenance.md.
-# base image: node:20-slim
-FROM node@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS frontend
+# base image: node:24-slim
+FROM node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS frontend
 
 WORKDIR /app/shifter_platform/frontend
 
