@@ -1060,6 +1060,7 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 - **MCP npm workspace (#3062)**: the MCP packages are one npm workspace with one lock and one ESLint configuration.
   The quality contract has one `mcp` unit. `mcp-lint` and `mcp-tests` each install once and do not use a matrix.
   The contract rejects the retired `mcp` unit key and the `matrix` job selector.
+  The `quality-path-ownership` routing check now tests only job reachability for each declared job.
   One `eslint-mcp` hook replaces the hooks for the retired `mcp/shifter-db` and `mcp/aws` directories and the `mcp/ngfw` hook.
   Dependabot has one npm entry for `/mcp`.
 - **Node.js 24 (#3062)**: CI, package engines, the portal frontend build stage, and the Packer images use Node.js 24.

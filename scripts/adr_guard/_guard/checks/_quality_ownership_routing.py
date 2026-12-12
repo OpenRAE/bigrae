@@ -179,15 +179,16 @@ def _quality_ref_routing_violations(
                 f"if-expression the routing model cannot evaluate: {exc}",
             )
         ]
-    if reachable:
-        return []
-    return [
-        viol(
-            _QUALITY_WORKFLOW_REL,
-            f"quality unit {probe.unit.id!r} {probe.resp} job {ref.job!r} does not "
-            f"run when {probe.path!r} changes (routing unreachable)",
+    violations = []
+    if not reachable:
+        violations.append(
+            viol(
+                _QUALITY_WORKFLOW_REL,
+                f"quality unit {probe.unit.id!r} {probe.resp} job {ref.job!r} does not "
+                f"run when {probe.path!r} changes (routing unreachable)",
+            )
         )
-    ]
+    return violations
 
 
 def _quality_unit_routing_violations(

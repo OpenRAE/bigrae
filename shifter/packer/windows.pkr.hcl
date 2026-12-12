@@ -91,12 +91,24 @@ build {
     script = "scripts/windows/base.ps1"
   }
 
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
+  }
+
   // Install services (XAMPP, IIS, FTP, OpenSSH)
   // Note: elevated_user required for Add-WindowsCapability to work via WinRM
   provisioner "powershell" {
     elevated_user     = "Administrator"
     elevated_password = var.winrm_bootstrap_password
     script            = "scripts/windows/services.ps1"
+  }
+
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
   }
 
   // Install development tools (Python, Node.js, Git)

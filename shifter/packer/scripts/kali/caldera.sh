@@ -13,7 +13,7 @@ echo "=== Cloning Caldera at a pinned commit with all submodules (includes emu p
 CALDERA_COMMIT="628cffe249d4ef04b6ce0f4ebed2ab3bad8f6e3c"
 git clone https://github.com/mitre/caldera.git /opt/caldera
 git -C /opt/caldera checkout --detach "${CALDERA_COMMIT}"
-if [ "$(git -C /opt/caldera rev-parse HEAD)" != "${CALDERA_COMMIT}" ]; then
+if [[ "$(git -C /opt/caldera rev-parse HEAD)" != "${CALDERA_COMMIT}" ]]; then
   echo "FATAL: Caldera is not at the pinned commit ${CALDERA_COMMIT}" >&2
   exit 1
 fi

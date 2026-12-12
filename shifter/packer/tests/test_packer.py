@@ -1036,27 +1036,60 @@ class TestVerifiedDownloads:
                 check = re.compile(rf'echo "[0-9a-f]{{64}}  {path}" \| sha256sum --check --strict')
                 assert check.search(text[match.end() :]), f"{script}: {output.group(1)} has no pinned SHA-256 check"
 
-    def test_powershell_downloads_only_happen_inside_the_verified_helper(self):
+    HELPER = SCRIPTS_DIR / "windows" / "verified-download.ps1"
+    HELPER_TARGET = "C:\\Windows\\Temp\\verified-download.ps1"
+
+    def _sha_is_pinned(self, script, text, args):
+        sha = re.search(r"-Sha256\s+(\S+)", args)
+        assert sha, f"{script}: Save-VerifiedFile call without -Sha256"
+        value = sha.group(1)
+        if value.startswith("$"):
+            assigned = re.search(rf'^\s*{re.escape(value)}\s*=\s*"([0-9A-Fa-f]{{64}})"', text, re.MULTILINE)
+            assert assigned, f"{script}: {value} is not a pinned SHA-256 literal"
+        else:
+            assert self.SHA256.fullmatch(value.strip("\"'")), f"{script}: {value}"
+
+    def test_the_verified_helper_is_the_only_powershell_downloader(self):
+        helper = self.HELPER.read_text()
+        body = re.search(r"^function Save-VerifiedFile \{\n(?P<body>.*?)^\}", helper, re.MULTILINE | re.DOTALL)
+        assert body, "verified-download.ps1 must define Save-VerifiedFile"
+        assert "Get-FileHash" in body.group("body")
+        assert len(self.PS_RAW_DOWNLOAD.findall(body.group("body"))) == len(self.PS_RAW_DOWNLOAD.findall(helper))
         for script in self._scripts(".ps1"):
+            if script != self.HELPER:
+                assert not self.PS_RAW_DOWNLOAD.search(script.read_text()), f"{script} downloads outside the helper"
+
+    def test_every_verified_download_has_a_pinned_sha256(self):
+        callers = [s for s in self._scripts(".ps1") if s != self.HELPER and self.PS_VERIFIED_CALL.search(s.read_text())]
+        assert {s.name for s in callers} == {"services.ps1", "tools.ps1"}
+        for script in callers:
             text = script.read_text()
-            raw = self.PS_RAW_DOWNLOAD.findall(text)
-            if not raw:
-                continue
-            helper = re.search(r"^function Save-VerifiedFile \{\n(?P<body>.*?)^\}", text, re.MULTILINE | re.DOTALL)
-            assert helper, f"{script} downloads without the Save-VerifiedFile helper"
-            assert len(self.PS_RAW_DOWNLOAD.findall(helper.group("body"))) == len(raw), script
-            assert "Get-FileHash" in helper.group("body"), script
-            calls = self.PS_VERIFIED_CALL.findall(text)
-            assert calls, script
-            for args in calls:
-                sha = re.search(r"-Sha256\s+(\S+)", args)
-                assert sha, f"{script}: Save-VerifiedFile call without -Sha256"
-                value = sha.group(1)
-                if value.startswith("$"):
-                    assigned = re.search(rf'^\s*{re.escape(value)}\s*=\s*"([0-9A-Fa-f]{{64}})"', text, re.MULTILINE)
-                    assert assigned, f"{script}: {value} is not a pinned SHA-256 literal"
-                else:
-                    assert self.SHA256.fullmatch(value.strip("\"'")), f"{script}: {value}"
+            load = (
+                f'$verifiedDownload = "{self.HELPER_TARGET}"\n'
+                ". $verifiedDownload\n"
+                "Remove-Item -Path $verifiedDownload -Force"
+            )
+            assert load in text, f"{script} must load and delete the uploaded helper"
+            assert text.index(load) < self.PS_VERIFIED_CALL.search(text).start(), script
+            for args in self.PS_VERIFIED_CALL.findall(text):
+                self._sha_is_pinned(script, text, args)
+
+    def test_each_template_uploads_the_helper_before_each_caller(self):
+        callers = ("windows/services.ps1", "windows/tools.ps1")
+        upload = re.compile(
+            r'provisioner "file" \{\n\s*source\s*= "(?:\.\./)?scripts/windows/verified-download\.ps1"\n'
+            r'\s*destination = "C:\\\\Windows\\\\Temp\\\\verified-download\.ps1"\n\s*\}\n'
+        )
+        provisioner = re.compile(r'(?m)^  provisioner "(?P<kind>\w+)" \{\n(?P<body>(?:(?!  \}\n).*\n)*?)  \}\n')
+        checked = 0
+        for template in sorted(PACKER_DIR.glob("*.pkr.hcl")) + sorted(PACKER_DIR.glob("gcp/*.pkr.hcl")):
+            blocks = list(provisioner.finditer(template.read_text()))
+            for index, block in enumerate(blocks):
+                if block["kind"] == "powershell" and any(f'scripts/{c}"' in block["body"] for c in callers):
+                    checked += 1
+                    previous = blocks[index - 1].group(0) if index else ""
+                    assert upload.search(previous), f"{template}: {block['body'].strip()}"
+        assert checked == 10
 
     def test_git_clones_are_pinned_to_a_verified_commit(self):
         for script in self._scripts(".sh"):
