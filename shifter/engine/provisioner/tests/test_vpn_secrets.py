@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from cloud.gcp.secrets import GCPSecretsStore
 from gcp.dynamic_secrets import DynamicSecretClass, DynamicSecretPublicationPending, canonical_secret_id
 from vpn.secret_store import GCPVpnSecretOps, get_vpn_secret_ops, openvpn_access_enabled
 
@@ -35,8 +36,9 @@ class _InvalidArgument(Exception):
 
 def _gcp_adapter(client, *, project_id: str = "range-project", issuer_secret: str = _ISSUER) -> GCPVpnSecretOps:
     return GCPVpnSecretOps(
-        client=client,
-        exceptions=SimpleNamespace(NotFound=_NotFound, AlreadyExists=_AlreadyExists, InvalidArgument=_InvalidArgument),
+        store=GCPSecretsStore(
+            client, SimpleNamespace(NotFound=_NotFound, AlreadyExists=_AlreadyExists, InvalidArgument=_InvalidArgument)
+        ),
         project_id=project_id,
         issuer_secret=issuer_secret,
     )
@@ -113,7 +115,7 @@ def test_gcp_existing_profile_is_authoritative_over_repeated_payload(monkeypatch
 def test_gcp_vpn_waits_for_empty_legacy_container_before_canonical_create(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "gcp-dev")
     monkeypatch.setenv("GCP_DYNAMIC_SECRET_PROJECT_ID", "range-secrets")
-    monkeypatch.setattr("gcp.dynamic_secrets.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("cloud.gcp.secrets.time.sleep", lambda _seconds: None)
     client = MagicMock()
     client.access_secret_version.side_effect = _NotFound()
     client.get_secret.return_value = object()
@@ -131,7 +133,7 @@ def test_gcp_vpn_waits_for_empty_legacy_container_before_canonical_create(monkey
 
 def test_gcp_existing_empty_container_fails_without_publishing_competing_profile(monkeypatch):
     monkeypatch.setenv("GCP_DYNAMIC_SECRET_PROJECT_ID", "range-secrets")
-    monkeypatch.setattr("gcp.dynamic_secrets.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("cloud.gcp.secrets.time.sleep", lambda _seconds: None)
     client = MagicMock()
     client.access_secret_version.side_effect = _NotFound()
     client.get_secret.side_effect = _NotFound()
@@ -175,8 +177,9 @@ def test_individual_profile_uses_recorded_storage_and_issuer_after_configuration
     profile_id = uuid4()
     client = MagicMock()
     adapter = GCPVpnSecretOps(
-        client=client,
-        exceptions=SimpleNamespace(NotFound=_NotFound, AlreadyExists=_AlreadyExists, InvalidArgument=_InvalidArgument),
+        store=GCPSecretsStore(
+            client, SimpleNamespace(NotFound=_NotFound, AlreadyExists=_AlreadyExists, InvalidArgument=_InvalidArgument)
+        ),
         project_id="current-platform",
         storage_project_id="recorded-secrets",
         storage_environment="recorded-env",

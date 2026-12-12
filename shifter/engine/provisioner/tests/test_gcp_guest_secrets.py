@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from cloud.gcp.secrets import GCPSecretsStore
 from gcp import dynamic_secrets, guest_secrets
 
 
@@ -263,7 +264,7 @@ def test_delete_raes_account_secret_is_idempotent(monkeypatch):
     not_found = type("NotFound", (Exception,), {})
     client = SimpleNamespace(delete_secret=MagicMock(side_effect=not_found()))
     exceptions = SimpleNamespace(NotFound=not_found)
-    monkeypatch.setattr(guest_secrets, "_secret_client", lambda: (client, exceptions, "project-1"))
+    monkeypatch.setattr(guest_secrets, "_secret_client", lambda: (GCPSecretsStore(client, exceptions), "project-1"))
 
     guest_secrets.delete_raes_account_secret(7, "node.web#0", "alice", "key")
 
@@ -288,7 +289,7 @@ def test_read_or_create_uses_concurrent_winner_instead_of_rotating_secret(monkey
         add_secret_version=MagicMock(),
     )
     exceptions = SimpleNamespace(NotFound=NotFound, AlreadyExists=AlreadyExists)
-    monkeypatch.setattr(guest_secrets, "_secret_client", lambda: (client, exceptions, "project-1"))
+    monkeypatch.setattr(guest_secrets, "_secret_client", lambda: (GCPSecretsStore(client, exceptions), "project-1"))
 
     secret_ref, value = guest_secrets._read_or_create_secret("secret-id", lambda: "LOSER")
 
@@ -318,8 +319,8 @@ def test_read_or_create_waits_for_concurrent_winner_version(monkeypatch):
     )
     exceptions = SimpleNamespace(NotFound=NotFound, AlreadyExists=AlreadyExists)
     sleep = MagicMock()
-    monkeypatch.setattr(guest_secrets, "_secret_client", lambda: (client, exceptions, "project-1"))
-    monkeypatch.setattr(dynamic_secrets.time, "sleep", sleep)
+    monkeypatch.setattr(guest_secrets, "_secret_client", lambda: (GCPSecretsStore(client, exceptions), "project-1"))
+    monkeypatch.setattr("cloud.gcp.secrets.time.sleep", sleep)
 
     _secret_ref, value = guest_secrets._read_or_create_secret("secret-id", lambda: "LOSER")
 

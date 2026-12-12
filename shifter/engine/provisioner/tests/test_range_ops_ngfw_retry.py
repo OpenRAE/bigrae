@@ -184,7 +184,7 @@ def _executed_sql(call) -> str:
     return " ".join(stmt.split()) if isinstance(stmt, str) else ""
 
 
-def test_pause_ngfw_for_range_happy_path(mock_psycopg_connect, monkeypatch, mocker):
+def test_pause_ngfw_for_range_happy_path(mock_psycopg_connect, mock_env_vars_minimal, monkeypatch, mocker):
     """pause_ngfw_for_range drives the full pause flow against real range_ops code.
 
     Covers should_pause_ngfw's no-other-ranges branch plus the pausing/paused

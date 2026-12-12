@@ -10,13 +10,11 @@ from __future__ import annotations
 
 import logging
 
-from cloud.gcp.base import get_project_id, import_google_module
+from cloud.gcp.base import get_project_id
+from cloud.gcp.secrets import GCPSecretsStore
 from gcp.dynamic_secrets import (
     DynamicSecretClass,
-    GoogleSecretExceptions,
-    SecretDeletionClient,
     canonical_secret_id,
-    delete_all,
     dynamic_secret_project_id,
     secret_locations,
 )
@@ -28,16 +26,13 @@ logger = logging.getLogger(__name__)
 def delete_range_vertex_key(
     range_id: int,
     *,
-    secret_client: SecretDeletionClient | None = None,
-    google_exceptions: GoogleSecretExceptions | None = None,
+    store: GCPSecretsStore | None = None,
     project_id: str | None = None,
 ) -> None:
     """Remove only legacy and canonical copies owned by the retiring range."""
     resolved_project = project_id or get_project_id()
     if not resolved_project:
         return
-    secrets = secret_client or import_google_module("google.cloud.secretmanager").SecretManagerServiceClient()
-    exceptions = google_exceptions or import_google_module("google.api_core.exceptions")
     locations = secret_locations(
         platform_project_id=resolved_project,
         dynamic_project_id=dynamic_secret_project_id(),
@@ -47,7 +42,7 @@ def delete_range_vertex_key(
             scope=f"range-{range_id}",
         ),
     )
-    delete_all(secrets, exceptions, locations)
+    (store if store is not None else GCPSecretsStore()).delete_all(locations)
     logger.info(
         "Deleted legacy model credential copies secret_fp=%s", safe_log_fingerprint("|".join(locations.delete_refs))
     )

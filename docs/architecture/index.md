@@ -65,6 +65,9 @@ The [root Ruff configuration design (#3054)](root-ruff-config-design-3054.md) ex
 
 The [unused Terraform boundary (#3055)](terraform-unused-boundary-3055.md) records output readers, credential retirement, and provider/state safety before cleanup.
 
+The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
+records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
+
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.
 

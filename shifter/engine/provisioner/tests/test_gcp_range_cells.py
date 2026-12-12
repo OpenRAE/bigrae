@@ -54,7 +54,7 @@ def _stub_range_data(monkeypatch):
     monkeypatch.setattr("gcp.range_cell.destroy.get_range_data_by_request_id", stub, raising=False)
     # Shared NAT holds a database advisory lock; keep these Compute lifecycle
     # tests at the external DB boundary, not a first-party service mock.
-    monkeypatch.setenv("DB_HOST", "localhost")
+    monkeypatch.setenv("DB_HOST", "127.0.0.1")
     monkeypatch.setenv("DB_USER", "test")
     monkeypatch.setenv("DB_NAME", "test")
     monkeypatch.setenv("DB_PASSWORD", "test-only")
