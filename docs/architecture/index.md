@@ -66,6 +66,8 @@ The [root Ruff configuration design (#3054)](root-ruff-config-design-3054.md) ex
 The [legacy CTF notification removal preflight (#3059)](legacy-ctf-notification-removal-preflight-3059.md)
 records data-retirement conditions, scheduler fences, and the retained communication ledger boundaries.
 
+The [unused Terraform boundary (#3055)](terraform-unused-boundary-3055.md) records output readers, credential retirement, and provider/state safety before cleanup.
+
 The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
 records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
 

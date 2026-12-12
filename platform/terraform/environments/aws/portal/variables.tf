@@ -266,16 +266,6 @@ variable "redis_engine_version" {
 }
 
 # ------------------------------------------------------------------------------
-# Logging
-# ------------------------------------------------------------------------------
-
-variable "log_level" {
-  description = "Django log level (DEBUG, INFO, WARNING, ERROR). Use DEBUG in dev for detailed event tracing."
-  type        = string
-  default     = "INFO"
-}
-
-# ------------------------------------------------------------------------------
 # Log Aggregation
 # ------------------------------------------------------------------------------
 
@@ -412,12 +402,6 @@ variable "messaging_alarm_dlq_threshold" {
   description = "Alarm threshold for messages in DLQ"
   type        = number
   default     = 1
-}
-
-variable "messaging_alarm_actions" {
-  description = "List of ARNs to notify when alarm triggers (e.g., SNS topic ARNs)"
-  type        = list(string)
-  default     = []
 }
 
 # ------------------------------------------------------------------------------

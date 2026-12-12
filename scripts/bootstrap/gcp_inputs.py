@@ -29,7 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gcp_process import GcpCommandError, ProcessRunner
+from gcp_process import GcpCommandError, ProcessRunner, merged_env
 
 CONFIG_OBJECT = "bigrae.yaml"
 # In Terraform precedence order: a later file wins.
@@ -57,6 +57,13 @@ _GCS_URL_RE = re.compile(r"^gs://[a-z0-9][a-z0-9._-]{1,61}[a-z0-9](?:/[A-Za-z0-9
 _ENVIRONMENT_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _RANGE_IMAGE_RE = re.compile(r"^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/global/images/(?:family/)?[a-z][a-z0-9-]{0,62}$")
 _MAX_INPUT_BYTES = 1_048_576
+_HCL_TOKEN_RE = re.compile(r'"(?:\\.|[^"\\])*"|/\*[\s\S]*?\*/|/\*[\s\S]*$|(?:#|//)[^\n]*')
+RETIRED_TERRAFORM_INPUT_KEYS = frozenset(
+    {
+        "gcp_bootstrap_admin_email",
+        "gcp_bootstrap_admin_password",
+    }
+)
 
 
 class DeploymentInputError(ValueError):
@@ -146,6 +153,45 @@ def _read_json_object(path: Path, what: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise DeploymentInputError(f"{what} must be a JSON object")
     return value
+
+
+def _strip_hcl_comments(text: str) -> str:
+    """Strip ``#``, ``//``, and ``/* ... */`` comments outside double-quoted strings."""
+    return _HCL_TOKEN_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
+
+
+def terraform_assignment_names(path: Path) -> set[str]:
+    """Return the top-level variable names assigned in a ``.tfvars`` or ``.tfvars.json`` file."""
+    if path.suffix == ".json":
+        return set(_read_json_object(path, path.name))
+    names: set[str] = set()
+    for line in _strip_hcl_comments(path.read_text(encoding="utf-8")).splitlines():
+        head, separator, _ = line.partition("=")
+        name = head.strip()
+        if separator and name.isidentifier():
+            names.add(name)
+    return names
+
+
+def reject_retired_terraform_inputs(
+    values_paths: tuple[Path, ...],
+    env: Mapping[str, str | None] | None = None,
+) -> None:
+    """Fail closed when deployment inputs or ``TF_VAR_*`` set retired Terraform variables."""
+    for values_path in values_paths:
+        retired = sorted(terraform_assignment_names(values_path) & RETIRED_TERRAFORM_INPUT_KEYS)
+        if retired:
+            raise DeploymentInputError(
+                f"{values_path.name} sets retired Terraform input(s): {', '.join(retired)}; "
+                "use settings.operator_bootstrap instead"
+            )
+    if env is not None:
+        retired_env = sorted(key for key in RETIRED_TERRAFORM_INPUT_KEYS if env.get(f"TF_VAR_{key}") is not None)
+        if retired_env:
+            names = ", ".join(f"TF_VAR_{key}" for key in retired_env)
+            raise DeploymentInputError(
+                f"environment sets retired Terraform input(s): {names}; use settings.operator_bootstrap instead"
+            )
 
 
 def parse_range_images(path: Path | None) -> dict[str, str]:
@@ -246,9 +292,7 @@ def load_deployment_inputs(
     values_paths = tuple(copied[name] for name in TERRAFORM_VALUES_OBJECTS if name in copied)
     if not values_paths:
         raise DeploymentInputError("deployment inputs must include terraform.tfvars or terraform.tfvars.json")
-    for values_path in values_paths:
-        if values_path.suffix == ".json":
-            _read_json_object(values_path, values_path.name)
+    reject_retired_terraform_inputs(values_paths, merged_env(runner.base_env, env))
 
     return DeploymentInputs(
         source=source,
