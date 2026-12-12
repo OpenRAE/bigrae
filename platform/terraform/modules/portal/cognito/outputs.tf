@@ -3,11 +3,6 @@ output "user_pool_id" {
   value       = aws_cognito_user_pool.main.id
 }
 
-output "user_pool_arn" {
-  description = "Cognito user pool ARN"
-  value       = aws_cognito_user_pool.main.arn
-}
-
 output "client_id" {
   description = "Cognito user pool client ID"
   value       = aws_cognito_user_pool_client.portal.id
@@ -26,11 +21,6 @@ output "issuer_url" {
 output "cognito_secret_arn" {
   description = "ARN of Secrets Manager secret containing Cognito credentials"
   value       = aws_secretsmanager_secret.cognito_client.arn
-}
-
-output "lambda_function_arn" {
-  description = "ARN of pre-signup Lambda function"
-  value       = aws_lambda_function.pre_signup.arn
 }
 
 output "log_group_name" {

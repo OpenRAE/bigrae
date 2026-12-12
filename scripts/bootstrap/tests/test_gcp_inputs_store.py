@@ -269,3 +269,88 @@ class TestConfigStore:
             write_range_images(STORE, {"linux": "not-an-image"}, runner=runner, replace=True)
         with pytest.raises(DeploymentInputError):
             publish("not-a-bucket", str(source), runner=runner)
+
+
+class TestRetiredTerraformInputs:
+    @pytest.mark.parametrize("retired_key", ["gcp_bootstrap_admin_email", "gcp_bootstrap_admin_password"])
+    def test_retired_json_input_fails_without_exposing_value(self, tmp_path: Path, retired_key: str):
+        bundle = write_bundle(
+            tmp_path / "bundle",
+            terraform_values={
+                "identity_allowed_email_domain": "example.com",
+                "gke_master_authorized_cidrs": [],
+                retired_key: "secret-sentinel-value",
+            },
+        )
+        with pytest.raises(DeploymentInputError, match=retired_key) as exc:
+            load_deployment_inputs(str(bundle), tmp_path / "work", FakeRunner(), {})
+        assert "secret-sentinel-value" not in str(exc.value)
+
+    def test_retired_hcl_input_fails_without_exposing_value(self, tmp_path: Path):
+        bundle = write_bundle(tmp_path / "bundle")
+        (bundle / "terraform.tfvars").write_text(
+            'gcp_bootstrap_admin_password = "secret-sentinel-value"\ngke_master_authorized_cidrs = []\n'
+        )
+        with pytest.raises(DeploymentInputError, match="gcp_bootstrap_admin_password") as exc:
+            load_deployment_inputs(str(bundle), tmp_path / "work", FakeRunner(), {})
+        assert "secret-sentinel-value" not in str(exc.value)
+
+    def test_commented_retired_key_in_hcl_is_allowed(self, tmp_path: Path):
+        bundle = write_bundle(tmp_path / "bundle")
+        (bundle / "terraform.tfvars").write_text(
+            '# gcp_bootstrap_admin_password = "old"\n'
+            "/*\n"
+            'gcp_bootstrap_admin_email = "old@example.com"\n'
+            "*/\n"
+            "gke_master_authorized_cidrs = []\n"
+        )
+        inputs = load_deployment_inputs(str(bundle), tmp_path / "work", FakeRunner(), {})
+        assert inputs.environment == "acme"
+
+    def test_retired_tf_var_env_fails_without_exposing_value(self, tmp_path: Path):
+        bundle = write_bundle(tmp_path / "bundle")
+        with pytest.raises(DeploymentInputError, match="TF_VAR_gcp_bootstrap_admin_password") as exc:
+            load_deployment_inputs(
+                str(bundle),
+                tmp_path / "work",
+                FakeRunner(),
+                {"TF_VAR_gcp_bootstrap_admin_password": "secret-sentinel-value"},
+            )
+        assert "secret-sentinel-value" not in str(exc.value)
+
+    def test_retired_tf_var_in_runner_base_env_fails_with_identity_overlay(self, tmp_path: Path):
+        bundle = write_bundle(tmp_path / "bundle")
+        runner = FakeRunner(base={"TF_VAR_gcp_bootstrap_admin_password": "secret-sentinel-value"})
+        with pytest.raises(DeploymentInputError, match="TF_VAR_gcp_bootstrap_admin_password") as exc:
+            load_deployment_inputs(
+                str(bundle),
+                tmp_path / "work",
+                runner,
+                {"GOOGLE_IMPERSONATE_SERVICE_ACCOUNT": "deploy@example.iam.gserviceaccount.com"},
+            )
+        assert "secret-sentinel-value" not in str(exc.value)
+
+    def test_retired_tf_var_cleared_by_none_overlay_is_allowed(self, tmp_path: Path):
+        bundle = write_bundle(tmp_path / "bundle")
+        runner = FakeRunner(base={"TF_VAR_gcp_bootstrap_admin_password": "secret-sentinel-value"})
+        inputs = load_deployment_inputs(
+            str(bundle),
+            tmp_path / "work",
+            runner,
+            {"TF_VAR_gcp_bootstrap_admin_password": None},
+        )
+        assert inputs.environment == "acme"
+
+    @pytest.mark.parametrize(
+        "tfvars_text",
+        [
+            '/* migrated */ gcp_bootstrap_admin_email = "operator@example.invalid"\n',
+            '/*\n * migrated\n */ gcp_bootstrap_admin_email = "operator@example.invalid"\n',
+        ],
+    )
+    def test_retired_hcl_assignment_after_block_comment_fails(self, tmp_path: Path, tfvars_text: str):
+        bundle = write_bundle(tmp_path / "bundle")
+        (bundle / "terraform.tfvars").write_text(tfvars_text + "gke_master_authorized_cidrs = []\n")
+        with pytest.raises(DeploymentInputError, match="gcp_bootstrap_admin_email") as exc:
+            load_deployment_inputs(str(bundle), tmp_path / "work", FakeRunner(), {})
+        assert "operator@example.invalid" not in str(exc.value)
