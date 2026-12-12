@@ -516,6 +516,12 @@ variable "adopt_storage_kms" {
   default     = false
 }
 
+variable "adopt_messaging_kms" {
+  description = "Adopt an existing Pub/Sub key ring and key that a previous gcp-destroy left in place. gcp-deploy sets this value (#3047)."
+  type        = bool
+  default     = false
+}
+
 variable "range_shared_guest_firewalls" {
   description = "Use the shared-guest range firewall layout: fixed tag-keyed rules here and one isolation rule per range (GCP_RANGE_SHARED_GUEST_FIREWALLS)."
   type        = bool

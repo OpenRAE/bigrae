@@ -979,7 +979,6 @@ class TestGcpReleaseSecurityClosure(unittest.TestCase):
             "CKV_GCP_62",
             "CKV_GCP_65",
             "CKV_GCP_79",
-            "CKV_GCP_83",
             "CKV_GCP_107",
             "CKV_GCP_109",
             "CKV_GCP_111",
@@ -987,6 +986,11 @@ class TestGcpReleaseSecurityClosure(unittest.TestCase):
             "CKV2_GCP_10",
         ):
             self.assertIn(f"checkov:skip={finding}", sources)
+
+        # #3047: both Pub/Sub topics use the customer-managed messaging key.
+        self.assertNotIn("checkov:skip=CKV_GCP_83", sources)
+        messaging = (gcp_root / "messaging/main.tf").read_text(encoding="utf-8")
+        self.assertEqual(messaging.count("kms_key_name = google_kms_crypto_key.messaging.id"), 2)
 
         self.assertIn("group:cloud-storage-analytics@google.com", sources)
         self.assertIn('role   = "roles/storage.objectCreator"', sources)

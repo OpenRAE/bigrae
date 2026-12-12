@@ -4817,7 +4817,7 @@
     "title": "AWS deployments run from published releases without GitHub",
     "status": "accepted",
     "scope": "aws",
-    "decision": "An AWS deployment runs from a published release and a deployment input bundle, not from committed environment roots or GitHub. Four parameterized roots under platform/terraform/environments/aws take every value from the bundle. deploy.py aws-foundation creates the state and config buckets and a deploy role that only named operator principals can assume. deploy.py aws-deploy verifies, scans, and copies the release images into ECR by digest, applies each root from a saved plan, and rolls out the Helm chart; deploy.py aws-destroy tears the deployment down. Every Secrets Manager secret that the product Terraform creates rotates, and the provisioner rotates each ready native EC2 range's per-range credentials through a range-credentials rotate operation.",
+    "decision": "An AWS deployment runs from a published release and a deployment input bundle, not from committed environment roots or GitHub. Four parameterized roots under platform/terraform/environments/aws take every value from the bundle. deploy.py aws-foundation creates the state and config buckets and a deploy role that only named operator principals can assume. deploy.py aws-deploy verifies, scans, and copies the release images into ECR by digest, applies each root from a saved plan, and rolls out the Helm chart; deploy.py aws-destroy tears the deployment down. Every Secrets Manager secret that the product Terraform creates rotates, and the provisioner rotates each ready native EC2 range's per-range credentials through a range-credentials rotate operation. GitHub Actions cross-account AMI promotion is retired: #3047 removes the build_ami and promote_ami MCP ops tools and the promote_ami approval rule. Operator image inputs, runtime SSM pointers, and GCE image builds stay.",
     "rules": [
       {
         "id": "ADR-073-R1",
@@ -4859,6 +4859,9 @@
       "https://github.com/Brad-Edwards/bigrae/issues/2573",
       "docs/adr/073-github-less-aws-deployment.md",
       "docs/architecture/github-less-aws-deployment-design-2573.md",
+      "docs/architecture/aws-ami-promotion-retirement-3047.md",
+      "https://github.com/OpenRAE/bigrae/issues/2672",
+      "https://github.com/OpenRAE/bigrae/issues/3047",
       "scripts/bootstrap/aws_deploy.py",
       "scripts/bootstrap/aws_foundation.py",
       "platform/terraform/global/iam/operator-access.tf",

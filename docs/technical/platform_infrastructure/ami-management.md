@@ -146,8 +146,7 @@ stored in AWS SSM `/shifter/ami/*`.
   to the release registry with signed build provenance (#2668). No promotion
   step exists.
 - Image types: `ubuntu`, `kali`, `dc-prebaked` (published as `dc`). **Kali** uses a GCE-native `debian-12` base converted to Kali Rolling by the first provisioning script. The official genericcloud disk lacks required GCE guest integration. See `shifter/packer/gcp/README.md`.
-- Agent trigger: the `build_gce_image` MCP ops tool (`infra_mutation`),
-  parallel to `build_ami`.
+- Agent trigger: the `build_gce_image` MCP ops tool (`infra_mutation`).
 
 > Guest specialization that is AWS-specific in the shared provisioning scripts
 > (the SSM agent; Claude Code's Bedrock binding) is a guest-runtime / range

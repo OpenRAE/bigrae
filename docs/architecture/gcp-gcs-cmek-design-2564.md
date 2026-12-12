@@ -68,7 +68,9 @@ deletes a key. `gcp-destroy` removes the exact platform key ring and key
 addresses from state before `terraform destroy`. The next `gcp-deploy` finds
 the ring with `gcloud kms keyrings describe`, sets `adopt_storage_kms`, and
 the import blocks in `environments/platform/imports.tf` adopt the ring and keys.
-The Artifact Registry key uses the same path with `adopt_artifact_registry_kms`. A
+
+The Artifact Registry key uses the same path with `adopt_artifact_registry_kms`.
+The Pub/Sub key uses it with `adopt_messaging_kms` in the `global` location (#3047). A
 `gcp-destroy` rerun after an interrupted teardown uses the same adoption in its
 settings apply, because a surviving bucket still refers to its key.
 

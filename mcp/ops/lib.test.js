@@ -16,17 +16,14 @@ import {
   buildFilterLogEventsArgs,
   buildSsmSendCommandArgs,
   buildPoolConfig,
-  BASE_AMI_TYPES,
-  PROMOTE_AMI_REF,
-  BUILD_AMI_REF,
-  PROTECTED_AMI_REFS,
-  resolveProtectedAmiRef,
+  DEFAULT_IMAGE_REF,
+  PROTECTED_IMAGE_REFS,
+  resolveProtectedImageRef,
   GCE_IMAGE_TYPES,
   buildGhWorkflowRunArgs,
   resolveGhToken,
   ghExec,
   resolveGithubRepo,
-  resolveGitRef,
 } from "./lib.js";
 
 // Synthetic target repository (ADR-069: tests use synthetic identities).
@@ -735,31 +732,31 @@ describe("buildGhWorkflowRunArgs", () => {
   it("builds argv for gh workflow run with workflow inputs", () => {
     assert.deepEqual(
       buildGhWorkflowRunArgs({
-        workflow: "packer.yml",
+        workflow: "packer-gcp.yml",
         repo: SYNTHETIC_REPO,
         ref: "dev",
-        inputs: { ami_type: "kali" },
+        inputs: { image_type: "kali" },
       }),
       [
         "workflow",
         "run",
-        "packer.yml",
+        "packer-gcp.yml",
         "--repo",
         SYNTHETIC_REPO,
         "--ref",
         "dev",
         "-f",
-        "ami_type=kali",
+        "image_type=kali",
       ],
     );
   });
 
   it("preserves metacharacters in input values as literal argv elements", () => {
     const args = buildGhWorkflowRunArgs({
-      workflow: "packer.yml",
+      workflow: "packer-gcp.yml",
       repo: SYNTHETIC_REPO,
       ref: "feature/foo; rm -rf /",
-      inputs: { ami_type: "kali" },
+      inputs: { image_type: "kali" },
     });
     assert.equal(args[args.indexOf("--ref") + 1], "feature/foo; rm -rf /");
   });
@@ -785,13 +782,13 @@ describe("resolveGhToken", () => {
 describe("ghExec", () => {
   it("invokes gh with token injected into the child env", () => {
     const runner = makeRecordingRunner({ stdout: "ok\n" });
-    ghExec(["workflow", "run", "packer.yml"], {
+    ghExec(["workflow", "run", "packer-gcp.yml"], {
       runner,
       token: "test-token",
       env: { PATH: "/usr/bin" },
     });
     assert.equal(runner.calls.length, 1);
-    assert.deepEqual(runner.calls[0].argv, ["workflow", "run", "packer.yml"]);
+    assert.deepEqual(runner.calls[0].argv, ["workflow", "run", "packer-gcp.yml"]);
     assert.equal(runner.calls[0].options.env.GH_TOKEN, "test-token");
     assert.equal(runner.calls[0].options.env.GITHUB_TOKEN, "test-token");
   });
@@ -803,7 +800,7 @@ describe("ghExec", () => {
     });
     assert.throws(
       () =>
-        ghExec(["workflow", "run", "packer.yml"], {
+        ghExec(["workflow", "run", "packer-gcp.yml"], {
           runner,
           token: "t",
         }),
@@ -867,63 +864,23 @@ describe("resolveGithubRepo (ADR-069)", () => {
   });
 });
 
-describe("resolveGitRef", () => {
-  it("returns git branch when rev-parse succeeds", () => {
-    const calls = [];
-    const runner = (argv, options) => {
-      calls.push({ argv, options });
-      return {
-        status: 0,
-        stdout: "411-ops-mcp-ami\n",
-        stderr: "",
-        error: null,
-      };
-    };
-    assert.equal(resolveGitRef("/repo", { runner }), "411-ops-mcp-ami");
-    assert.deepEqual(calls[0].argv, ["rev-parse", "--abbrev-ref", "HEAD"]);
-    assert.equal(calls[0].options.cwd, "/repo");
-  });
-
-  it("falls back to dev when git fails", () => {
-    const runner = () => ({ status: 128, stdout: "", stderr: "fatal", error: null });
-    assert.equal(resolveGitRef("/repo", { runner, defaultRef: "dev" }), "dev");
-  });
-});
-
-describe("PROMOTE_AMI_REF", () => {
-  it("pins prod promotion to the protected integration branch", () => {
-    assert.equal(PROMOTE_AMI_REF, "dev");
-  });
-});
-
-describe("resolveProtectedAmiRef (#1656)", () => {
+describe("resolveProtectedImageRef (#1656)", () => {
   it("defaults to the protected build ref when no ref is given", () => {
-    assert.equal(resolveProtectedAmiRef(undefined), BUILD_AMI_REF);
-    assert.equal(BUILD_AMI_REF, "dev");
+    assert.equal(resolveProtectedImageRef(undefined), DEFAULT_IMAGE_REF);
+    assert.equal(DEFAULT_IMAGE_REF, "dev");
   });
 
   it("accepts the protected refs", () => {
-    for (const ref of PROTECTED_AMI_REFS) {
-      assert.equal(resolveProtectedAmiRef(ref), ref);
+    for (const ref of PROTECTED_IMAGE_REFS) {
+      assert.equal(resolveProtectedImageRef(ref), ref);
     }
-    assert.deepEqual([...PROTECTED_AMI_REFS], ["dev", "main"]);
+    assert.deepEqual([...PROTECTED_IMAGE_REFS], ["dev", "main"]);
   });
 
   it("rejects a non-protected (feature/injected) ref rather than dispatching it", () => {
-    for (const bad of ["feature-x", "411-ops-mcp-ami", "dev | evil", ""]) {
-      assert.throws(() => resolveProtectedAmiRef(bad), /protected branch/);
+    for (const bad of ["feature-x", "feature/image-build", "dev | evil", ""]) {
+      assert.throws(() => resolveProtectedImageRef(bad), /protected branch/);
     }
-  });
-});
-
-describe("BASE_AMI_TYPES", () => {
-  it("matches packer-promote base AMI choices", () => {
-    assert.deepEqual([...BASE_AMI_TYPES], [
-      "kali",
-      "ubuntu",
-      "windows",
-      "dc",
-    ]);
   });
 });
 

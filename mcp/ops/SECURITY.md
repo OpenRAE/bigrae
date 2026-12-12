@@ -83,7 +83,7 @@ class**:
 | `ssm_named` | Reserved for allowlisted named SSM commands (no active tools) |
 | `ssm_arbitrary` | Free-form SSM `send-command` / `get-command-invocation` |
 | `db_arbitrary` | Reserved for arbitrary DB inspection/query tools (no active tools) |
-| `infra_mutation` | `start_ec2_instance`, `stop_ec2_instance`, `terminate_ec2_instance`, `build_ami`, `promote_ami`, `build_gce_image` |
+| `infra_mutation` | `start_ec2_instance`, `stop_ec2_instance`, `terminate_ec2_instance`, `build_gce_image` |
 | `dev_bypass_tunnel` | Reserved for dev-only auth-bypass tunnels (no active tools) |
 
 Class membership drives the gates the policy wrapper composes around
@@ -125,8 +125,8 @@ each handler:
   output in `[UNTRUSTED:<source>:BEGIN] ... [UNTRUSTED:<source>:END]`
   fences. Free-form consumers include `ssm_send_command`. They refuse fenced text unless `acknowledge_untrusted_input: true` is set. This forces acknowledgment before acting on untrusted source text.
 - **Apex out-of-band confirmation.** A small set of apex operations
-  (`terminate_ec2_instance` against prod, `promote_ami` against prod,
-  and `db_arbitrary` writes against prod) require operator-terminal confirmation before executing: the
+  (`terminate_ec2_instance` against prod and `db_arbitrary` writes
+  against prod) require operator-terminal confirmation before executing: the
   server prints a token to stderr and pauses up to 60 seconds waiting for
   the operator to type it back via a dedicated `approve` tool. Fails
   closed on timeout.

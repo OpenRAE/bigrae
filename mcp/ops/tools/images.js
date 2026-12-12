@@ -1,78 +1,18 @@
-// GitHub Actions image tools for the shifter-ops MCP server: AMI build and
-// promotion (issue #411) and GCE guest image builds (issue #505,
-// PLAT-001.10; #2668). The workflow-dispatch mechanics live in
-// github-actions.js (injected via deps).
+// GitHub Actions image tools for the shifter-ops MCP server: GCE guest image
+// builds (issue #505, PLAT-001.10; #2668). AWS AMI build and promotion tools
+// are retired with their workflows (ADR-073, #3047). The workflow-dispatch
+// mechanics live in github-actions.js (injected via deps).
 
-import { z } from "zod";
 import { registerTool } from "../policy.js";
 import { ok, err } from "../respond.js";
-import { PROMOTE_AMI_REF } from "../lib.js";
-import { AmiTypeSchema, GceImageTypeSchema, SafePath } from "../schemas.js";
-
-function registerBuildAmi(ctx, { triggerAmiWorkflow }) {
-  registerTool(ctx, {
-    name: "build_ami",
-    klass: "infra_mutation",
-    description:
-      "Trigger packer.yml to build an AMI in dev (equivalent to ./scripts/ami.sh -b <type>). Requires GH_TOKEN or GITHUB_TOKEN.",
-    schema: {
-      ami_type: AmiTypeSchema,
-      ref: SafePath.optional().describe(
-        "Protected branch to build from (dev or main; default dev). Non-protected refs are rejected (#1656).",
-      ),
-    },
-    handler: async ({ ami_type, ref }) => {
-      try {
-        return ok(
-          triggerAmiWorkflow({
-            workflow: "packer.yml",
-            ami_type,
-            ref,
-            actionsPath: "packer.yml",
-          }),
-        );
-      } catch (e) {
-        return err(e);
-      }
-    },
-  });
-}
-
-function registerPromoteAmi(ctx, { triggerAmiWorkflow }) {
-  registerTool(ctx, {
-    name: "promote_ami",
-    klass: "infra_mutation",
-    description:
-      "Trigger packer-promote.yml to promote an AMI to prod (equivalent to ./scripts/ami.sh -p <type>). Requires GH_TOKEN or GITHUB_TOKEN.",
-    schema: {
-      env: z
-        .literal("prod")
-        .describe("Must be prod — promotion updates production AMIs."),
-      ami_type: AmiTypeSchema,
-    },
-    handler: async ({ ami_type }) => {
-      try {
-        return ok(
-          triggerAmiWorkflow({
-            workflow: "packer-promote.yml",
-            ami_type,
-            ref: PROMOTE_AMI_REF,
-            actionsPath: "packer-promote.yml",
-          }),
-        );
-      } catch (e) {
-        return err(e);
-      }
-    },
-  });
-}
+import { GceImageTypeSchema, SafePath } from "../schemas.js";
 
 function registerBuildGceImage(ctx, { triggerGceImageWorkflow }) {
   registerTool(ctx, {
     name: "build_gce_image",
     klass: "infra_mutation",
     description:
-      "Trigger packer-gcp.yml to build, validate, and publish a GCE guest image (the GCP analog of build_ami). Requires GH_TOKEN or GITHUB_TOKEN.",
+      "Trigger packer-gcp.yml to build, validate, and publish a GCE guest image. Requires GH_TOKEN or GITHUB_TOKEN.",
     schema: {
       image_type: GceImageTypeSchema,
       ref: SafePath.optional().describe(
@@ -97,7 +37,5 @@ function registerBuildGceImage(ctx, { triggerGceImageWorkflow }) {
 }
 
 export function registerImagesTools(ctx, deps) {
-  registerBuildAmi(ctx, deps);
-  registerPromoteAmi(ctx, deps);
   registerBuildGceImage(ctx, deps);
 }

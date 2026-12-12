@@ -178,6 +178,9 @@ class TestTerraformSteps:
                 'module.platform_core.module.portal_gcs.module.cmek.google_kms_crypto_key.keys["assets"]',
                 'module.platform_core.module.portal_gcs.module.cmek.google_kms_crypto_key.keys["audit-logs"]',
                 'module.platform_core.module.portal_gcs.module.cmek.google_kms_crypto_key_iam_member.storage_agent["assets"]',
+                "module.platform_core.module.portal_messaging.google_kms_key_ring.messaging",
+                "module.platform_core.module.portal_messaging.google_kms_crypto_key.messaging",
+                "module.platform_core.module.portal_messaging.google_kms_crypto_key_iam_member.pubsub_agent",
                 "module.other.google_kms_crypto_key.keys",
             ]
         )
@@ -200,6 +203,8 @@ class TestTerraformSteps:
             'module.platform_core.module.portal_gcs.module.cmek.google_kms_crypto_key.keys["assets"]',
             'module.platform_core.module.portal_gcs.module.cmek.google_kms_crypto_key.keys["audit-logs"]',
             "module.platform_core.module.portal_gcs.module.cmek.google_kms_key_ring.this",
+            "module.platform_core.module.portal_messaging.google_kms_crypto_key.messaging",
+            "module.platform_core.module.portal_messaging.google_kms_key_ring.messaging",
         ]
         attempts = iter([ProcessResult(1), ProcessResult(0)])
         retrying = FakeRunner().on(["terraform", f"-chdir={ctx.root}", "destroy"], lambda a, e, s: next(attempts))
@@ -222,6 +227,7 @@ class TestTerraformSteps:
         apply_destroy_settings(runner, ctx, variables=kms_adoption_variables(runner, ctx, inputs))
         (targeted,) = runner.find("terraform", f"-chdir={ctx.root}", "apply")
         assert "-var=adopt_storage_kms=true" in targeted.argv
+        assert "-var=adopt_messaging_kms=true" in targeted.argv
         assert "-target=module.platform_core.module.portal_gcs.google_storage_bucket.assets" in targeted.argv
 
     def test_cloud_sql_disk_keeps_the_floor_and_never_shrinks(self, inputs):
@@ -251,6 +257,7 @@ class TestTerraformSteps:
         assert kms_adoption_variables(both, ctx, inputs) == {
             "adopt_artifact_registry_kms": "true",
             "adopt_storage_kms": "true",
+            "adopt_messaging_kms": "true",
         }
         described = [call.argv for call in both.find("gcloud", "kms", "keyrings", "describe")]
         assert described == [
@@ -276,9 +283,25 @@ class TestTerraformSteps:
                 "--project",
                 PROJECT,
             ],
+            # The Pub/Sub key ring is in the global KMS location, not the region (#3047).
+            [
+                "gcloud",
+                "kms",
+                "keyrings",
+                "describe",
+                "shifter-acme-messaging",
+                "--location",
+                "global",
+                "--project",
+                PROJECT,
+            ],
         ]
         # A deployment from before #2564 has only the Artifact Registry key ring.
-        only_ar = FakeRunner().on(["gcloud", "kms", "keyrings", "describe", "shifter-acme-gcs"], ProcessResult(1))
+        only_ar = (
+            FakeRunner()
+            .on(["gcloud", "kms", "keyrings", "describe", "shifter-acme-gcs"], ProcessResult(1))
+            .on(["gcloud", "kms", "keyrings", "describe", "shifter-acme-messaging"], ProcessResult(1))
+        )
         assert kms_adoption_variables(only_ar, ctx, inputs) == {"adopt_artifact_registry_kms": "true"}
         absent = FakeRunner().on(["gcloud", "kms", "keyrings", "describe"], ProcessResult(1))
         assert kms_adoption_variables(absent, ctx, inputs) == {}
@@ -287,7 +310,8 @@ class TestTerraformSteps:
             ProcessResult(
                 0,
                 "module.platform_core.module.portal_artifact_registry.google_kms_key_ring.artifact_registry\n"
-                "module.platform_core.module.portal_gcs.module.cmek.google_kms_key_ring.this\n",
+                "module.platform_core.module.portal_gcs.module.cmek.google_kms_key_ring.this\n"
+                "module.platform_core.module.portal_messaging.google_kms_key_ring.messaging\n",
             ),
         )
         assert kms_adoption_variables(managed, ctx, inputs) == {}

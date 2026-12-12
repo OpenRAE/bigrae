@@ -239,8 +239,8 @@ the deploy imports the release guests after it verifies them
 Each Terraform-owned GCS bucket
 uses a customer-managed key in its location, and the owner command rewrites the
 live objects with that key (ADR-008-R5, [GCS CMEK](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/gcp-gcs-cmek-design-2564.md)).
-`gcp-destroy` keeps the Artifact Registry and platform bucket key rings and keys,
-which GCP cannot delete. A later install adopts them with import blocks.
+`gcp-destroy` keeps the Artifact Registry, platform bucket, and Pub/Sub key rings
+and keys, which GCP cannot delete. A later install adopts them with import blocks.
 
 The range network peers with the platform network after the Service Networking connection.
 GCP runs one peering operation for each network at a time (#2643). `deploy.py gcp-install` installs a tenant from a

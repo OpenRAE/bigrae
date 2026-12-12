@@ -6,6 +6,7 @@ Accepted 2026-11-30. Confirmed 2026-12-11 by
 [#2672](https://github.com/OpenRAE/bigrae/issues/2672): neither AWS nor GCP
 retains a GitHub Actions deploy-to-tenant path. Issue
 [#2573](https://github.com/Brad-Edwards/bigrae/issues/2573) records the work.
+
 It lands with #2563, #3032, #3033, and #3034. Retires ADR-004-R20, ADR-004-R22,
 ADR-004-R26, and ADR-011-R7. Amends ADR-003-R2, ADR-003-R5, ADR-004-R15,
 ADR-004-R18, ADR-004-R23, and ADR-006-R1. The
@@ -66,6 +67,12 @@ GCP.
 7. **Removed GitHub paths.** The AWS deploy workflows and the AWS teardown
    workflow are removed. The AWS runner, its network module, the AWS Packer
    workflows, and the IAM drift workflow are also removed.
+   This retirement includes cross-account AMI promotion through GitHub Actions.
+   [#3047](https://github.com/OpenRAE/bigrae/issues/3047) removes the
+   `build_ami` and `promote_ami` MCP ops tools and the `promote_ami` approval rule.
+   Operator AMI inputs, runtime SSM pointers, and GCE image builds stay.
+   The [promotion retirement boundary](../architecture/aws-ami-promotion-retirement-3047.md)
+   records the shared dependencies and startup constraints.
 
 ## Consequences
 

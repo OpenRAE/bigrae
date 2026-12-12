@@ -48,12 +48,14 @@ class RetainedKeyRing:
 
     KMS can not delete a key ring or a key, so ``gcp-destroy`` removes the exact
     ``addresses`` from state and the root's import blocks adopt them again when
-    ``variable`` is true (#2643, #2564).
+    ``variable`` is true (#2643, #2564). ``location`` is a fixed KMS location;
+    ``None`` uses the deployment region.
     """
 
     variable: str
     name_suffix: str
     addresses: tuple[str, ...]
+    location: str | None = None
 
 
 RETAINED_KEY_RINGS = (
@@ -74,12 +76,22 @@ RETAINED_KEY_RINGS = (
             "module.platform_core.module.portal_gcs.module.cmek.google_kms_key_ring.this",
         ),
     ),
+    RetainedKeyRing(
+        variable="adopt_messaging_kms",
+        name_suffix="messaging",
+        addresses=(
+            "module.platform_core.module.portal_messaging.google_kms_crypto_key.messaging",
+            "module.platform_core.module.portal_messaging.google_kms_key_ring.messaging",
+        ),
+        location="global",
+    ),
 )
 COMMAND_OWNED_KEYS = frozenset(
     {
         "project_id",
         "adopt_artifact_registry_kms",
         "adopt_storage_kms",
+        "adopt_messaging_kms",
         "region",
         "artifact_registry_location",
         "environment",
@@ -361,7 +373,7 @@ def kms_adoption_variables(runner: ProcessRunner, ctx: TerraformContext, inputs:
             continue
         name = f"shifter-{inputs.environment}-{ring.name_suffix}"
         exists = runner.run(
-            ["gcloud", "kms", "keyrings", "describe", name, "--location", inputs.region.lower()]
+            ["gcloud", "kms", "keyrings", "describe", name, "--location", ring.location or inputs.region.lower()]
             + ["--project", inputs.project_id],
             env=ctx.env,
             check=False,

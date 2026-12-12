@@ -27,10 +27,7 @@ import {
 } from "./policy.js";
 
 import { getProfile, aws, awsText, getInstancePlatform } from "./aws.js";
-import {
-  triggerAmiWorkflow,
-  triggerGceImageWorkflow,
-} from "./github-actions.js";
+import { triggerGceImageWorkflow } from "./github-actions.js";
 
 import { registerApproveTool } from "./tools/approve.js";
 import { registerLogsTools } from "./tools/logs.js";
@@ -68,7 +65,6 @@ export function registerAllOpsTools(ctx) {
     aws,
     awsText,
     getInstancePlatform,
-    triggerAmiWorkflow,
     triggerGceImageWorkflow,
   };
 
