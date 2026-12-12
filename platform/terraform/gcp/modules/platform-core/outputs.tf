@@ -63,11 +63,6 @@ output "gke_nodes_cidr" {
   value       = var.gke_subnet_cidr
 }
 
-output "gke_subnetwork_name" {
-  description = "Name of the GKE subnetwork."
-  value       = module.portal_vpc.gke_subnetwork_name
-}
-
 output "gke_cluster_name" {
   description = "Name of the GKE cluster."
   value       = module.portal_gke.gke_cluster_name
@@ -101,11 +96,6 @@ output "assets_bucket_name" {
 output "storage_cmek_buckets" {
   description = "Customer-managed key of each platform bucket (#2564)."
   value       = module.portal_gcs.storage_cmek_buckets
-}
-
-output "audit_logs_bucket_name" {
-  description = "Terminal GCS access-log sink for deployment-owned buckets."
-  value       = module.portal_gcs.audit_logs_bucket_name
 }
 
 output "terraform_state_bucket_name" {
@@ -204,19 +194,9 @@ output "guacamole_controller_identity" {
   value       = module.portal_iam.guacamole_controller_identity
 }
 
-output "node_service_account_email" {
-  description = "Service account email for GKE nodes."
-  value       = module.portal_iam.node_service_account_email
-}
-
 output "range_host_service_account_email" {
   description = "Email of the GCE range host service account, attached only to hosts that need cloud APIs."
   value       = module.portal_iam.range_host_service_account_email
-}
-
-output "workload_identity_pool" {
-  description = "GKE Workload Identity pool."
-  value       = module.portal_gke.workload_identity_pool
 }
 
 output "control_plane_database" {

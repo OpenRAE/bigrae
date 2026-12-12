@@ -17,10 +17,8 @@ plugin "google" {
   signature = "pgp"
 }
 
-# Start with rules that are actionable in the current tree. The repo has
-# substantial legacy debt around version/provider declarations and unused
-# declarations; turning those on immediately would make the new gate noisy and
-# unmergeable without improving ADR conformance.
+# Keep version/provider rules disabled until the repo standardizes them.
+# Unused declarations are enforced repo-wide (#3055).
 rule "terraform_required_version" {
   enabled = false
 }
@@ -30,5 +28,5 @@ rule "terraform_required_providers" {
 }
 
 rule "terraform_unused_declarations" {
-  enabled = false
+  enabled = true
 }

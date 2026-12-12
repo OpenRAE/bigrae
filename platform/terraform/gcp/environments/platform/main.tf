@@ -36,7 +36,6 @@ provider "google-beta" {
 }
 
 locals {
-  name_prefix = "shifter-${var.environment}"
   # Deterministic emails of the purpose identities created in the foundational
   # global/cicd-oidc root. This root references them without importing state.
   release_scan_service_account_email = "${replace("shifter-${var.environment}", "-", "")}-scan@${var.project_id}.iam.gserviceaccount.com"

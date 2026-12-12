@@ -30,7 +30,14 @@ from bootstrap_core import (
     validate_gcp_control_plane_security_inputs,
     warn,
 )
-from gcp_inputs import DeploymentInputs, private_workdir, write_private_file
+from gcp_inputs import (
+    RETIRED_TERRAFORM_INPUT_KEYS,
+    DeploymentInputs,
+    private_workdir,
+    reject_retired_terraform_inputs,
+    terraform_assignment_names,
+    write_private_file,
+)
 from gcp_process import GcpCommandError, ProcessRunner
 
 # Resource types whose deletion behavior is a stored setting: the Cloud SQL
@@ -103,8 +110,6 @@ COMMAND_OWNED_KEYS = frozenset(
         "ctf_content_bucket_name",
         "cloud_sql_deletion_protection",
         "gcs_force_destroy",
-        "gcp_bootstrap_admin_email",
-        "gcp_bootstrap_admin_password",
     }
 )
 _RETRYABLE_PERMISSION_MARKERS = (
@@ -155,25 +160,9 @@ class TerraformContext:
         return ["terraform", f"-chdir={self.root}", *args]
 
 
-def _hcl_assignment_names(text: str) -> set[str]:
-    """Return the top-level names that ``text`` assigns (``name = value``)."""
-    names: set[str] = set()
-    for line in text.splitlines():
-        head, separator, _ = line.partition("=")
-        name = head.strip()
-        if separator and name.isidentifier():
-            names.add(name)
-    return names
-
-
 def owned_keys_in_values(path: Path) -> list[str]:
     """Return command-owned variable names that the operator values file also sets."""
-    text = path.read_text(encoding="utf-8")
-    if path.suffix == ".json":
-        names = set(json.loads(text))
-    else:
-        names = _hcl_assignment_names(text)
-    return sorted(names & COMMAND_OWNED_KEYS)
+    return sorted(terraform_assignment_names(path) & COMMAND_OWNED_KEYS)
 
 
 def deployment_values(inputs: DeploymentInputs, *, destroy: bool = False) -> dict[str, object]:
@@ -215,6 +204,7 @@ def render_var_files(inputs: DeploymentInputs, workdir: Path, *, destroy: bool =
         overridden = owned_keys_in_values(values_copy)
         if overridden:
             warn(f"Root-config values override these {values_path.name} values: " + ", ".join(overridden))
+    reject_retired_terraform_inputs(tuple(values_copies))
     settings_file = write_private_file(
         directory / "settings.auto.tfvars",
         render_tfvars(inputs.root_config),  # type: ignore[arg-type]
@@ -235,6 +225,7 @@ def terraform_context(
     data_dir = private_workdir(workdir / "terraform-data")
     env: dict[str, str | None] = {
         **identity_env,
+        **{f"TF_VAR_{key}": None for key in RETIRED_TERRAFORM_INPUT_KEYS},
         "TF_DATA_DIR": str(data_dir),
         "TF_IN_AUTOMATION": "1",
         "TF_INPUT": "0",
