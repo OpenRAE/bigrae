@@ -36,7 +36,6 @@ from ctf.api.serializers import (
     ChallengeAttemptQuerySerializer,
     EventPageSerializer,
     EventPagesResponseSerializer,
-    ParticipantAnnouncementListSerializer,
     ParticipantChallengeDetailSerializer,
     ParticipantChallengeListItemSerializer,
     ParticipantCurrentEventSerializer,
@@ -46,9 +45,7 @@ from ctf.api.serializers import (
     SubmissionListResponseSerializer,
     UsernameChangeRequestSerializer,
 )
-from ctf.enums import NotificationStatus, NotificationType
 from ctf.exceptions import CTFError, CTFNotFoundError, CTFPermissionError, CTFStateError, CTFValidationError
-from ctf.models import CTFNotification
 from ctf.services.challenge._access import assert_challenge_readable_for_participant
 from ctf.services.challenge._challenge_read import get_challenge
 from ctf.services.content_images import participant_image_state
@@ -324,35 +321,6 @@ def _no_active_event_response(request: Request) -> Response:
         status_code=status.HTTP_404_NOT_FOUND,
         request=request,
     )
-
-
-class ParticipantAnnouncementsView(APIView):
-    """List sent announcements for the participant's active event (GET, CTF-803)."""
-
-    permission_classes = CTF_PARTICIPANT_PERMISSIONS
-    required_read_scopes = _PLAY_READ
-
-    @extend_schema(responses=ParticipantAnnouncementListSerializer)
-    def get(self, request: Request) -> Response:
-        """Return sent announcements, newest first."""
-        participant = _resolve_active_participant(request)
-        if participant is None:
-            return _no_active_event_response(request)
-        announcements = CTFNotification.objects.filter(
-            event_id=participant.event_id,
-            notification_type=NotificationType.ANNOUNCEMENT.value,
-            status=NotificationStatus.SENT.value,
-        ).order_by("-sent_at")[:50]
-        data = [
-            {
-                "id": str(a.id),
-                "subject": a.subject,
-                "body": a.body,
-                "sent_at": a.sent_at,
-            }
-            for a in announcements
-        ]
-        return Response({"announcements": data})
 
 
 class ParticipantPagesView(APIView):

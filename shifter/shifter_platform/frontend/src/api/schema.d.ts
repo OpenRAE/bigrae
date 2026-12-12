@@ -2197,23 +2197,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ctf/events/{event_id}/notifications/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Return the notifications for an owned event, newest first. */
-        get: operations["ctf_events_notifications_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/ctf/events/{event_id}/organizer-alerts/": {
         parameters: {
             query?: never;
@@ -2659,23 +2642,6 @@ export interface paths {
         put?: never;
         /** @description Delete a hint, mapping service exceptions to the shared envelope. */
         post: operations["ctf_hints_delete_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ctf/me/announcements/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Return sent announcements, newest first. */
-        get: operations["ctf_me_announcements_retrieve"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6585,24 +6551,6 @@ export interface components {
          * @enum {string}
          */
         NicTypeEnum: "GVNIC" | "VIRTIO_NET";
-        /** @description List projection of one notification for an event. */
-        NotificationListItem: {
-            readonly id: string;
-            readonly notification_type: string;
-            readonly subject: string;
-            readonly status: string;
-            readonly sent_count: number;
-            /** Format: date-time */
-            readonly created_at: string;
-            /** Format: date-time */
-            readonly sent_at: string | null;
-            /** Format: date-time */
-            readonly scheduled_at: string | null;
-        };
-        /** @description Envelope returned by the event notification list. */
-        NotificationListResponse: {
-            readonly notifications: components["schemas"]["NotificationListItem"][];
-        };
         /** @enum {unknown} */
         NullEnum: null;
         /** @description A bounded page counted after organization policy filtering. */
@@ -6866,18 +6814,6 @@ export interface components {
             readonly name: string;
             readonly email: string;
             readonly status: string;
-        };
-        /** @description One sent announcement on the participant surface (CTF-803). */
-        ParticipantAnnouncement: {
-            readonly id: string;
-            readonly subject: string;
-            readonly body: string;
-            /** Format: date-time */
-            readonly sent_at: string | null;
-        };
-        /** @description Envelope for the participant announcement feed. */
-        ParticipantAnnouncementList: {
-            readonly announcements: components["schemas"]["ParticipantAnnouncement"][];
         };
         /**
          * @description Participant-safe challenge detail for the solve view.
@@ -16032,45 +15968,6 @@ export interface operations {
             };
         };
     };
-    ctf_events_notifications_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotificationListResponse"];
-                };
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     ctf_organizer_alert_inbox_list: {
         parameters: {
             query?: {
@@ -17502,43 +17399,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Authentication failed. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Permission denied. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    ctf_me_announcements_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ParticipantAnnouncementList"];
-                };
             };
             /** @description Authentication failed. */
             401: {

@@ -364,43 +364,6 @@ class TestParticipantManagementApi:
         )
         assert resp.status_code == 204
 
-    def test_resend_invite(
-        self,
-        authenticated_organizer_client: Client,
-        ctf_event: CTFEvent,
-        organizer_credential,
-        recorded_email,
-    ):
-        """Resend runs the real credential-delivery service end-to-end; only the
-        external SMTP boundary is mocked (ADR-019-R1). A participant with a real
-        isolated account and a delivery email receives fresh login info, so the
-        endpoint returns 200 and one message crosses the boundary.
-        """
-        from django.test import override_settings
-
-        from ctf.services.participant.lifecycle import add_participant
-
-        participant = add_participant(
-            event_id=ctf_event.id,
-            email="resend@test.com",
-            name="Resend Target",
-            actor=organizer_credential,
-        )
-        message_cls, delivered, messages = recorded_email
-        with (
-            override_settings(CTF_FROM_EMAIL="ctf@test.com", SITE_URL="https://example.com"),
-            patch("django.core.mail.EmailMultiAlternatives", message_cls),
-        ):
-            resp = _json(
-                authenticated_organizer_client,
-                "post",
-                "api_participant_resend_invite",
-                kwargs={"participant_id": participant.id},
-            )
-            assert not delivered.is_set()
-        assert resp.status_code == 410
-        assert messages == []
-
     def test_assign_bracket_remove(self, authenticated_organizer_client: Client, ctf_participant: CTFParticipant):
         resp = _json(
             authenticated_organizer_client,
@@ -521,36 +484,12 @@ class TestScoreboardApi:
 
 
 class TestNotificationApi:
-    def test_list_get(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        resp = _json(authenticated_organizer_client, "get", "api_notification_list", kwargs={"event_id": ctf_event.id})
-        assert resp.status_code == 200
-        assert "notifications" in resp.json()
-
-    def test_list_post_announce(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        resp = _json(
-            authenticated_organizer_client,
-            "post",
-            "api_notification_list",
-            kwargs={"event_id": ctf_event.id},
-            body={"subject": "S", "body": "B"},
-        )
-        assert resp.status_code == 410
-
-    def test_list_post_missing(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
-        resp = _json(
-            authenticated_organizer_client,
-            "post",
-            "api_notification_list",
-            kwargs={"event_id": ctf_event.id},
-            body={"subject": "", "body": ""},
-        )
-        assert resp.status_code == 410
-
-    def test_send_not_found(self, authenticated_organizer_client: Client):
-        resp = _json(
-            authenticated_organizer_client, "post", "api_notification_send", kwargs={"notification_id": uuid4()}
-        )
-        assert resp.status_code == 410
+    def test_retired_notification_paths_are_gone(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
+        # #3059 retired the remaining legacy notification paths; no method routes.
+        notifications_path = f"/api/v1/ctf/events/{ctf_event.id}/notifications/"
+        assert authenticated_organizer_client.get(notifications_path).status_code == 404
+        assert authenticated_organizer_client.post(notifications_path).status_code == 404
+        assert authenticated_organizer_client.get("/api/v1/ctf/me/announcements/").status_code == 404
 
     def test_retired_email_template_override_path_is_gone(
         self, authenticated_organizer_client: Client, ctf_event: CTFEvent
@@ -630,37 +569,3 @@ class TestRangeApi:
             kwargs={"participant_id": uuid4()},
         )
         assert resp.status_code == 404
-
-    def test_send_invitations(
-        self,
-        authenticated_organizer_client: Client,
-        ctf_event: CTFEvent,
-        organizer_credential,
-        recorded_email,
-    ):
-        """Real ``send_login_info`` runs end-to-end; only the external SMTP
-        boundary is mocked (ADR-019-R1). One participant with a delivery email
-        means the endpoint sends one invitation and returns 200.
-        """
-        from django.test import override_settings
-
-        from ctf.services.participant.lifecycle import add_participant
-
-        add_participant(
-            event_id=ctf_event.id,
-            email="invitee@test.com",
-            name="Invitee",
-            actor=organizer_credential,
-        )
-        message_cls, delivered, messages = recorded_email
-        with (
-            override_settings(CTF_FROM_EMAIL="ctf@test.com", SITE_URL="https://example.com"),
-            patch("django.core.mail.EmailMultiAlternatives", message_cls),
-        ):
-            resp = _json(
-                authenticated_organizer_client, "post", "api_send_invitations", kwargs={"event_id": ctf_event.id}
-            )
-            assert not delivered.is_set()
-        assert resp.status_code == 410
-        assert resp.json()["error"]["code"] == "ctf_notification_retired"
-        assert messages == []

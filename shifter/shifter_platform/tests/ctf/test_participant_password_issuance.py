@@ -383,11 +383,9 @@ def test_legacy_resend_no_longer_mutates_or_emails_password(
     participant.user.save(update_fields=["password"])
     messages_before = list(mailoutbox)
 
-    response = authenticated_organizer_client.post(
-        reverse("v1:ctf:api_participant_resend_invite", kwargs={"participant_id": participant.id})
-    )
+    response = authenticated_organizer_client.post(f"/api/v1/ctf/participants/{participant.id}/resend-invite/")
 
     participant.user.refresh_from_db()
-    assert response.status_code == 410
+    assert response.status_code == 404
     assert participant.user.check_password(_SUPPLIED_PASSWORD)
     assert mailoutbox == messages_before

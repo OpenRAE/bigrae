@@ -29,7 +29,7 @@ from ctf.communication_contracts import (
 from ctf.enums import EventStatus
 from ctf.enums_communication import CampaignStatus, CommunicationOrigin, NoticeKind
 from ctf.exceptions import CTFCommunicationError
-from ctf.models import CommunicationCampaign, CommunicationCutover, CommunicationTargetEvent, CTFEvent, MessageRevision
+from ctf.models import CommunicationCampaign, CommunicationTargetEvent, CTFEvent, MessageRevision
 from ctf.services.actors import EventActor, event_actor_credential, event_actor_user, event_actor_user_id
 from ctf.services.communication.admission import (
     AdmissionActor,
@@ -138,7 +138,6 @@ def create_campaign(
     actor: AdmissionActor | None = None,
     parent_type: str = "workspace",
     campaign_id: UUID | None = None,
-    maintenance: bool = False,
 ) -> CommunicationCampaign:
     """Create an exactly scoped draft campaign with an initial immutable revision."""
     credential = event_actor_credential(principal_actor)
@@ -178,7 +177,7 @@ def create_campaign(
     actor = prepare_admission(prospective, events, actor)
     with transaction.atomic():
         events = list(CTFEvent.objects.select_for_update().filter(pk__in=[event.pk for event in events]).order_by("pk"))
-        _enforce_creation_rate(credential.principal.uuid, binding, maintenance)
+        _enforce_creation_rate(credential.principal.uuid, binding)
         actor = reauthorize(prospective, events, actor, operation="create")
         attribution = actor_attribution(actor)
         campaign = CommunicationCampaign.objects.create(
@@ -351,15 +350,11 @@ def revise_message(
         )
 
 
-def _enforce_creation_rate(principal_uuid: UUID, binding: ResolvedResourceScope, maintenance: bool) -> None:
-    """Require the cutover fence or enforce the owning scope's ordinary rate limit."""
+def _enforce_creation_rate(principal_uuid: UUID, binding: ResolvedResourceScope) -> None:
+    """Enforce the owning scope's creation rate limit."""
     workspace_id = binding.workspace_id
-    if maintenance:
-        if not CommunicationCutover.objects.filter(pk=1, activated_at__isnull=True).exists():
-            raise CTFCommunicationError("Maintenance fence required", code="CTF_COMMUNICATION_CUTOVER_BLOCKED")
-    else:
-        rate_kind = "workspace" if workspace_id is not None else "account"
-        rate_id = workspace_id or binding.account_id
-        if rate_id is None:
-            raise CTFCommunicationError(_CAMPAIGN_SCOPE_IS_UNAVAILABLE, code="CTF_COMMUNICATION_WORKSPACE_DENIED")
-        enforce_operation_rate(principal_uuid, rate_kind, rate_id)
+    rate_kind = "workspace" if workspace_id is not None else "account"
+    rate_id = workspace_id or binding.account_id
+    if rate_id is None:
+        raise CTFCommunicationError(_CAMPAIGN_SCOPE_IS_UNAVAILABLE, code="CTF_COMMUNICATION_WORKSPACE_DENIED")
+    enforce_operation_rate(principal_uuid, rate_kind, rate_id)

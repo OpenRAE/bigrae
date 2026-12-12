@@ -11,8 +11,8 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
-from ctf.enums import ChallengeCategory, ChallengeDifficulty, NotificationStatus, NotificationType
-from ctf.models import ContentImageStatus, CTFChallenge, CTFContentImage, CTFEventPage, CTFNotification
+from ctf.enums import ChallengeCategory, ChallengeDifficulty
+from ctf.models import ContentImageStatus, CTFChallenge, CTFContentImage, CTFEventPage
 from ctf.services import content_images as svc
 
 
@@ -45,15 +45,6 @@ def content(ctf_event, ctf_participant):
     )
     _challenge(ctf_event, description="![hidden](https://img.example.test/hidden.png)", visibility="hidden")
     CTFEventPage.objects.create(event=ctf_event, title="Info", slug="info", body="![p](https://img.example.test/p.png)")
-    for status, url in ((NotificationStatus.SENT, "sent"), (NotificationStatus.DRAFT, "draft")):
-        CTFNotification.objects.create(
-            event=ctf_event,
-            notification_type=NotificationType.ANNOUNCEMENT.value,
-            status=status.value,
-            created_by=ctf_event.created_by,
-            subject=url,
-            body=f"![a](https://img.example.test/{url}.png)",
-        )
     svc.sync_event_content_images(ctf_event.id)
     CTFContentImage.objects.filter(event=ctf_event).update(
         status=ContentImageStatus.READY, storage_key="k", size_bytes=1, sha256="x", content_type="image/png"
@@ -69,7 +60,6 @@ def test_participant_sees_only_currently_readable_content(content, ctf_participa
         "https://img.example.test/rules.png",
         "https://img.example.test/open.png",
         "https://img.example.test/p.png",
-        "https://img.example.test/sent.png",
     }
     assert set(svc.participant_image_map(ctf_participant)) == visible
 

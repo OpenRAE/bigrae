@@ -5,12 +5,9 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.test import Client
 from django.utils import timezone
 
-from ctf.enums import NotificationStatus, NotificationType
-from ctf.models import CTFNotification, CTFParticipant, CTFScheduledTask
-from tests.ctf._api_flow_helpers import call_json
+from ctf.models import CTFParticipant
 
 pytestmark = pytest.mark.django_db
 
@@ -26,50 +23,6 @@ def _register(event, name, user=None):
     )
 
 
-class TestScheduledAnnouncements:
-    def test_legacy_schedule_is_retired(self, ctf_event_active, authenticated_organizer_client):
-        response = call_json(
-            authenticated_organizer_client,
-            "post",
-            "api_notification_list",
-            kwargs={"event_id": ctf_event_active.pk},
-            body={"subject": "Notice", "body": "Content"},
-        )
-        assert response.status_code == 410
-        assert not CTFScheduledTask.objects.filter(task_type="send_notification").exists()
-
-
-class TestParticipantAnnouncementFeed:
-    def test_feed_lists_sent_only(self, ctf_event_active, participant_user):
-        from management.services import set_active_ctf_event
-
-        _register(ctf_event_active, "feed-reader", user=participant_user)
-        set_active_ctf_event(participant_user, ctf_event_active.pk)
-        CTFNotification.objects.create(
-            event=ctf_event_active,
-            created_by=ctf_event_active.created_by,
-            notification_type="announcement",
-            subject="Visible",
-            body="sent body",
-            status="sent",
-        )
-        CTFNotification.objects.create(
-            event=ctf_event_active,
-            notification_type=NotificationType.ANNOUNCEMENT.value,
-            subject="Hidden draft",
-            body="draft body",
-            status=NotificationStatus.DRAFT.value,
-            created_by=ctf_event_active.created_by,
-        )
-
-        client = Client()
-        client.force_login(participant_user)
-        resp = call_json(client, "get", "api_me_announcements")
-        assert resp.status_code == 200
-        subjects = [a["subject"] for a in resp.json()["announcements"]]
-        assert subjects == ["Visible"]
-
-
 class TestMilestoneEmails:
     def test_event_results_are_staged_without_delivery_claim(self, ctf_event_active, settings):
         settings.EMAIL_DELIVERY_AVAILABLE = False
@@ -80,7 +33,6 @@ class TestMilestoneEmails:
         assert result["outcome"] == "channel_unavailable"
         assert CommunicationCampaign.objects.get().channels == ["email"]
         assert not CommunicationIntent.objects.exists()
-        assert not CTFNotification.objects.exists()
 
     def test_complete_event_triggers_results(self, ctf_event_active, monkeypatch):
         from ctf.services.event._lifecycle import complete_event
@@ -129,7 +81,6 @@ class TestMilestoneEmails:
 
         participant = _register(ctf_event_active, "unlucky")
         assert notify_participant_provision_failure(participant.pk)["outcome"] == "channel_unavailable"
-        assert not CTFNotification.objects.exists()
 
 
 class TestRealtimeBus:

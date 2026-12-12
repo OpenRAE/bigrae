@@ -84,24 +84,6 @@ describe("EventHomePage logo under the enforced CSP (#2090)", () => {
 });
 
 describe("EventHomePage", () => {
-  it("lists past announcements", async () => {
-    mockApi.mockImplementation((...args: unknown[]) =>
-      Promise.resolve(
-        String(args[0] ?? "").includes("/me/announcements/")
-          ? {
-              announcements: [
-                { id: "a1", subject: "Bridge is open", body: "Go **fast**.", sent_at: "2026-08-01T10:00:00Z" },
-              ],
-            }
-          : currentEvent(),
-      ),
-    );
-    renderRoute(<EventHomePage />);
-    expect(await screen.findByText("Announcements")).toBeInTheDocument();
-    expect(screen.getByText("Bridge is open")).toBeInTheDocument();
-    expect(screen.getByText("fast")).toBeInTheDocument();
-  });
-
   it("shows the countdown, schedule, and rules", async () => {
     mockApi.mockResolvedValue(withSchedule());
     renderRoute(<EventHomePage />);
@@ -147,7 +129,6 @@ describe("EventHomePage", () => {
     return (...args: unknown[]) => {
       const url = String(args[0] ?? "");
       if (url.includes("/me/briefing/")) return Promise.resolve(briefing);
-      if (url.includes("/me/announcements/")) return Promise.resolve({ announcements: [] });
       return Promise.resolve(currentEvent());
     };
   }
@@ -174,7 +155,6 @@ describe("EventHomePage", () => {
       if (url.includes("/me/briefing/")) {
         return Promise.reject(new ApiError(500, { code: "server_error", message: "boom" }));
       }
-      if (url.includes("/me/announcements/")) return Promise.resolve({ announcements: [] });
       return Promise.resolve(currentEvent());
     });
     renderRoute(<EventHomePage />);

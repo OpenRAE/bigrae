@@ -9,7 +9,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiDownload, apiFetch } from "./client";
 import { ApiError } from "./errors";
 import type {
-  CtfAnnouncementListResponse,
   CtfContentImages,
   CtfChallengeDetail,
   CtfChallengeListItem,
@@ -61,7 +60,6 @@ export const ctfKeys = {
   challenge: (id: string) => ["ctf", "challenge", id] as const,
   team: () => ["ctf", "team"] as const,
   profile: () => ["ctf", "profile"] as const,
-  announcements: () => ["ctf", "announcements"] as const,
   pages: () => ["ctf", "pages"] as const,
   contentImages: () => ["ctf", "content-images"] as const,
   eventContentImages: (eventId: string) =>
@@ -99,8 +97,6 @@ export const ctfKeys = {
   participant: (id: string) => ["ctf", "participant", id] as const,
   awards: (participantId: string) => ["ctf", "awards", participantId] as const,
   ranges: (eventId: string) => ["ctf", "ranges", eventId] as const,
-  notifications: (eventId: string) =>
-    ["ctf", "notifications", eventId] as const,
   scoreTimeline: (participantId: string) =>
     ["ctf", "score-timeline", participantId] as const,
   eventStaff: (eventId: string) => ["ctf", "event-staff", eventId] as const,
@@ -392,16 +388,6 @@ export function useChangeCtfUsername() {
       }),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ctfKeys.profile() }),
-  });
-}
-
-export function useCtfAnnouncements() {
-  return useQuery({
-    queryKey: ctfKeys.announcements(),
-    queryFn: ({ signal }) =>
-      apiFetch<CtfAnnouncementListResponse>(`${BASE}/me/announcements/`, {
-        signal,
-      }),
   });
 }
 

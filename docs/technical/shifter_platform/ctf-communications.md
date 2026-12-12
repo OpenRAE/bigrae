@@ -272,60 +272,18 @@ real ASGI notification tests. PostgreSQL admission tests cover concurrent releas
 cancel, removal and scheduler fences. Redis tests exercise fan-out/replay and a
 live temporary participant's body-free replay followed by authority revocation.
 ADR, import-linter, Ruff, OpenAPI drift/compatibility and frontend checks remain
-mandatory. Cutover tests cover historical aggregate preservation, invalid/ambiguous
-rows, restart-safe ownership transfer, and database rejection of stale writers.
+mandatory.
 
 
-## Maintenance cutover
+## Legacy cutover retirement
 
-This is a maintenance deployment, not a rolling replacement. ADR-065 records the
-maintainer-approved legacy write retirement and ADR-040 exception.
-
-1. Disable incoming writes and stop **all** old web and scheduler instances.
-   Drain and terminate their process-local email threads. Inspect old workers and
-   reconcile every `SENDING` notification and every `RUNNING` task against
-   available external evidence. Never guess that dispatch
-   succeeded or reset ambiguous work to pending for a resend.
-2. Apply migrations with the new code while application workers remain stopped.
-   Once a cutover marker exists the fence migration cannot be reversed. It installs conditional PostgreSQL
-   triggers; the maintenance command records the permanent activation marker.
-3. Run `manage.py cutover_ctf_communications --legacy-producers-stopped --batch-size 100`.
-   This assertion is an operator attestation, not automatic process discovery.
-   The command checks database quiescence and serializes with in-flight legacy
-   writes before committing the fence. It maps at most 100 rows per transaction;
-   repeat until `mapped=0`. A failed batch rolls back its campaign mappings and
-   task cancellations together. Previously committed batches remain resumable.
-4. Invalid content, missing/deleted authority or scope, unsupported targeting,
-   missing/duplicate task ownership and orphaned pending tasks block activation.
-   Reconcile those declarations explicitly during maintenance. Do not edit a
-   rejected row into apparent historical success, truncate its body, drop its
-   task, or invent recipients. Failure output contains only bounded codes.
-5. Run the same command with `--activate`. All legacy rows must have mappings
-   and no pending/running `SEND_NOTIFICATION` task may remain. Historical rows
-   keep their original count/status as aggregate evidence, without new recipients
-   or receipts. Draft/scheduled announcements become campaigns with their original
-   author, target and email channel. Old tasks are cancelled atomically with that
-   mapping. Email-unavailable mappings have no runnable release/delivery work.
-6. Start only the new workers and web code. Verify old writes return 410 and exact communication scopes work. Check parent-scoped inbox reads and the deployment's `email_ready` / `channel_unavailable` counts.
-
-The PostgreSQL fence rejects legacy row creation and all scheduler claims from
-an old binary, including lifecycle and provisioning callbacks. New claims must
-declare the ledger writer version in the claim transaction and cutover must be
-activated; this declaration expires at transaction end. It cannot recall an already dispatched email; this is why the
-process drain precedes fencing. Rollback must be forward recovery using the new
-writer and retained fence. Do not reverse migrations, delete the marker, or
-restart an old sender. A database restore requires another full maintenance
-reconciliation before any workers are admitted.
-
-When email is available, recover one mapped schedule through
-`resume_migrated_schedule(legacy_id)`. It uses the original campaign, actor, due
-instant and stable `legacy:<id>` occurrence. Retries return the same declaration;
-a past-due declaration obeys the existing lateness policy rather than silently
-changing its due time. Ordinary migrated drafts remain deliberate authoring work.
-
-Migrated campaigns follow the ledger's retention window. The purge transaction
-also physically deletes their legacy source rows and mappings, erasing duplicate
-content and preventing later cutover passes from importing it again.
+Issue #3059 (ADR-065-R7) removed the legacy `CTFNotification` model, its
+read and retired-write endpoints, the `CommunicationCutover` and
+`LegacyCommunication` models, the `cutover_ctf_communications` command, and
+the PostgreSQL fence triggers after maintainer confirmation that no live tenant
+retained legacy rows or an unactivated cutover. The destructive migration
+drops `ctf_legacy_communication`, `ctf_communication_cutover`, and
+`ctf_notification` and is irreversible.
 
 Participant lifecycle notices use stable server-derived campaign identities and
 remain visibly staged when email is unavailable.

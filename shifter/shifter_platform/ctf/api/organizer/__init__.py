@@ -60,19 +60,12 @@ from ctf.api.organizer.moderation import (
     ParticipantUnbanView,
     ParticipantUsernameView,
 )
-from ctf.api.organizer.notifications import (
-    NotificationCancelScheduleView,
-    NotificationListView,
-    NotificationSendView,
-    SendLoginInfoView,
-)
 from ctf.api.organizer.participants import (
     AssignBracketView,
     ParticipantDetailView,
     ParticipantImportView,
     ParticipantListView,
     ParticipantPasswordView,
-    ParticipantResendLoginInfoView,
 )
 from ctf.api.organizer.play import (
     RateChallengeView,
@@ -145,9 +138,6 @@ __all__ = [
     "FileDownloadView",
     "ForceDeleteEventView",
     "HintDeleteView",
-    "NotificationCancelScheduleView",
-    "NotificationListView",
-    "NotificationSendView",
     "OrganizerScoreboardView",
     "ParticipantAwardsView",
     "ParticipantBanView",
@@ -166,7 +156,6 @@ __all__ = [
     "ParticipantRangeStatusView",
     "ParticipantRangeStopView",
     "ParticipantRequalifyView",
-    "ParticipantResendLoginInfoView",
     "ParticipantRoleView",
     "ParticipantUnbanView",
     "ParticipantUsernameView",
@@ -178,7 +167,6 @@ __all__ = [
     "RemoveFlagView",
     "ScenarioListView",
     "ScoreTimelineView",
-    "SendLoginInfoView",
     "SubmitFlagView",
     "TaskRunNowView",
     "TeamCaptainView",

@@ -1602,16 +1602,6 @@
     },
     {
       "authority": {
-        "decision": "event.manage_communications",
-        "scope": "sql:event",
-        "target": "event"
-      },
-      "method": "GET",
-      "operation_id": "ctf_events_notifications_retrieve",
-      "path": "/api/v1/ctf/events/{event_id}/notifications/"
-    },
-    {
-      "authority": {
         "decision": "event.read|event.manage_ranges",
         "scope": "sql:event;selector=organizer_alert_action",
         "target": "event"
@@ -1909,16 +1899,6 @@
       "method": "POST",
       "operation_id": "ctf_hints_delete_create",
       "path": "/api/v1/ctf/hints/{hint_id}/delete/"
-    },
-    {
-      "authority": {
-        "decision": "event.participate",
-        "scope": "sql:active_event",
-        "target": "event"
-      },
-      "method": "GET",
-      "operation_id": "ctf_me_announcements_retrieve",
-      "path": "/api/v1/ctf/me/announcements/"
     },
     {
       "authority": {
@@ -3422,14 +3402,6 @@
       "kind": "management-command",
       "scope": "deployment-operator",
       "surface": "ctf:ctf_recompute_leaderboard",
-      "target": "installation"
-    },
-    {
-      "decision": "system_maintenance",
-      "disposition": "retained",
-      "kind": "management-command",
-      "scope": "deployment-operator",
-      "surface": "ctf:cutover_ctf_communications",
       "target": "installation"
     },
     {

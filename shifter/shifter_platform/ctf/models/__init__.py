@@ -18,7 +18,7 @@ Submodule layout:
 * ``submission``   — ``CTFSubmission``, ``CTFAward``.
 * ``rating``       — ``CTFChallengeRating``.
 * ``hint``         — ``CTFHint``, ``CTFHintUsage``.
-* ``notification`` — ``CTFNotification``, ``CTFScheduledTask``.
+* ``notification`` — ``CTFWebhook``.
 * ``communication``— ``CommunicationCampaign``, ``CommunicationTargetEvent``,
   ``MessageRevision``, ``CommunicationIntent``, ``RecipientSnapshot``,
   ``DeliveryAttempt``, ``RecipientReceipt`` (ADR-051, #2048).
@@ -45,7 +45,6 @@ from .communication import (
     MessageRevision,
     RecipientSnapshot,
 )
-from .communication_cutover import CommunicationCutover, LegacyCommunication
 from .communication_delivery import DeliveryAttempt, RecipientReceipt
 from .content_hydration import CTFContentHydrationReceipt
 from .content_image import ContentImageStatus, CTFContentImage
@@ -55,7 +54,7 @@ from .event_page import CTFEventPage
 from .event_staff import CTFEventStaff
 from .flag import CTFFlag
 from .hint import CTFHint, CTFHintUsage
-from .notification import CTFNotification, CTFWebhook
+from .notification import CTFWebhook
 from .public_registration import CTFPublicRegistrationRequest
 from .range_launch import CTFRangeLaunch
 from .rating import CTFChallengeRating
@@ -89,7 +88,6 @@ __all__ = [
     "CTFFlag",
     "CTFHint",
     "CTFHintUsage",
-    "CTFNotification",
     "CTFParticipant",
     "CTFPublicRegistrationRequest",
     "CTFRangeLaunch",
@@ -102,12 +100,10 @@ __all__ = [
     "CTFTopic",
     "CTFWebhook",
     "CommunicationCampaign",
-    "CommunicationCutover",
     "CommunicationIntent",
     "CommunicationTargetEvent",
     "ContentImageStatus",
     "DeliveryAttempt",
-    "LegacyCommunication",
     "MessageRevision",
     "RecipientReceipt",
     "RecipientSnapshot",
