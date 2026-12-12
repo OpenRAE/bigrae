@@ -126,7 +126,8 @@ def get_db_connection() -> psycopg.Connection:
             raise RuntimeError(f"Missing env vars: {', '.join(missing)}")
 
         logger.debug("get_db_connection: password auth to %s:%s/%s", db_host, db_port, db_name)
-        assert db_host is not None  # validated above
+        # Validated above.
+        assert db_host is not None
         tls = _password_tls_options(db_host)
         return psycopg.connect(
             host=db_host,
