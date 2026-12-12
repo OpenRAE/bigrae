@@ -105,10 +105,11 @@ The user also retired the two unused vendor CloudFormation installers.
 Their quality owner and identifier exception have been removed.
 
 The portal and provisioner images install a hash-pinned
-[uv export](https://docs.astral.sh/uv/concepts/projects/export/) of `uv.lock`
-with the `gcp` extra. No requirements lock is committed. The portal and
-provisioner lint jobs run `uv sync --locked`, which fails when `uv.lock` is stale.
-The Guacamole image job also tests direct and nested jar
+[uv export](https://docs.astral.sh/uv/concepts/projects/export/) of their
+`uv.lock` with the `gcp` extra. The portal uses its own `uv.lock`. The
+provisioner uses the root workspace `uv.lock`. No requirements lock is
+committed. The portal and provisioner lint jobs run `uv sync --locked`, which
+fails when the lock is stale. The Guacamole image job also tests direct and nested jar
 replacement, including rejection when an expected archive or dependency is absent.
 
 Bootstrap regression tests use process boundaries for the affected CLI and GDC

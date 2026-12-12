@@ -813,6 +813,12 @@ class RealRepositoryTests(unittest.TestCase):
         outputs = C.compute_outputs(contract, ["ruff.toml"])
         self.assertEqual(outputs["run_all"], "true")
 
+    def test_root_uv_workspace_selects_the_full_matrix(self):
+        contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
+        for path in ("pyproject.toml", "uv.lock"):
+            with self.subTest(path=path):
+                self.assertEqual(C.compute_outputs(contract, [path])["run_all"], "true")
+
     def test_real_contract_estate_is_complete(self):
         contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
         tracked = ADR_GUARD._git_tracked_all(_REPO_ROOT)

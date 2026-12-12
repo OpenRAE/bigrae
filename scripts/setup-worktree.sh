@@ -85,12 +85,6 @@ ensure_symlink \
     "$WORKTREE_ROOT/shifter/shifter_platform/.env" \
     "shifter/shifter_platform/.env"
 
-# Engine provisioner venv (if it exists in main repo)
-ensure_symlink \
-    "$MAIN_REPO/shifter/engine/provisioner/.venv" \
-    "$WORKTREE_ROOT/shifter/engine/provisioner/.venv" \
-    "shifter/engine/provisioner/.venv"
-
 # Gitignored Terraform deployment overlays. Keep per-account values in the
 # main checkout and symlink every local.auto.tfvars it has into this worktree
 # at the same relative path, so local plans remain usable without committing

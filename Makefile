@@ -57,7 +57,7 @@ test: test-platform test-adapter-sdk test-provisioner test-packer test-installat
 
 .PHONY: test-adapter-sdk
 test-adapter-sdk: ## Independent adapter contract and packaging checks
-	cd shifter/shifter_adapter_sdk && uv sync --frozen --all-extras && uv run --all-extras pytest tests/ && uv build
+	cd shifter/shifter_adapter_sdk && uv sync --frozen --all-extras && uv run --all-extras pytest tests/ && uv build --out-dir dist
 
 test-platform: ## Platform fast local lane (SQLite; CI runs the PostgreSQL lane)
 	cd shifter/shifter_platform && uv sync --group dev && \
@@ -100,7 +100,7 @@ test-check-layer-imports: ## Layer-import checker suite
 # coverage number would only measure the tests covering themselves. Requires
 # helm on PATH (as the helm-lint pre-commit hook does).
 test-charts: ## Helm chart contract suite (renders every backend profile)
-	uv run --python 3.12 --with pyyaml --with pytest python -m pytest platform/charts/shifter/tests/ -q
+	uv run --no-project --python 3.12 --with pyyaml --with pytest python -m pytest platform/charts/shifter/tests/ -q
 
 test-js: test-spa ## Platform JavaScript and SPA suite with coverage
 
@@ -148,10 +148,10 @@ test-platform-a11y: ## Browser accessibility (Playwright + axe) against the herm
 # that job from the `adr_guard` quality unit, whose paths exclude the Makefile,
 # so this lane is the only route a Makefile-only change has to it.
 test-adr-guard: ## Repository-guard suite (adr_guard checks, quality ownership, workflow gating, make targets)
-	uv run --python 3.11 --with 'pyyaml==6.0.2' --with coverage \
+	uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' --with coverage \
 	  coverage run --source=scripts/adr_guard --omit='scripts/adr_guard/tests/*' \
 	    -m unittest discover -s scripts/adr_guard/tests -p 'test_*.py'
-	uv run --python 3.11 --with coverage coverage xml -o scripts/adr_guard/coverage.xml
+	uv run --no-project --python 3.11 --with coverage coverage xml -o scripts/adr_guard/coverage.xml
 
 DOC_TOOLS_DIR := .tools/doc-tools/0.1.0
 VALE_BIN := .tools/vale/current/vale

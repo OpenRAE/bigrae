@@ -1,3 +1,9 @@
+# Provisioner image.
+#
+# Build context: the repository root, so that the build can read the root
+# workspace uv.lock (#3061). Dockerfile.dockerignore next to this file limits
+# the context to the files that the build copies.
+
 # ---------------------------------------------------------------------------
 # Terraform from the commit of its release tag, built with a fixed Go toolchain
 # and github.com/klauspost/compress 1.20.2 (CVE-2026-116591). `go mod edit` pins
@@ -28,16 +34,20 @@ RUN git init -q . && \
     /out/terraform version | head -n 1 | grep -Fx "Terraform v${TERRAFORM_VERSION}"
 
 # ---------------------------------------------------------------------------
-# Python dependency export (#3060). uv.lock is the only dependency lock. Export
-# it, with the `gcp` extra and without dependency groups, to a hash-pinned
-# requirements file. Only that file enters the runtime stage; uv does not.
+# Python dependency export (#3060). The root workspace uv.lock (#3061) is the
+# only dependency lock. Export the provisioner member, with the `gcp` extra and
+# without dependency groups or workspace packages, to a hash-pinned requirements
+# file. A frozen export reads the lock and does not resolve, so it needs only
+# the root files and the provisioner pyproject.toml. Only the requirements file
+# enters the runtime stage; uv does not.
 # ---------------------------------------------------------------------------
 # base image: python3.12-trixie-slim (uv)
 FROM ghcr.io/astral-sh/uv@sha256:3137a0b606f65a74ee0245f43dae219b09e8af98fc37fef20841cbceef35a646 AS python-requirements
 WORKDIR /src
-COPY engine/provisioner/pyproject.toml engine/provisioner/uv.lock ./
-RUN uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gcp \
-        --output-file requirements.txt
+COPY pyproject.toml uv.lock ./
+COPY shifter/engine/provisioner/pyproject.toml shifter/engine/provisioner/
+RUN uv export --package provisioner --frozen --no-emit-workspace --no-default-groups \
+        --no-dev --extra gcp --output-file requirements.txt
 
 # base image: python:3.12-slim-trixie
 FROM python@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea
@@ -145,20 +155,20 @@ RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requireme
 # `config.resolve_cloud_provider` validates CLOUD_PROVIDER against
 # installation.registry (PLAT-2005), which needs pydantic; pydantic is a declared
 # provisioner runtime dependency, installed above.
-COPY installation /opt/shifter-libs/installation
-COPY shifter_adapter_sdk /opt/shifter-libs/shifter_adapter_sdk
+COPY shifter/installation /opt/shifter-libs/installation
+COPY shifter/shifter_adapter_sdk /opt/shifter-libs/shifter_adapter_sdk
 
 # Django-free platform contract package used by the provisioner runtime (#2869).
 # Copy only the inert parent initializer and `shared.contracts` so portal-only
 # Django modules never enter the provisioner image.
-COPY shifter_platform/shared/__init__.py /opt/shifter-libs/shared/__init__.py
-COPY shifter_platform/shared/contracts /opt/shifter-libs/shared/contracts
+COPY shifter/shifter_platform/shared/__init__.py /opt/shifter-libs/shared/__init__.py
+COPY shifter/shifter_platform/shared/contracts /opt/shifter-libs/shared/contracts
 
 # Copy provisioner code as root-owned, immutable image content. The runtime
 # user does NOT own /app — Terraform writes go to TERRAFORM_WORKSPACE_DIR
 # (terraform_base._stage_workspace) so a process compromise cannot tamper
 # with application code at runtime (issue #1103, follow-up to #950).
-COPY engine/provisioner/ .
+COPY shifter/engine/provisioner/ .
 
 # Bake the Terraform provider packages needed by the runtime range/NGFW
 # modules. Provisioner tasks run in private subnets without public Terraform

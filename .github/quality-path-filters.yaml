@@ -49,6 +49,9 @@ force_full_matrix:
   - .github/quality-path-filters.yaml
   # The Python packages extend this shared Ruff policy (ADR-012).
   - ruff.toml
+  # The root uv workspace and its lock resolve every member package (#3061).
+  - pyproject.toml
+  - uv.lock
 
 quality_units:
   - id: guacamole_authority

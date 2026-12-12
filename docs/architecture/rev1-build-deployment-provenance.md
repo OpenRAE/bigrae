@@ -73,23 +73,34 @@ with the version.
 
 ### Python locks (portal and provisioner)
 
-`uv.lock` is the only Python dependency lock for each image.
+A `uv.lock` is the only Python dependency lock for each image.
+The portal uses `shifter/shifter_platform/uv.lock`.
+The provisioner uses the root workspace `uv.lock`.
 The GCP SDKs are the `gcp` extra in each `pyproject.toml`.
-Each Dockerfile exports the lock at build time:
+Each Dockerfile exports the lock at build time.
+The portal export:
 
 ```sh
 uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gcp \
   --output-file requirements.txt
 ```
 
+The provisioner export:
+
+```sh
+uv export --package provisioner --frozen --no-emit-workspace --no-default-groups \
+  --no-dev --extra gcp --output-file requirements.txt
+```
+
 The export contains a hash for each package.
 The portal installs it with `uv pip install --require-hashes`.
 The provisioner installs it with `pip install --require-hashes`.
 The provisioner runs the export in a separate stage, so uv is not in the runtime image.
+The provisioner build context is the repository root; `Dockerfile.dockerignore` limits it.
 
 To change a dependency, edit `pyproject.toml` and run `uv lock` in the package directory.
 Commit `pyproject.toml` and `uv.lock` together.
-CI runs `uv sync --locked`, which fails when `uv.lock` is stale.
+CI runs `uv sync --locked`, which fails when the lock is stale.
 
 ## Attestation and verification
 

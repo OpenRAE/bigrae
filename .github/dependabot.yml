@@ -1,10 +1,11 @@
 # Dependabot configuration for Shifter.
 #
 # Each `updates` entry maps to one package root in the repo. Adding a
-# new root means appending a new entry here — there is no shared workspace.
+# new root means appending a new entry here. A new member of the root uv
+# workspace needs no entry: the `/` uv entry owns the workspace uv.lock.
 #
 # Ecosystems used:
-#   - `uv`             — Python (each package root has its own pyproject.toml + uv.lock)
+#   - `uv`             — Python (the root workspace, and each package outside it)
 #   - `npm`            — Node (mcp/*, shifter_platform's asset bundle, and the SPA)
 #   - `github-actions` — pinned third-party GitHub Actions at repo root
 #   - `pre-commit`     — guardrail toolchain pinned in .pre-commit-config.yaml
@@ -60,7 +61,7 @@ updates:
           - "patch"
 
   # ------------------------------------------------------------------
-  # Python (uv) — one entry per pyproject root
+  # Python (uv) — the root workspace and each package outside it
   # ------------------------------------------------------------------
   - package-ecosystem: "pip"
     directory: "/shifter/shifter_adapter_sdk/legacy"
@@ -81,6 +82,24 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+
+  # The root uv workspace (#3061): one uv.lock for every member package listed
+  # in the root pyproject.toml. The packages outside the workspace keep their
+  # own uv.lock and their own entries below.
+  - package-ecosystem: "uv"
+    directory: "/"
+    target-branch: "dev"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      python-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   # OpenFGA datastore rotation function (#2313): uv.lock pins the driver with
   # hashes; the deploy tooling exports it into the Lambda package.
@@ -110,202 +129,7 @@ updates:
           - "patch"
 
   - package-ecosystem: "uv"
-    directory: "/shifter/shifter_client"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/shifter/installation"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
     directory: "/shifter/packer"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/shifter/shifter_adapter_sdk"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/shifter/engine/provisioner"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/shifter/engine/openvpn"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/bootstrap"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/gcp"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/check_layer_imports"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/check_rds_pending_modifications"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/assert_portal_inspection"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/scripts/handle_sd_replacement"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/uat/event-load-harness"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      python-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "uv"
-    directory: "/uat/range-functional-smoke"
     target-branch: "dev"
     commit-message:
       prefix: "chore"

@@ -27,7 +27,8 @@ from packaging.version import Version
 
 DOCKERFILE_PATH = Path(__file__).resolve().parent.parent / "Dockerfile"
 PROVISIONER_DIR = DOCKERFILE_PATH.parent
-SHIFTER_DIR = PROVISIONER_DIR.parent.parent
+REPO_ROOT = PROVISIONER_DIR.parent.parent.parent
+DOCKERIGNORE_PATH = PROVISIONER_DIR / "Dockerfile.dockerignore"
 TERRAFORM_RC_PATH = PROVISIONER_DIR / "terraform.tfrc"
 
 
@@ -54,7 +55,7 @@ def image_requirement_pins(python_full_version: str = "3.12.0") -> dict[str, str
     assert uv, "uv must be on PATH to export the image requirements"
     result = subprocess.run(  # noqa: S603 - absolute uv path, argv parsed from the Dockerfile, no shell
         [uv, *_dockerfile_export_argv()[1:], "--quiet"],
-        cwd=PROVISIONER_DIR,
+        cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=False,
@@ -78,13 +79,39 @@ def image_requirement_pins(python_full_version: str = "3.12.0") -> dict[str, str
 
 
 class TestDockerfilePythonDependencies:
-    """The image installs one hash-pinned export of uv.lock, GCP extra included (#3060)."""
+    """The image installs one hash-pinned export of the root workspace uv.lock, GCP extra included (#3060)."""
 
     def test_exports_frozen_lock_with_gcp_extra_and_no_dev_groups(self):
         argv = _dockerfile_export_argv()
-        assert {"--frozen", "--no-dev", "--no-default-groups", "--no-emit-project"} <= set(argv)
+        assert {"--frozen", "--no-dev", "--no-default-groups", "--no-emit-workspace"} <= set(argv)
+        assert argv[argv.index("--package") + 1] == "provisioner"
         assert argv[argv.index("--extra") + 1] == "gcp"
         assert "--no-hashes" not in argv
+
+    def test_export_stage_reads_the_root_workspace_lock(self):
+        content = _read_dockerfile()
+        assert "COPY pyproject.toml uv.lock ./" in content
+        assert "COPY shifter/engine/provisioner/pyproject.toml shifter/engine/provisioner/" in content
+        assert not (PROVISIONER_DIR / "uv.lock").exists()
+
+    def test_build_context_admits_only_the_copied_paths(self):
+        lines = [
+            line.strip()
+            for line in DOCKERIGNORE_PATH.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        assert lines[0] == "*"
+        admitted = {line[1:] for line in lines if line.startswith("!") and not line.startswith("!**")}
+        assert admitted == {
+            "pyproject.toml",
+            "uv.lock",
+            "shifter/engine/provisioner/",
+            "shifter/installation/",
+            "shifter/shifter_adapter_sdk/",
+            "shifter/shifter_platform/shared/__init__.py",
+            "shifter/shifter_platform/shared/contracts/",
+        }
+        assert {"**/.env", "**/.venv/", "**/__pycache__/"} <= set(lines)
 
     def test_installs_export_with_hash_enforcement_and_no_committed_lock(self):
         content = _read_dockerfile()
@@ -322,7 +349,7 @@ class TestDockerfileRuntimeSmoke:
     def built_image(self):
         docker = self._docker_bin()
         result = subprocess.run(  # noqa: S603 — absolute docker path, list args, no shell
-            [docker, "build", "-f", str(DOCKERFILE_PATH), "-t", self.IMAGE_TAG, str(SHIFTER_DIR)],
+            [docker, "build", "-f", str(DOCKERFILE_PATH), "-t", self.IMAGE_TAG, str(REPO_ROOT)],
             capture_output=True,
             text=True,
             timeout=900,

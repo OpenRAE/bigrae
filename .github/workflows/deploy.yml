@@ -163,7 +163,9 @@ jobs:
               - 'scripts/bootstrap/deploy.py'
               - 'scripts/bootstrap/preflight.py'
               - 'scripts/bootstrap/pyproject.toml'
-              - 'scripts/bootstrap/uv.lock'
+              # The root uv workspace lock holds the deployer Python dependencies (#3061).
+              - 'pyproject.toml'
+              - 'uv.lock'
               - 'scripts/smoke-test-gcp.sh'
               - 'shifter/shifter_platform/shared/cloud/gcp/**'
               - 'shifter/shifter_platform/shared/cloud/types.py'
@@ -179,11 +181,12 @@ jobs:
               - 'shifter/shifter_platform/entrypoint-lib.sh'
               - 'shifter/shifter_platform/shared/management/commands/run_worker.py'
               # The GCP portal and provisioner images install the `gcp` extra
-              # from each package's uv.lock (#3060).
+              # (#3060). The portal uses its own uv.lock. The provisioner uses
+              # the root workspace pyproject.toml and uv.lock, listed above.
               - 'shifter/shifter_platform/pyproject.toml'
               - 'shifter/shifter_platform/uv.lock'
               - 'shifter/engine/provisioner/pyproject.toml'
-              - 'shifter/engine/provisioner/uv.lock'
+              - 'shifter/engine/provisioner/Dockerfile.dockerignore'
               - 'shifter/shifter_platform/Dockerfile'
               - 'shifter/engine/provisioner/Dockerfile'
               - '.github/workflows/deploy.yml'

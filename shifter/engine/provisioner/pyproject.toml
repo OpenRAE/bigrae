@@ -127,13 +127,5 @@ show_error_codes = true
 # Disable untyped library checks - stubs not worth installing for these
 disable_error_code = ["import-untyped"]
 
-[tool.uv]
-constraint-dependencies = [
-    # Transitive via kubernetes -> requests-oauthlib. oauthlib < 4.0.1 is vulnerable
-    # to CVE-2026-49264 (JSONP reflection XSS) and CVE-2026-49265 (PKCE timing
-    # side-channel).
-    "oauthlib>=4.0.1",
-]
-
 [tool.uv.sources]
-shifter-openvpn = { path = "../openvpn", editable = true }
+shifter-openvpn = { workspace = true }
