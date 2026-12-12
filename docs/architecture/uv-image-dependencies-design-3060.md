@@ -1,0 +1,86 @@
+# Image dependencies from uv.lock: design (#3060)
+
+Status: implementation design. Date: 2026-12-12.
+Diataxis purpose: explanation for contributors.
+
+This design applies the [architecture preflight](uv-image-dependencies-preflight-3060.md) for [issue #3060](https://github.com/OpenRAE/bigrae/issues/3060).
+ADR-037-R2 and ADR-037-R4 govern it. No new ADR is necessary.
+
+## Architecture
+
+| Component | Decision |
+| --- | --- |
+| `shifter/shifter_platform/pyproject.toml` | The `gcp` extra declares Pub/Sub, Secret Manager, Storage, and Kubernetes. `google-auth` stays a base dependency. |
+| `shifter/engine/provisioner/pyproject.toml` | The `gcp` extra declares `google-auth`, Compute, IAM, Pub/Sub, Secret Manager, Storage, and `pycdlib`. |
+| `[tool.uv].constraint-dependencies` | Each package sets the `oauthlib>=4.0.1` security floor. |
+| `uv.lock` | Each package has one lock. It resolves the base dependencies, the `gcp` extra, and the `dev` group together. |
+| Portal Dockerfile | The builder stage exports the lock and installs it in one hash-enforced call. |
+| Provisioner Dockerfile | A digest-pinned uv stage exports the lock. Only the requirements file goes into the runtime stage. pip installs it with `--require-hashes`. |
+| CI lint jobs | `uv sync --locked` fails when `uv.lock` is stale against `pyproject.toml`. |
+
+An extra is the standard way to declare an optional runtime capability of a package.
+Dependency groups are for development tools.
+The images select the extra explicitly, so a future extra does not enter an image by default.
+
+The export command is the same in both images:
+
+```sh
+uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gcp \
+  --output-file requirements.txt
+```
+
+A failed export or install stops the image build.
+
+## Data flow
+
+```mermaid
+flowchart LR
+  subgraph repo[Reviewed repository]
+    pyproject[(pyproject.toml)]
+    lock[(uv.lock)]
+  end
+  subgraph ci[CI lint job]
+    check[uv sync --locked]
+  end
+  subgraph build[Image build]
+    export[uv export stage]
+    reqs[(requirements.txt with hashes)]
+    install[pip or uv pip install --require-hashes]
+  end
+  pypi[(PyPI)]
+  image[(Runtime image)]
+  scan[Image vulnerability scan]
+
+  pyproject -- declarations --> check
+  lock -- locked resolution --> check
+  lock -- pins and hashes --> export
+  export -- generated file --> reqs
+  reqs -- pins and hashes --> install
+  pypi -- wheels, untrusted --> install
+  install -- verified packages --> image
+  image -- package inventory --> scan
+```
+
+The trust boundary is between PyPI and the install step.
+The install step accepts a wheel only when its hash is in the reviewed `uv.lock`.
+
+## Systems security engineering
+
+| Threat | Control | Verification |
+| --- | --- | --- |
+| A tampered or substituted wheel from the index | `--require-hashes` and `--only-binary :all:` against hashes in the reviewed `uv.lock` | Tests assert a hash on each exported line. The image build fails on a hash mismatch. |
+| A stale lock: `pyproject.toml` changes, but the image installs old pins | `uv sync --locked` in the portal and provisioner lint jobs | The CI lint job fails. |
+| Development tools in a production image | `--no-default-groups` and `--no-dev` | Tests assert that `pytest`, `ruff`, `mypy`, and `debugpy` are not in the export. |
+| A known-vulnerable `oauthlib` from re-resolution | `oauthlib>=4.0.1` constraint in each package | `tests/test_dependency_security.py` and the provisioner export test. |
+| A vulnerable package in the built image | Existing exact-image Trivy scan | CI image scan. |
+| A floating builder image | Digest-pinned uv builder images (ADR-037-R2) | Existing Dependabot docker updates. |
+| CVE-2026-116591 in `klauspost/compress` 1.19.1 in the provisioner Terraform binary | The Terraform build stage pins `klauspost/compress` 1.20.2 with `go mod edit`, records its hash with `go mod download`, and builds in read-only module mode | `tests/test_dockerfile.py` and the image scan. |
+
+The build needs no cloud or tenant credentials.
+The change adds no runtime input, endpoint, or authority.
+
+## Package set
+
+The package names in each image do not change.
+New resolution selects newer allowed versions for the GCP SDKs and their transitive dependencies.
+For the provisioner, `uv.lock` resolves `grpcio` 1.80.0 and `grpcio-status` 1.62.3 for Python 3.12, as before.

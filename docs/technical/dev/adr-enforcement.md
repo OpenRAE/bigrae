@@ -104,12 +104,11 @@ The unused root branding assets have been removed after a consumer search.
 The user also retired the two unused vendor CloudFormation installers.
 Their quality owner and identifier exception have been removed.
 
-The `provisioner-locks` hook and provisioner CI job check that the image's Python
-requirements match `uv.lock`. The default export must match the frozen uv export;
-GCP packages present in `uv.lock` must have the same versions. The image keeps
-its existing pip-based install from these hash-pinned exports. Use the documented
-[uv export command](https://docs.astral.sh/uv/concepts/projects/export/) when
-regenerating them. The Guacamole image job also tests direct and nested jar
+The portal and provisioner images install a hash-pinned
+[uv export](https://docs.astral.sh/uv/concepts/projects/export/) of `uv.lock`
+with the `gcp` extra. No requirements lock is committed. The portal and
+provisioner lint jobs run `uv sync --locked`, which fails when `uv.lock` is stale.
+The Guacamole image job also tests direct and nested jar
 replacement, including rejection when an expected archive or dependency is absent.
 
 Bootstrap regression tests use process boundaries for the affected CLI and GDC

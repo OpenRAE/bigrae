@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.test_dockerfile import image_requirement_pins
+
 DOCKERFILE_PATH = Path(__file__).resolve().parent.parent / "Dockerfile"
 PROVISIONER_DIR = DOCKERFILE_PATH.parent
 SHIFTER_DIR = PROVISIONER_DIR.parent.parent
@@ -17,7 +19,6 @@ SHARED_DIR = SHIFTER_DIR / "shifter_platform" / "shared"
 CONTRACTS_DIR = SHARED_DIR / "contracts"
 
 _FORBIDDEN_FRAMEWORKS = frozenset({"django", "rest_framework"})
-_PIN_NAME_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", re.MULTILINE)
 
 
 def _iter_python_files(root: Path) -> list[Path]:
@@ -61,13 +62,9 @@ def test_dockerfile_copies_only_contracts_subpackage():
     ), "Provisioner Dockerfile must copy shifter_platform/shared/contracts"
 
 
-def test_production_locks_exclude_django_and_debugpy():
-    forbidden_packages = {"django", "djangorestframework", "debugpy"}
-    for lock_name in ("requirements.lock", "requirements-gcp.lock"):
-        lock_text = (PROVISIONER_DIR / lock_name).read_text(encoding="utf-8")
-        installed = {re.sub(r"[-_.]+", "-", name).lower() for name in _PIN_NAME_RE.findall(lock_text)}
-        offending = sorted(installed & forbidden_packages)
-        assert not offending, f"{lock_name} must not include {offending}"
+def test_production_export_excludes_django_and_debugpy():
+    offending = sorted(image_requirement_pins().keys() & {"django", "djangorestframework", "debugpy"})
+    assert not offending, f"The image export must not include {offending}"
 
 
 def test_provisioner_and_contracts_contain_no_django_or_portal_shared_imports():

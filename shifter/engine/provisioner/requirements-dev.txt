@@ -1,4 +1,0 @@
-freezegun
-pytest
-pytest-cov
-pytest-mock

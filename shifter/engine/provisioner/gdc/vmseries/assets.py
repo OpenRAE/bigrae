@@ -216,14 +216,13 @@ def _write_bootstrap_iso(
 ) -> None:
     """Write the PAN-OS bootstrap ISO9660 image to ``iso_path``.
 
-    Requires the optional ``pycdlib`` GCP provisioner extra.
+    Requires ``pycdlib`` from the provisioner ``gcp`` extra.
     """
     try:
         import pycdlib
     except ImportError as exc:
         raise RuntimeError(
-            "GDC VM-Series bootstrap ISO generation requires pycdlib. "
-            "Install the GCP provisioner extras from requirements-gcp.lock."
+            "GDC VM-Series bootstrap ISO generation requires pycdlib. Install the provisioner gcp extra from uv.lock."
         ) from exc
 
     with tempfile.TemporaryDirectory(prefix="ngfw-bootstrap-") as temp_dir:

@@ -56,8 +56,9 @@ Dependabot is the reminder, not the guarantee.
 
 ### Downloaded CLIs
 
-`shifter/engine/provisioner/Dockerfile` verifies `terraform` against
-HashiCorp's `SHA256SUMS`. Only the GDC build (`INSTALL_KUBEVIRT=true`)
+`shifter/engine/provisioner/Dockerfile` builds `terraform` from the commit of
+its release tag, with a fixed Go toolchain and `klauspost/compress` 1.20.2.
+The build checks the fetched commit. Only the GDC build (`INSTALL_KUBEVIRT=true`)
 installs `kubectl`, verified against the published `kubectl.sha256`, and
 `virtctl`, verified against a pinned SHA-256 value. The GCP deployer
 image (`platform/deployer/gcp/Dockerfile`) verifies `terraform` and `trivy`
@@ -70,21 +71,25 @@ cosign `.sig` but no SHA manifest, so its tarball sha256 is pinned in
 `_quality.yml` (`KUBE_LINTER_SHA256`) and verified before extraction; bump it
 with the version.
 
-### Python locks (provisioner)
+### Python locks (portal and provisioner)
 
-`requirements.lock` and `requirements-gcp.lock` are hash-pinned. Regenerate from
-`shifter/engine/provisioner/`:
+`uv.lock` is the only Python dependency lock for each image.
+The GCP SDKs are the `gcp` extra in each `pyproject.toml`.
+Each Dockerfile exports the lock at build time:
 
 ```sh
-uv export --no-emit-project --frozen --no-dev -o requirements.lock
-uv export --no-emit-project --frozen --no-dev --no-hashes > /tmp/constraint.txt
-uv pip compile <gcp-extras> --constraint /tmp/constraint.txt \
-  --generate-hashes --python-version 3.12 --no-header -o requirements-gcp.lock
+uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gcp \
+  --output-file requirements.txt
 ```
 
-The GCP extras (`google-*`, `pycdlib`) are compiled against the frozen main lock
-so shared transitive dependencies stay at the locked versions. `kubernetes` is a
-main dependency and is intentionally not duplicated in the GCP lock.
+The export contains a hash for each package.
+The portal installs it with `uv pip install --require-hashes`.
+The provisioner installs it with `pip install --require-hashes`.
+The provisioner runs the export in a separate stage, so uv is not in the runtime image.
+
+To change a dependency, edit `pyproject.toml` and run `uv lock` in the package directory.
+Commit `pyproject.toml` and `uv.lock` together.
+CI runs `uv sync --locked`, which fails when `uv.lock` is stale.
 
 ## Attestation and verification
 

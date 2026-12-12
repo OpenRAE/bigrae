@@ -23,7 +23,7 @@ Paths are relative to `shifter/shifter_platform/` unless marked as repository-ro
    `shared/runtime_file_inputs.py` keeps the portal file-material provider binding and re-exports `RuntimeFileBinding`.
 5. Repository-root `shifter/engine/provisioner/Dockerfile` copies `shared/__init__.py` and `shared/contracts` instead of `shared`.
    Repository-root `shifter/engine/provisioner/pyproject.toml` moves `debugpy` from runtime dependencies to the `dev` dependency group.
-   The regenerated `requirements.lock` omits `debugpy` and its vendored Django adapter modules from the runtime image.
+   The production export of `uv.lock` omits `debugpy` and its vendored Django adapter modules from the runtime image.
 6. Repository-root `.importlinter` forbids direct and indirect imports from `shared.contracts` to `django` and `rest_framework`.
 7. Runtime behavior, wire formats, database operations, and cloud provider calls do not change.
 
@@ -74,7 +74,7 @@ Compatibility modules in `shared` bind the exact class and function objects from
 - Repository-root `shifter/installation` maps `shared.contracts.mission_control_lease`, `shared.contracts.gcp_range_telemetry`, and `shared.contracts.gcp_native_identity` through its `canonical_*` symlinks.
 - Repository-root `platform/deployer/gcp/Dockerfile` and `Dockerfile.dockerignore` copy those three packages from `shared/contracts/` into `/opt/bigrae/lib/shared/contracts/`.
 - Repository-root `shifter/packer/preparation/Dockerfile` and `Dockerfile.dockerignore` include `shared/contracts/__init__.py`, `enums.py`, `exceptions.py`, `operation_envelope.py`, and `shared/raes/json_ingress.py`.
-- `pip install --require-hashes --only-binary :all:` fails closed if `requirements.lock` or `requirements-gcp.lock` drifts from `uv.lock`.
+- The image installs a hash-pinned export of `uv.lock` with `pip install --require-hashes --only-binary :all:` (#3060).
 
 ## Systems security engineering
 
