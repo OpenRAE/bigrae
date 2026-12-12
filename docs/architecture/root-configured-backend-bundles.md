@@ -70,16 +70,17 @@ settings and secret reference grammar when they declare those validators.
 
 | Backend | Profiles | Required secrets | Settings validation |
 | --- | --- | --- | --- |
-| `aws` | `prod`, `dev`, `proof` | `django_secret_key`, `db_password` | Closed `AwsSettings` model: `region` (required); unknown keys rejected. Secret references validated against a machine-readable grammar (#728). |
+| `aws` | `prod`, `dev` | `django_secret_key`, `db_password` | Closed `AwsSettings` model: `region` (required); unknown keys rejected. Secret references validated against a machine-readable grammar (#728). |
 | `gcp` | `prod`, `dev` | `django_secret_key` | Closed `GcpBackendSettings` model: `project_id`, `region` (required); unknown keys rejected. Secret reference validated against a machine-readable grammar (#729). The deployment inputs of a GitHub-less deploy are closed settings too: `range_cells`, `participant_openvpn`, `ctf_content_bucket`, `operator_bootstrap`, `post_deploy_smoke`, and `release_trust` (#2571). |
 
 The [dedicated on-premises design](on-prem-deployment-design-3083.md) defines `onprem/dedicated` under ADR-075.
-It is not a registered or supported backend.
+The experimental [installation contract](on-prem-installation-contract.md) now registers that selection.
+It declares no runtime capabilities or deployment support.
 The design keeps platform hosting, guest execution, and identity-provider choice separate.
 
-`range_egress` under `settings` is the shared, cross-backend egress policy
-(PLAT-220); it is owned and validated by `installation.range_egress` for every
-backend, so a backend's closed settings model does not redeclare it.
+`range_egress` under `settings` is the shared, cross-backend egress policy (PLAT-220).
+`installation.range_egress` owns and validates it for every backend.
+Backend settings models do not redeclare it.
 
 ## Validation
 
@@ -192,7 +193,7 @@ The derivation path must preserve these existing cross-cutting gates:
 | Output classification | `GeneratedOutput`, `OutputSensitivity`, `OutputDestination`, `ProcessRole` | Keep secret values out of runtime env files, ConfigMaps, Terraform variables, Helm values, dry-run output, and plan/log surfaces. Runtime files may carry public values and secret references only. |
 | Runtime env shape | `installation.runtime_inventory` (with the per-backend `runtime_inventory_aws` / `runtime_inventory_gcp` key sets), `scripts/gcp/render_runtime_env.py`, `scripts/bootstrap/aws_eks.py` `render_aws_values`, `config/env-manifest.json` | Keep renderer-owned, static, optional, and secret-backed keys classified and drift-tested. The backend bundle `generated_outputs` are derived from the per-backend inventory so the contract and renderer cannot drift. A new key must update every applicable inventory/manifest/test surface rather than bypassing them. |
 | Django/worker startup | `config._runtime_env`, `config._cloud`, `django.core.exceptions.ImproperlyConfigured` | Resolve the normalized binding at the composition root, apply existing dev/test default policy, and fail deployed startup on missing or unsupported configuration. Workers reuse this exact path. |
-| Identity selection | ADR-009, `AUTH_PROVIDER`, `config._oidc_settings`, `config.identity_platform` | Keep identity-provider selection distinct from the cloud backend. If a backend renderer emits `AUTH_PROVIDER`, validate its allowlist and continue through the existing issuer, token, verified-email, immutable-subject, MFA, and bootstrap authorization gates; a matching cloud backend is not identity validation. |
+| Identity selection | ADR-009, `AUTH_PROVIDER`, `config._oidc_settings`, `config.identity_platform` | Keep identity-provider selection distinct from the cloud backend. If a backend renderer emits `AUTH_PROVIDER`, validate its allowlist. Continue through the existing issuer, token, verified-email, immutable-subject, MFA, and bootstrap authorization gates. A matching cloud backend is not identity validation. |
 | Secret hydration | `entrypoint.sh`, provider secret stores | Pass references through deployment artifacts and fetch values at startup. Secret payloads flow through stdin/environment, never command argv, generated public files, or log messages. Preserve the current reference/value distinction and existing KMS/workload-identity controls. |
 | Provisioner task dispatch | `engine.ecs._GCP_PROVISIONER_ENV_KEYS`, `shared.cloud.sensitive_env`, `GCPTaskRunner`, `restrict-provisioner-jobs` admission policy | Keep explicit env-key forwarding, sensitive values in ephemeral Secret-backed `valueFrom` entries, pinned images/commands, and fail-closed literal/secret allowlists. Any binding change must keep the Helm admission policy and its structural tests synchronized. |
 | Adapter errors and observability | `shared.cloud.exceptions`, `engine/provisioner/cloud/exceptions.py`, `config._posture`, `shared.log_sanitize` | Keep installation validation errors separate from cloud-operation errors. Log only normalized non-secret posture (backend, profile/environment, capability names) and bounded/sanitized diagnostics; never dump root config, env mappings, secret references, Terraform output payloads, or provider responses. |
@@ -203,9 +204,8 @@ Unsupported backend/capability combinations fail before infrastructure mutation 
 task submission. Runtime factory errors remain a defense-in-depth backstop, not
 the primary validator.
 
-The process/OS boundary carries only the classified projection. Backend names may be
-literal environment values because they are public, but root config blobs, provider
-credentials, secret values, and secret references must not appear in process argv.
+The process/OS boundary carries only the classified projection. Backend names may be literal environment values because they are public.
+Root config blobs, provider credentials, secret values, and secret references must not appear in process argv.
 Provisioner argv remains the existing validated operation plus request identifier;
 backend selection is not a request-controlled `--provider` option. Long-lived
 containers must not receive a mounted root config merely to re-prove selection.
@@ -213,45 +213,39 @@ containers must not receive a mounted root config merely to re-prove selection.
 ### Whole-repository and extensibility guardrails
 
 The active-provider read is currently scattered beyond the two cloud factory modules.
-The implementation must account for Django cloud settings and startup posture,
-capacity metrics, browser CSP/storage selection, Engine task dispatch and terminal
-credential guards, provisioner cloud/executor factories, Terraform/range/NGFW/state
-helpers, and isolated adapter dispatch. These sites must consume their composition root's one
+The implementation must account for Django cloud settings, startup posture, capacity metrics, and browser CSP/storage selection.
+It must also account for Engine task dispatch, terminal credential guards, provisioner cloud/executor factories, Terraform/range/NGFW/state helpers, and isolated adapter dispatch. These sites must consume their composition root's one
 validated selection. A legacy persisted resource with no provider tag may keep its
 documented compatibility interpretation; that historical fallback must not become a
 live process default.
 
-The host/config surfaces are also one contract: AWS portal/worker/provisioner Terraform
-environment declarations; the GCP renderer, static/generated env ownership,
-the Helm ConfigMaps, task-runner forwarding, and the chart admission policy;
-the portal and provisioner Docker build inputs; and CI/deploy path filters. If the
+The host/config surfaces are also one contract.
+These include AWS portal/worker/provisioner Terraform environment declarations and the GCP renderer with static/generated env ownership.
+They also include Helm ConfigMaps, task-runner forwarding, chart admission policy, portal/provisioner Docker build inputs, and CI/deploy path filters. If the
 provisioner image consumes `installation` as the portal image already does, an
 `installation/**` change must exercise and rebuild both consumers. Env-manifest,
 runtime-inventory, admission drift, built-image smoke, actionlint, Terraform, Helm,
 kube-linter, and kubeconform checks remain synchronized with the surfaces they guard.
 
 The extension parameter is the selected `BackendBundle`, `ProcessRole`, and
-`BackendCapability`. Runtime composition roots may own a lazy constructor map keyed by
-backend and capability; executable class/import paths do not belong in the declarative
-installation registry. A future backend adds a bundle/settings model, classified
-outputs, only the adapter constructors for capabilities it claims, and conformance
-evidence. It must not require provider branches in domain services, public DTOs,
+`BackendCapability`. Runtime composition roots may own a lazy constructor map keyed by backend and capability.
+Executable class/import paths do not belong in the declarative installation registry.
+
+A future backend adds a bundle/settings model, classified outputs, and conformance evidence.
+It adds adapter constructors only for capabilities it claims. It must not require provider branches in domain services, public DTOs,
 events, worker workflow, or ADR-039's range-substrate port. New capability enum members
 are never auto-claimed by existing bundles.
 
 ### Gotchas and anti-patterns
 
-- `CLOUD_PROVIDER` is renderer-owned for both backends (PLAT-2005): GCP emits it from
-  `scripts/gcp/render_runtime_env.py` (a generated key in the runtime inventory, not a
-  static values literal), and AWS derives it from `shifter.yaml` at deploy time via
-  `shifter-config render-runtime` into `cloud_provider.auto.tfvars`, which the portal and
-  engine-provisioner modules receive as `var.cloud_provider`. Do not reintroduce a
+- `CLOUD_PROVIDER` is renderer-owned for both executable backends (PLAT-2005).
+  GCP emits it from `scripts/gcp/render_runtime_env.py` as a generated runtime-inventory key, not a static values literal.
+  AWS derives it from `shifter.yaml` at deploy time through `shifter-config render-runtime` into `cloud_provider.auto.tfvars`.
+  The portal and engine-provisioner modules receive that value as `var.cloud_provider`. Do not reintroduce a
   hardcoded task-definition or values literal or an implicit AWS default; the deployed
   backend identity must come from the selected bundle.
-- Both AWS (#728) and GCP (#729) ship closed `settings_model`s. PLAT-2005 may use the
-  validated backend identity and registry-declared capabilities, but must not make adapter
-  selection depend on arbitrary backend settings where a backend has not yet supplied a
-  closed model.
+- Both AWS (#728) and GCP (#729) ship closed `settings_model`s. PLAT-2005 may use the validated backend identity and registry-declared capabilities.
+  Adapter selection must not depend on arbitrary backend settings where a backend has not yet supplied a closed model.
 - `AUTH_PROVIDER`, `CLOUD_PROVIDER`, deployment profile/environment, and
   `GCP_RANGE_BACKEND` / `GCP_RANGE_PLANE` are separate concepts. Do not normalize them
   into one provider enum or infer one from another inside domain code.
@@ -262,9 +256,8 @@ are never auto-claimed by existing bundles.
   capability matrix in settings, Terraform, Helm, or the provisioner. Derive support
   from the installation registry; keep executable adapter wiring only at composition
   roots.
-- Do not update only a renderer or factory. Generated env inventories, Django's env
-  manifest, AWS task definitions, GCP admission allowlists, Docker inputs, workflow path
-  filters, and focused tests are downstream consumers of the same contract.
+- Do not update only a renderer or factory. Generated env inventories, Django's env manifest, AWS task definitions, and GCP admission allowlists consume the same contract.
+  Docker inputs, workflow path filters, and focused tests also consume it.
 
 ### Runtime binding non-goals
 
@@ -298,9 +291,8 @@ internal whitespace.
 
 ## Published Contract Artifact
 
-The backend-bundle contract is published as a committed, versioned JSON artifact so
-downstream backend-bundle authors and tooling can build against it without reading
-Shifter internals (issue #1323, ADR-011-R8).
+The backend-bundle contract is published as a committed, versioned JSON artifact (issue #1323, ADR-011-R8).
+Downstream backend-bundle authors and tooling can build against it without reading Shifter internals.
 
 - `shifter/installation/published_contract/backend-bundle-contract.json`—the published
   artifact: the contract version, the supported versions, the `BackendBundle` JSON schema,
@@ -333,26 +325,21 @@ behind the code or break silently:
 - **registry conformance**—every published backend record validates against the published
   JSON schema.
 
-A new backend bundle (for example a deferred Azure bundle) is written against this
-published artifact—the JSON schema and the `aws`/`gcp` reference entries—plus a
-registry entry and a worked `examples/` config. Authors do not need to read Shifter
+A new backend bundle uses this published artifact: its JSON schema and the `aws`/`gcp` reference entries.
+It also needs a registry entry and a worked `examples/` config. Authors do not need to read Shifter
 runtime internals.
 
 ### Validating a candidate bundle
 
-The published JSON schema encodes the security-relevant contract validators: identifier
-grammars, safe command `argv` tokens (an executable at `argv[0]`, no shell metacharacters,
-no absolute paths, no `..` traversal), repository-relative owned paths, the supported
-contract versions, and the rule that a `secret-value` output may only target a Kubernetes
-Secret or provider secret store. A downstream author can therefore validate a candidate
+The published JSON schema encodes security-relevant identifier grammars, supported contract versions, and repository-relative owned paths.
+It requires safe command `argv` tokens: an executable at `argv[0]`, no shell metacharacters, no absolute paths, and no `..` traversal.
+A `secret-value` output may only target a Kubernetes Secret or provider secret store. A downstream author can therefore validate a candidate
 against the schema with any Draft 2020-12 validator.
 
-`installation.validate_published_bundle(record)` is the **authoritative, parity-complete**
-validator: it runs the published schema **and** the full `BackendBundle` contract, so it
-additionally enforces the cross-collection invariants JSON Schema cannot express (unique
-record names, every validation check's executable listed in `required_tools`). A bundle it
-accepts cannot be one the internal contract would reject, closing the supply chain gap where
-a hostile bundle passes a public validator that omits Shifter's custom validators.
+`installation.validate_published_bundle(record)` is the **authoritative, parity-complete** validator.
+It runs the published schema **and** the full `BackendBundle` contract.
+It enforces cross-collection invariants JSON Schema cannot express: unique record names and every validation check's executable listed in `required_tools`. A bundle it accepts cannot be one the internal contract would reject.
+This closes the supply chain gap where a hostile bundle passes a public validator that omits Shifter's custom validators.
 
 ## Source Of Truth
 
