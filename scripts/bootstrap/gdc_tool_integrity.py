@@ -1,5 +1,7 @@
 """Validate operator-approved executable pins before GDC bootstrap effects."""
 
+from __future__ import annotations
+
 import re
 from typing import TYPE_CHECKING
 

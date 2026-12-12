@@ -274,11 +274,13 @@ def test_native_sql_reader_decodes_persisted_service_device_specs(provisioned_de
 
     root = Path(__file__).resolve().parents[4]
     db = connection.settings_dict
+    # The provisioner sends a password without TLS only to a literal loopback address.
+    db_host = "127.0.0.1" if db["HOST"] == "localhost" else str(db["HOST"])
     environment = {
         "PATH": os.environ["PATH"],
         "TESTING": "1",
         "PYTHONPATH": os.pathsep.join(map(str, [root / "engine/provisioner", root, root / "shifter_platform"])),
-        "DB_HOST": str(db["HOST"]),
+        "DB_HOST": db_host,
         "DB_PORT": str(db["PORT"]),
         "DB_NAME": str(db["NAME"]),
         "DB_USER": str(db["USER"]),
