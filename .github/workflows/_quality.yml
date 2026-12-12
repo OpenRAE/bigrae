@@ -65,10 +65,7 @@ jobs:
       event_load_harness: ${{ steps.detect.outputs.event_load_harness }}
       range_functional_smoke: ${{ steps.detect.outputs.range_functional_smoke }}
       terraform: ${{ steps.detect.outputs.terraform }}
-      mcp_ngfw: ${{ steps.detect.outputs.mcp_ngfw }}
-      mcp_ops: ${{ steps.detect.outputs.mcp_ops }}
-      mcp_planner: ${{ steps.detect.outputs.mcp_planner }}
-      mcp_shared: ${{ steps.detect.outputs.mcp_shared }}
+      mcp: ${{ steps.detect.outputs.mcp }}
       adr_guard: ${{ steps.detect.outputs.adr_guard }}
       # Independent of the classifier (steps.selfcheck, not steps.detect): forces
       # the guard's own verification to run on any contract/classifier/guard-file
@@ -82,10 +79,6 @@ jobs:
       guacamole_authority: ${{ steps.detect.outputs.guacamole_authority }}
       charts: ${{ steps.detect.outputs.charts }}
       provisioner_admission: ${{ steps.detect.outputs.provisioner_admission }}
-      mcp_lint_any: ${{ steps.detect.outputs.mcp_lint_any }}
-      mcp_test_any: ${{ steps.detect.outputs.mcp_test_any }}
-      mcp_lint_packages: ${{ steps.detect.outputs.mcp_lint_packages }}
-      mcp_test_packages: ${{ steps.detect.outputs.mcp_test_packages }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -822,7 +815,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20.19'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: shifter/shifter_platform/frontend/package-lock.json
 
@@ -890,7 +883,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20.19'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: shifter/shifter_platform/frontend/package-lock.json
 
@@ -952,7 +945,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20.19'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: shifter/shifter_platform/frontend/package-lock.json
 
@@ -2520,62 +2513,55 @@ jobs:
   # JavaScript Tests
   # ===========================================================================
 
+  # One npm workspace (#3062): each job installs once from mcp/package-lock.json.
   mcp-lint:
     permissions:
       contents: read
-    name: Lint JavaScript (mcp/${{ matrix.package }})
+    name: Lint JavaScript (mcp)
     needs: [paths]
-    if: ${{ needs.paths.outputs.mcp_lint_any == 'true' }}
+    if: ${{ needs.paths.outputs.run_all == 'true' || needs.paths.outputs.mcp == 'true' }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJSON(needs.paths.outputs.mcp_lint_packages) }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20.19'
+          node-version: '24'
           cache: 'npm'
-          cache-dependency-path: mcp/${{ matrix.package }}/package-lock.json
+          cache-dependency-path: mcp/package-lock.json
 
       - name: Install dependencies
-        working-directory: mcp/${{ matrix.package }}
+        working-directory: mcp
         run: npm ci
 
       - name: Lint
-        working-directory: mcp/${{ matrix.package }}
+        working-directory: mcp
         run: npm run lint
 
   mcp-tests:
     permissions:
       contents: read
-    name: Tests JavaScript (mcp/${{ matrix.package }})
+    name: Tests JavaScript (mcp)
     needs: [paths, mcp-lint]
-    if: ${{ !inputs.skip_tests && needs.paths.outputs.mcp_test_any == 'true' }}
+    if: ${{ !inputs.skip_tests && (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.mcp == 'true') }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJSON(needs.paths.outputs.mcp_test_packages) }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20.19'
+          node-version: '24'
           cache: 'npm'
-          cache-dependency-path: mcp/${{ matrix.package }}/package-lock.json
+          cache-dependency-path: mcp/package-lock.json
 
       - name: Install dependencies
-        working-directory: mcp/${{ matrix.package }}
+        working-directory: mcp
         run: npm ci
 
       - name: Test
-        working-directory: mcp/${{ matrix.package }}
+        working-directory: mcp
         run: npm test
 
   # ===========================================================================

@@ -5,7 +5,7 @@
 #
 # Ecosystems used:
 #   - `uv`             — Python (each package root has its own pyproject.toml + uv.lock)
-#   - `npm`            — Node (mcp/*, shifter_platform's asset bundle, and the SPA)
+#   - `npm`            — Node (the mcp workspace, shifter_platform's asset bundle, and the SPA)
 #   - `github-actions` — pinned third-party GitHub Actions at repo root
 #   - `pre-commit`     — guardrail toolchain pinned in .pre-commit-config.yaml
 #
@@ -337,53 +337,9 @@ updates:
           - "minor"
           - "patch"
 
+  # One npm workspace and lock for every MCP package (#3062).
   - package-ecosystem: "npm"
-    directory: "/mcp/shared"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      npm-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "npm"
-    directory: "/mcp/ngfw"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      npm-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "npm"
-    directory: "/mcp/ops"
-    target-branch: "dev"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      npm-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "npm"
-    directory: "/mcp/planner"
+    directory: "/mcp"
     target-branch: "dev"
     commit-message:
       prefix: "chore"

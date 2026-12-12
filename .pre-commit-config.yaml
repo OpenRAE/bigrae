@@ -168,26 +168,14 @@ repos:
         files: ^shifter/shifter_platform/static/js/.*\.js$
         types: [javascript]
 
-      - id: eslint-mcp-shifter-db
-        name: eslint (mcp/shifter-db)
-        entry: bash -c 'cd mcp/shifter-db && npx eslint .'
+      # One npm workspace (#3062). The root lint covers every MCP package and
+      # uses the installed ESLint; a missing install fails the hook.
+      - id: eslint-mcp
+        name: eslint (mcp)
+        entry: bash -c 'cd mcp && npm run lint'
         language: system
-        files: ^mcp/shifter-db/.*\.js$
-        types: [javascript]
-
-      - id: eslint-mcp-ngfw
-        name: eslint (mcp/ngfw)
-        entry: bash -c 'cd mcp/ngfw && npx eslint .'
-        language: system
-        files: ^mcp/ngfw/.*\.js$
-        types: [javascript]
-
-      - id: eslint-mcp-aws
-        name: eslint (mcp/aws)
-        entry: bash -c 'cd mcp/aws && npx eslint .'
-        language: system
-        files: ^mcp/aws/.*\.js$
-        types: [javascript]
+        files: ^mcp/(.*\.js|package(-lock)?\.json)$
+        pass_filenames: false
 
       - id: stylelint-shifter-platform
         name: stylelint (shifter_platform)

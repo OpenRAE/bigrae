@@ -110,14 +110,10 @@ test-spa: ## Platform JS/CSS lint, React SPA typecheck, Vitest coverage, and pro
 	cd shifter/shifter_platform/frontend && npm ci && npm run lint && npm run lint:css && npm run typecheck && \
 	  npm run test:coverage && npm run build
 
-# Mirrors the `mcp-lint` and `mcp-tests` CI jobs for every MCP package. Each
-# package owns its lint and test scripts.
-MCP_PACKAGES := $(patsubst mcp/%/package.json,%,$(wildcard mcp/*/package.json))
-
+# Mirrors the `mcp-lint` and `mcp-tests` CI jobs. The MCP packages are one npm
+# workspace; its root lints every member and runs each member's tests.
 test-mcp: ## MCP server packages: zero-warning lint and node:test suites
-	set -e; for pkg in $(MCP_PACKAGES); do \
-	  (cd "mcp/$$pkg" && npm ci && npm run lint && npm test); \
-	done
+	cd mcp && npm ci && npm run lint && npm test
 
 # Authenticated SPA E2E (#1526). Builds the real Django-hosted SPA. The
 # `run_openfga_integration.sh --browser` harness starts a job-local PostgreSQL

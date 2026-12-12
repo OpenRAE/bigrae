@@ -25,6 +25,8 @@ echo "=== Adding Kali official apt repository + keyring ==="
 # neither needed nor wanted).
 curl -fsS --proto =https https://archive.kali.org/archive-keyring.gpg \
   -o /usr/share/keyrings/kali-archive-keyring.gpg
+# The pinned digest binds the Kali archive keyring to this repository.
+echo "42a247ff5a26869e3739b6d3ad125938bb5da8e7bb43ed0791d2a190cd09c64f  /usr/share/keyrings/kali-archive-keyring.gpg" | sha256sum --check --strict
 echo "deb [signed-by=/usr/share/keyrings/kali-archive-keyring.gpg] https://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" \
   > /etc/apt/sources.list.d/kali.list
 # Track Kali Rolling as the system distro: drop the Debian suite lists so the
@@ -32,8 +34,11 @@ echo "deb [signed-by=/usr/share/keyrings/kali-archive-keyring.gpg] https://http.
 rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources
 
 echo "=== Pinning the Google guest environment so the conversion keeps it ==="
-curl -fsS --proto =https https://packages.cloud.google.com/apt/doc/apt-key.gpg \
-  | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
+curl -fsS --proto =https -o /tmp/cloud.google.gpg.key https://packages.cloud.google.com/apt/doc/apt-key.gpg
+# The pinned digest binds the Google Cloud apt signing key to this repository.
+echo "3ecc63922b7795eb23fdc449ff9396f9114cb3cf186d6f5b53ad4cc3ebfbb11f  /tmp/cloud.google.gpg.key" | sha256sum --check --strict
+gpg --dearmor --yes -o /usr/share/keyrings/cloud.google.gpg /tmp/cloud.google.gpg.key
+rm -f /tmp/cloud.google.gpg.key
 echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt google-compute-engine-bookworm-stable main" \
   > /etc/apt/sources.list.d/google-compute-engine.list
 
