@@ -57,7 +57,7 @@ _GCS_URL_RE = re.compile(r"^gs://[a-z0-9][a-z0-9._-]{1,61}[a-z0-9](?:/[A-Za-z0-9
 _ENVIRONMENT_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _RANGE_IMAGE_RE = re.compile(r"^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/global/images/(?:family/)?[a-z][a-z0-9-]{0,62}$")
 _MAX_INPUT_BYTES = 1_048_576
-_HCL_TOKEN_RE = re.compile(r'"(?:\\.|[^"\\])*"|/\*[\s\S]*?(?:\*/|$)|(?:#|//)[^\n]*')
+_HCL_TOKEN_RE = re.compile(r'"(?:\\.|[^"\\])*"|/\*[\s\S]*?\*/|/\*[\s\S]*$|(?:#|//)[^\n]*')
 RETIRED_TERRAFORM_INPUT_KEYS = frozenset(
     {
         "gcp_bootstrap_admin_email",
