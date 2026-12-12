@@ -46,6 +46,11 @@ locks to `semver` 3.1.3. The provisioner image lock uses the same version.
 The platform lock also moves to `filelock` 4.3.0. The RAES package pins and
 supported producer tuples stay the same.
 
+The 2026-12-12 dependency security update (#3047) raised the Django floor to
+6.0.10 for GHSA-cc89-hg86-h2hx and GHSA-gmp6-3w93-2w6x. It did not change the
+RAES package pins, the serialized plan versions, the ownership boundary, or the
+migration contract.
+
 Only `shared.raes` imports the released RAES module family. It validates and
 compiles authored intent into the RAES ProvisioningPlan. The independent
 provisioner `realization.plan` package validates and reads plain serialized data,
