@@ -54,6 +54,9 @@ Run `validate` and `doctor` after you edit the generated GCP configuration.
 | `aws` | `prod`, `dev` | `django_secret_key`, `db_password` |
 | `gcp` | `prod`, `dev` | `django_secret_key` |
 
+The experimental `onprem/dedicated` contract has no runtime capabilities or qualified deployment support.
+See the [dedicated contract reference](onprem-installation-contract.md) and [validation guide](../../how-to/validate-onprem-contract.md).
+
 `validate` checks `settings` against the selected backend. GCP settings reject unknown keys. Range egress, warm pool, and Mission Control lease blocks each use their own schema.
 
 The GCP deployment settings are closed blocks too. Before #2571, GitHub
@@ -79,7 +82,7 @@ reference (`projects/<project>/secrets/<id>`), never the password.
 | Key | Required | Notes |
 | --- | --- | --- |
 | `version` | no | Defaults to `1`. Only `1` is accepted. |
-| `backend` | yes | Must be `aws` or `gcp`. |
+| `backend` | yes | `aws` and `gcp` are executable bundles. `onprem` recognizes an experimental contract only. |
 | `deployment.name` | yes | Lowercase letters, digits, and internal hyphens. Length: 1-40 characters. |
 | `deployment.domain` | yes | Lowercase DNS hostname with at least two labels. IP literals, schemes, trailing dots, and bare hostnames are rejected. |
 | `deployment.profile` | no | Defaults to `prod`. Must be supported by the selected backend. |

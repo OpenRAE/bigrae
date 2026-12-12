@@ -113,13 +113,16 @@ class TestCTFPlayTokenAccess:
         assert response.status_code == 200
         assert response.json() == {"submissions": [], "total": 0}
 
-    def test_play_read_scope_can_request_range_access(self, api_client: APIClient, participant_user, ctf_participant):
-        raw = _token(participant_user, scopes.CTF_PLAY_READ)
+    def test_retired_range_access_route_is_unmounted(self, api_client: APIClient, participant_user, ctf_participant):
+        from django.urls import Resolver404, resolve
 
+        with pytest.raises(Resolver404):
+            resolve("/api/v1/ctf/range/access/")
+
+        raw = _token(participant_user, scopes.CTF_PLAY_READ)
         response = _bearer(api_client, raw).post("/api/v1/ctf/range/access/")
 
-        assert response.status_code == 200
-        assert response.json()["redirect"]
+        assert response.status_code == 404
 
 
 class TestCTFPublicScoreboard:

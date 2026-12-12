@@ -98,3 +98,11 @@ The existing agent digest field and new immutable version field bind upload vali
 Unverified historical installer records require re-upload rather than an implicit trust migration.
 GDC workstation tools require approved pins and checksum verification before installation.
 These changes implement the stated integrity control without registering the on-premises backend.
+
+## P01 contract implementation
+
+Issue #3093 registers experimental `onprem/dedicated` settings and release data through the existing installation contract.
+It grants no runtime capabilities, lifecycle commands, identity bindings, or qualified support.
+The [contract explanation](../architecture/on-prem-installation-contract.md) describes the implemented parsing and denial boundaries.
+The documentation coverage registry links its operator validation guide and technical reference.
+Frozen backend-contract snapshots and existing infrastructure admission policies remain unchanged.

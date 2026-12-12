@@ -37,6 +37,11 @@ Both the `aws` (#728) and `gcp` (#729) entries validate their `settings` against
 model and each secret reference against a machine-readable grammar; unknown keys fail fast.
 For AWS, `region` is required. For GCP, `project_id` and `region` are required.
 
+The experimental `onprem/dedicated` contract recognizes settings and release data only.
+It has no runtime capabilities, deploy command, or qualified support.
+See the [dedicated contract reference](../../docs/technical/dev/onprem-installation-contract.md)
+and [local validation guide](../../docs/how-to/validate-onprem-contract.md).
+
 ### GCP settings
 
 | Key | Required | Notes |

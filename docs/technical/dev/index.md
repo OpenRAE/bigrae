@@ -10,6 +10,7 @@ The local contribution route does not require a cloud deployment.
 - [Developer environment setup](setup.md): prepare and deploy a development
   environment from a published release
 - [Configuration schema](installation-config.md)
+- [Dedicated installation contract](onprem-installation-contract.md): experimental settings and release data only
 - [Test commands](../../dev/testing.md)
 - [Architecture rules](adr-enforcement.md)
 
