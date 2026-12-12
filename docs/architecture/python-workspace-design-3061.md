@@ -36,6 +36,8 @@ ADR-004 owns the quality routing rules, and ADR-037 owns the image supply chain 
    The harness uses `range-functional-smoke`, the provisioner uses `shifter-openvpn`, and the SDK uses `bigrae-client`.
 5. The first workspace lock keeps the versions that the old locks resolved.
    Where two old locks have different versions of one package, the workspace uses the higher version.
+   Ruff is the exception: the lock uses 0.15.18, the version that `.pre-commit-config.yaml` pins.
+   Ruff 0.16 removes some S310 and BLE001 findings that 0.15 reports, so two versions give different results for one file.
    The production exports of the provisioner and the GCP deployer install the same package set as before.
    Two optional sets add one package each, because a shared package moves to the higher version:
 
