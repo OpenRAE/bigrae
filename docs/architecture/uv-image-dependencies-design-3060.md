@@ -74,7 +74,7 @@ The install step accepts a wheel only when its hash is in the reviewed `uv.lock`
 | A known-vulnerable `oauthlib` from re-resolution | `oauthlib>=4.0.1` constraint in each package | `tests/test_dependency_security.py` and the provisioner export test. |
 | A vulnerable package in the built image | Existing exact-image Trivy scan | CI image scan. |
 | A floating builder image | Digest-pinned uv builder images (ADR-037-R2) | Existing Dependabot docker updates. |
-| CVE-2026-116591 in `klauspost/compress` 1.19.1 in the provisioner Terraform binary | The Terraform build stage uses `klauspost/compress` 1.20.2, as the deployer image does | `tests/test_dockerfile.py` and the image scan. |
+| CVE-2026-116591 in `klauspost/compress` 1.19.1 in the provisioner Terraform binary | The Terraform build stage pins `klauspost/compress` 1.20.2 with `go mod edit`, records its hash with `go mod download`, and builds in read-only module mode | `tests/test_dockerfile.py` and the image scan. |
 
 The build needs no cloud or tenant credentials.
 The change adds no runtime input, endpoint, or authority.

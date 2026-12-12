@@ -266,7 +266,13 @@ class TestDockerfileNonRootUser:
         content = _read_dockerfile()
         assert "AS terraform-source" in content
         assert "ARG KLAUSPOST_COMPRESS_VERSION=v1.20.2" in content
-        assert 'go get "github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}" && \\\n    go mod tidy' in content
+        # Lock-enforced override: pin go.mod, record the checksum-database hash in
+        # go.sum, then build with the default read-only module mode (docker:S8545).
+        assert 'go mod edit -require="github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}"' in content
+        assert "go mod download github.com/klauspost/compress" in content
+        assert "go get " not in content
+        assert "go mod tidy" not in content
+        assert "-mod=mod" not in content
         assert 'test "$(git rev-parse "v${TERRAFORM_VERSION}^{commit}")" = "${TERRAFORM_COMMIT}"' in content
         assert "COPY --from=terraform-source /out/terraform /usr/local/bin/terraform" in content
         assert "releases.hashicorp.com/terraform" not in content

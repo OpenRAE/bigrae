@@ -1,7 +1,9 @@
 # ---------------------------------------------------------------------------
 # Terraform from the commit of its release tag, built with a fixed Go toolchain
-# and github.com/klauspost/compress 1.20.2 (CVE-2026-116591), as in
-# platform/deployer/gcp/Dockerfile.
+# and github.com/klauspost/compress 1.20.2 (CVE-2026-116591). `go mod edit` pins
+# the version, `go mod download` records its checksum-database hash in go.sum,
+# and `go build` uses the default read-only module mode, so no other module
+# version can change.
 # Every HashiCorp build of Terraform 1.17.1 uses a Go standard library before
 # 1.26.11 / 1.27.4 (CVE-2026-97054) and klauspost/compress 1.19.1. Return to the
 # vendor binary when one passes the image scan without exceptions.
@@ -20,8 +22,8 @@ RUN git init -q . && \
       "refs/tags/v${TERRAFORM_VERSION}:refs/tags/v${TERRAFORM_VERSION}" && \
     test "$(git rev-parse "v${TERRAFORM_VERSION}^{commit}")" = "${TERRAFORM_COMMIT}" && \
     git checkout -q "${TERRAFORM_COMMIT}" && \
-    go get "github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}" && \
-    go mod tidy && \
+    go mod edit -require="github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}" && \
+    go mod download github.com/klauspost/compress && \
     go build -trimpath -ldflags "-s -w -X github.com/hashicorp/terraform/version.dev=no" -o /out/terraform . && \
     /out/terraform version | head -n 1 | grep -Fx "Terraform v${TERRAFORM_VERSION}"
 
