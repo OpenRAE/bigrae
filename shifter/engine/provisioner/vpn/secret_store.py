@@ -9,19 +9,17 @@ participant secret location the portal reads at download time.
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 from uuid import UUID
 
-from cloud.gcp.base import get_project_id, import_google_module
+from cloud.gcp.base import get_project_id
+from cloud.gcp.secrets import GCPSecretsStore
 from config import is_gce_range_cell_backend, resolve_cloud_provider
 from gcp import (
     DynamicSecretClass,
     SecretLocations,
     canonical_secret_id,
-    delete_all,
     dynamic_secret_project_id,
-    read_or_create,
-    read_published_or_wait,
     secret_locations,
 )
 from vpn.profiles import VpnSecretOps
@@ -34,40 +32,6 @@ if TYPE_CHECKING:
 _ISSUER_LOCATOR_ENV = "RANGE_OPENVPN_ISSUER_SECRET_ID"
 
 
-class _GCPExceptions(Protocol):
-    """Subset of google.api_core.exceptions used by the adapter."""
-
-    NotFound: type[Exception]
-    AlreadyExists: type[Exception]
-    InvalidArgument: type[Exception]
-
-
-class _GCPPayload(Protocol):
-    """Secret version payload shape returned by the GCP client."""
-
-    data: bytes
-
-
-class _GCPAccessResponse(Protocol):
-    """access_secret_version response shape returned by the GCP client."""
-
-    payload: _GCPPayload
-
-
-class _GCPSecretsClient(Protocol):
-    """Subset of the GCP Secret Manager client used by the adapter."""
-
-    def access_secret_version(self, *, request: dict[str, object]) -> _GCPAccessResponse: ...
-
-    def get_secret(self, *, request: dict[str, object]) -> object: ...
-
-    def create_secret(self, *, request: dict[str, object]) -> object: ...
-
-    def add_secret_version(self, *, request: dict[str, object]) -> object: ...
-
-    def delete_secret(self, *, request: dict[str, object]) -> object: ...
-
-
 def _issuer_secret_name() -> str:
     """Return the configured tenant issuer secret resource name."""
     return os.environ.get(_ISSUER_LOCATOR_ENV, "").strip()
@@ -78,16 +42,14 @@ class GCPVpnSecretOps(VpnSecretOps):
 
     def __init__(
         self,
-        client: _GCPSecretsClient | None = None,
-        exceptions: _GCPExceptions | None = None,
+        store: GCPSecretsStore | None = None,
         *,
         project_id: str | None = None,
         issuer_secret: str | None = None,
         storage_project_id: str | None = None,
         storage_environment: str | None = None,
     ) -> None:
-        self._client = client or import_google_module("google.cloud.secretmanager").SecretManagerServiceClient()
-        self._exceptions = exceptions or import_google_module("google.api_core.exceptions")
+        self._store = store if store is not None else GCPSecretsStore()
         self._project_id = project_id or get_project_id()
         if not self._project_id:
             raise RuntimeError("GCP project ID is required for OpenVPN secrets")
@@ -109,8 +71,7 @@ class GCPVpnSecretOps(VpnSecretOps):
     def read_issuer(self) -> str:
         if not self._issuer_secret.startswith("projects/"):
             raise RuntimeError(f"{_ISSUER_LOCATOR_ENV} must name the tenant OpenVPN issuer secret")
-        response = self._client.access_secret_version(request={"name": f"{self._issuer_secret}/versions/latest"})
-        return response.payload.data.decode("utf-8")
+        return self._store.read_secret(self._issuer_secret)
 
     def _individual_locations(self, profile_id: UUID) -> SecretLocations:
         secret_id = canonical_secret_id(
@@ -126,32 +87,24 @@ class GCPVpnSecretOps(VpnSecretOps):
         )
 
     def get_or_create_individual_profile(self, profile_id: UUID, factory: Callable[[], str]) -> tuple[str, str]:
-        return read_or_create(self._client, self._exceptions, self._individual_locations(profile_id), factory)
+        return self._store.read_or_create(self._individual_locations(profile_id), factory)
 
     def delete_individual_profile(self, profile_id: UUID) -> None:
-        delete_all(self._client, self._exceptions, self._individual_locations(profile_id))
+        self._store.delete_all(self._individual_locations(profile_id))
 
     def read_individual_profile(self, profile_id: UUID) -> tuple[str, str] | None:
-        return read_published_or_wait(self._client, self._exceptions, self._individual_locations(profile_id).read_refs)
+        return self._store.read_existing(self._individual_locations(profile_id).read_refs)
 
     def put_profile(self, range_id: int, generation: UUID, payload: str) -> str:
-        name, _value = read_or_create(
-            self._client, self._exceptions, self._profile_locations(range_id, generation), lambda: payload
-        )
+        name, _value = self._store.read_or_create(self._profile_locations(range_id, generation), lambda: payload)
         return name
 
     def delete_profile(self, range_id: int, generation: UUID) -> None:
-        delete_all(self._client, self._exceptions, self._profile_locations(range_id, generation))
+        self._store.delete_all(self._profile_locations(range_id, generation))
 
     def profile_present(self, range_id: int, generation: UUID) -> bool:
         """Return True iff this exact generation's participant profile still resolves."""
-        for name in self._profile_locations(range_id, generation).read_refs:
-            try:
-                self._client.access_secret_version(request={"name": f"{name}/versions/latest"})
-                return True
-            except self._exceptions.NotFound:
-                continue
-        return False
+        return self._store.secret_present(self._profile_locations(range_id, generation).read_refs)
 
 
 def get_vpn_secret_ops(

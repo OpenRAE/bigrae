@@ -4720,6 +4720,380 @@
           "name": "kube-linter"
         }
       ]
+    },
+    "onprem": {
+      "capabilities": [],
+      "contract_version": 2,
+      "deploy": null,
+      "description": "Installation contract only. Runtime capabilities and deployment support remain unavailable until qualification.",
+      "docs": [
+        "docs/architecture/on-prem-installation-contract.md"
+      ],
+      "generated_outputs": [],
+      "health_checks": [],
+      "maturity": "experimental",
+      "name": "onprem",
+      "owned_files": {
+        "docs": [
+          "docs/technical/dev/onprem-installation-contract.md"
+        ],
+        "examples": [
+          "shifter/installation/examples/onprem.yaml"
+        ],
+        "infrastructure": [],
+        "kubernetes": [],
+        "scripts": [],
+        "workflows": []
+      },
+      "required_secrets": [
+        {
+          "logical_name": "operator_ssh_key",
+          "purpose": "Private operator host access, resolved only by a future installer.",
+          "reference_grammar": "env:NAME, file:relative/path, or prompt; independent of installation services",
+          "reference_pattern": "(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)"
+        },
+        {
+          "logical_name": "recovery_material",
+          "purpose": "Operator-held recovery custody, independent of runtime services.",
+          "reference_grammar": "env:NAME, file:relative/path, or prompt; independent of installation services",
+          "reference_pattern": "(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)"
+        }
+      ],
+      "required_tools": [
+        {
+          "min_version": null,
+          "name": "uv",
+          "purpose": "Validate the installation contract locally."
+        }
+      ],
+      "settings_schema": {
+        "$defs": {
+          "DataHost": {
+            "additionalProperties": false,
+            "description": "Platform or backup host with a dedicated data disk.",
+            "properties": {
+              "boot_disk_serial": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Boot Disk Serial",
+                "type": "string"
+              },
+              "data_disk_serial": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Data Disk Serial",
+                "type": "string"
+              },
+              "hardware_id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Hardware Id",
+                "type": "string"
+              },
+              "management_address": {
+                "format": "ipv4",
+                "title": "Management Address",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Name",
+                "type": "string"
+              },
+              "ssh_host_key_sha256": {
+                "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+                "title": "Ssh Host Key Sha256",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "hardware_id",
+              "management_address",
+              "ssh_host_key_sha256",
+              "boot_disk_serial",
+              "data_disk_serial"
+            ],
+            "title": "DataHost",
+            "type": "object"
+          },
+          "GcpReleaseTrustSettings": {
+            "additionalProperties": false,
+            "description": "Immutable repository identity that signs release provenance (ADR-069-R3, ADR-070).",
+            "properties": {
+              "github_owner_id": {
+                "description": "Numeric ID of that repository's owner.",
+                "pattern": "^[1-9][0-9]*$",
+                "title": "Github Owner Id",
+                "type": "string"
+              },
+              "github_repository_id": {
+                "description": "Numeric ID of the repository whose workflows sign releases.",
+                "pattern": "^[1-9][0-9]*$",
+                "title": "Github Repository Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "github_repository_id",
+              "github_owner_id"
+            ],
+            "title": "GcpReleaseTrustSettings",
+            "type": "object"
+          },
+          "OnpremInventory": {
+            "additionalProperties": false,
+            "description": "The selected dedicated footprint; later readback must verify the claims.",
+            "properties": {
+              "backup_host": {
+                "$ref": "#/$defs/DataHost"
+              },
+              "platform_hosts": {
+                "items": {
+                  "$ref": "#/$defs/DataHost"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "title": "Platform Hosts",
+                "type": "array"
+              },
+              "range_hosts": {
+                "items": {
+                  "$ref": "#/$defs/RangeHost"
+                },
+                "maxItems": 1024,
+                "minItems": 1,
+                "title": "Range Hosts",
+                "type": "array"
+              }
+            },
+            "required": [
+              "platform_hosts",
+              "range_hosts",
+              "backup_host"
+            ],
+            "title": "OnpremInventory",
+            "type": "object"
+          },
+          "OnpremNetwork": {
+            "additionalProperties": false,
+            "description": "Distinct IPv4 segments, one platform VIP, and bounded range transit addresses.",
+            "properties": {
+              "management_cidr": {
+                "format": "ipv4-network",
+                "pattern": "^[0-9.]+/[0-9]{1,2}$",
+                "title": "Management Cidr",
+                "type": "string"
+              },
+              "participant_cidr": {
+                "format": "ipv4-network",
+                "pattern": "^[0-9.]+/[0-9]{1,2}$",
+                "title": "Participant Cidr",
+                "type": "string"
+              },
+              "platform_cidr": {
+                "format": "ipv4-network",
+                "pattern": "^[0-9.]+/[0-9]{1,2}$",
+                "title": "Platform Cidr",
+                "type": "string"
+              },
+              "platform_vip": {
+                "format": "ipv4",
+                "title": "Platform Vip",
+                "type": "string"
+              },
+              "pod_cidr": {
+                "format": "ipv4-network",
+                "pattern": "^[0-9.]+/[0-9]{1,2}$",
+                "title": "Pod Cidr",
+                "type": "string"
+              },
+              "range_pool_end": {
+                "format": "ipv4",
+                "title": "Range Pool End",
+                "type": "string"
+              },
+              "range_pool_start": {
+                "format": "ipv4",
+                "title": "Range Pool Start",
+                "type": "string"
+              },
+              "range_transit_cidr": {
+                "format": "ipv4-network",
+                "pattern": "^[0-9.]+/[0-9]{1,2}$",
+                "title": "Range Transit Cidr",
+                "type": "string"
+              },
+              "service_cidr": {
+                "format": "ipv4-network",
+                "pattern": "^[0-9.]+/[0-9]{1,2}$",
+                "title": "Service Cidr",
+                "type": "string"
+              }
+            },
+            "required": [
+              "management_cidr",
+              "platform_cidr",
+              "participant_cidr",
+              "range_transit_cidr",
+              "pod_cidr",
+              "service_cidr",
+              "platform_vip",
+              "range_pool_start",
+              "range_pool_end"
+            ],
+            "title": "OnpremNetwork",
+            "type": "object"
+          },
+          "RangeHost": {
+            "additionalProperties": false,
+            "description": "Separate KVM host with mirrored data disks and explicit placement bounds.",
+            "properties": {
+              "boot_disk_serial": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Boot Disk Serial",
+                "type": "string"
+              },
+              "data_disk_serials": {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                  "type": "string"
+                },
+                "minItems": 2,
+                "title": "Data Disk Serials",
+                "type": "array"
+              },
+              "hardware_id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Hardware Id",
+                "type": "string"
+              },
+              "management_address": {
+                "format": "ipv4",
+                "title": "Management Address",
+                "type": "string"
+              },
+              "memory_gib_limit": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Memory Gib Limit",
+                "type": "integer"
+              },
+              "name": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Name",
+                "type": "string"
+              },
+              "network_slot_limit": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Network Slot Limit",
+                "type": "integer"
+              },
+              "range_limit": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Range Limit",
+                "type": "integer"
+              },
+              "ssh_host_key_sha256": {
+                "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+                "title": "Ssh Host Key Sha256",
+                "type": "string"
+              },
+              "vcpu_limit": {
+                "exclusiveMinimum": 0,
+                "maximum": 1048576,
+                "title": "Vcpu Limit",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "hardware_id",
+              "management_address",
+              "ssh_host_key_sha256",
+              "boot_disk_serial",
+              "data_disk_serials",
+              "vcpu_limit",
+              "memory_gib_limit",
+              "range_limit",
+              "network_slot_limit"
+            ],
+            "title": "RangeHost",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Closed operator inputs; no inline credentials or implicit trust bypass.",
+        "properties": {
+          "ca_bundle_ref": {
+            "pattern": "^(?:(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*))$",
+            "title": "Ca Bundle Ref",
+            "type": "string"
+          },
+          "inventory": {
+            "$ref": "#/$defs/OnpremInventory"
+          },
+          "network": {
+            "$ref": "#/$defs/OnpremNetwork"
+          },
+          "release_manifest_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Release Manifest Digest",
+            "type": "string"
+          },
+          "release_trust": {
+            "$ref": "#/$defs/GcpReleaseTrustSettings"
+          }
+        },
+        "required": [
+          "inventory",
+          "network",
+          "ca_bundle_ref",
+          "release_manifest_digest",
+          "release_trust"
+        ],
+        "title": "OnpremSettings",
+        "type": "object"
+      },
+      "supported_profiles": [
+        "dedicated"
+      ],
+      "teardown": null,
+      "title": "Dedicated on-premises contract",
+      "validation_checks": [
+        {
+          "blocking": true,
+          "command": {
+            "argv": [
+              "uv",
+              "run",
+              "--project",
+              "shifter/installation",
+              "shifter-config",
+              "validate",
+              "shifter.yaml"
+            ],
+            "description": "Validate the root installation config (shifter.yaml) shape."
+          },
+          "description": "Fail fast on a malformed shifter.yaml before any backend infrastructure runs.",
+          "name": "root-config"
+        }
+      ]
     }
   },
   "contract_version": 2,

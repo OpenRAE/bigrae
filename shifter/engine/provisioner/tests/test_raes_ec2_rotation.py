@@ -14,6 +14,7 @@ from botocore.exceptions import ClientError
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from cloud.aws.secrets import AWSSecretsStore
 from plans.management_key import SetManagementKeysPlan
 from plans.raes.active_directory import RaesDomainAccountPlan, RaesDomainControllerVerificationPlan, RaesDomainDsrmPlan
 from plans.set_authorized_key import SetAuthorizedKeyPlan
@@ -176,7 +177,7 @@ def _plan() -> RaesPlan:
 @pytest.fixture
 def world():
     api = FakeSecretsManager()
-    store = Ec2GuestSecrets(api, environment="test", kms_key=_KMS)
+    store = Ec2GuestSecrets(AWSSecretsStore(api), environment="test", kms_key=_KMS)
     arns: dict[str, str] = {}
     guests = Guests(store)
     for key in ("node.host#0", "node.dc#0"):

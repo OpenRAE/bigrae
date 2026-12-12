@@ -50,6 +50,11 @@ The [dedicated on-premises design](../architecture/on-prem-deployment-design-308
 The maintainer accepted the full stack; implementation follows the delivery plan.
 It does not change current AWS/GCP support or qualify the retained GDC validation path.
 
+P01 now recognizes the experimental `onprem/dedicated` installation contract.
+The [contract reference](dev/onprem-installation-contract.md) covers closed inventory, secret references, and exact release pins.
+Runtime resolvers, cloud factories, and secret hydration reject this contract-only selection.
+Local validation grants no runtime capabilities or qualified support.
+
 ## System context and trust boundaries
 
 The diagram shows browser, identity, control-plane, worker, guest, and access boundaries.
@@ -194,6 +199,11 @@ access requires exact challenge-management permission; participant access also
 requires current eligible participation and visible content. Provider failure
 cannot become a membership fallback, and normal HTTP caches must not retain
 protected image responses after permission changes.
+
+The provisioner's `cloud/` adapters own secret-store SDK calls and validated provider selection.
+Credential domain code supplies exact names, ownership metadata, migration locations, and value factories.
+It retains guest installation and rotation ordering.
+The [cloud adapter reference](dev/cloud-adapters.md#provisioner-adapters) defines the storage operations.
 
 ## Deployables and cloud boundaries
 

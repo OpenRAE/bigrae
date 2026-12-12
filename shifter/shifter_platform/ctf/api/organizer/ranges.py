@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from django.urls import reverse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.request import Request
@@ -39,7 +38,6 @@ from ctf.api.organizer._base import (
 )
 from ctf.api.serializers import (
     ParticipantRangeActionResultSerializer,
-    RangeAccessResponseSerializer,
     RangeListResponseSerializer,
     RangeProvisionQueuedSerializer,
     RangeRecoveryRequestSerializer,
@@ -177,37 +175,6 @@ class ParticipantRangeStatusView(APIView):
             return Response(result)
         except _CtfApiError as exc:
             return exc.to_response(request)
-
-
-class ParticipantRangeAccessView(APIView):
-    """Deprecated single-endpoint range-access pointer (issue #1740).
-
-    Superseded by the per-box flow: the SPA reads ``target_instances`` from
-    ``ParticipantRangeStatusView`` and opens each box through the Mission Control
-    Guacamole bootstrap (``/api/v1/mission-control/guacamole/*``), which is now
-    admitted for live participants by ``CTFAccountBoundaryMiddleware``. This
-    route never carried an ``instance_uuid``, so a client could not actually
-    reach a box through it. It is retained only for backward compatibility —
-    ADR-040 forbids removing a published operation without a major/migration —
-    and is no longer called by any first-party client.
-    """
-
-    permission_classes = CTF_PARTICIPANT_PERMISSIONS
-    required_read_scopes = _PLAY_READ
-    required_write_scopes = _PLAY_READ
-
-    @extend_schema(request=None, responses=RangeAccessResponseSerializer, deprecated=True)
-    def post(self, request: Request) -> Response:
-        """Return the Guacamole RDP endpoint pointer (deprecated; see class docstring)."""
-        return Response(
-            {
-                "redirect": reverse("v1:mission_control:guacamole-rdp-url"),
-                "message": (
-                    "Deprecated: open each target box via the range-status "
-                    "target_instances and the Mission Control Guacamole flow."
-                ),
-            }
-        )
 
 
 class EventRangeListView(APIView):

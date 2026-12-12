@@ -53,7 +53,7 @@ class _NotFound(Exception):
 
 @pytest.fixture(autouse=True)
 def _fake_advisory_lock_database(monkeypatch):
-    monkeypatch.setenv("DB_HOST", "localhost")
+    monkeypatch.setenv("DB_HOST", "127.0.0.1")
     monkeypatch.setenv("DB_USER", "test")
     monkeypatch.setenv("DB_NAME", "test")
     monkeypatch.setenv("DB_PASSWORD", "test-only")

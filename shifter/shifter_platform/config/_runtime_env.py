@@ -67,7 +67,7 @@ def resolve_cloud_provider(env: Mapping[str, str] | None = None) -> str:
     misconfigured deploy cannot silently behave as AWS.
     """
     from django.core.exceptions import ImproperlyConfigured
-    from installation.registry import KNOWN_BACKENDS
+    from installation.registry import KNOWN_BACKENDS, get_backend_bundle
 
     provider = required_runtime_env("CLOUD_PROVIDER", dev_default="aws", env=env).lower()
     if provider not in KNOWN_BACKENDS:
@@ -75,6 +75,9 @@ def resolve_cloud_provider(env: Mapping[str, str] | None = None) -> str:
             f"CLOUD_PROVIDER '{provider}' is not a supported backend; "
             f"supported backends: {', '.join(sorted(KNOWN_BACKENDS))}"
         )
+    bundle = get_backend_bundle(provider)
+    if bundle is None or not bundle.capabilities:
+        raise ImproperlyConfigured("Selected installation backend has no implemented runtime capabilities")
     return provider
 
 

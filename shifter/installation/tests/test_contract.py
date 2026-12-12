@@ -453,7 +453,7 @@ class TestSettingsIssues:
         issues = bundle.settings_issues({"region": "us-east-2", "leaked": sensitive})
         assert issues
         assert all(issue.path.startswith("settings") for issue in issues)
-        assert any(issue.path == "settings.leaked" for issue in issues)
+        assert any(issue.path == "settings.<unknown>" for issue in issues)
         assert all(sensitive not in issue.render() for issue in issues)
 
     def test_missing_required_setting_is_reported_at_its_path(self):
@@ -488,12 +488,12 @@ class TestSecretReferenceIssues:
         # A typo: the bundle declares ``api_key``, the user supplied ``api_keys``.
         bundle = _bundle_with_secrets(_API_KEY)
         issues = bundle.secret_reference_issues({"api_key": "x", "api_keys": "y"})
-        assert [issue.path for issue in issues] == ["secrets.api_keys"]
+        assert [issue.path for issue in issues] == ["secrets.<unknown>"]
 
     def test_bundle_with_no_required_secrets_rejects_every_supplied_key(self):
         # A backend that needs no secret should not have any in shifter.yaml.
         issues = _minimal_bundle().secret_reference_issues({"anything": "x"})
-        assert [issue.path for issue in issues] == ["secrets.anything"]
+        assert [issue.path for issue in issues] == ["secrets.<unknown>"]
 
     def test_pattern_mismatch_is_reported_without_echoing_the_value(self):
         bundle = _bundle_with_secrets(_API_KEY_WITH_PATTERN)

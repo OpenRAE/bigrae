@@ -8,15 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import re
-import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from botocore.client import BaseClient
-from botocore.exceptions import BotoCoreError, ClientError
-
+from cloud.aws.secrets import AWSOwnedSecretsStore, AWSSecretsStore, OwnedSecretContext
+from cloud.aws.secrets import Ec2SecretError as Ec2SecretError
 from utils.crypto import derive_ssh_public_key, generate_rdp_password, generate_ssh_host_keypair, generate_ssh_keypair
 
 if TYPE_CHECKING:
@@ -36,20 +33,6 @@ _KINDS = frozenset(
 )
 _LENGTHS = {"weak": 12, "medium": 18, "strong": 24}
 
-logger = logging.getLogger(__name__)
-# Secrets Manager is eventually consistent: a DescribeSecret/GetSecretValue issued
-# immediately after a successful CreateSecret can return ResourceNotFoundException.
-# A just-created secret is read back within this bounded window (~11.5s) before the
-# absence is treated as real.
-_READBACK_ATTEMPTS = 8
-_READBACK_INITIAL_DELAY_SECONDS = 0.5
-_READBACK_MAX_DELAY_SECONDS = 2.0
-_PAYLOAD_UNAVAILABLE = "EC2 credential payload is unavailable"
-
-
-class Ec2SecretError(RuntimeError):
-    """Value-free credential error safe to report through the lifecycle boundary."""
-
 
 def new_password(strength: str) -> str:
     """Generate one password of the authored strength's length."""
@@ -58,35 +41,17 @@ def new_password(strength: str) -> str:
     return generate_rdp_password(_LENGTHS[strength])
 
 
-def _until_visible[T](read: Callable[[], T]) -> T:
-    """Read a just-created secret, tolerating Secrets Manager's read-after-write lag.
-
-    Only ResourceNotFoundException is retried, and only within the bounded window;
-    every other error (and a secret still absent after the window) propagates.
-    """
-    delay = _READBACK_INITIAL_DELAY_SECONDS
-    for _ in range(_READBACK_ATTEMPTS - 1):
-        try:
-            return read()
-        except ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
-                raise
-        time.sleep(delay)
-        delay = min(delay * 2, _READBACK_MAX_DELAY_SECONDS)
-    return read()
-
-
 class Ec2GuestSecrets:
     """Exact ownership checks, atomic first creation, and explicit staged rotation."""
 
-    def __init__(self, client: BaseClient, *, environment: str, kms_key: str) -> None:
+    def __init__(self, store: AWSSecretsStore, *, environment: str, kms_key: str) -> None:
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", environment):
             raise Ec2SecretError("EC2 credential deployment namespace is invalid")
         if not re.fullmatch(
             r"arn:aws(?:-us-gov|-cn)?:kms:[a-z0-9-]+:\d{12}:key/[A-Za-z0-9-]+", kms_key, flags=re.ASCII
         ):
             raise Ec2SecretError("EC2 credentials require an exact deployment KMS key")
-        self.client = client
+        self.store = store
         self.environment = environment
         self.kms_key = kms_key
 
@@ -103,165 +68,33 @@ class Ec2GuestSecrets:
     def _tags(range_id: int) -> dict[str, str]:
         return {"shifter:system": "shifter", "shifter:range_id": str(range_id), "shifter:credential": "raes"}
 
-    def _owned(self, name: str, range_id: int) -> str:
-        row = self.client.describe_secret(SecretId=name)
-        tags = {item["Key"]: item["Value"] for item in row.get("Tags", [])}
-        arn = row.get("ARN")
-        if (
-            row.get("Name") != name
-            or row.get("DeletedDate")
-            or row.get("KmsKeyId") != self.kms_key
-            or any(tags.get(key) != value for key, value in self._tags(range_id).items())
-            or not isinstance(arn, str)
-            or not re.fullmatch(
-                r"arn:aws(?:-us-gov|-cn)?:secretsmanager:[a-z0-9-]+:\d{12}:secret:"
-                + re.escape(name)
-                + r"-[A-Za-z0-9]{6}",
-                arn,
-                flags=re.ASCII,
-            )
-        ):
-            raise Ec2SecretError("EC2 credential ownership is unavailable")
-        return arn
+    def _owned_store(self, range_id: int) -> AWSOwnedSecretsStore:
+        return self.store.owned(kms_key=self.kms_key, tags=self._tags(range_id))
 
     def ensure(
         self, range_id: int, kind: str, subjects: tuple[str, ...], factory: Callable[[], str], *, create: bool = True
     ) -> tuple[str, str]:
-        """Return the committed winner, including when concurrent creation wins."""
-        name = self.name(range_id, kind, *subjects)
-        try:
-            try:
-                arn = self._owned(name, range_id)
-            except ClientError as exc:
-                if exc.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
-                    raise
-                if not create:
-                    raise Ec2SecretError("Existing EC2 guest management identity is unavailable") from None
-                self._create(name, range_id, factory)
-                created = True
-                arn = _until_visible(lambda: self._owned(name, range_id))
-            else:
-                created = False
-            value = _until_visible(lambda: self._current_value(arn)) if created else self._current_value(arn)
-            if not isinstance(value, str) or not 1 <= len(value.encode()) <= 65536:
-                raise Ec2SecretError(_PAYLOAD_UNAVAILABLE)
-            return arn, value
-        except ClientError as exc:
-            code = exc.response.get("Error", {}).get("Code")
-            # The provider error code is value-free (never the response message).
-            logger.warning("EC2 credential operation failed range_id=%s kind=%s code=%s", range_id, kind, code)
-            raise Ec2SecretError(f"EC2 credential operation failed ({code})") from None
-        except BotoCoreError as exc:
-            logger.warning(
-                "EC2 credential operation failed range_id=%s kind=%s error_type=%s", range_id, kind, type(exc).__name__
-            )
-            raise Ec2SecretError(f"EC2 credential operation failed ({type(exc).__name__})") from None
-
-    def _current_value(self, arn: str) -> object:
-        """Return the AWSCURRENT payload of an owned secret (validated by the caller)."""
-        return self.client.get_secret_value(SecretId=arn, VersionStage="AWSCURRENT").get("SecretString")
-
-    def _create(self, name: str, range_id: int, factory: Callable[[], str]) -> None:
-        """Atomically create bounded credential bytes, accepting a concurrent winner."""
-        value = factory()
-        if not isinstance(value, str) or not 1 <= len(value.encode()) <= 65536:
-            raise Ec2SecretError("EC2 credential payload is invalid") from None
-        try:
-            self.client.create_secret(
-                Name=name,
-                SecretString=value,
-                KmsKeyId=self.kms_key,
-                Tags=[{"Key": key, "Value": value} for key, value in self._tags(range_id).items()],
-            )
-        except ClientError as collision:
-            if collision.response.get("Error", {}).get("Code") != "ResourceExistsException":
-                raise
+        return self.store.read_or_create(
+            OwnedSecretContext(self.name(range_id, kind, *subjects), self.kms_key, self._tags(range_id), create, kind),
+            factory,
+        )
 
     def existing(self, range_id: int, kind: str, subjects: tuple[str, ...]) -> str:
-        """Return the ARN of one proven range-owned credential; rotation never creates one."""
-        try:
-            return self._owned(self.name(range_id, kind, *subjects), range_id)
-        except ClientError as exc:
-            raise Ec2SecretError(
-                f"EC2 credential lookup failed ({exc.response.get('Error', {}).get('Code')})"
-            ) from None
-        except BotoCoreError as exc:
-            raise Ec2SecretError(f"EC2 credential lookup failed ({type(exc).__name__})") from None
+        return self._owned_store(range_id).existing(self.name(range_id, kind, *subjects))
 
     def current(self, arn: str) -> str:
-        """Return the AWSCURRENT value of one owned secret."""
-        try:
-            value = self._current_value(arn)
-        except ClientError as exc:
-            raise Ec2SecretError(f"EC2 credential read failed ({exc.response.get('Error', {}).get('Code')})") from None
-        except BotoCoreError as exc:
-            raise Ec2SecretError(f"EC2 credential read failed ({type(exc).__name__})") from None
-        if not isinstance(value, str) or not 1 <= len(value.encode()) <= 65536:
-            raise Ec2SecretError(_PAYLOAD_UNAVAILABLE)
-        return value
+        return self.store.owned(kms_key=self.kms_key, tags={}).current(arn)
 
     def stage(self, arn: str, token: str, factory: Callable[[], str]) -> str:
-        """Return the pending value of one rotation, creating it once per token.
-
-        A retry of the same rotation reads back the version that it staged, so
-        the guest and the secret converge on one value.
-        """
-        try:
-            versions = self.client.describe_secret(SecretId=arn).get("VersionIdsToStages", {})
-            if token not in versions:
-                value = factory()
-                if not isinstance(value, str) or not 1 <= len(value.encode()) <= 65536:
-                    raise Ec2SecretError("EC2 credential payload is invalid")
-                self.client.put_secret_value(
-                    SecretId=arn, ClientRequestToken=token, SecretString=value, VersionStages=["AWSPENDING"]
-                )
-            staged = _until_visible(
-                lambda: self.client.get_secret_value(SecretId=arn, VersionId=token).get("SecretString")
-            )
-        except ClientError as exc:
-            raise Ec2SecretError(
-                f"EC2 credential staging failed ({exc.response.get('Error', {}).get('Code')})"
-            ) from None
-        except BotoCoreError as exc:
-            raise Ec2SecretError(f"EC2 credential staging failed ({type(exc).__name__})") from None
-        if not isinstance(staged, str) or not 1 <= len(staged.encode()) <= 65536:
-            raise Ec2SecretError(_PAYLOAD_UNAVAILABLE)
-        return staged
+        return self.store.owned(kms_key=self.kms_key, tags={}).stage(arn, token, factory)
 
     def promote(self, arn: str, token: str) -> None:
-        """Make the staged version current after the guest accepts it; idempotent."""
-        try:
-            versions = self.client.describe_secret(SecretId=arn).get("VersionIdsToStages", {})
-            if token not in versions:
-                raise Ec2SecretError("EC2 staged credential is unavailable")
-            current = next((version for version, stages in versions.items() if "AWSCURRENT" in stages), None)
-            if current != token:
-                self.client.update_secret_version_stage(
-                    SecretId=arn, VersionStage="AWSCURRENT", MoveToVersionId=token, RemoveFromVersionId=current
-                )
-            if "AWSPENDING" in versions[token]:
-                self.client.update_secret_version_stage(
-                    SecretId=arn, VersionStage="AWSPENDING", RemoveFromVersionId=token
-                )
-        except ClientError as exc:
-            raise Ec2SecretError(
-                f"EC2 credential promotion failed ({exc.response.get('Error', {}).get('Code')})"
-            ) from None
-        except BotoCoreError as exc:
-            raise Ec2SecretError(f"EC2 credential promotion failed ({type(exc).__name__})") from None
+        self.store.owned(kms_key=self.kms_key, tags={}).promote(arn, token)
 
     def delete(self, range_id: int, kind: str, subjects: tuple[str, ...]) -> None:
-        """Delete only a proven range-owned credential; absence is idempotent."""
-        name = self.name(range_id, kind, *subjects)
-        try:
-            arn = self._owned(name, range_id)
-            self.client.delete_secret(SecretId=arn, ForceDeleteWithoutRecovery=True)
-        except ClientError as exc:
-            code = exc.response.get("Error", {}).get("Code")
-            if code != "ResourceNotFoundException":
-                raise Ec2SecretError(f"EC2 credential deletion failed ({code})") from None
-        except BotoCoreError as exc:
-            raise Ec2SecretError(f"EC2 credential deletion failed ({type(exc).__name__})") from None
+        self.store.delete_all(
+            OwnedSecretContext(self.name(range_id, kind, *subjects), self.kms_key, self._tags(range_id))
+        )
 
     def host_ssh(self, range_id: int, instance_key: str, *, create: bool = True) -> tuple[str, str]:
         ref, value = self.ensure(

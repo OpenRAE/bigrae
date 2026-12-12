@@ -75,10 +75,16 @@ def _config_issues_from_validation_error(exc: ValidationError, *, prefix: str) -
     custom validator errors. The error's ``input`` value (which may be sensitive) is in
     the raw ``errors()`` records but is never read, so it cannot reach a :class:`ConfigIssue`.
     """
-    return [
-        ConfigIssue(prefix + "".join(f".{part}" for part in err["loc"]), _safe_pydantic_message(err))
-        for err in exc.errors()
-    ]
+    issues = []
+    for err in exc.errors():
+        location = err["loc"]
+        # An unknown field name is untrusted input too, not a schema-owned path.
+        if location and location[-1] == "[key]":
+            location = (*location[:-2], "<unknown>", "[key]")
+        elif err["type"] in {"extra_forbidden", "invalid_key"}:
+            location = (*location[:-1], "<unknown>")
+        issues.append(ConfigIssue(prefix + "".join(f".{part}" for part in location), _safe_pydantic_message(err)))
+    return issues
 
 
 def _validate_argv_token(index: int, arg: object) -> None:

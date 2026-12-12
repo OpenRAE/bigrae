@@ -226,7 +226,7 @@ class TestGcpBundleIntegration:
         config_path = write_config(self._gcp_config(_settings(bogus="x")))
         with pytest.raises(InstallationConfigError) as excinfo:
             load_root_config(config_path)
-        assert any(issue.path == "settings.bogus" for issue in excinfo.value.issues)
+        assert any(issue.path == "settings.<unknown>" for issue in excinfo.value.issues)
 
     def test_loader_accepts_range_telemetry_overrides(self, write_config):
         from installation.loader import load_root_config
@@ -259,7 +259,7 @@ class TestGcpBundleIntegration:
             ({"vpc_flow_logs": {"enabled": "no"}}, "settings.range_telemetry.vpc_flow_logs.enabled"),
             ({"vpc_flow_logs": {"flow_sampling": 0}}, "settings.range_telemetry.vpc_flow_logs.flow_sampling"),
             ({"nat_logs": {"filter": "SOME"}}, "settings.range_telemetry.nat_logs.filter"),
-            ({"audit": {}}, "settings.range_telemetry.audit"),
+            ({"audit": {}}, "settings.range_telemetry.<unknown>"),
         ],
     )
     def test_loader_rejects_invalid_range_telemetry(self, write_config, telemetry, path):

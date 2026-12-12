@@ -4914,5 +4914,32 @@
       "docs/architecture/on-prem-deployment-design-3083.md",
       "docs/architecture/on-prem-deployment-delivery-3083.md"
     ]
+  },
+  {
+    "id": "ADR-076",
+    "title": "Retire CTF range access pointer",
+    "status": "accepted",
+    "scope": "shifter_platform",
+    "decision": "Under ADR-040-R2, issue #3057 retires the obsolete POST /api/v1/ctf/range/access/ pointer (ParticipantRangeAccessView and RangeAccessResponseSerializer) and its unused SPA hook. Participant range status, VPN profiles, and Mission Control per-box Guacamole operations remain unchanged.",
+    "rules": [
+      {
+        "id": "ADR-076-R1",
+        "description": "No code, route, serializer, schema, or frontend type restores POST /api/v1/ctf/range/access/ or RangeAccessResponse. openapi/v1.retirements.json records the retired path for issue #3057.",
+        "checks": []
+      }
+    ],
+    "exceptions": [],
+    "enforcement": [
+      "ci",
+      "agent-policy"
+    ],
+    "evidence": [
+      "https://github.com/OpenRAE/bigrae/issues/3057",
+      "docs/adr/076-retire-ctf-range-access-pointer.md",
+      "docs/design/spa-unused-code-api-retirement-design-3057.md",
+      "shifter/shifter_platform/openapi/v1.retirements.json",
+      "shifter/shifter_platform/tests/contracts/test_identity_authorization_surfaces.py",
+      "shifter/shifter_platform/tests/shared/test_api_contract.py"
+    ]
   }
 ]

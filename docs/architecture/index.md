@@ -36,11 +36,16 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 
 ## Dedicated on-premises design
 
+The [installation contract](on-prem-installation-contract.md) explains the experimental P01 settings and release data.
+It grants no runtime capabilities or qualified support.
+
 The [on-prem deployment preflight (#3083)](on-prem-deployment-preflight-3083.md)
 records deployment boundaries, required decisions, and existing contracts before design agreement.
 The [dedicated design](on-prem-deployment-design-3083.md) defines the supplied stack that the maintainer accepted.
 The [delivery plan](on-prem-deployment-delivery-3083.md) lists one-PR implementation boundaries and dependencies.
 [ADR-075](../adr/075-dedicated-on-premises-deployment.md) records agreement on the complete design.
+The [installation contract preflight (#3093)](on-prem-installation-contract-preflight-3093.md)
+records P01 schema, capability, release, and security boundaries before implementation.
 
 ## Find implementation history
 
@@ -57,6 +62,9 @@ records removal boundaries and deferred diagnostics before implementation.
 The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) distinguishes removable helpers from retained validation and workflow behavior.
 
 The [root Ruff configuration design (#3054)](root-ruff-config-design-3054.md) explains how packages extend the shared Ruff policy.
+
+The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
+records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
 
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.

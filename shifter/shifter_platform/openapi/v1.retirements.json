@@ -328,6 +328,13 @@
           "property": "raes_participant_runtime"
         }
       ]
+    },
+    {
+      "adr": "ADR-076",
+      "issue": 3057,
+      "paths": [
+        "/api/v1/ctf/range/access/"
+      ]
     }
   ]
 }

@@ -154,7 +154,7 @@ class BackendBundle(_ContractModel):
         try:
             validated = self.settings_model.model_validate(dict(settings))
         except ValidationError as exc:
-            raise InstallationConfigError(_config_issues_from_validation_error(exc, prefix="settings")) from exc
+            raise InstallationConfigError(_config_issues_from_validation_error(exc, prefix="settings")) from None
         return dict(validated.model_dump())
 
     def settings_issues(self, settings: Mapping[str, object]) -> list[ConfigIssue]:
@@ -209,5 +209,5 @@ class BackendBundle(_ContractModel):
                 )
         for supplied_name in secrets:
             if supplied_name not in declared:
-                issues.append(ConfigIssue(f"secrets.{supplied_name}", f"is not a secret used by backend {self.name!r}"))
+                issues.append(ConfigIssue("secrets.<unknown>", f"is not a secret used by backend {self.name!r}"))
         return issues
