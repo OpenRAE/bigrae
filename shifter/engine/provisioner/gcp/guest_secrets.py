@@ -6,15 +6,13 @@ import hashlib
 import logging
 import re
 from collections.abc import Callable
-from typing import Protocol
 
-from cloud.gcp.base import get_project_id, import_google_module
+from cloud.gcp.base import get_project_id
+from cloud.gcp.secrets import GCPSecretsStore
 from gcp.dynamic_secrets import (
     DynamicSecretClass,
     canonical_secret_id,
-    delete_all,
     dynamic_secret_project_id,
-    read_or_create,
     secret_locations,
 )
 from log_redact import safe_log_fingerprint
@@ -22,8 +20,6 @@ from utils.crypto import derive_ssh_public_key, generate_rdp_password, generate_
 
 logger = logging.getLogger(__name__)
 
-_SECRETMANAGER_MODULE = "google.cloud.secretmanager"
-_GOOGLE_EXCEPTIONS_MODULE = "google.api_core.exceptions"
 GuestInstance = dict[str, object]
 
 _RAES_PASSWORD_LENGTHS = {"weak": 12, "medium": 18, "strong": 24}
@@ -31,44 +27,6 @@ _RAES_ACCOUNT_SECRET_KINDS = {
     "password": "-".join(("account", "password")),
     "key": "account-publickey",
 }
-
-
-class _SecretPayload(Protocol):
-    """Secret Manager payload subset used by credential reads."""
-
-    data: bytes
-
-
-class _SecretVersionResponse(Protocol):
-    """Secret Manager version response subset used by credential reads."""
-
-    payload: _SecretPayload
-
-
-class _SecretManagerClient(Protocol):
-    """Secret Manager client subset used by guest credential helpers."""
-
-    def access_secret_version(self, *, request: dict[str, object]) -> _SecretVersionResponse:
-        """Return the latest secret version."""
-
-    def get_secret(self, *, request: dict[str, object]) -> object:
-        """Return an existing secret container."""
-
-    def create_secret(self, *, request: dict[str, object]) -> object:
-        """Create a Secret Manager secret."""
-
-    def add_secret_version(self, *, request: dict[str, object]) -> object:
-        """Add a Secret Manager secret version."""
-
-    def delete_secret(self, *, request: dict[str, object]) -> object:
-        """Delete a Secret Manager secret."""
-
-
-class _GoogleExceptions(Protocol):
-    """Google exception module subset used by secret helpers."""
-
-    NotFound: type[Exception]
-    AlreadyExists: type[Exception]
 
 
 def _sanitize_secret_part(value: str, *, max_length: int = 48) -> str:
@@ -84,14 +42,12 @@ def _guest_secret_id(range_id: int, instance: GuestInstance, kind: str) -> str:
     return _sanitize_secret_part(f"shifter-range-{range_id}-{instance_part}-{kind}", max_length=255)
 
 
-def _secret_client() -> tuple[_SecretManagerClient, _GoogleExceptions, str]:
-    """Build the Secret Manager client and resolve the platform project id."""
+def _secret_client() -> tuple[GCPSecretsStore, str]:
+    """Resolve the cloud storage adapter and platform project."""
     project_id = get_project_id()
     if not project_id:
         raise RuntimeError("GCP project ID is required to manage range guest secrets")
-    secretmanager = import_google_module(_SECRETMANAGER_MODULE)
-    google_exceptions = import_google_module(_GOOGLE_EXCEPTIONS_MODULE)
-    return secretmanager.SecretManagerServiceClient(), google_exceptions, project_id
+    return GCPSecretsStore(), project_id
 
 
 def _read_or_create_secret(
@@ -100,14 +56,14 @@ def _read_or_create_secret(
     canonical_id: str | None = None,
 ) -> tuple[str, str]:
     """Read an exact legacy/canonical value or create only in the target project."""
-    client, google_exceptions, platform_project_id = _secret_client()
+    store, platform_project_id = _secret_client()
     locations = secret_locations(
         platform_project_id=platform_project_id,
         dynamic_project_id=dynamic_secret_project_id(),
         legacy_secret_id=secret_id,
         canonical_secret_id=canonical_id or secret_id,
     )
-    return read_or_create(client, google_exceptions, locations, payload_factory)
+    return store.read_or_create(locations, payload_factory)
 
 
 def _canonical_guest_secret_id(
@@ -306,7 +262,7 @@ def ensure_raes_domain_account_password_secret(
 def _delete_secret_locations(legacy_secret_id: str, canonical_id: str) -> None:
     """Delete exact legacy and canonical locations, ignoring absent resources."""
     try:
-        client, google_exceptions, platform_project_id = _secret_client()
+        store, platform_project_id = _secret_client()
     except RuntimeError:
         logger.warning("Skipping GCP dynamic secret deletion: GCP project ID is not configured")
         return
@@ -316,7 +272,7 @@ def _delete_secret_locations(legacy_secret_id: str, canonical_id: str) -> None:
         legacy_secret_id=legacy_secret_id,
         canonical_secret_id=canonical_id,
     )
-    delete_all(client, google_exceptions, locations)
+    store.delete_all(locations)
     for secret_name in locations.delete_refs:
         logger.info("Deleted GCP dynamic secret location secret_fp=%s", safe_log_fingerprint(secret_name))
 
