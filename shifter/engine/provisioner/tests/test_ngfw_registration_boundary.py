@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 from cryptography.fernet import Fernet
-from shared.persisted_envelope import ensure_wrapped_persisted_spec
+from shared.contracts.persisted_envelope import ensure_wrapped_persisted_spec
 
 from db.ngfw import get_ngfw_data_by_request_id
 from gdc.vmseries.assets import _build_init_cfg

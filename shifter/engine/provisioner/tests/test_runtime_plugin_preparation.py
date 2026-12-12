@@ -6,8 +6,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from cryptography.fernet import Fernet
-from shared.runtime_plugin_binding import RuntimePluginPin, runtime_plugin_requests
-from shared.runtime_plugin_preparation import RuntimePreparation
+from shared.contracts.runtime_plugin_binding import RuntimePluginPin, runtime_plugin_requests
+from shared.contracts.runtime_plugin_preparation import RuntimePreparation
 from shifter_adapter_sdk.runtime import RuntimePlan, canonical_digest
 
 from runtime_plugin import execution

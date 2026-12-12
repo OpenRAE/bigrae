@@ -11,7 +11,7 @@ import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
-from shared.remote_access import build_openvpn_capability, validate_openvpn_profile_for_endpoint
+from shared.contracts.remote_access import build_openvpn_capability, validate_openvpn_profile_for_endpoint
 
 from tests.conftest import MemoryVpnSecretOps, build_vpn_issuer_payload
 from vpn.profiles import (

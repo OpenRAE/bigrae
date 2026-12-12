@@ -3,7 +3,7 @@
 from ipaddress import ip_network
 from typing import Any
 
-from shared.gcp_native_identity import cloud_sql_proxy_spec
+from shared.contracts.gcp_native_identity import cloud_sql_proxy_spec
 
 _GCP_PRIVATE_API_CIDRS = frozenset(
     {

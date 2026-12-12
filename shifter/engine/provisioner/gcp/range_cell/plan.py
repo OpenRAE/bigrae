@@ -6,8 +6,8 @@ import ipaddress
 from dataclasses import replace
 from typing import cast
 
-from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy
-from shared.range_cells import RangeCellContractError, validate_gcp_vm_range_cell_request
+from shared.contracts.gcp_range_telemetry import GcpRangeTelemetryPolicy
+from shared.contracts.range_cells import RangeCellContractError, validate_gcp_vm_range_cell_request
 
 from config import GCERangeCellConfig, load_gce_range_cell_config
 from gcp.range_cell.firewall import build_firewall_plan

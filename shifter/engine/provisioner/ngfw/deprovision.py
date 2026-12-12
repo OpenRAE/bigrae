@@ -5,7 +5,7 @@ import os
 from typing import Any
 
 import boto3
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
 from config import resolve_cloud_provider
 from db import get_ngfw_data_by_request_id

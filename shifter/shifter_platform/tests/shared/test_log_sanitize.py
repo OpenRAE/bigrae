@@ -11,7 +11,7 @@ import logging
 
 import pytest
 
-from shared import log_sanitize
+from shared.contracts import log_sanitize
 from shared.log_sanitize import safe_log_fingerprint, safe_log_id, safe_log_value
 
 

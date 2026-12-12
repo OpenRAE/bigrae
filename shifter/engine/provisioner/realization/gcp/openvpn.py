@@ -21,7 +21,7 @@ import logging
 import os
 from dataclasses import dataclass
 
-from shared.raes.operation_input import RaesRemoteAccess
+from shared.contracts.raes.operation_input import RaesRemoteAccess
 
 from realization.gcp.network_allocation import RaesRealizationError
 from realization.gcp.vpn_plan import RaesGceVpnAccess

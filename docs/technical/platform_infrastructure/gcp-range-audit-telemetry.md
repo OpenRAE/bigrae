@@ -7,9 +7,10 @@ guardrails, see the
 
 ## One policy, two projections
 
-`shared.gcp_range_telemetry.GcpRangeTelemetryPolicy` is the only validator. It is
+`shared.contracts.gcp_range_telemetry.GcpRangeTelemetryPolicy` is the only validator. It is
 a closed, frozen Pydantic model with strict booleans, closed enums, and sampling
-in `(0, 1]`. The installation package ships it through the
+in `(0, 1]`. Portal callers may also import the `shared.gcp_range_telemetry` re-export.
+The installation package ships the canonical package through the
 `canonical_gcp_range_telemetry` symlink, like the Mission Control lease policy.
 
 | Step | Owner | Output |

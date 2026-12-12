@@ -638,12 +638,12 @@ class TestSftpRootOutputField:
     """The GDC VM-runtime output emits the profile's SFTP root, omitting it when absent (#375)."""
 
     def test_emits_declared_root(self):
-        from shared.sftp_root import sftp_root_output_field
+        from shared.contracts.sftp_root import sftp_root_output_field
 
         assert sftp_root_output_field("/home/kali") == {"sftp_root_directory": "/home/kali"}
 
     def test_omits_root_when_profile_has_none(self):
-        from shared.sftp_root import sftp_root_output_field
+        from shared.contracts.sftp_root import sftp_root_output_field
 
         assert sftp_root_output_field("") == {}
         assert sftp_root_output_field(None) == {}

@@ -1,7 +1,7 @@
 """Closed backend admission and diagnostic classification for native lifecycle results."""
 
-from shared.raes.operation_input import RaesOperationInput
-from shared.range_instantiation_policy import (
+from shared.contracts.raes.operation_input import RaesOperationInput
+from shared.contracts.range_instantiation_policy import (
     POLICY_DENIAL_CODE,
     PREREQUISITE_DENIAL_CODE,
     InstantiationPurpose,

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
 import pytest
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
 
 class TestDestroyNgfw:

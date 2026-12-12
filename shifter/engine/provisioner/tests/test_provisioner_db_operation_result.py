@@ -53,7 +53,7 @@ class TestAppendOperationResult:
         cursor_mock.rowcount = 1
         monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
 
-        from shared.operation_envelope import build_operation_envelope, canonical_payload_digest
+        from shared.contracts.operation_envelope import build_operation_envelope, canonical_payload_digest
 
         from db.appends import append_operation_result
 
@@ -222,7 +222,7 @@ class TestAppendOperationResult:
 
     def test_conflicting_payload_gets_a_distinct_identity_on_the_authoritative_path(self, monkeypatch):
         """Two different payloads for one step must not collapse onto one identity."""
-        from shared.operation_results import ResultStep
+        from shared.contracts.operation_results import ResultStep
 
         from db.appends import OperationRef, append_operation_step_result
 

@@ -14,10 +14,10 @@ dependencies = [
     "channels-redis",
     "daphne",
     # Held on the 6.0.x line: django 6.1 drops django.utils.cache.cc_delim_re,
-    # which djangorestframework still imports. >=6.0.10 clears GHSA-8qcx-xf44-272x
-    # (CVE-2026-53878), GHSA-cc89-hg86-h2hx (CVE-2026-111211), and
-    # GHSA-gmp6-3w93-2w6x (CVE-2026-111362).
-    "django>=6.0.10,<6.1",
+    # which djangorestframework still imports. >=6.0.11 clears CVE-2026-115868
+    # and earlier 6.0.x advisories (GHSA-8qcx-xf44-272x, GHSA-cc89-hg86-h2hx,
+    # GHSA-gmp6-3w93-2w6x).
+    "django>=6.0.11,<6.1",
     # GCP transactional-email backends (SendGrid / Mailgun) for PLAT-002 parity;
     # AWS continues to use django-ses. See config/_email.py.
     "django-anymail",

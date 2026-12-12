@@ -9,8 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from shared.range_cells import is_gcp_vm_range_cell_request
-from shared.range_instantiation_policy import InstantiationPurpose, evaluate_gcp_backend_admission
+from shared.contracts.range_cells import is_gcp_vm_range_cell_request
+from shared.contracts.range_instantiation_policy import InstantiationPurpose, evaluate_gcp_backend_admission
 
 import terraform_base
 from cloud.exceptions import CloudError, CloudProviderNotImplementedError

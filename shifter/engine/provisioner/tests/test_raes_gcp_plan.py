@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from shared.runtime_plugin_binding import RuntimeTargetImageProfile
+from shared.contracts.runtime_plugin_binding import RuntimeTargetImageProfile
 
 from config import (
     GCE_BOOTSTRAP_PRECONFIGURED_MACHINE_HOST,
@@ -935,7 +935,7 @@ class TestRangeAuditTelemetry:
     def test_plan_carries_the_operator_telemetry_policy(self):
         import dataclasses
 
-        from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy
+        from shared.contracts.gcp_range_telemetry import GcpRangeTelemetryPolicy
 
         config = dataclasses.replace(
             _config(),

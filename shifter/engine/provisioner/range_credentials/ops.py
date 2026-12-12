@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import logging
 
-from shared.raes.operation_input import RaesOperationInputError, parse_raes_operation_input
-from shared.range_credentials import RESOURCE, RangeCredentialRotationReceipt, parse_rotation_input
+from shared.contracts.raes.operation_input import RaesOperationInputError, parse_raes_operation_input
+from shared.contracts.range_credentials import RESOURCE, RangeCredentialRotationReceipt, parse_rotation_input
 
 from db.operation_input import RaesOperationRun
 

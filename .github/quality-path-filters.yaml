@@ -91,6 +91,7 @@ quality_units:
   - id: provisioner
     paths:
       - shifter/engine/provisioner/**
+      - shifter/shifter_platform/shared/contracts/**
       # The provisioner operating-system tests read this pack's SDL (#2550).
       - shifter/environment-packs/shifter-raes-validation/**
     sonar: true
@@ -102,6 +103,10 @@ quality_units:
   - id: packer
     paths:
       - shifter/packer/**
+      - shifter/shifter_platform/shared/contracts/__init__.py
+      - shifter/shifter_platform/shared/contracts/enums.py
+      - shifter/shifter_platform/shared/contracts/exceptions.py
+      - shifter/shifter_platform/shared/contracts/operation_envelope.py
     sonar: true
     responsibilities:
       lint: [packer-lint]
@@ -174,6 +179,9 @@ quality_units:
   - id: installation
     paths:
       - shifter/installation/**
+      - shifter/shifter_platform/shared/contracts/mission_control_lease/**
+      - shifter/shifter_platform/shared/contracts/gcp_range_telemetry/**
+      - shifter/shifter_platform/shared/contracts/gcp_native_identity/**
     sonar: true
     responsibilities:
       lint: [installation-lint]
@@ -304,6 +312,9 @@ quality_units:
   - id: gcp_deployer
     paths:
       - platform/deployer/**
+      - shifter/shifter_platform/shared/contracts/mission_control_lease/**
+      - shifter/shifter_platform/shared/contracts/gcp_range_telemetry/**
+      - shifter/shifter_platform/shared/contracts/gcp_native_identity/**
     sonar: false
     responsibilities:
       lint: [container-images-lint-security]

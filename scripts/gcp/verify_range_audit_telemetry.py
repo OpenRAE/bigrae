@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from installation.errors import InstallationConfigError
 from installation.loader import load_root_config
 from installation.settings_gcp import GcpBackendSettings
-from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy, NatLogPolicy, VpcFlowLogPolicy
+from shared.contracts.gcp_range_telemetry import GcpRangeTelemetryPolicy, NatLogPolicy, VpcFlowLogPolicy
 
 _VERTEX_SERVICE = "aiplatform.googleapis.com"
 _DATA_LOG_TYPES = frozenset({"DATA_READ", "DATA_WRITE"})

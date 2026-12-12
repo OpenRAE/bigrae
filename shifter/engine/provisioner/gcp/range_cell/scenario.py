@@ -10,8 +10,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from shared.range_cells import RangeCellContractError, validate_gcp_vm_range_cell_request
-from shared.range_instantiation_policy import PREREQUISITE_DENIAL_CODE, UNSUPPORTED_CAPABILITY_CODE
+from shared.contracts.range_cells import RangeCellContractError, validate_gcp_vm_range_cell_request
+from shared.contracts.range_instantiation_policy import PREREQUISITE_DENIAL_CODE, UNSUPPORTED_CAPABILITY_CODE
 
 from cloud.exceptions import CloudError
 from config import (

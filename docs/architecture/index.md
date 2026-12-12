@@ -78,6 +78,9 @@ The [Engine import structure](engine-import-design-2865.md) design replaces that
 The [CMS import preflight](cms-imports-preflight-2867.md) records the startup and lint boundaries for issue #2867.
 The [CMS import design](cms-import-design-2867.md) records the layers and cycle removal for issue #2867.
 
+The [Django-free contracts preflight (#2869)](django-free-contracts-preflight-2869.md) records package, image, and cross-cutting validation boundaries before extraction.
+The [Django-free contracts design (#2869)](django-free-contracts-design-2869.md) records the `shared.contracts` boundary, lock hygiene, and Import Linter rules.
+
 The [Guacamole credential-file preflight (#2565)](guacamole-secret-files-preflight-2565.md)
 records the image, Secret, parser, and verification boundaries before implementation.
 The [Guacamole credential-file design (#2565)](guacamole-secret-files-design-2565.md)

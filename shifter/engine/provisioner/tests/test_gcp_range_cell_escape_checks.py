@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from shared.range_cells import build_gcp_vm_range_cell_request, build_scenario_artifact
-from shared.range_escape import BoundaryCode
+from shared.contracts.range_cells import build_gcp_vm_range_cell_request, build_scenario_artifact
+from shared.contracts.range_escape import BoundaryCode
 
 from config import GCERangeCellConfig, GCERangeImageProfile
 from gcp.range_cell.backend import render_range_cell_plan

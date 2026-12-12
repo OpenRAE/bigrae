@@ -28,7 +28,7 @@ from collections.abc import Mapping
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy
+from shared.contracts.gcp_range_telemetry import GcpRangeTelemetryPolicy
 
 from .capacity_profiles_gcp import CapacityProfileId, resolve_capacity_profile
 from .settings_gcp_deploy import (

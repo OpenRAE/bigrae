@@ -110,3 +110,11 @@ The repo now has guardrail enforcement in ADR registry, adr_guard, CI, hooks, an
 - IMPLEMENTS → CONFIG `scripts/adr_guard/boundary_mock_baseline.json` (Reduced repository boundary-mock ratchet with no replacement exception)
 - TESTS → TEST `scripts/adr_guard/tests/test_quality_path_ownership.py` (Bandit ownership and root portal-image-context routing)
 - TESTS → TEST `shifter/shifter_platform/tests/platform/test_stack_smoke_job.py` (Authenticated smoke redirects cannot forward session cookies)
+
+- IMPLEMENTS → GITHUB_ISSUE `2869` (Separate Django-free contracts from the Django code in shared)
+- IMPLEMENTS → CONFIG `.importlinter` (Forbid direct and indirect Django and DRF imports in shared.contracts under ADR-001-R7)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/contracts/__init__.py` (Inert Django-free contract package root shared across portal, provisioner, and deployment workers)
+- IMPLEMENTS → CONFIG `shifter/engine/provisioner/Dockerfile` (Ship only shared/__init__.py and shared/contracts in the provisioner image)
+- TESTS → TEST `shifter/engine/provisioner/tests/test_django_free_contracts.py` (Verify Dockerfile copy scope, runtime lock exclusions, and isolated non-Django contract startup)
+- TESTS → TEST `shifter/shifter_platform/tests/shared/test_contracts_boundary.py` (Verify Import Linter contract, compatibility re-export identity, and CI quality routing)
+- DOCUMENTS → DOCUMENTATION `docs/architecture/django-free-contracts-design-2869.md` (Package boundary, security controls, and data-flow design for shared.contracts)

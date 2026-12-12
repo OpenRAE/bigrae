@@ -7,14 +7,14 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from shared.gcp_range_projects import (
+from shared.contracts.gcp_range_projects import (
     MAX_PROJECT_SECRETS,
     MAX_PROJECT_SERVICE_ACCOUNTS,
     GcpProjectBaseline,
     GcpSecretState,
     GcpServiceAccountState,
 )
-from shared.gcp_runtime_plan import GcpProjectWork
+from shared.contracts.gcp_runtime_plan import GcpProjectWork
 
 from gcp.project import runtime
 from gcp.project.readback import verify_project_setup

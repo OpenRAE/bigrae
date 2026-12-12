@@ -12,7 +12,7 @@ import os
 from unittest.mock import patch
 
 import pytest
-from shared.range_instantiation_policy import (
+from shared.contracts.range_instantiation_policy import (
     POLICY_DENIAL_CODE,
     PREREQUISITE_DENIAL_CODE,
     InstantiationPurpose,

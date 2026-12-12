@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from urllib.parse import quote
 
 from pydantic import TypeAdapter
-from shared.gcp_range_projects import (
+from shared.contracts.gcp_range_projects import (
     MAX_BASELINE_BYTES,
     MAX_PROJECT_SECRETS,
     MAX_PROJECT_SERVICE_ACCOUNTS,

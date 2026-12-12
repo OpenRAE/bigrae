@@ -10,7 +10,7 @@ from typing import Any
 from unittest.mock import MagicMock, call
 
 import pytest
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -260,7 +260,7 @@ def test_update_instance_state_reports_a_result_and_writes_no_domain_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """ADR-043 phase 4 (#1836): the applier owns the write; this only reports."""
-    from shared.operation_results import ResultStep
+    from shared.contracts.operation_results import ResultStep
 
     from ngfw.runtime import update_instance_state
 
@@ -299,7 +299,7 @@ def test_update_instance_state_carries_only_normalized_ngfw_state(
     The old signature accepted ``**state_updates`` and merged whatever a caller
     passed -- including raw Terraform output -- into the persisted state.
     """
-    from shared.operation_results import ResultStep
+    from shared.contracts.operation_results import ResultStep
 
     from ngfw.runtime import update_instance_state
 
@@ -327,7 +327,7 @@ def test_update_instance_state_skips_the_append_without_an_operation_generation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """local-dev / not-yet-threaded callers carry no generation -- nothing is reported."""
-    from shared.operation_results import ResultStep
+    from shared.contracts.operation_results import ResultStep
 
     from ngfw.runtime import update_instance_state
 

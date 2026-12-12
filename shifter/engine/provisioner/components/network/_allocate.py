@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 
-from shared.subnet_coordination import (
+from shared.contracts.subnet_coordination import (
     COORDINATION_CONTRACT_VERSION,
     READ_SQL,
     REASON_EXHAUSTED,

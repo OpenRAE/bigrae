@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy
+from shared.contracts.gcp_range_telemetry import GcpRangeTelemetryPolicy
 
 from gcp.range_cell import shared_nat
 from gcp.range_cell.naming import shared_router_nat_plan

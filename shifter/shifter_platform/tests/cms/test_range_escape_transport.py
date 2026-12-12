@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from engine.services._range.escape import GuestProbeError, GuestProbeRequest, run_guest_probe
-from shared import guest_probe
+from shared.contracts import guest_probe
 
 
 class _FakeResult:
@@ -115,7 +115,7 @@ def test_nonstandard_port_pins_the_port_specific_host(monkeypatch: pytest.Monkey
 def test_total_timeout_includes_connection_setup(monkeypatch: pytest.MonkeyPatch) -> None:
     import asyncio
 
-    from shared import guest_probe
+    from shared.contracts import guest_probe
 
     class SlowConnection:
         async def __aenter__(self):

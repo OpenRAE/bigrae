@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
 from config import resolve_ngfw_attachment_config
 from db import get_ngfw_data_by_request_id

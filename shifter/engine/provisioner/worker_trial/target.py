@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from shared.worker_trial import WorkerTrialInput
+from shared.contracts.worker_trial import WorkerTrialInput
 
 from config import load_gce_range_cell_config
 from db import get_raes_operation_input

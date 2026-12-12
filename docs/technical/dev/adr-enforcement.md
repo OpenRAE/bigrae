@@ -340,6 +340,8 @@ The first slice intentionally stays small:
   It counts the ancestor package initializers that Python runs before a submodule and excludes `TYPE_CHECKING` imports.
   CMS forbidden contracts also reject imports from within the `cms`, `cms.services`, `cms.models`, and `cms.handlers` packages to their own initializers.
   The [CMS import design (#2867)](../../architecture/cms-import-design-2867.md) describes the layers.
+  The `shared-contracts-django-free` forbidden contract rejects direct and indirect imports of `django` and `rest_framework` from `shared.contracts` (ADR-001-R7, #2869).
+  The [Django-free contracts design (#2869)](../../architecture/django-free-contracts-design-2869.md) defines the package and provisioner image boundaries.
 
 - Ruff `C901`
   Enforces ADR-012-R1. The repository-root `ruff.toml` enables the rule and sets the McCabe limit to 15.

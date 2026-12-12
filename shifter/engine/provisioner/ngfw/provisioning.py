@@ -11,7 +11,7 @@ import time
 from collections.abc import Mapping
 from typing import Any, cast
 
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
 from cloud.exceptions import CloudProviderNotImplementedError
 from config import resolve_cloud_provider

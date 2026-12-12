@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from shared.network import RFC1918_IPV4_NETWORKS
+from shared.contracts.network import RFC1918_IPV4_NETWORKS
 
 from realization.ec2.cleanup import Ec2CleanupScope
 from realization.ec2.image import VerifiedEc2Image

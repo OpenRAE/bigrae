@@ -366,3 +366,31 @@ class TestDockerfileRuntimeSmoke:
         assert "TF_PLUGIN_CACHE_DIR=/home/appuser/.terraform.d/plugin-cache" in env_dump
         assert "TF_CLI_CONFIG_FILE=/app/terraform.tfrc" in env_dump
         assert "TERRAFORM_WORKSPACE_DIR=/var/run/provisioner/workspace" in env_dump
+
+    def test_image_contains_no_module_importing_django_or_drf(self, built_image):
+        # Issue #2869: scan every shipped Python file in /app, /opt/shifter-libs,
+        # and installed site-packages inside the Python 3.12 runtime image to
+        # verify zero modules import django or rest_framework.
+        scan_script = (
+            "import ast, pathlib, site, sys\n"
+            "roots = [pathlib.Path('/app'), pathlib.Path('/opt/shifter-libs'), "
+            "*[pathlib.Path(p) for p in site.getsitepackages()]]\n"
+            "offenders = []\n"
+            "for root in roots:\n"
+            "    if not root.exists():\n"
+            "        continue\n"
+            "    for py_file in sorted(root.rglob('*.py')):\n"
+            "        tree = ast.parse(py_file.read_text(encoding='utf-8', errors='replace'), filename=str(py_file))\n"
+            "        for node in ast.walk(tree):\n"
+            "            if isinstance(node, ast.Import):\n"
+            "                for alias in node.names:\n"
+            "                    if alias.name.split('.', 1)[0] in {'django', 'rest_framework'}:\n"
+            "                        offenders.append(f'{py_file}:{node.lineno}:{alias.name}')\n"
+            "            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:\n"
+            "                if node.module.split('.', 1)[0] in {'django', 'rest_framework'}:\n"
+            "                    offenders.append(f'{py_file}:{node.lineno}:{node.module}')\n"
+            "assert not offenders, 'Django/DRF imports in image:\\n' + '\\n'.join(offenders[:30])\n"
+            "import main, shared.contracts.schemas\n"
+            "assert 'django' not in sys.modules and 'rest_framework' not in sys.modules\n"
+        )
+        self._docker_run(built_image, ["python", "-c", scan_script])

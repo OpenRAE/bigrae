@@ -277,9 +277,11 @@ COPY --from=providers /opt/bigrae/terraform-roots /opt/bigrae/terraform-roots
 # Deploy tooling, in the repository layout. get_repo_root() in
 # scripts/bootstrap/bootstrap_core.py resolves to /opt/bigrae.
 COPY shifter/installation /opt/bigrae/lib/installation
-COPY shifter/shifter_platform/shared/mission_control_lease /opt/bigrae/lib/shared/mission_control_lease
-COPY shifter/shifter_platform/shared/gcp_range_telemetry /opt/bigrae/lib/shared/gcp_range_telemetry
-COPY shifter/shifter_platform/shared/gcp_native_identity /opt/bigrae/lib/shared/gcp_native_identity
+COPY shifter/shifter_platform/shared/__init__.py /opt/bigrae/lib/shared/__init__.py
+COPY shifter/shifter_platform/shared/contracts/__init__.py /opt/bigrae/lib/shared/contracts/__init__.py
+COPY shifter/shifter_platform/shared/contracts/mission_control_lease /opt/bigrae/lib/shared/contracts/mission_control_lease
+COPY shifter/shifter_platform/shared/contracts/gcp_range_telemetry /opt/bigrae/lib/shared/contracts/gcp_range_telemetry
+COPY shifter/shifter_platform/shared/contracts/gcp_native_identity /opt/bigrae/lib/shared/contracts/gcp_native_identity
 COPY scripts/bootstrap /opt/bigrae/scripts/bootstrap
 COPY scripts/gcp /opt/bigrae/scripts/gcp
 COPY scripts/check_tf_gcp_wif_trust/_resolved_plan.py /opt/bigrae/scripts/check_tf_gcp_wif_trust/_resolved_plan.py

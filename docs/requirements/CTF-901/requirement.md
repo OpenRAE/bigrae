@@ -17,7 +17,7 @@ The CTF layer shall orchestrate per-participant range provisioning by calling th
 
 ## Rationale
 
-Per-participant ranges are Shifter's core differentiator from CTFd. Each participant needs their own isolated environment to practice attacks without interfering with others. Shared environments create contention and allow participants to see each other's work. This is the fundamental capability that makes Shifter a cyber range platform rather than just a CTF scoreboard.
+Per-participant ranges are Shifter's core differentiator from CTFd. Each participant needs their own isolated environment to practice attacks without interfering with others. Shared environments create contention and allow participants to see each other's work. This is the fundamental capability that makes Shifter a cyber range platform rather than only a CTF scoreboard.
 
 ## Traceability
 
@@ -25,7 +25,7 @@ Per-participant ranges are Shifter's core differentiator from CTFd. Each partici
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/management/commands/run_ctf_scheduler.py` (Scheduler command executing SPIN_UP_RANGES tasks at configurable time before event start)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/views/` (API endpoints for manual provisioning triggers and range status queries)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/signals.py` (Signal handler syncing range_status (including failed) from CMS to CTFParticipant)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/enums.py` (ResourceStatus enum defining PENDING, PROVISIONING, READY, FAILED states)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/contracts/enums.py` (ResourceStatus enum defining PENDING, PROVISIONING, READY, FAILED states)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/bridges.py` (Bridge module for CMS range creation, status polling, and destruction)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/cms/handlers/` (CMS event handler propagating range status (including FAILED) via CTF signal bridge)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/range/` (Range provisioning service (per-participant and bulk provisioning, status tracking))

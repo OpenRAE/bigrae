@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from shared.raes.image_policy import ResolvedImage, resolve_from_candidates
+from shared.contracts.raes.image_policy import ResolvedImage, resolve_from_candidates
 
 
 def _candidate(version: str, image_ref: str, **extra) -> dict:

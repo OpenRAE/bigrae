@@ -15,8 +15,8 @@ from typing import Any, cast
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from shared.gcp_range_projects import MAX_PROJECT_SECRETS, MAX_PROJECT_SERVICE_ACCOUNTS, GcpProjectBaseline
-from shared.gcp_runtime_plan import GcpProjectWork
+from shared.contracts.gcp_range_projects import MAX_PROJECT_SECRETS, MAX_PROJECT_SERVICE_ACCOUNTS, GcpProjectBaseline
+from shared.contracts.gcp_runtime_plan import GcpProjectWork
 from shifter_adapter_sdk.runtime import canonical_digest
 
 _FAILED = "Registered project realization failed"

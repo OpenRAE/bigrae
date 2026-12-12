@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
-from shared.warm_pool.activation_input import ActivationInput
+from shared.contracts.warm_pool.activation_input import ActivationInput
 
 from config import GCERangeCellConfig
 

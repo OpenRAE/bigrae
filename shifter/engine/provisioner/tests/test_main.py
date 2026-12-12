@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -589,7 +589,7 @@ class TestAuthoredFailureMessage:
     """Only authored failure text may become range error text or a diagnostic (ADR-043-R5)."""
 
     def test_only_authored_failure_text_is_persisted(self):
-        from shared.range_cells import RangeCellContractError
+        from shared.contracts.range_cells import RangeCellContractError
 
         from cloud.exceptions import CloudStorageError
         from executors.base import GuestReadinessTimeoutError
@@ -1141,7 +1141,7 @@ class TestGdcProvisioning:
 
     def test_build_range_variables_gce_preserves_scenario_intent(self):
         """GCE carries scenario intent only inside the digest-bound artifact."""
-        from shared.range_cells import build_scenario_artifact
+        from shared.contracts.range_cells import build_scenario_artifact
 
         from range_terraform.variables import RangeVariableContext, build_range_variables
 

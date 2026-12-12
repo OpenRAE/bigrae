@@ -14,8 +14,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from shared.range_cells import validate_scenario_artifact
-from shared.range_instantiation_policy import InstantiationPurpose
+from shared.contracts.range_cells import validate_scenario_artifact
+from shared.contracts.range_instantiation_policy import InstantiationPurpose
 
 from config import is_gce_range_cell_backend
 from db import OperationRef, get_range_data_by_request_id, update_range_status, write_provisioned_state

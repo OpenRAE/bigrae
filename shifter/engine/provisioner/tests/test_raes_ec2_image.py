@@ -3,7 +3,7 @@
 from unittest.mock import Mock
 
 import pytest
-from shared.runtime_plugin_binding import RuntimeTargetImageProfile
+from shared.contracts.runtime_plugin_binding import RuntimeTargetImageProfile
 
 from realization.ec2.image import Ec2ImageError, resolve_ec2_image, verify_ec2_image
 from realization.plan.reader import RaesPlanImage, RaesPlanNode

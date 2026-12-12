@@ -10,13 +10,13 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, call
 
 import pytest
-from shared.range_cells import (
+from shared.contracts.range_cells import (
     RangeCellContractError,
     build_gcp_vm_range_cell_request,
     build_scenario_artifact,
     validate_gcp_vm_range_cell_result,
 )
-from shared.range_instantiation_policy import PREREQUISITE_DENIAL_CODE, UNSUPPORTED_CAPABILITY_CODE
+from shared.contracts.range_instantiation_policy import PREREQUISITE_DENIAL_CODE, UNSUPPORTED_CAPABILITY_CODE
 
 from cloud.exceptions import CloudError
 from config import (
@@ -2035,7 +2035,7 @@ def test_instance_output_omits_sftp_root_when_profile_has_none():
 
 
 def test_render_plan_carries_the_operator_range_telemetry_policy():
-    from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy
+    from shared.contracts.gcp_range_telemetry import GcpRangeTelemetryPolicy
 
     config = dataclasses.replace(
         _sample_config(),

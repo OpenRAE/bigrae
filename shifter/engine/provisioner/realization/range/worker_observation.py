@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import cast
 
-from shared.guest_probe import GuestProbeRequest, run_guest_probe
-from shared.worker_observations import validate_worker_observations
+from shared.contracts.guest_probe import GuestProbeRequest, run_guest_probe
+from shared.contracts.worker_observations import validate_worker_observations
 from shifter_adapter_sdk.runtime import canonical_digest, decode_message
 
 from cloud.gcp.secrets import GCPSecretsStore

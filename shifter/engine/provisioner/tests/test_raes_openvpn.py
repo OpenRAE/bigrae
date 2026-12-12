@@ -12,8 +12,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from shared.raes.operation_input import RaesRemoteAccess
-from shared.remote_access import build_openvpn_capability
+from shared.contracts.raes.operation_input import RaesRemoteAccess
+from shared.contracts.remote_access import build_openvpn_capability
 
 from realization.gcp import openvpn
 from realization.gcp.network_allocation import RaesRealizationError

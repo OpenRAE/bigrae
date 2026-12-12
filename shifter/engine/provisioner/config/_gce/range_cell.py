@@ -13,8 +13,8 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy, GcpRangeTelemetryPolicyError, load_policy_json
-from shared.sftp_root import DEFAULT_SFTP_ROOT_BY_OS
+from shared.contracts.gcp_range_telemetry import GcpRangeTelemetryPolicy, GcpRangeTelemetryPolicyError, load_policy_json
+from shared.contracts.sftp_root import DEFAULT_SFTP_ROOT_BY_OS
 
 from .._env import _get_bool_env, _get_int_env, _parse_csv_env
 from .._gcp_backend import is_gce_range_cell_backend

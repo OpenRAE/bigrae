@@ -8,7 +8,7 @@ config they return a dict, with no cloud calls.
 
 from __future__ import annotations
 
-from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy
+from shared.contracts.gcp_range_telemetry import GcpRangeTelemetryPolicy
 
 from config import GCERangeCellConfig, GCERangeImageProfile, gce_image_profile_fingerprint
 from gcp.range_cell.plan import range_telemetry_plan

@@ -6,7 +6,7 @@ import os
 from uuid import UUID
 
 from cryptography.fernet import Fernet
-from shared.gcp_project_registration import (
+from shared.contracts.gcp_project_registration import (
     PROTECTED_IMAGE_ENV_NAMES,
     PROTECTED_PROJECT_ENV_NAMES,
     GcpProjectRegistrationInput,

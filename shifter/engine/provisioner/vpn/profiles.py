@@ -27,7 +27,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.types import CertificatePublicKeyTypes
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
-from shared.remote_access import (
+from shared.contracts.remote_access import (
     OPENVPN_SERVER_NAME,
     parse_openvpn_capability,
     parse_openvpn_realization,

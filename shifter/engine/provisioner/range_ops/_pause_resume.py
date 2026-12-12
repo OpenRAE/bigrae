@@ -11,8 +11,8 @@ import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
-from shared.operation_results import ResultStep
-from shared.range_lifecycle_capability import (
+from shared.contracts.operation_results import ResultStep
+from shared.contracts.range_lifecycle_capability import (
     LIFECYCLE_UNSUPPORTED_REASON_CODE,
     range_pause_resume_capability,
 )
