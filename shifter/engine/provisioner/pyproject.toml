@@ -115,4 +115,4 @@ show_error_codes = true
 disable_error_code = ["import-untyped"]
 
 [tool.uv.sources]
-shifter-openvpn = { path = "../openvpn", editable = true }
+shifter-openvpn = { workspace = true }

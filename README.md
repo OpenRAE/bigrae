@@ -81,7 +81,7 @@ They are not the normal local editing checklist.
 Build the documentation locally without publishing:
 
 ```shell
-uv run --with-requirements docs/requirements.txt mkdocs build --strict
+uv run --no-project --with-requirements docs/requirements.txt mkdocs build --strict
 ```
 
 The [command matrix](docs/dev/testing.md#command-matrix) lists every lane and

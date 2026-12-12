@@ -127,7 +127,7 @@ jobs:
           # the downstream jobs consume. Ownership completeness and routing
           # reachability of this contract are enforced by the
           # `quality-path-ownership` adr_guard check.
-          uv run --python 3.11 --with 'pyyaml==6.0.2' \
+          uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
             python3 scripts/quality_ownership/classify_paths.py
 
       - name: Detect quality-guard changes (independent of the classifier)
@@ -215,7 +215,7 @@ jobs:
           # Fail closed on the git-reference immutability guard now that base history is fetched.
           ADR_GUARD_SNAPSHOT_ENFORCE: "1"
         run: |
-          uv run --python 3.11 --with 'pyyaml==6.0.2' \
+          uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
             python scripts/adr_guard/adr_guard.py --all --level ci
 
   workflow-lint:
@@ -643,18 +643,18 @@ jobs:
       - name: Validate inventory and run checker tests
         run: |
           set -euo pipefail
-          uv run --python 3.11 --with 'pyyaml==6.0.2' \
+          uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
             python3 scripts/check_tf_roots/check_tf_roots.py --check
-          uv run --python 3.11 --with 'pyyaml==6.0.2' \
+          uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
             python3 -m unittest scripts.check_tf_roots.test_check_tf_roots
 
       - name: Generate validation matrices
         id: gen
         run: |
           set -euo pipefail
-          roots="$(uv run --python 3.11 --with 'pyyaml==6.0.2' \
+          roots="$(uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
             python3 scripts/check_tf_roots/check_tf_roots.py --matrix)"
-          contract_tests="$(uv run --python 3.11 --with 'pyyaml==6.0.2' \
+          contract_tests="$(uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' \
             python3 scripts/check_tf_roots/check_tf_roots.py --contract-tests)"
           {
             echo "roots=${roots}"
@@ -1830,7 +1830,7 @@ jobs:
         run: |
           uv sync --frozen --all-extras
           uv run --all-extras pytest tests/
-          uv build
+          uv build --out-dir dist
           (cd dist && sha256sum ./*.whl ./*.tar.gz > SHA256SUMS)
 
       - name: Preserve SDK candidate distributions
@@ -2200,7 +2200,7 @@ jobs:
       # GCP byte contract), not owned production Python, so a coverage number
       # would only measure the tests covering themselves (cf. the packer lane).
       - name: Run chart contract tests
-        run: uv run --python 3.12 --with pyyaml --with pytest python -m pytest platform/charts/shifter/tests/ -q
+        run: uv run --no-project --python 3.12 --with pyyaml --with pytest python -m pytest platform/charts/shifter/tests/ -q
 
   # Applies the rendered chart admission policies to a real kube-apiserver of the
   # GKE Kubernetes minor and dry-runs the canonical and malformed provisioner
@@ -2505,10 +2505,10 @@ jobs:
 
       - name: Run tests
         run: |
-          uv run --python 3.11 --with 'pyyaml==6.0.2' --with coverage \
+          uv run --no-project --python 3.11 --with 'pyyaml==6.0.2' --with coverage \
             coverage run --source=scripts/adr_guard --omit='scripts/adr_guard/tests/*' \
               -m unittest discover -s scripts/adr_guard/tests -p 'test_*.py' -v
-          uv run --python 3.11 --with coverage coverage xml -o scripts/adr_guard/coverage.xml
+          uv run --no-project --python 3.11 --with coverage coverage xml -o scripts/adr_guard/coverage.xml
 
       - name: Upload coverage
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -105,8 +105,8 @@ The user also retired the two unused vendor CloudFormation installers.
 Their quality owner and identifier exception have been removed.
 
 The `provisioner-locks` hook and provisioner CI job check that the image's Python
-requirements match `uv.lock`. The default export must match the frozen uv export;
-GCP packages present in `uv.lock` must have the same versions. The image keeps
+requirements match the root workspace `uv.lock`. The default export must match the frozen uv export;
+GCP packages present in the provisioner export must have the same versions. The image keeps
 its existing pip-based install from these hash-pinned exports. Use the documented
 [uv export command](https://docs.astral.sh/uv/concepts/projects/export/) when
 regenerating them. The Guacamole image job also tests direct and nested jar

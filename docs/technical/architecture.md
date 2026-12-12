@@ -564,6 +564,10 @@ Inside `cms`, imports are at module level and the package has no import cycle (A
 | `shifter/shifter_adapter_sdk` | Independent adapter ABI | Public verification, runtime and preparation contracts; no application imports |
 | `mcp/*`, `scripts/*`, `shifter/packer` | Tool clients, operator/build automation and image recipes | Their declared APIs and package dependencies; no alternate business-state owner |
 
+The root uv workspace resolves the provisioner, OpenVPN, installation, client, SDK, script and UAT packages in one `uv.lock`.
+The platform, Packer and the OpenFGA rotation Lambda keep their own locks because their Python requirements differ (#3061).
+Workspace membership shares a dependency resolution. It does not permit an import between packages.
+
 Cross-domain access uses public service facades and validated scalar identifiers,
 not another app's model or a private split-package module. Concrete per-symbol
 allowlists remain authoritative when a table entry is broader.

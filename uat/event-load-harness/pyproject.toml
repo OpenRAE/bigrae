@@ -11,8 +11,8 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-installation = { path = "../../shifter/installation", editable = true }
-range-functional-smoke = { path = "../range-functional-smoke", editable = true }
+installation = { workspace = true }
+range-functional-smoke = { workspace = true }
 
 [project.optional-dependencies]
 # Provider-metrics plug. client-only mode (the default) needs none of this.

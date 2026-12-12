@@ -10,7 +10,7 @@ its ``sessionid`` cookie here. A completed OPEN handshake (HTTP 101 + the consum
 calling ``accept()``) plus a live ping/pong is the success signal; an
 unauthenticated rejection, a missing route, or a dead channel layer all fail.
 
-Run via ``uv run --with 'websockets==12.0' python ws_handshake.py ...`` so the
+Run via ``uv run --no-project --with 'websockets==12.0' python ws_handshake.py ...`` so the
 hosted runner needs no pre-installed websocket client. No secret value is
 printed or passed on argv: the session key is read from a file whose path (not
 value) is the argument (#988), and never echoed.

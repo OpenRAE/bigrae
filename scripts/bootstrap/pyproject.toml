@@ -10,7 +10,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-installation = { path = "../../shifter/installation", editable = true }
+installation = { workspace = true }
 
 [dependency-groups]
 dev = [
