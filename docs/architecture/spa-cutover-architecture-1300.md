@@ -315,8 +315,10 @@ any of these hold:
 ## Testing strategy
 
 - **Unit / component:** Vitest plus React Testing Library for SPA code
-  (replacing Jest for new code). The existing Jest suite over `static/js/`
-  stays until the legacy vanilla-JS assets it covers are retired.
+  (replacing Jest for new code). Issue #3056 permits the `static/js/` tests
+  to move to this existing Vitest toolchain while the static assets remain.
+  The [toolchain boundary](node-toolchain-boundary-3056.md) preserves browser
+  delivery, security assertions, lint rules, and coverage ownership.
 - **Integration:** the typed API client tested against the drf-spectacular
   schema and mocked envelope responses, so envelope, pagination, and error
   mapping are covered without a live backend.

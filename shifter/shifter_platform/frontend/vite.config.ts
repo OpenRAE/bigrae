@@ -4,6 +4,20 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+const firebaseTestAliases =
+  process.env.VITEST === "true"
+    ? [
+        {
+          find: /^https:\/\/www\.gstatic\.com\/firebasejs\/[^/]+\/firebase-app\.js$/,
+          replacement: fileURLToPath(new URL("./src/test/__mocks__/firebase-app.js", import.meta.url)),
+        },
+        {
+          find: /^https:\/\/www\.gstatic\.com\/firebasejs\/[^/]+\/firebase-auth\.js$/,
+          replacement: fileURLToPath(new URL("./src/test/__mocks__/firebase-auth.js", import.meta.url)),
+        },
+      ]
+    : [];
+
 // The SPA is served by Django/WhiteNoise from STATIC_ROOT under /static/spa/.
 // Vite emits a content-hashed single bundle plus a build manifest; the Django
 // SPA host view resolves the entry through the
@@ -12,9 +26,10 @@ export default defineConfig({
   base: "/static/spa/",
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
-    },
+    alias: [
+      { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
+      ...firebaseTestAliases,
+    ],
   },
   build: {
     outDir: fileURLToPath(new URL("../static/spa", import.meta.url)),
@@ -45,22 +60,35 @@ export default defineConfig({
     exclude: ["e2e/**", "node_modules/**", "dist/**"],
     coverage: {
       provider: "v8",
+      allowExternal: true,
       reportsDirectory: "./coverage",
-      reporter: ["text", "lcov"],
-      include: ["src/**/*.{ts,tsx}"],
-      // Only tests, test support, and the generated OpenAPI projection are
-      // excluded. The first-party entrypoint (main.tsx) and composition root
-      // stay measured (#1526).
-      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/api/schema.d.ts"],
-      // Absolute non-regression floors, each one point under the measured
-      // baseline to absorb run-to-run variance (the #1529 convention in
-      // docs/dev/testing.md). Floors only stay level or rise; the SonarCloud
-      // `raes-strict` gate owns the complementary 80% changed-code ratchet.
+      reporter: ["text", ["lcov", { projectRoot: fileURLToPath(new URL("..", import.meta.url)) }]],
+      include: [
+        "src/**/*.{ts,tsx}",
+        fileURLToPath(new URL("../static/js/**/*.js", import.meta.url)),
+      ],
+      // Only tests, test support, vendor bundles, and the generated OpenAPI
+      // projection are excluded. The first-party entrypoint (main.tsx),
+      // composition root, and static scripts stay measured (#1526, #3056).
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/test/**",
+        "src/api/schema.d.ts",
+        fileURLToPath(new URL("../static/js/vendor/**", import.meta.url)),
+        fileURLToPath(new URL("../static/js/**/*.test.js", import.meta.url)),
+        fileURLToPath(new URL("../static/js/__mocks__/**", import.meta.url)),
+      ],
+      // Absolute non-regression floors for the SPA, each one point under the
+      // measured baseline to absorb run-to-run variance (the #1529 convention in
+      // docs/dev/testing.md). Scoped to `src/**/*.{ts,tsx}` so static script
+      // coverage cannot mask a SPA regression (#3056).
       thresholds: {
-        statements: 79,
-        branches: 70,
-        functions: 74,
-        lines: 81,
+        "src/**/*.{ts,tsx}": {
+          statements: 79,
+          branches: 70,
+          functions: 74,
+          lines: 81,
+        },
       },
     },
   },

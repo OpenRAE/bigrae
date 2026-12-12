@@ -1,4 +1,4 @@
-// Identity Platform corporate sign-in / registration.
+// Identity Platform corporate sign-in.
 //
 // Uses the Firebase modular Web SDK (loaded from the version-pinned gstatic CDN)
 // rather than the compat build: the compat namespace ships PhoneMultiFactorGenerator
@@ -13,7 +13,6 @@ import {
     inMemoryPersistence,
     onAuthStateChanged,
     signInWithEmailAndPassword,
-    createUserWithEmailAndPassword,
     signOut,
     reload,
     sendEmailVerification,
@@ -69,9 +68,6 @@ if (configScript) {
     let pendingTotpSecret = null;
     let pendingResolver = null;
     let pendingVerificationEmail = "";
-    // "signin" collects existing credentials; "register" provisions a new
-    // corporate account via createUserWithEmailAndPassword.
-    let authMode = "signin";
 
     const sections = {
         auth: document.getElementById("identity-auth-section"),
@@ -85,7 +81,6 @@ if (configScript) {
     const emailInput = document.getElementById("identity-email");
     const passwordInput = document.getElementById("identity-password");
     const submitButton = document.getElementById("identity-auth-submit");
-    const modeToggle = document.getElementById("identity-auth-mode-toggle");
     const formTitle = document.getElementById("identity-auth-title");
 
     function setVisibleSection(key) {
@@ -129,10 +124,6 @@ if (configScript) {
                 return "Incorrect email or password.";
             case "auth/user-disabled":
                 return "This account is disabled. Contact an administrator.";
-            case "auth/email-already-in-use":
-                return "An account already exists for this email. Switch to sign in.";
-            case "auth/weak-password":
-                return "Choose a stronger password (at least six characters).";
             case "auth/invalid-email":
                 return "Enter a valid email address.";
             case "auth/too-many-requests":
@@ -312,23 +303,11 @@ if (configScript) {
         }
     }
 
-    function renderAuthMode() {
-        if (authMode === "register") {
-            formTitle.textContent = "Create your account";
-            submitButton.textContent = "Create account";
-            modeToggle.textContent = "Already have an account? Sign in";
-            passwordInput.setAttribute("autocomplete", "new-password");
-        } else {
-            formTitle.textContent = "Sign in";
-            submitButton.textContent = "Sign in";
-            modeToggle.textContent = "Need an account? Create one";
-            passwordInput.setAttribute("autocomplete", "current-password");
-        }
-    }
-
     function showAuthForm() {
         setVisibleSection("auth");
-        renderAuthMode();
+        formTitle.textContent = "Sign in";
+        submitButton.textContent = "Sign in";
+        passwordInput.setAttribute("autocomplete", "current-password");
     }
 
     async function submitCredentials() {
@@ -341,11 +320,7 @@ if (configScript) {
 
         submitButton.disabled = true;
         try {
-            if (authMode === "register") {
-                await createUserWithEmailAndPassword(auth, email, password);
-            } else {
-                await signInWithEmailAndPassword(auth, email, password);
-            }
+            await signInWithEmailAndPassword(auth, email, password);
             // Success drives onAuthStateChanged -> handleAuthenticatedUser, which
             // owns email-verification and MFA enrollment. A sign-in for an account
             // that already has a second factor rejects here with the resolver.
@@ -389,12 +364,6 @@ if (configScript) {
     // The template renders the button disabled so that the browser cannot
     // submit the form natively before this handler exists.
     submitButton.disabled = false;
-    modeToggle.addEventListener("click", () => {
-        authMode = authMode === "register" ? "signin" : "register";
-        clearBanner();
-        renderAuthMode();
-        emailInput.focus();
-    });
     document.getElementById("identity-totp-enrollment-submit").addEventListener("click", () => {
         void completeTotpEnrollment();
     });

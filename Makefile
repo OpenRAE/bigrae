@@ -53,7 +53,7 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 	  awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
 
-test: test-platform test-adapter-sdk test-provisioner test-packer test-installation test-bootstrap test-check-layer-imports test-charts test-js test-spa test-mcp test-adr-guard ## Run the no-service lanes marked in docs/dev/testing.md
+test: test-platform test-adapter-sdk test-provisioner test-packer test-installation test-bootstrap test-check-layer-imports test-charts test-spa test-mcp test-adr-guard ## Run the no-service lanes marked in docs/dev/testing.md
 
 .PHONY: test-adapter-sdk
 test-adapter-sdk: ## Independent adapter contract and packaging checks
@@ -102,13 +102,12 @@ test-check-layer-imports: ## Layer-import checker suite
 test-charts: ## Helm chart contract suite (renders every backend profile)
 	uv run --python 3.12 --with pyyaml --with pytest python -m pytest platform/charts/shifter/tests/ -q
 
-test-js: ## Platform JavaScript (Jest) suite with coverage
-	cd shifter/shifter_platform && npm ci && npm run test:coverage
+test-js: test-spa ## Platform JavaScript and SPA suite with coverage
 
 # Mirrors the `shifter-platform-spa` CI job. The SPA package owns its lint rules,
 # Vitest coverage floors, and build; this target only runs them.
-test-spa: ## React SPA lint, typecheck, Vitest coverage, and production build
-	cd shifter/shifter_platform/frontend && npm ci && npm run lint && npm run typecheck && \
+test-spa: ## Platform JS/CSS lint, React SPA typecheck, Vitest coverage, and production build
+	cd shifter/shifter_platform/frontend && npm ci && npm run lint && npm run lint:css && npm run typecheck && \
 	  npm run test:coverage && npm run build
 
 # Mirrors the `mcp-lint` and `mcp-tests` CI jobs for every MCP package. Each

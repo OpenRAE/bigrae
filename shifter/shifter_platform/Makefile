@@ -44,11 +44,11 @@ test:
 
 # Run JavaScript tests
 test-js:
-	npm test
+	cd frontend && npm test
 
 # Run JavaScript tests with coverage
 test-js-coverage:
-	npm run test:coverage
+	cd frontend && npm run test:coverage
 
 # Clean up volumes
 clean:
