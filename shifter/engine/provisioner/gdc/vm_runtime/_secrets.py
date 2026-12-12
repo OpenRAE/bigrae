@@ -13,15 +13,14 @@ import logging
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
-from cloud.gcp.base import get_project_id, import_google_module
+from cloud.gcp.base import build_secret_version_name, get_project_id
+from cloud.gcp.secrets import GCPSecretsStore
 from config import GDCVMRuntimeConfig
 from gcp import (
     DynamicSecretClass,
     SecretLocations,
     canonical_secret_id,
-    delete_all,
     dynamic_secret_project_id,
-    read_or_create,
     secret_locations,
 )
 from gdc.vm_runtime._naming import _build_instance_secret_name
@@ -35,20 +34,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _IMAGE_IMPORT_K8S_NAME = "-".join(("gdc", "vm", "image", "gcs"))
-_SECRETMANAGER_MODULE = "google.cloud.secretmanager"
-_GOOGLE_EXCEPTIONS_MODULE = "google.api_core.exceptions"
 
 
 def _read_secret_payload(secret_id: str) -> tuple[str, str]:
     """Read the latest GCP Secret Manager payload for ``secret_id``."""
-    secretmanager = import_google_module(_SECRETMANAGER_MODULE)
-    client = secretmanager.SecretManagerServiceClient()
-    if secret_id.startswith("projects/"):
-        full_secret_name = secret_id
-    else:
-        full_secret_name = f"projects/{get_project_id()}/secrets/{secret_id}"
-    response = client.access_secret_version(request={"name": f"{full_secret_name}/versions/latest"})
-    return response.payload.data.decode("utf-8"), full_secret_name
+    version = build_secret_version_name(secret_id)
+    return GCPSecretsStore().read_secret(version), version.rsplit("/versions/", 1)[0]
 
 
 def _ensure_ssh_secret(range_id: int, instance: dict[str, Any]) -> tuple[str, str]:
@@ -57,13 +48,9 @@ def _ensure_ssh_secret(range_id: int, instance: dict[str, Any]) -> tuple[str, st
     if not project_id:
         raise RuntimeError("GCP project ID is required to manage GDC VM Runtime SSH secrets")
 
-    secretmanager = import_google_module(_SECRETMANAGER_MODULE)
-    google_exceptions = import_google_module(_GOOGLE_EXCEPTIONS_MODULE)
-    client = secretmanager.SecretManagerServiceClient()
+    store = GCPSecretsStore()
     locations = _instance_secret_locations(project_id, range_id, instance, "ssh")
-    full_secret_name, private_key = read_or_create(
-        client,
-        google_exceptions,
+    full_secret_name, private_key = store.read_or_create(
         locations,
         lambda: generate_ssh_keypair()[0],
     )
@@ -77,11 +64,9 @@ def _delete_ssh_secret(range_id: int, instance: dict[str, Any]) -> None:
     if not project_id:
         return
 
-    secretmanager = import_google_module(_SECRETMANAGER_MODULE)
-    google_exceptions = import_google_module(_GOOGLE_EXCEPTIONS_MODULE)
-    client = secretmanager.SecretManagerServiceClient()
+    store = GCPSecretsStore()
     locations = _instance_secret_locations(project_id, range_id, instance, "ssh")
-    delete_all(client, google_exceptions, locations)
+    store.delete_all(locations)
     logger.info("Deleted GDC SSH secret locations secret_fp=%s", safe_log_fingerprint("|".join(locations.delete_refs)))
 
 
@@ -97,13 +82,9 @@ def _ensure_rdp_password_secret(range_id: int, instance: dict[str, Any]) -> tupl
     if not project_id:
         raise RuntimeError("GCP project ID is required to manage GDC VM Runtime RDP password secrets")
 
-    secretmanager = import_google_module(_SECRETMANAGER_MODULE)
-    google_exceptions = import_google_module(_GOOGLE_EXCEPTIONS_MODULE)
-    client = secretmanager.SecretManagerServiceClient()
+    store = GCPSecretsStore()
     locations = _instance_secret_locations(project_id, range_id, instance, "rdp-password")
-    full_secret_name, password = read_or_create(
-        client,
-        google_exceptions,
+    full_secret_name, password = store.read_or_create(
         locations,
         generate_rdp_password,
     )
@@ -117,11 +98,9 @@ def _delete_rdp_password_secret(range_id: int, instance: dict[str, Any]) -> None
     if not project_id:
         return
 
-    secretmanager = import_google_module(_SECRETMANAGER_MODULE)
-    google_exceptions = import_google_module(_GOOGLE_EXCEPTIONS_MODULE)
-    client = secretmanager.SecretManagerServiceClient()
+    store = GCPSecretsStore()
     locations = _instance_secret_locations(project_id, range_id, instance, "rdp-password")
-    delete_all(client, google_exceptions, locations)
+    store.delete_all(locations)
     logger.info(
         "Deleted GDC RDP password secret locations secret_fp=%s",
         safe_log_fingerprint("|".join(locations.delete_refs)),

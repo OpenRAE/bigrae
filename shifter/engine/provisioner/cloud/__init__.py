@@ -2,7 +2,7 @@
 
 Factory functions that return provider-specific implementations for the
 active cloud backend. The backend identity is resolved once via
-``config.resolve_cloud_provider`` (PLAT-2005), which validates it against
+``cloud.provider.resolve_cloud_provider`` (PLAT-2005), which validates it against
 the ``installation`` registry -- the single source of truth for supported
 backends (docs/architecture/root-configured-backend-bundles.md) -- instead
 of each factory re-reading ``CLOUD_PROVIDER`` with its own implicit "aws"
@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from installation.registry import get_backend_bundle
 
 from cloud.exceptions import CloudProviderNotImplementedError
-from config import resolve_cloud_provider
+from cloud.provider import resolve_cloud_provider
 
 if TYPE_CHECKING:
     from installation.contract import BackendCapability

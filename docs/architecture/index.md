@@ -64,6 +64,9 @@ The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) dis
 The [root Ruff configuration design (#3054)](root-ruff-config-design-3054.md) explains how packages extend the shared Ruff policy.
 The [platform Node.js toolchain boundary (#3056)](node-toolchain-boundary-3056.md) records lint, test, coverage, and runtime constraints for consolidation.
 
+The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
+records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
+
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.
 

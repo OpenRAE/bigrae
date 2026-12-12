@@ -45,6 +45,15 @@ def test_iam_connection_verifies_certificate_and_host(aws_env):
     assert kwargs["password"] == "synthetic-iam-token"
 
 
+@pytest.mark.parametrize("provider", ["AWS", " aws "])
+def test_normalized_provider_never_weakens_aws_tls(aws_env, monkeypatch, provider):
+    monkeypatch.setenv("CLOUD_PROVIDER", provider)
+    with patch("boto3.client", return_value=_Rds()), patch("psycopg.connect") as connect:
+        get_db_connection()
+    assert connect.call_args.kwargs["sslmode"] == "verify-full"
+    assert Path(connect.call_args.kwargs["sslrootcert"]).read_text() == CA_PEM
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [("DB_SSLMODE", "require"), ("DB_SSL_ROOT_CERT_PEM_B64", ""), ("DB_SSL_ROOT_CERT_PEM_B64", "not-base64!")],

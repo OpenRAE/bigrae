@@ -54,6 +54,12 @@ class TestProtocolStructuralTyping:
             def get_secret(self, secret_id):
                 return ""
 
+            def read_or_create(self, context, factory):
+                return "reference", factory()
+
+            def delete_all(self, context):
+                pass
+
         assert isinstance(FakeSecrets(), SecretsStore)
 
     def test_network_inventory_satisfied_by_conforming_class(self):
