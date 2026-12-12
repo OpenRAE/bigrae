@@ -163,7 +163,9 @@ jobs:
               - 'scripts/bootstrap/deploy.py'
               - 'scripts/bootstrap/preflight.py'
               - 'scripts/bootstrap/pyproject.toml'
-              - 'scripts/bootstrap/uv.lock'
+              # The root uv workspace lock holds the deployer Python dependencies (#3061).
+              - 'pyproject.toml'
+              - 'uv.lock'
               - 'scripts/smoke-test-gcp.sh'
               - 'shifter/shifter_platform/shared/cloud/gcp/**'
               - 'shifter/shifter_platform/shared/cloud/types.py'

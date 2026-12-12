@@ -103,7 +103,7 @@ request increases ahead of the event:
 6. Prove the effective state matches the selected profile:
 
    ```sh
-   uv run python scripts/gcp/check_event_capacity_drift.py \
+   uv run --no-project python scripts/gcp/check_event_capacity_drift.py \
      --desired /tmp/shifter-event-capacity.json \
      --project <project> --region <region> --cluster <cluster> \
      --access-node-pool "$access_node_pool" \
