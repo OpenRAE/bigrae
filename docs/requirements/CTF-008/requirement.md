@@ -21,9 +21,7 @@ Communication keeps participants informed and engaged before, during, and after 
 
 ## Traceability
 
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/notification/` (CTF Notification service (email: invitations, credentials, reminders, announcements, scheduling))
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/` (CTFNotification model (type, status, scheduling, recipient filtering, sent tracking))
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/views/` (Notification views: admin_notification_list, admin_notification_create, api_notification_list, api_notification_send, api_send_invitations)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/notification/` (CTF Notification service (reminders, ledger/realtime/milestone notices))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/templates/ctf/email/` (Notice email template pairs selected by campaign notice kind (#580))
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_services/test_notification.py` (Notification service tests (invitations, credentials, reminders, announcements, scheduling, rendering))
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/communication.py` (Scoped communication domain models (ADR-051, #2048): campaigns, immutable message revisions, normalized intents, recipient snapshots, delivery attempts, participant receipts)
@@ -48,7 +46,6 @@ Communication keeps participants informed and engaged before, during, and after 
 - IMPLEMENTS → CODE `shifter/shifter_platform/ctf/services/communication/targets.py` (Explicit account, organization and workspace target options)
 - IMPLEMENTS → CODE `shifter/shifter_platform/ctf/services/communication/attribution.py` (Principal-safe communication attribution)
 - TESTS → TEST `shifter/shifter_platform/tests/ctf/test_communication_native_console.py` (Native console authority and service isolation)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/models/notification.py` (Retained notification facts and sent tracking)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/api/organizer/communication.py` (Native communication authoring, release and reporting API)
 - IMPLEMENTS → CODE `shifter/shifter_platform/ctf/services/communication/inbox.py` (Participant inbox policy: retention cut-off, closed views and counts, independent read/dismiss/acknowledge receipt actions (#2053))
 - IMPLEMENTS → CODE `shifter/shifter_platform/ctf/api/communication_inbox.py` (Session-only inbox API: view filter, counts, link-host projection, dismiss route, no-store responses, opaque validation errors (#2053))

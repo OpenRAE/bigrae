@@ -158,12 +158,10 @@ def test_resend_invite_does_not_mutate_password(
     revisions_before = set(MessageRevision.objects.values_list("pk", flat=True))
     messages_before = list(mailoutbox)
 
-    response = authenticated_organizer_client.post(
-        reverse("v1:ctf:api_participant_resend_invite", kwargs={"participant_id": participant.id})
-    )
+    response = authenticated_organizer_client.post(f"/api/v1/ctf/participants/{participant.id}/resend-invite/")
 
     participant.user.refresh_from_db()
-    assert response.status_code == 410
+    assert response.status_code == 404
     assert participant.user.check_password("PrivateChangedPassword-42")
     assert mailoutbox == messages_before
     assert set(CommunicationIntent.objects.values_list("pk", flat=True)) == intents_before

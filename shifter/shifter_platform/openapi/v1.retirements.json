@@ -153,6 +153,14 @@
       ]
     },
     {
+      "adr": "ADR-065",
+      "issue": 3059,
+      "paths": [
+        "/api/v1/ctf/events/{event_id}/notifications/",
+        "/api/v1/ctf/me/announcements/"
+      ]
+    },
+    {
       "adr": "ADR-051",
       "issue": 580,
       "paths": [

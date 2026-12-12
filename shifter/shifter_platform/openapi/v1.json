@@ -12407,69 +12407,6 @@
         ]
       }
     },
-    "/api/v1/ctf/events/{event_id}/notifications/": {
-      "get": {
-        "operationId": "ctf_events_notifications_retrieve",
-        "description": "Return the notifications for an owned event, newest first.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "event_id",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true
-          }
-        ],
-        "tags": [
-          "ctf"
-        ],
-        "security": [
-          {
-            "ApiTokenAuth": []
-          },
-          {
-            "cookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotificationListResponse"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Authentication failed."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Permission denied."
-          }
-        },
-        "x-required-scopes": [
-          "ctf:event:read"
-        ]
-      }
-    },
     "/api/v1/ctf/events/{event_id}/organizer-alerts/": {
       "get": {
         "operationId": "ctf_organizer_alert_inbox_list",
@@ -14807,58 +14744,6 @@
         },
         "x-required-scopes": [
           "ctf:event:write"
-        ]
-      }
-    },
-    "/api/v1/ctf/me/announcements/": {
-      "get": {
-        "operationId": "ctf_me_announcements_retrieve",
-        "description": "Return sent announcements, newest first.",
-        "tags": [
-          "ctf"
-        ],
-        "security": [
-          {
-            "ApiTokenAuth": []
-          },
-          {
-            "cookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ParticipantAnnouncementList"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Authentication failed."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Permission denied."
-          }
-        },
-        "x-required-scopes": [
-          "ctf:play:read"
         ]
       }
     },
@@ -29434,75 +29319,6 @@
         "type": "string",
         "description": "* `` - \n* `GVNIC` - GVNIC\n* `VIRTIO_NET` - VIRTIO_NET"
       },
-      "NotificationListItem": {
-        "type": "object",
-        "description": "List projection of one notification for an event.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "readOnly": true
-          },
-          "notification_type": {
-            "type": "string",
-            "readOnly": true
-          },
-          "subject": {
-            "type": "string",
-            "readOnly": true
-          },
-          "status": {
-            "type": "string",
-            "readOnly": true
-          },
-          "sent_count": {
-            "type": "integer",
-            "readOnly": true
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
-          },
-          "sent_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true,
-            "nullable": true
-          },
-          "scheduled_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true,
-            "nullable": true
-          }
-        },
-        "required": [
-          "created_at",
-          "id",
-          "notification_type",
-          "scheduled_at",
-          "sent_at",
-          "sent_count",
-          "status",
-          "subject"
-        ]
-      },
-      "NotificationListResponse": {
-        "type": "object",
-        "description": "Envelope returned by the event notification list.",
-        "properties": {
-          "notifications": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/NotificationListItem"
-            },
-            "readOnly": true
-          }
-        },
-        "required": [
-          "notifications"
-        ]
-      },
       "NullEnum": {
         "enum": [
           null
@@ -30216,52 +30032,6 @@
           "id",
           "name",
           "status"
-        ]
-      },
-      "ParticipantAnnouncement": {
-        "type": "object",
-        "description": "One sent announcement on the participant surface (CTF-803).",
-        "properties": {
-          "id": {
-            "type": "string",
-            "readOnly": true
-          },
-          "subject": {
-            "type": "string",
-            "readOnly": true
-          },
-          "body": {
-            "type": "string",
-            "readOnly": true
-          },
-          "sent_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true,
-            "nullable": true
-          }
-        },
-        "required": [
-          "body",
-          "id",
-          "sent_at",
-          "subject"
-        ]
-      },
-      "ParticipantAnnouncementList": {
-        "type": "object",
-        "description": "Envelope for the participant announcement feed.",
-        "properties": {
-          "announcements": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ParticipantAnnouncement"
-            },
-            "readOnly": true
-          }
-        },
-        "required": [
-          "announcements"
         ]
       },
       "ParticipantChallengeDetail": {

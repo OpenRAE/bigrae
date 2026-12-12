@@ -115,7 +115,8 @@ def test_fresh_install_uses_squashed_migrations_and_matches_original_schema(tmp_
             planned_first_party = [m for m, _ in plan if m.app_label in FIRST_PARTY_APPS]
             assert sum(bool(m.replaces) for m in planned_first_party) == 15
             assert {(m.app_label, m.name) for m in planned_first_party if not m.replaces} == {
-                ("cms", "0083_agent_installer_version")
+                ("cms", "0083_agent_installer_version"),
+                ("ctf", "0095_remove_legacy_ctf_notifications"),
             }
 
             sq_executor.migrate(sq_executor.loader.graph.leaf_nodes())

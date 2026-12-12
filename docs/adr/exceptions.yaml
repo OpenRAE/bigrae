@@ -300,10 +300,9 @@
   {
     "rule_id": "ADR-040-R3",
     "owner": "@Brad-Edwards",
-    "reason": "Maintainer-approved whole-capability retirement of legacy CTF notification writes (#2100, ADR-065). Exact write operations return 410; new communication routes enforce exact scopes and report ledger acceptance. Historical reads remain compatible. Review the migration exception after consumer migration; the accepted retirement itself remains permanent.",
+    "reason": "Maintainer-approved whole-capability retirement of legacy CTF notification writes (#2100, ADR-065) and remaining legacy reads, model, and cutover tooling (#3059, ADR-065-R7). Retired paths are recorded in openapi/v1.retirements.json.",
     "expires_on": "2027-03-19",
     "paths": [
-      "shifter/shifter_platform/ctf/api/organizer/notifications.py",
       "shifter/shifter_platform/openapi/v1.retirements.json",
       "shifter/shifter_platform/shared/api/contract.py"
     ]

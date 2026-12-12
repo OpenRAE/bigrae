@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { useCtfOrganizerScoreboard } from "@/api/ctf";
 import { useAnnounceCtfNotification,
-  useCtfEventRanges, useCtfNotifications, useCtfParticipants, useCtfScoreTimeline, useProvisionCtfEventRanges, useProvisionCtfEventSpares } from "@/api/ctfAdmin";
+  useCtfEventRanges, useCtfParticipants, useCtfScoreTimeline, useProvisionCtfEventRanges, useProvisionCtfEventSpares } from "@/api/ctfAdmin";
 import { useCtfCommunications, useCancelCtfCommunication } from "@/api/ctfCommunications";
 import { describeMutationError } from "@/api/errors";
 import type { CtfOrganizerScoreboard } from "@/api/types";
@@ -271,59 +271,7 @@ function AnnounceDialog({ eventId, open, onOpenChange }: Readonly<{ eventId: str
   );
 }
 
-function renderNotificationsBody(query: ReturnType<typeof useCtfNotifications>): React.ReactNode {
-  if (query.isLoading) return <Skeleton className="h-48 w-full" />;
-  if (query.isError) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Could not load notifications</AlertTitle>
-        <AlertDescription>Please retry.</AlertDescription>
-      </Alert>
-    );
-  }
-  const notifications = query.data?.notifications ?? [];
-  if (notifications.length === 0) {
-    return (
-      <Card>
-        <CardContent className="grid place-items-center px-6 py-16 text-center">
-          <p className="text-sm font-medium">No notifications yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">Create an announcement to notify participants.</p>
-        </CardContent>
-      </Card>
-    );
-  }
-  return (
-    <Card className="overflow-hidden py-0">
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead>Subject</TableHead>
-            <TableHead className="w-[130px]">Type</TableHead>
-            <TableHead className="w-[120px]">Status</TableHead>
-            <TableHead className="w-[90px] text-right">Legacy dispatch count</TableHead>
-
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {notifications.map((notification) => (
-            <TableRow key={notification.id}>
-              <TableCell className="font-medium">{notification.subject}</TableCell>
-              <TableCell className="text-sm text-muted-foreground">{titleCase(notification.notification_type)}</TableCell>
-              <TableCell>
-                <Badge variant="secondary">{titleCase(notification.status)}</Badge>
-              </TableCell>
-              <TableCell className="text-right font-mono text-sm tabular-nums">{notification.sent_count}</TableCell>
-
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </Card>
-  );
-}
-
 function NotificationsTab({ eventId }: Readonly<{ eventId: string }>) {
-  const query = useCtfNotifications(eventId);
   const communications = useCtfCommunications(eventId);
   const cancel = useCancelCtfCommunication(eventId);
   const [announcing, setAnnouncing] = useState(false);
@@ -345,8 +293,6 @@ function NotificationsTab({ eventId }: Readonly<{ eventId: string }>) {
       </CardContent></Card>)}
       {cancel.isError ? <Alert variant="destructive"><AlertDescription>Could not cancel communication.</AlertDescription></Alert> : null}
       {communications.hasNextPage ? <Button disabled={communications.isFetchingNextPage} onClick={() => void communications.fetchNextPage()}>Load more communications</Button> : null}
-      <p className="text-sm text-muted-foreground">Historical notifications below show legacy dispatch counts, not delivery or read receipts.</p>
-      {renderNotificationsBody(query)}
       <AnnounceDialog eventId={eventId} open={announcing} onOpenChange={setAnnouncing} />
     </div>
   );

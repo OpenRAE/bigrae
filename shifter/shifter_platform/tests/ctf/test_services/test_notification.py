@@ -40,11 +40,10 @@ def test_unsupported_organizer_alerts_stay_unavailable(name):
 @pytest.mark.django_db
 def test_reminder_retry_uses_same_staged_campaign(ctf_event, settings):
     settings.EMAIL_DELIVERY_AVAILABLE = False
-    from ctf.models import CommunicationCampaign, CommunicationIntent, CTFNotification
+    from ctf.models import CommunicationCampaign, CommunicationIntent
 
     first = _participant.send_reminder(ctf_event.pk, hours_before=1)
     assert _participant.send_reminder(ctf_event.pk, hours_before=1) == first
     assert first["outcome"] == "channel_unavailable"
     assert CommunicationCampaign.objects.count() == 1
     assert not CommunicationIntent.objects.exists()
-    assert not CTFNotification.objects.exists()

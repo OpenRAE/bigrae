@@ -37,14 +37,11 @@ from ctf.enums_communication import (
 from ctf.exceptions import CTFCommunicationError
 from ctf.models import (
     CommunicationCampaign,
-    CommunicationCutover,
     CommunicationIntent,
     CTFEvent,
-    LegacyCommunication,
     MessageRevision,
 )
 from ctf.services.audit import audit_communication_release
-from ctf.services.communication.adapters.registry import registered_channels
 from ctf.services.communication.admission import (
     AdmissionActor,
     admit_session_early_release,
@@ -133,11 +130,6 @@ def _assert_release_allowed(campaign: CommunicationCampaign, target_events: list
     target, not only the already-cancelled ones. The single-event cancellation
     notice is the one exception to the cancelled-event refusal (ADR-065-R6).
     """
-    if LegacyCommunication.objects.filter(campaign=campaign).exists():
-        if not CommunicationCutover.objects.filter(pk=1, activated_at__isnull=False).exists():
-            raise CTFCommunicationError("Cutover not active", code="CTF_COMMUNICATION_CUTOVER_BLOCKED")
-        if set(campaign.channels) - set(registered_channels()):
-            raise CTFCommunicationError("Channel unavailable", code="CTF_COMMUNICATION_CHANNEL_UNAVAILABLE")
     if campaign.status == CampaignStatus.CANCELLED.value:
         raise CTFCommunicationError("A cancelled campaign cannot be released", code="CTF_COMMUNICATION_CANCELLED")
     cancellation_notice = is_event_cancellation_notice(campaign) and len(target_events) == 1

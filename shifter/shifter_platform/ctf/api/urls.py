@@ -131,7 +131,6 @@ urlpatterns = [
     path("me/team/leave/", team_views.TeamLeaveView.as_view(), name="api_team_leave"),
     path("me/team/rename/", team_views.TeamRenameView.as_view(), name="api_team_rename"),
     path("me/team/regenerate-code/", team_views.TeamRegenerateCodeView.as_view(), name="api_team_regenerate_code"),
-    path("me/announcements/", participant_views.ParticipantAnnouncementsView.as_view(), name="api_me_announcements"),
     path("me/pages/", participant_views.ParticipantPagesView.as_view(), name="api_me_pages"),
     path(
         "me/content-images/",
@@ -224,11 +223,6 @@ urlpatterns = [
         "awards/<uuid:award_id>/delete/",
         organizer.AwardRevokeView.as_view(),
         name="api_award_delete",
-    ),
-    path(
-        "participants/<uuid:participant_id>/resend-invite/",
-        organizer.ParticipantResendLoginInfoView.as_view(),
-        name="api_participant_resend_invite",
     ),
     path(
         "participants/<uuid:participant_id>/password/",
@@ -412,26 +406,6 @@ urlpatterns = [
         "participants/<uuid:participant_id>/score-timeline/",
         organizer.ScoreTimelineView.as_view(),
         name="api_score_timeline",
-    ),
-    path(
-        "events/<uuid:event_id>/notifications/",
-        organizer.NotificationListView.as_view(),
-        name="api_notification_list",
-    ),
-    path(
-        "notifications/<uuid:notification_id>/send/",
-        organizer.NotificationSendView.as_view(),
-        name="api_notification_send",
-    ),
-    path(
-        "notifications/<uuid:notification_id>/cancel-schedule/",
-        organizer.NotificationCancelScheduleView.as_view(),
-        name="api_notification_cancel_schedule",
-    ),
-    path(
-        "events/<uuid:event_id>/invitations/send/",
-        organizer.SendLoginInfoView.as_view(),
-        name="api_send_invitations",
     ),
     path(
         "challenges/<uuid:challenge_id>/flags/add/",

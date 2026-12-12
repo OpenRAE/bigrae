@@ -4356,6 +4356,11 @@
         "id": "ADR-065-R6",
         "description": "The CTF-706 participant cancellation notice is a durable ledger declaration made in the cancel transaction, after event task cancellation and the communication fence, and released by a scheduled RELEASE_COMMUNICATION task with backpressure retry. It is the only exception to the ADR-051-R6 cancelled-event release and delivery fence. The exception requires the system_milestone origin, the immutable cancellation notice kind and exactly one cancelled target event; only the system campaign factory sets that kind, and only for a cancelled event. Campaign and intent cancellation, recipient revocation, tenancy and retention still apply. A notice failure never blocks cancellation or range cleanup, and transport failure never becomes successful delivery.",
         "checks": []
+      },
+      {
+        "id": "ADR-065-R7",
+        "description": "Issue #3059 retires the remaining legacy CTFNotification model and tables, PostgreSQL fence triggers and function, cutover models/service/command, retired write stubs, legacy read endpoints (/api/v1/ctf/events/{event_id}/notifications/ and /api/v1/ctf/me/announcements/), and legacy SPA hooks/views after maintainer confirmation that no live tenant retained legacy rows or an unactivated cutover. Both retired paths are recorded as whole-path retirements in openapi/v1.retirements.json. CTFWebhook, CTFScheduledTask, live ctf/services/notification/ helpers, and WebSocketNotification remain active.",
+        "checks": []
       }
     ],
     "exceptions": [],

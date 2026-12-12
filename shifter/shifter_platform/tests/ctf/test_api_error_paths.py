@@ -334,14 +334,11 @@ class TestApiParticipantErrorPaths:
     def test_resend_invite_no_account_error(
         self, authenticated_organizer_client: Client, ctf_participant_no_account: CTFParticipant
     ):
-        """The retired resend route returns 410 for a participant without an account."""
-        resp = _json(
-            authenticated_organizer_client,
-            "post",
-            "api_participant_resend_invite",
-            kwargs={"participant_id": ctf_participant_no_account.id},
+        """The retired resend route returns 404 for a participant without an account."""
+        resp = authenticated_organizer_client.post(
+            f"/api/v1/ctf/participants/{ctf_participant_no_account.id}/resend-invite/"
         )
-        assert resp.status_code == 410
+        assert resp.status_code == 404
 
     def test_invite_participant_validation_error(self, authenticated_organizer_client: Client, ctf_event: CTFEvent):
         """A duplicate delivery email is rejected by the real invite service (400).

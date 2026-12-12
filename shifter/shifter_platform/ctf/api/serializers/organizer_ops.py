@@ -317,59 +317,6 @@ class SendLoginInfoResultSerializer(serializers.Serializer):
 
 
 # ---------------------------------------------------------------------------
-# Notification serializers (organizer announcements + email-template overrides)
-# ---------------------------------------------------------------------------
-
-
-class NotificationListItemSerializer(serializers.Serializer):
-    """List projection of one notification for an event."""
-
-    id = serializers.CharField(read_only=True)
-    notification_type = serializers.CharField(read_only=True)
-    subject = serializers.CharField(read_only=True, allow_blank=True)
-    status = serializers.CharField(read_only=True)
-    sent_count = serializers.IntegerField(read_only=True)
-    created_at = serializers.DateTimeField(read_only=True)
-    sent_at = serializers.DateTimeField(read_only=True, allow_null=True)
-    scheduled_at = serializers.DateTimeField(read_only=True, allow_null=True)
-
-
-class NotificationListResponseSerializer(serializers.Serializer):
-    """Envelope returned by the event notification list."""
-
-    notifications = NotificationListItemSerializer(many=True, read_only=True)
-
-
-class NotificationAnnounceRequestSerializer(serializers.Serializer):
-    """Request body for sending an announcement notification.
-
-    ``subject`` and ``body`` are blank-tolerant at this layer so the view can
-    apply the legacy strip-then-reject rule and return the exact ``Invalid
-    notification request.`` 400 envelope for an empty or whitespace-only value.
-    """
-
-    subject = serializers.CharField(required=False, allow_blank=True, default="")
-    body = serializers.CharField(required=False, allow_blank=True, default="")
-    scheduled_at = serializers.DateTimeField(required=False, allow_null=True)
-
-
-class NotificationAnnounceResultSerializer(serializers.Serializer):
-    """Result returned after creating and sending an announcement (201)."""
-
-    id = serializers.CharField(read_only=True)
-    subject = serializers.CharField(read_only=True, allow_blank=True)
-    status = serializers.CharField(read_only=True)
-    sent_count = serializers.IntegerField(read_only=True)
-
-
-class NotificationSendResultSerializer(serializers.Serializer):
-    """Result returned after dispatching a notification to its recipients."""
-
-    notification_id = serializers.CharField(read_only=True)
-    status = serializers.CharField(read_only=True)
-
-
-# ---------------------------------------------------------------------------
 # Scoreboard serializers (per-participant timeline + public scoreboard)
 # ---------------------------------------------------------------------------
 

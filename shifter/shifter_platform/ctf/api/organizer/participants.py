@@ -41,7 +41,6 @@ from ctf.api.organizer._base import (
     _resolve_owned_event,
     _resolve_owned_participant,
 )
-from ctf.api.retired_notifications import retired_notification_response
 from ctf.api.serializers import (
     AssignBracketRequestSerializer,
     AssignBracketResultSerializer,
@@ -223,18 +222,6 @@ class ParticipantDetailView(APIView):
             return Response(status=204)
         except _CtfApiError as exc:
             return exc.to_response(request)
-
-
-class ParticipantResendLoginInfoView(APIView):
-    """Deprecated invitation-information resend (POST, no credential mutation)."""
-
-    permission_classes = CTF_ORGANIZER_PERMISSIONS
-    required_write_scopes = _EVENT_WRITE
-
-    @extend_schema(exclude=True)
-    def post(self, request: Request, participant_id: UUID) -> Response:
-
-        return retired_notification_response(request)
 
 
 @method_decorator(sensitive_post_parameters("password"), name="dispatch")
