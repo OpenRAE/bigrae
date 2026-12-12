@@ -73,8 +73,7 @@ lane cannot prove. The SQLite lane is a fast local lane; CI does not run it.
 
 | Lane | Lane command | Prerequisites | CI job | `make test` |
 | --- | --- | --- | --- | --- |
-| Legacy platform JavaScript (Jest) | `make test-js` | None | Tests JavaScript (shifter_platform) | yes |
-| React SPA lint, types, Vitest, build | `make test-spa` | None | SPA (shifter_platform frontend) | yes |
+| Platform JS/CSS lint, React SPA types, Vitest, build | `make test-spa` | None | SPA (shifter_platform frontend) | yes |
 | API contract and generated client | The command below, in `shifter/shifter_platform` | None | API contract (shifter_platform) | no |
 | Authenticated SPA journeys | `make test-platform-e2e` | Docker; Chromium (the target installs it) | SPA E2E (shifter_platform frontend) | no |
 | Browser accessibility | `make test-platform-a11y` | Docker; Chromium (the target installs it) | Accessibility (`deploy.yml`) | no |

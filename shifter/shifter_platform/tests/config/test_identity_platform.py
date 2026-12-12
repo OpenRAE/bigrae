@@ -59,7 +59,7 @@ def test_platform_login_renders_provider_driven_identity_page(client):
     assert b'id="identity-email"' in response.content
     assert b'id="identity-password"' in response.content
     assert b'id="identity-auth-submit"' in response.content
-    assert b'id="identity-auth-mode-toggle"' in response.content
+    assert b'id="identity-auth-mode-toggle"' not in response.content
     assert b"firebaseui" not in response.content
     assert b"firebase-ui-auth" not in response.content
     # TOTP MFA enrollment is only available through the modular Firebase SDK, so

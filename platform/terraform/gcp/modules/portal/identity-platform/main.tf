@@ -124,7 +124,9 @@ resource "google_identity_platform_config" "platform" {
   client {
     permissions {
       disabled_user_deletion = true
-      disabled_user_signup   = false
+      # Disable public client-side self-signup so unauthenticated callers cannot
+      # enumerate existing accounts via EMAIL_EXISTS responses (#3056).
+      disabled_user_signup = true
     }
   }
 
