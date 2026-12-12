@@ -192,7 +192,8 @@ jobs:
         id: build-provisioner
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
         with:
-          context: ./shifter
+          # The root context holds the workspace uv.lock (#3060).
+          context: .
           file: ./shifter/engine/provisioner/Dockerfile
           build-args: |
             SOURCE_REPOSITORY_URL=${{ github.server_url }}/${{ github.repository }}

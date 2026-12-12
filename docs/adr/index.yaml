@@ -2218,7 +2218,7 @@
       },
       {
         "id": "ADR-037-R4",
-        "description": "Python runtime dependencies baked into deployable images MUST install from a reviewed lock with hash enforcement (uv export --frozen --generate-hashes then uv pip install --require-hashes), matching the shifter_platform image. Exact-version requirements without hashes are insufficient.",
+        "description": "Python runtime dependencies baked into deployable images MUST install from a reviewed lock with hash enforcement (uv export --frozen, which emits hashes by default, then pip or uv pip install --require-hashes), matching the shifter_platform and provisioner images. Exact-version requirements without hashes are insufficient.",
         "checks": []
       },
       {

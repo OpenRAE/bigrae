@@ -180,10 +180,13 @@ jobs:
               - 'shifter/shifter_platform/entrypoint.sh'
               - 'shifter/shifter_platform/entrypoint-lib.sh'
               - 'shifter/shifter_platform/shared/management/commands/run_worker.py'
-              - 'shifter/shifter_platform/requirements-gcp.txt'
-              - 'shifter/shifter_platform/requirements-gcp.lock'
-              - 'shifter/engine/provisioner/requirements-gcp.lock'
-              - 'shifter/engine/provisioner/requirements.lock'
+              # The GCP portal and provisioner images install the `gcp` extra
+              # (#3060). The portal uses its own uv.lock. The provisioner uses
+              # the root workspace pyproject.toml and uv.lock, listed above.
+              - 'shifter/shifter_platform/pyproject.toml'
+              - 'shifter/shifter_platform/uv.lock'
+              - 'shifter/engine/provisioner/pyproject.toml'
+              - 'shifter/engine/provisioner/Dockerfile.dockerignore'
               - 'shifter/shifter_platform/Dockerfile'
               - 'shifter/engine/provisioner/Dockerfile'
               - '.github/workflows/deploy.yml'

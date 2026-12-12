@@ -84,6 +84,16 @@ dependencies = [
     "markdown-it-py>=4.0.0",
 ]
 
+[project.optional-dependencies]
+# GCP runtime SDKs. The portal image installs this extra (Dockerfile `uv export
+# --extra gcp`); `google-auth` is a base dependency above.
+gcp = [
+    "google-cloud-pubsub>=2.38.0",
+    "google-cloud-secret-manager>=2.28.0",
+    "google-cloud-storage>=2.18.0",
+    "kubernetes>=35.0.0",
+]
+
 [dependency-groups]
 dev = [
     "import-linter>=2.7.0",
@@ -279,6 +289,10 @@ constraint-dependencies = [
     "pygments>=2.20.0",
     "requests>=2.33.0",
     "pyjwt>=2.13.0",
+    # Transitive via kubernetes -> requests-oauthlib (gcp extra). oauthlib < 4.0.1 is
+    # vulnerable to CVE-2026-49264 (JSONP reflection XSS) and CVE-2026-49265 (PKCE
+    # timing side-channel).
+    "oauthlib>=4.0.1",
 ]
 
 [tool.django-stubs]

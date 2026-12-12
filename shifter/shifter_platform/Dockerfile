@@ -11,39 +11,35 @@ FROM ghcr.io/astral-sh/uv@sha256:637619278855a77885a94312efa7decd8479ca6cec5f959
 
 WORKDIR /app
 
-# Copy dependency files. requirements-gcp.lock is the pinned + hashed compile of
-# requirements-gcp.txt; regenerate it with:
-#   uv export --no-emit-project --frozen --no-hashes > /tmp/constraint.txt
-#   uv pip compile requirements-gcp.txt --constraint /tmp/constraint.txt \
-#     --python-version 3.14 --generate-hashes -o requirements-gcp.lock
-COPY shifter_platform/pyproject.toml shifter_platform/uv.lock shifter_platform/requirements-gcp.lock ./
+# Copy dependency files. uv.lock is the only dependency lock (#3060).
+COPY shifter_platform/pyproject.toml shifter_platform/uv.lock ./
 
-# Export the platform's frozen lock to a hashed requirements.txt and install every
-# third-party dependency with hashes enforced and wheels only — no source builds, so no
-# setup scripts execute at install time (docker:S8541) and every version is locked and
-# integrity-checked (docker:S8544). Install requirements-gcp.lock in the same
-# resolution so a stale cloud pin cannot silently replace a platform dependency.
-# --no-config: requirements.txt / requirements-gcp.lock are already fully resolved
-# against the frozen lock (which incorporated [tool.uv].constraint-dependencies), so the
-# install must NOT re-read pyproject's unpinned [tool.uv] constraints — under
-# --require-hashes those `>=` entries would be rejected as not `==`-pinned.
+# Export the platform's frozen lock, with the `gcp` extra, to a hashed requirements.txt
+# and install every third-party dependency with hashes enforced and wheels only — no
+# source builds, so no setup scripts execute at install time (docker:S8541) and every
+# version is locked and integrity-checked (docker:S8544).
+# --no-config: requirements.txt is already fully resolved against the frozen lock
+# (which incorporated [tool.uv].constraint-dependencies), so the install must NOT
+# re-read pyproject's unpinned [tool.uv] constraints — under --require-hashes those
+# `>=` entries would be rejected as not `==`-pinned.
 # py-ubjson (a vestigial autobahn->daphne transitive) ships sdist-only with no wheel on
 # any platform, so it is the single --no-binary source exception; it is version-pinned
 # and hash-verified, with a pure-Python fallback so it needs no compiler.
 # The first-party installation package is NOT installed here: it is first-party
 # source with no external resolution to lock or hash, so it rides on PYTHONPATH
 # in the production stage instead of through a pip install.
-# --no-dev excludes the [dependency-groups].dev group from the export: dev/test
-# tooling (ruff, pytest, mypy, ...) has no place in the production image. Runtime
-# deps live in [project].dependencies and are exported here. `raes` is a
+# --no-default-groups and --no-dev exclude the [dependency-groups] from the export:
+# dev/test tooling (ruff, pytest, mypy, ...) has no place in the production image.
+# Runtime deps live in [project].dependencies and the `gcp` extra. `raes` is a
 # runtime dependency (issue #1262: shared.raes.runtime_target imports it) and is
 # installed from its published PyPI wheel, so uv emits a hash for it and the
 # --require-hashes install succeeds; it was previously a git source, which uv
 # cannot hash, and that broke this build when it was promoted to runtime (#1445).
-RUN uv export --no-emit-project --frozen --no-dev > requirements.txt && \
+RUN uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gcp \
+        --output-file requirements.txt && \
     uv pip install --system --no-cache --no-config \
         --require-hashes --only-binary :all: --no-binary py-ubjson \
-        -r requirements.txt -r requirements-gcp.lock
+        -r requirements.txt
 
 # Frontend build stage (ADR-029 / #1302). Builds the SPA bundle into the static
 # tree so collectstatic folds it into STATIC_ROOT. Node is a build-time-only
