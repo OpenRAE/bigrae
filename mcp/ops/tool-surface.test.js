@@ -167,8 +167,6 @@ const TWO_PHASE_INFRA_MUTATION_BASES = [
   "start_ec2_instance",
   "stop_ec2_instance",
   "terminate_ec2_instance",
-  "build_ami",
-  "promote_ami",
   "build_gce_image",
 ];
 
@@ -318,6 +316,18 @@ describe("mcp/ops profile gating removes tools from the registered set", () => {
       assert.ok(
         !destructiveNames.has(retired),
         `Retired ECS/EC2 portal tool \`${retired}\` must NOT be registered.`,
+      );
+    }
+
+    // AWS AMI build and promotion dispatched GitHub workflows that ADR-073
+    // retired (#3047). Neither the direct nor the two-phase names may return.
+    const RETIRED_AMI_TOOLS = twoPhasePairs(["build_ami", "promote_ami"]).concat(
+      ["build_ami", "promote_ami"],
+    );
+    for (const retired of RETIRED_AMI_TOOLS) {
+      assert.ok(
+        !destructiveNames.has(retired),
+        `Retired AWS AMI tool \`${retired}\` must NOT be registered.`,
       );
     }
   });

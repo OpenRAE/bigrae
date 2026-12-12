@@ -29,21 +29,11 @@ const CLONE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 /** github.com `<owner>/<repo>` shape that the dispatch argv and links expect. */
 const GITHUB_REPO_PATTERN = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
-/** Protected integration branch for prod AMI promotion workflows. */
-export const PROMOTE_AMI_REF = "dev";
+/** Protected refs an image build may be dispatched from (#1656). */
+export const PROTECTED_IMAGE_REFS = Object.freeze(["dev", "main"]);
 
-/** Protected refs a base/DC AMI build or promotion may be dispatched from (#1656). */
-export const PROTECTED_AMI_REFS = Object.freeze(["dev", "main"]);
-
-/** Default protected ref for base/DC AMI builds (issue #1656). */
-export const BUILD_AMI_REF = "dev";
-
-export const BASE_AMI_TYPES = Object.freeze([
-  "kali",
-  "ubuntu",
-  "windows",
-  "dc",
-]);
+/** Default protected ref for image builds (issue #1656). */
+export const DEFAULT_IMAGE_REF = "dev";
 
 // GCE guest image builds (issue #505, PLAT-001.10). packer-gcp.yml builds,
 // validates, and publishes one guest; no promotion step exists (#2668). The
@@ -156,44 +146,19 @@ export function resolveGithubRepo(options = {}) {
   return repo;
 }
 
-function defaultGitRunner(argv, options) {
-  return spawnSync("git", argv, options); // NOSONAR
-}
-
 /**
- * Resolve the current git branch for workflow `--ref`, mirroring
- * `scripts/ami.sh`. Falls back to `defaultRef` when git is unavailable.
- */
-export function resolveGitRef(cwd, options = {}) {
-  const { runner = defaultGitRunner, defaultRef = "dev" } = options;
-  const result = runner(["rev-parse", "--abbrev-ref", "HEAD"], {
-    cwd,
-    encoding: "utf-8",
-    timeout: 5000,
-  });
-  if (result.error || result.status !== 0) {
-    return defaultRef;
-  }
-  const ref = (result.stdout || "").trim();
-  if (!ref || ref === "HEAD") {
-    return defaultRef;
-  }
-  return ref;
-}
-
-/**
- * Resolve + validate the dispatch ref for base/DC AMI build/promote workflows.
+ * Resolve + validate the dispatch ref for image build workflows.
  *
- * Base builds and prod promotions run only from a protected ref (dev|main): a
- * feature-branch copy of the workflow could otherwise weaken its own inline
- * protected-ref gate before it runs (#1656). Default to BUILD_AMI_REF (dev) and
- * reject any non-protected ref rather than dispatch the working-tree branch.
+ * Image builds run only from a protected ref (dev|main): a feature-branch copy
+ * of the workflow could otherwise weaken its own inline protected-ref gate
+ * before it runs (#1656). Default to DEFAULT_IMAGE_REF (dev) and reject any
+ * non-protected ref rather than dispatch the working-tree branch.
  */
-export function resolveProtectedAmiRef(ref) {
-  const branch = ref ?? BUILD_AMI_REF;
-  if (!PROTECTED_AMI_REFS.includes(branch)) {
+export function resolveProtectedImageRef(ref) {
+  const branch = ref ?? DEFAULT_IMAGE_REF;
+  if (!PROTECTED_IMAGE_REFS.includes(branch)) {
     throw new Error(
-      `AMI workflow ref must be a protected branch (${PROTECTED_AMI_REFS.join(" or ")}); got '${branch}'`,
+      `Image workflow ref must be a protected branch (${PROTECTED_IMAGE_REFS.join(" or ")}); got '${branch}'`,
     );
   }
   return branch;

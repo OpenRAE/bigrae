@@ -42,7 +42,7 @@ AWS_PROFILE=<dev account profile> packer build -var-file=dev.pkrvars.hcl .
 After a successful build:
 1. AMI ID is printed to console
 2. Manifest written to `{ami_type}-manifest.json` (for example, `kali-manifest.json`, `ubuntu-manifest.json`)
-3. SSM Parameter `/shifter/ami/{ami_type}` updated by GitHub Actions
+3. The operator records the AMI ID in the deployment bundle's `range-images.json`. The range Terraform root writes it to the SSM parameter `/shifter/ami/{ami_type}` (ADR-073).
 
 ## Kali AMI Contents
 
