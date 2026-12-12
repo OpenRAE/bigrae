@@ -6,11 +6,6 @@ output "bucket" {
   depends_on  = [aws_s3_bucket_policy.this]
 }
 
-output "arn" {
-  description = "ARN of the S3 server access log destination bucket."
-  value       = aws_s3_bucket.this.arn
-}
-
 output "source_bucket_names" {
   description = "Buckets that may deliver S3 server access logs to this destination."
   value       = sort(var.source_bucket_names)

@@ -103,12 +103,6 @@ variable "secrets_kms_key_arn" {
   type        = string
 }
 
-variable "prevent_destroy" {
-  description = "Prevent accidental destruction of RDS instance (use in prod)"
-  type        = bool
-  default     = false
-}
-
 variable "apply_immediately" {
   description = "Apply RDS modifications during the deploy instead of queueing them for the maintenance window. Required input — environments must choose explicitly."
   type        = bool

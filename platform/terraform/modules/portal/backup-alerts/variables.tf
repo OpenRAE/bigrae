@@ -8,11 +8,6 @@ variable "name_prefix" {
   type        = string
 }
 
-variable "environment" {
-  description = "Environment name (e.g., prod, dev)"
-  type        = string
-}
-
 variable "alarm_email" {
   description = "Email address subscribed to backup-failure notifications. Empty string disables the email subscription (the topic and event subscription are still created)."
   type        = string

@@ -64,6 +64,8 @@ The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) dis
 The [root Ruff configuration design (#3054)](root-ruff-config-design-3054.md) explains how packages extend the shared Ruff policy.
 The [platform Node.js toolchain boundary (#3056)](node-toolchain-boundary-3056.md) records lint, test, coverage, and runtime constraints for consolidation.
 
+The [unused Terraform boundary (#3055)](terraform-unused-boundary-3055.md) records output readers, credential retirement, and provider/state safety before cleanup.
+
 The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
 records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
 

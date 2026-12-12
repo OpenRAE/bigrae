@@ -125,11 +125,6 @@ variable "agent_s3_bucket" {
   type        = string
 }
 
-variable "environment" {
-  description = "Environment name (dev, prod)."
-  type        = string
-}
-
 # ------------------------------------------------------------------------------
 # VM-Series NGFW Configuration
 # ------------------------------------------------------------------------------

@@ -33,7 +33,6 @@ locals {
     for purpose in ["build", "validate"] :
     purpose => distinct([for context in lookup(var.purpose_contexts, purpose, []) : "${local.subject_prefix}:environment:${context.environment}"])
   }
-  federated_subjects = toset(flatten(values(local.purpose_subjects)))
   purpose_subject_principals = {
     for purpose, subjects in local.purpose_subjects : purpose => {
       for sub in subjects :

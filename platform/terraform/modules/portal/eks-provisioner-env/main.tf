@@ -154,10 +154,9 @@ module "provisioner_iam" {
   engine_locks_table_arn     = lookup(local.range, "engine_locks_table_arn", "")
   engine_secrets_kms_key_arn = lookup(local.range, "engine_secrets_kms_key_arn", "")
 
-  secrets_manager_kms_key_arn = data.aws_kms_alias.secrets_manager.target_key_arn
-  db_resource_id              = data.aws_db_instance.portal.resource_id
-  agent_s3_bucket_arn         = data.aws_s3_bucket.storage.arn
-  agent_s3_kms_key_arn        = data.aws_kms_alias.storage.target_key_arn
+  db_resource_id       = data.aws_db_instance.portal.resource_id
+  agent_s3_bucket_arn  = data.aws_s3_bucket.storage.arn
+  agent_s3_kms_key_arn = data.aws_kms_alias.storage.target_key_arn
 
   range_vpc_id            = local.range_vpc_id
   range_availability_zone = lookup(local.range, "availability_zone", "")
