@@ -13,6 +13,7 @@ They do not independently choose an AWS fallback.
 An unsupported capability raises `CloudProviderNotImplementedError`.
 
 The provisioner resolves its backend through `cloud.provider.resolve_cloud_provider` and the same installation registry.
+Resolution rejects registered bundles that have no runtime capabilities.
 It has no Django dependency.
 Keep platform and provisioner protocols separate because their process responsibilities differ.
 

@@ -45,3 +45,8 @@ Runtime behavior should follow the same installation contract users configure an
 - TESTS → TEST `shifter/engine/provisioner/tests/test_config.py` (Tests: provisioner config provider/capability derivation)
 - TESTS → TEST `shifter/engine/provisioner/tests/cloud/test_factory.py` (Tests: provisioner cloud adapter factory selection)
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#726` (Derive runtime configuration from selected backend bundle)
+
+- IMPLEMENTS → CODE_FILE `shifter/engine/provisioner/cloud/provider.py` (Reject contract-only backend selection before runtime defaults)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/entrypoint-lib.sh` (Deny secret hydration without a declared provider capability)
+- TESTS → TEST `shifter/shifter_platform/tests/config/test_onprem_contract.py` (Runtime, factory and secret-hydration denial)
+- TESTS → TEST `shifter/engine/provisioner/tests/test_onprem_contract.py` (Provisioner runtime and capability denial)

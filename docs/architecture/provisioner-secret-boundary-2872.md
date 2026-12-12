@@ -114,6 +114,7 @@ Preserve the injectable environment mapping, normalization, registry validation,
 Missing deployed configuration fails closed; `ENVIRONMENT=development` alone does not permit the historical AWS default.
 Do not add caching, a second supported-provider list, or deployment selection through ambient SDK defaults.
 Factories retain `_require_capability`; knowing a backend name does not prove that it implements a requested operation.
+Provider resolution also rejects a registered bundle with no runtime capabilities.
 The registry remains declarative and imports no runtime adapter implementation.
 
 Raw comparisons currently differ from the resolver for uppercase, whitespace, missing values, and unsupported identities.
