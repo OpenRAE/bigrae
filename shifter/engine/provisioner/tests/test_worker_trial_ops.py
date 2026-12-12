@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 from cryptography.hazmat.primitives import serialization
-from shared.worker_trial import WorkerTrialInput
+from shared.contracts.worker_trial import WorkerTrialInput
 from shifter_adapter_sdk.trial import TrialPeers
 
 from executors.base import CommandResult

@@ -14,8 +14,8 @@ import os
 import re
 from dataclasses import asdict, dataclass
 
-from shared.raes.image_policy import validate_management_ssh_username
-from shared.sftp_root import SftpRootError, normalize_sftp_root_directory
+from shared.contracts.raes.image_policy import validate_management_ssh_username
+from shared.contracts.sftp_root import SftpRootError, normalize_sftp_root_directory
 
 from .._bootstrap import (
     BOOTSTRAP_PRECONFIGURED_MACHINE_HOST,

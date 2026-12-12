@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
-from shared.worker_trial import (
+from shared.contracts.worker_trial import (
     MAX_STAGED_BYTES,
     TRIAL_EXPORT_PREFIX,
     ArchiveObject,

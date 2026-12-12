@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import ValidationError
-from shared.mission_control_lease import MissionControlLeasePolicy
+from shared.contracts.mission_control_lease import MissionControlLeasePolicy
 
 from .errors import ConfigIssue
 

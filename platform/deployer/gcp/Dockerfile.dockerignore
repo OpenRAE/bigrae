@@ -10,9 +10,11 @@
 !scripts/check_tf_gcp_wif_trust/_resolved_plan.py
 !scripts/smoke-test-gcp.sh
 !shifter/installation/
-!shifter/shifter_platform/shared/mission_control_lease/
-!shifter/shifter_platform/shared/gcp_range_telemetry/
-!shifter/shifter_platform/shared/gcp_native_identity/
+!shifter/shifter_platform/shared/__init__.py
+!shifter/shifter_platform/shared/contracts/__init__.py
+!shifter/shifter_platform/shared/contracts/mission_control_lease/
+!shifter/shifter_platform/shared/contracts/gcp_range_telemetry/
+!shifter/shifter_platform/shared/contracts/gcp_native_identity/
 !platform/terraform/gcp/environments/platform/
 !platform/terraform/gcp/global/
 !platform/terraform/gcp/modules/

@@ -9,9 +9,9 @@ via :func:`db.core.update_range_status`.
 
 from __future__ import annotations
 
-from shared.enums import ResourceStatus
+from shared.contracts.enums import ResourceStatus
 
-# Status string aliases for provisioner call sites (sourced from shared.enums).
+# Status string aliases for provisioner call sites (sourced from shared.contracts.enums).
 STATUS_PENDING = ResourceStatus.PENDING.value
 STATUS_PROVISIONING = ResourceStatus.PROVISIONING.value
 STATUS_READY = ResourceStatus.READY.value

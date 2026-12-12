@@ -14,7 +14,7 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
-from shared.range_cells import build_gcp_vm_range_cell_request
+from shared.contracts.range_cells import build_gcp_vm_range_cell_request
 
 from catalog.instances import (
     _get_dc_instance_type,

@@ -1,6 +1,6 @@
 # GCP native identity implementation
 
-The shared `shared.gcp_native_identity` contract validates Terraform readback:
+The shared `shared.contracts.gcp_native_identity` contract validates Terraform readback:
 explicit native mode, exact instance/project, complete distinct workload users
 and the documented GSA-to-PostgreSQL normalization. Installation settings are
 closed; `render_runtime_env`, bootstrap Helm values and the GCP chart projection

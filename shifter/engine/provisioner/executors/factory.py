@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from shared.sftp_root import default_sftp_root_directory
+from shared.contracts.sftp_root import default_sftp_root_directory
 
 from cloud import get_secrets_store
 from cloud.exceptions import CloudProviderNotImplementedError

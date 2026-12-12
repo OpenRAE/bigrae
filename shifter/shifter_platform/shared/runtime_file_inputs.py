@@ -3,19 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Annotated
 from uuid import UUID
 
-from pydantic import Field
-from shifter_adapter_sdk.runtime import FileInput
-
-
-class RuntimeFileBinding(FileInput):
-    """Exact CMS-owned version admitted beside one immutable operation."""
-
-    asset_uuid: UUID
-    version_id: Annotated[int, Field(strict=True, gt=0)]
-
+from shared.contracts.runtime_file_inputs import RuntimeFileBinding
 
 FileInputProvider = Callable[[UUID, Mapping[str, RuntimeFileBinding]], Mapping[str, bytes]]
 _provider: FileInputProvider | None = None

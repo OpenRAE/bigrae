@@ -6,7 +6,7 @@ from dataclasses import asdict, replace
 from types import SimpleNamespace
 
 import pytest
-from shared.runtime_plugin_binding import RuntimeTargetImageProfile
+from shared.contracts.runtime_plugin_binding import RuntimeTargetImageProfile
 
 from config import GCERangeImageProfile, gce_image_profile_fingerprint
 from gcp.range_cell.host_binding import GCEInstanceBindingError, assert_runtime_hardware_binding

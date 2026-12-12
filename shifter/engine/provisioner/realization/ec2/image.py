@@ -12,14 +12,14 @@ from dataclasses import dataclass
 from typing import Any
 
 from botocore.client import BaseClient
-from shared.raes.artifact_binding import ArtifactBinding
-from shared.raes.image_policy import (
+from shared.contracts.raes.artifact_binding import ArtifactBinding
+from shared.contracts.raes.image_policy import (
     ResolvedImage,
     resolve_from_candidates,
     validate_management_ssh_port,
     validate_management_ssh_username,
 )
-from shared.runtime_plugin_binding import RuntimeTargetImageProfile
+from shared.contracts.runtime_plugin_binding import RuntimeTargetImageProfile
 
 from config import (
     BOOTSTRAP_PRECONFIGURED_MACHINE_HOST,

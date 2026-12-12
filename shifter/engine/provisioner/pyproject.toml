@@ -11,7 +11,6 @@ dependencies = [
     "botocore>=1.43.8",
     "cffi>=2.0.0",
     "cryptography>=48.0.1",
-    "debugpy>=1.8.20",
     "dill>=0.4.1",
     "grpcio>=1.80.0",
     "Jinja2>=3.1.6",
@@ -42,6 +41,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "debugpy>=1.8.20",
     "freezegun>=1.5.5",
     "mypy",
     "pytest",

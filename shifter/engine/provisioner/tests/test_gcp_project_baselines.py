@@ -5,8 +5,8 @@ from uuid import uuid4
 
 import pytest
 from cryptography.fernet import Fernet
-from shared.gcp_project_registration import GcpProjectRegistrationInput
-from shared.gcp_range_projects import GcpProjectLease, GcpProjectState, decode_project_baseline
+from shared.contracts.gcp_project_registration import GcpProjectRegistrationInput
+from shared.contracts.gcp_range_projects import GcpProjectLease, GcpProjectState, decode_project_baseline
 
 from gcp.project.baselines import capture_project_baseline, load_project_baseline
 

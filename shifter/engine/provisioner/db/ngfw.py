@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from shared.enums import ResourceStatus
+from shared.contracts.enums import ResourceStatus
 
 from config import resolve_ngfw_attachment_config
 from config._crypto import decrypt_provisioning_spec
@@ -153,7 +153,7 @@ def get_ngfw_data_by_request_id(request_id: str) -> dict[str, Any]:
         row = cur.fetchone()
         if not row:
             raise ValueError(f"NGFW request not found: {request_id}")
-        from shared.persisted_envelope import unwrap_persisted_spec
+        from shared.contracts.persisted_envelope import unwrap_persisted_spec
 
         return {
             "request_id": str(row[0]),

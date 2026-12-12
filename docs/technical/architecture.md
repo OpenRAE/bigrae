@@ -444,7 +444,7 @@ sequenceDiagram
 ```
 
 This is the authoritative path for the declared RAES, pause/resume and NGFW
-operation families. `shared.operation_results` declares supported step contracts;
+operation families. `shared.contracts.operation_results` declares supported step contracts;
 `engine.services._operation_apply.applier` fences versions, ownership, generation,
 digests and legal ordering. Undeclared compatibility families remain
 validation-only shadow results while their incumbent writer is retained; do not
@@ -550,9 +550,9 @@ Inside `cms`, imports are at module level and the package has no import cycle (A
 | `ctf` | Events, participants, challenges, scoring, scheduling | `ctf.services`; CMS lifecycle and allowed identity/tenancy facades |
 | `management` | Identity, credential and user administration | `management.services`; shared contracts |
 | `workspaces` | Account/organization/workspace ancestry and membership | `workspaces.services`; shared contracts |
-| `shared` | Neutral contracts, auth primitives, audit, cloud interfaces | Public contracts; no domain/model imports. Only `shared.raes` imports RAES |
+| `shared` | Neutral contracts (`shared.contracts`), auth primitives, audit, cloud interfaces | Public contracts; no domain/model imports. `shared.contracts` forbids Django and DRF imports (ADR-001-R7). Only `shared.raes` imports RAES |
 | `config` | Settings, provider adapters, root routing, composition | Explicit public composition seams; no domain model imports |
-| `shifter/engine/provisioner` | Independent provider/guest executor, with one package for each responsibility | Versioned immutable inputs/results and standalone plain-data RAES reader; no Django/domain ORM dependency |
+| `shifter/engine/provisioner` | Independent provider/guest executor, with one package for each responsibility | Versioned immutable inputs/results in `shared.contracts` and standalone plain-data RAES reader; ships only `shared.contracts` with no Django/domain ORM dependency |
 | `shifter/environment-packs` | BigRAE-owned bootstrap and validation content | Current RAES packs registered through the same CMS validation boundary as external content |
 | `shifter/installation` | Root config, backend bundles, runtime inventories | Typed bundle validation/rendering; backend selection before mutation |
 | `shifter/shifter_client` | Native Google service transport | Renewable provider credentials and relative authenticated API calls; no application internals |

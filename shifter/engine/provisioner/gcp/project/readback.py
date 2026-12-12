@@ -6,8 +6,13 @@ from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
-from shared.gcp_range_projects import GcpProjectBaseline, GcpProjectState, GcpSecretState, require_project_parity
-from shared.gcp_runtime_plan import GcpProjectWork
+from shared.contracts.gcp_range_projects import (
+    GcpProjectBaseline,
+    GcpProjectState,
+    GcpSecretState,
+    require_project_parity,
+)
+from shared.contracts.gcp_runtime_plan import GcpProjectWork
 from shifter_adapter_sdk.runtime import canonical_digest
 
 from gcp.project.terraform import resource_key

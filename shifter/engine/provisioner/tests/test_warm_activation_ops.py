@@ -14,10 +14,10 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from shared.identity_scope import PrincipalRef, ResourceScope
-from shared.operation_results import ResultStep
-from shared.raes.operation_input import RaesInputBindings, RaesRangeIdentity, build_raes_operation_input
-from shared.warm_pool.activation_input import (
+from shared.contracts.identity_scope import PrincipalRef, ResourceScope
+from shared.contracts.operation_results import ResultStep
+from shared.contracts.raes.operation_input import RaesInputBindings, RaesRangeIdentity, build_raes_operation_input
+from shared.contracts.warm_pool.activation_input import (
     ActivationClaimant,
     ActivationGeneration,
     build_activation_input,

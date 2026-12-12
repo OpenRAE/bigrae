@@ -30,6 +30,6 @@ Credential and artifact management is implemented across CMS and Mission Control
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/cms/assets/upload_token.py` (Signed upload completion tokens)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/cms/models/assets.py` (Asset data model)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/cms/models/catalogs.py` (Credential and asset catalog models)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/schemas/credentials.py` (Provider-neutral credential projections)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/contracts/schemas/credentials.py` (Provider-neutral credential projections)
 - TESTS → TEST `shifter/shifter_platform/tests/cms/test_credentials.py` (Credential service tests)
 - TESTS → TEST `shifter/shifter_platform/tests/cms/services/test_principal_uploads.py` (Scoped upload tests)

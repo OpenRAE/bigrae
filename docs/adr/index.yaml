@@ -46,6 +46,11 @@
           "ctf-import-placement",
           "engine-ctf-cms-acyclic-runtime-imports"
         ]
+      },
+      {
+        "id": "ADR-001-R7",
+        "description": "Contracts shared between the portal, the provisioner, and deployment workers live in `shared.contracts` under `shifter_platform/shared/contracts` (#2869). Both `shared/__init__.py` and `shared/contracts/__init__.py` stay inert. Repository-root `.importlinter` defines the `shared-contracts-django-free` forbidden contract rejecting direct and indirect imports of `django` and `rest_framework` from `shared.contracts`. The provisioner image copies only `shared/__init__.py` and `shared/contracts` rather than the full `shared` package, and excludes `debugpy` from runtime dependencies.",
+        "checks": []
       }
     ],
     "exceptions": [],
@@ -69,7 +74,8 @@
       "shifter/shifter_platform/config/credential_scope.py",
       "shifter/shifter_platform/engine/services/_worker_lifecycle/disposable.py",
       "shifter/shifter_platform/scripts/import_contracts.py",
-      "docs/architecture/ctf-import-boundary-design-2866.md"
+      "docs/architecture/ctf-import-boundary-design-2866.md",
+      "docs/architecture/django-free-contracts-design-2869.md"
     ]
   },
   {

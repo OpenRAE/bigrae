@@ -142,7 +142,7 @@ def test_an_unreadable_secret_fails_instead_of_minting_a_new_ca():
 
 
 def test_the_server_name_matches_the_name_clients_pin():
-    shared = Path(__file__).parents[3] / "shifter/shifter_platform/shared/remote_access.py"
+    shared = Path(__file__).parents[3] / "shifter/shifter_platform/shared/contracts/remote_access.py"
     match = re.search(r'^OPENVPN_SERVER_NAME = "([^"]+)"', shared.read_text(), re.M)
     assert match and match.group(1) == pki.SERVER_NAME
 

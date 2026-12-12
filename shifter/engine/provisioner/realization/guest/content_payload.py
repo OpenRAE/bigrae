@@ -17,7 +17,7 @@ import tarfile
 from collections.abc import Callable
 from typing import Any
 
-from shared.raes.content_delivery import ContentDeliveryError
+from shared.contracts.raes.content_delivery import ContentDeliveryError
 
 from cloud.exceptions import CloudError
 from cloud.types import ObjectStorage

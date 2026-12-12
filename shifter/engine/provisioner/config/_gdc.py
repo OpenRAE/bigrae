@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from shared.sftp_root import DEFAULT_SFTP_ROOT_BY_OS, SftpRootError, normalize_sftp_root_directory
+from shared.contracts.sftp_root import DEFAULT_SFTP_ROOT_BY_OS, SftpRootError, normalize_sftp_root_directory
 
 from ._env import _get_int_env, _parse_csv_env
 from ._gcp_backend import _is_active_gdc_range_plane

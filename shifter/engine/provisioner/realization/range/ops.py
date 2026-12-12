@@ -9,10 +9,10 @@ import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from shared.gcp_range_projects import GcpProjectState
-from shared.operation_results import MAX_DIAGNOSTIC_CHARS, ResultStep
-from shared.raes.completion_evidence import build_completion_evidence
-from shared.raes.operation_input import RaesOperationInput
+from shared.contracts.gcp_range_projects import GcpProjectState
+from shared.contracts.operation_results import MAX_DIAGNOSTIC_CHARS, ResultStep
+from shared.contracts.raes.completion_evidence import build_completion_evidence
+from shared.contracts.raes.operation_input import RaesOperationInput
 
 from config import GCERangeCellConfig, load_gce_range_cell_config
 from db import (

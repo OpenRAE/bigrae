@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from shared.raes.participant_access import ParticipantAccessBinding
-from shared.runtime_plugin_binding import RUNTIME_PLUGIN_PLANNING_SECONDS, runtime_plugin_requests
-from shared.runtime_plugin_preparation import RuntimePreparation
+from shared.contracts.raes.participant_access import ParticipantAccessBinding
+from shared.contracts.runtime_plugin_binding import RUNTIME_PLUGIN_PLANNING_SECONDS, runtime_plugin_requests
+from shared.contracts.runtime_plugin_preparation import RuntimePreparation
 from shifter_adapter_sdk.guest import RUNTIME_VALUES_ENV
 from shifter_adapter_sdk.runtime import GuestAction, GuestTarget, RuntimeInput, RuntimePlan
 

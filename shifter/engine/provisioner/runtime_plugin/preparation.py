@@ -6,9 +6,9 @@ from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
-from shared.gcp_runtime_plan import selected_secret_payloads
-from shared.runtime_plugin_binding import runtime_plugin_requests
-from shared.runtime_plugin_preparation import RuntimePreparation, apply_prepared_values
+from shared.contracts.gcp_runtime_plan import selected_secret_payloads
+from shared.contracts.runtime_plugin_binding import runtime_plugin_requests
+from shared.contracts.runtime_plugin_preparation import RuntimePreparation, apply_prepared_values
 from shifter_adapter_sdk.runtime import MAX_PREPARATION_BYTES, RuntimePlan, canonical_digest, decode_message
 
 from config._crypto import decrypt_field

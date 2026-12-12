@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from shared.range_instantiation_policy import (
+from shared.contracts.range_instantiation_policy import (
     PREREQUISITE_DENIAL_CODE,
     InstantiationPurpose,
     normalize_gcp_range_backend,

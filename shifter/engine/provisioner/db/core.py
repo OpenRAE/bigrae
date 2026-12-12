@@ -22,8 +22,8 @@ from typing import Any
 
 import psycopg
 from psycopg import sql
-from shared.aws_database_duties import rds_ca_path
-from shared.enums import ResourceStatus
+from shared.contracts.aws_database_duties import rds_ca_path
+from shared.contracts.enums import ResourceStatus
 
 from config import has_ngfw_attachment_state
 from db.appends import OperationRef, append_range_destroy_result, append_range_provision_result
@@ -438,7 +438,7 @@ def get_range_data_by_request_id(request_id: str) -> dict[str, Any]:
             raise ValueError(f"Range request not found: {request_id}")
 
         range_config_raw = row[3] if row[3] else {}
-        from shared.persisted_envelope import unwrap_persisted_spec
+        from shared.contracts.persisted_envelope import unwrap_persisted_spec
 
         range_config = unwrap_persisted_spec(range_config_raw)
         user_id = row[2]

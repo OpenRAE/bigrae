@@ -119,7 +119,7 @@ def test_provisioner_retries_reuse_exact_profile_and_never_return_private_materi
     first = execute_vpn_profile_operation(payload, "issue", ops, endpoint)
     second = execute_vpn_profile_operation(payload, "issue", ops, endpoint)
     assert first == second
-    from shared.operation_results import parse_result_payload
+    from shared.contracts.operation_results import parse_result_payload
 
     assert parse_result_payload("vpn-profile", "issue", step="vpn_pki_ready", payload=first) == first
     assert first["certificate_serial"] == second["certificate_serial"]
@@ -265,6 +265,6 @@ def test_failed_issuance_reports_only_authored_failure_and_no_private_diagnostic
     assert recorded[0]["step"] == "vpn_pki_failed"
     assert "PRIVATE_KEY_DIAGNOSTIC_2319" not in str(recorded)
     assert observed == ["issuer-read"]
-    from shared.operation_results import parse_result_payload
+    from shared.contracts.operation_results import parse_result_payload
 
     assert parse_result_payload("vpn-profile", "issue", step="vpn_pki_failed", payload=recorded[0]["result_payload"])

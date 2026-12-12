@@ -17,7 +17,7 @@ provision paths invoke whichever strategy they are handed without branching.
 import logging
 from typing import Any, Protocol
 
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
 from events import STATUS_PAUSED, STATUS_READY
 from ngfw.provider_state import _build_provider_state

@@ -3,7 +3,7 @@
 from ipaddress import ip_address
 from typing import Any
 
-from shared.gcp_native_identity import (
+from shared.contracts.gcp_native_identity import (
     CLOUD_SQL_PROXY_IMAGE,
     GcpNativeIdentityReadback,
     validate_native_identity,

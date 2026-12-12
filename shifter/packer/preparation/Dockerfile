@@ -25,6 +25,9 @@ COPY shifter/shifter_platform/shared/__init__.py shifter/shifter_platform/shared
      shifter/shifter_platform/shared/exceptions.py \
      shifter/shifter_platform/shared/operation_envelope.py shifter/shifter_platform/shared/artifact_preparation.py \
      shifter/shifter_platform/shared/preparation_grant.py ./shared/
+COPY shifter/shifter_platform/shared/contracts/__init__.py shifter/shifter_platform/shared/contracts/enums.py \
+     shifter/shifter_platform/shared/contracts/exceptions.py \
+     shifter/shifter_platform/shared/contracts/operation_envelope.py ./shared/contracts/
 COPY shifter/shifter_platform/shared/raes/__init__.py shifter/shifter_platform/shared/raes/preparation_contract.py \
      shifter/shifter_platform/shared/raes/preparation_inputs.py \
      shifter/shifter_platform/shared/raes/json_ingress.py ./shared/raes/

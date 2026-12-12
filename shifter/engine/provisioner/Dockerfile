@@ -134,13 +134,11 @@ RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requireme
 COPY installation /opt/shifter-libs/installation
 COPY shifter_adapter_sdk /opt/shifter-libs/shifter_adapter_sdk
 
-# Dependency-light platform contract modules used by the provisioner runtime.
-# Copy the whole `shared` package so imports like `shared.range_instantiation_policy`,
-# `shared.range_escape`, and `shared.log_sanitize` (added by the #1348 refactor)
-# resolve alongside `shared.range_cells`. The provisioner never imports the
-# Django modules (models.py, admin.py, migrations, …), so copying the whole
-# package does not pull Django into the provisioner runtime.
-COPY shifter_platform/shared /opt/shifter-libs/shared
+# Django-free platform contract package used by the provisioner runtime (#2869).
+# Copy only the inert parent initializer and `shared.contracts` so portal-only
+# Django modules never enter the provisioner image.
+COPY shifter_platform/shared/__init__.py /opt/shifter-libs/shared/__init__.py
+COPY shifter_platform/shared/contracts /opt/shifter-libs/shared/contracts
 
 # Copy provisioner code as root-owned, immutable image content. The runtime
 # user does NOT own /app — Terraform writes go to TERRAFORM_WORKSPACE_DIR

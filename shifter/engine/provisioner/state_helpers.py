@@ -81,7 +81,7 @@ def _authored_failure_message(exc: BaseException, stage: str) -> str:
     ``realization.range.contract._classify_failure`` applies the same rule to the RAES path.
     """
     # Function-local imports keep this module light; this runs only on a failure.
-    from shared.range_cells import RangeCellContractError
+    from shared.contracts.range_cells import RangeCellContractError
 
     from cloud.exceptions import CloudError
     from executors.base import GuestReadinessTimeoutError

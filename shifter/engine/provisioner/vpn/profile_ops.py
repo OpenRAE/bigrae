@@ -9,7 +9,7 @@ from uuid import UUID
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.x509.oid import NameOID
-from shared.vpn_pki import VpnPkiInput, parse_vpn_pki_input, parse_vpn_pki_receipt
+from shared.contracts.vpn_pki import VpnPkiInput, parse_vpn_pki_input, parse_vpn_pki_receipt
 
 from vpn.profiles import OpenVpnIssuer, build_signed_crl, load_issuer, mint_individual_profile, openvpn_pool_endpoint
 

@@ -1,26 +1,19 @@
-"""Closed, versioned transport envelope for the provisioner operation boundary.
+"""Compatibility re-export shim for :mod:`shared.contracts.operation_envelope`."""
 
-ADR-043: the engine and the separately deployed provisioner exchange operation
-inputs and results as one operation-shaped envelope anchored to the canonical
-``operation_id`` generation, not as ORM/table projections. This module owns the
-*transport* shape and the canonical digest; the bounded operation-specific
-``payload`` composes the existing persisted contracts (RangeSpec / RAES
-ProvisioningPlan / ``shared.range_cells`` / ``shared.remote_access`` / …) and is
-validated by those contracts, not re-modelled here.
-
-This module stays dependency-light: the standalone provisioner image imports it
-without loading Django or the platform schema graph. There is exactly one native
-shared boundary error type; callers do not add a parallel exception hierarchy.
-"""
-
-from __future__ import annotations
-
-import hashlib
-import json
-from typing import Any
-from uuid import UUID
-
-from shared.exceptions import ValidationError as OperationEnvelopeError
+from shared.contracts.operation_envelope import (
+    ACCEPTED_CONTRACT_VERSIONS,
+    AUTHORITY_CONTRACT_VERSION,
+    CONTRACT_KEY,
+    CONTRACT_VERSION,
+    MAX_ENVELOPE_BYTES,
+    MAX_RAES_INPUT_BYTES,
+    OPERATIONS,
+    RESOURCES,
+    OperationEnvelopeError,
+    build_operation_envelope,
+    canonical_payload_digest,
+    validate_operation_envelope,
+)
 
 __all__ = [
     "ACCEPTED_CONTRACT_VERSIONS",
@@ -28,6 +21,7 @@ __all__ = [
     "CONTRACT_KEY",
     "CONTRACT_VERSION",
     "MAX_ENVELOPE_BYTES",
+    "MAX_RAES_INPUT_BYTES",
     "OPERATIONS",
     "RESOURCES",
     "OperationEnvelopeError",
@@ -35,187 +29,3 @@ __all__ = [
     "canonical_payload_digest",
     "validate_operation_envelope",
 ]
-
-CONTRACT_KEY = "shifter.provisioner-operation"
-# Contract version is independent of application / image release versions. Both
-# producer and consumer honour a rolling compatibility window; removing an
-# accepted version requires evidence no retained input or replayable result
-# still uses it (ADR-043-R2/R7).
-CONTRACT_VERSION = "1"
-AUTHORITY_CONTRACT_VERSION = "2"
-ACCEPTED_CONTRACT_VERSIONS = frozenset({CONTRACT_VERSION, AUTHORITY_CONTRACT_VERSION})
-
-# Closed discriminators. The specific operation legal for a resource is enforced
-# by the domain authorization (engine.services._launch.intents); the envelope only bounds
-# the vocabulary so an unknown discriminator fails closed at the wire.
-RESOURCES = frozenset(
-    {"range", "raes-range", "ngfw", "vpn-profile", "range-project", "worker-trial", "range-credentials"}
-)
-# ``activate`` (#28, ADR-039-R11) hands an atomically claimed warm generation to
-# its claimant with fresh, fully sanitized access. Like every other value here it
-# is only a wire discriminator; engine.services._launch.intents authorizes which resource
-# may carry it (raes-range only).
-OPERATIONS = frozenset(
-    {
-        "register",
-        "verify",
-        "provision",
-        "destroy",
-        "pause",
-        "resume",
-        "deprovision",
-        "start",
-        "stop",
-        "activate",
-        "issue",
-        "revoke",
-        "refresh-crl",
-        "purge",
-        # worker-trial (#2743): run a trial, or collect one without starting it.
-        "run",
-        "collect",
-        # range-credentials: rotate a ready range's per-range access credentials.
-        "rotate",
-    }
-)
-
-_ENVELOPE_KEYS = frozenset({"contract_version", "operation_id", "request_id", "resource", "operation", "payload"})
-_DIGEST_PREFIX = "sha256:"
-# Bounded transport size; operation payloads compose reference-only contracts and
-# must never carry raw provider state, so a few hundred KiB is generous.
-MAX_ENVELOPE_BYTES = 262144
-# Native cloud declarations occur in both plan resources and operations. Keep
-# room for that valid producer output plus retained preparation and cleanup.
-MAX_RAES_INPUT_BYTES = 16 * 1024 * 1024
-
-
-def envelope_byte_limit(value: dict[str, Any]) -> int:
-    """Only native plan inputs need a larger bound; result budgets stay unchanged."""
-    payload = value.get("payload", {})
-    if value.get("resource") == "range-credentials" and isinstance(payload, dict):
-        # A rotation carries the range's RAES projection under ``raes_input``.
-        payload = payload.get("raes_input", {})
-    if (
-        value.get("resource") in {"raes-range", "range-credentials"}
-        and isinstance(payload, dict)
-        and isinstance(payload.get("plan"), dict)
-        and payload["plan"].get("kind") == "raes_provisioning_plan"
-    ):
-        return MAX_RAES_INPUT_BYTES
-    return MAX_ENVELOPE_BYTES
-
-
-ContractDict = dict[str, Any]
-
-
-def _require_dict(value: object, field: str) -> ContractDict:
-    """Return ``value`` if it is a dict, else raise a contract error."""
-    if not isinstance(value, dict):
-        raise OperationEnvelopeError(f"{field} must be an object")
-    return value
-
-
-def _require_exact_keys(value: ContractDict, field: str, expected: frozenset[str]) -> None:
-    """Raise a contract error unless ``value`` has exactly the envelope keys."""
-    actual = frozenset(value)
-    unexpected = sorted(actual - expected)
-    if unexpected:
-        raise OperationEnvelopeError(f"{field} has unexpected field(s): {', '.join(unexpected)}")
-    missing = sorted(expected - actual)
-    if missing:
-        raise OperationEnvelopeError(f"{field} is missing field(s): {', '.join(missing)}")
-
-
-def _require_uuid(value: object, field: str) -> str:
-    """Return the canonical string form of a UUID or raise a contract error."""
-    if not isinstance(value, str):
-        raise OperationEnvelopeError(f"{field} must be a UUID string")
-    try:
-        return str(UUID(value))
-    except (ValueError, AttributeError, TypeError) as exc:
-        raise OperationEnvelopeError(f"{field} must be a valid UUID") from exc
-
-
-def _require_choice(value: object, choices: frozenset[str], field: str) -> str:
-    """Return ``value`` if it is one of ``choices``, else raise a contract error."""
-    if not isinstance(value, str) or value not in choices:
-        raise OperationEnvelopeError(f"{field} must be one of: {', '.join(sorted(choices))}")
-    return value
-
-
-def canonical_payload_digest(payload: ContractDict) -> str:
-    """Return a deterministic content digest independent of key order.
-
-    Result identity replay detection compares this digest: the same result
-    identity with an equal digest is a harmless replay; an unequal digest is a
-    conflict that must fail closed (ADR-043-R2). Mirrors the RAES operation-record
-    digest so both sides agree byte-for-byte.
-    """
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return _DIGEST_PREFIX + hashlib.sha256(encoded).hexdigest()
-
-
-def validate_operation_envelope(envelope: object) -> ContractDict:
-    """Validate the transport envelope shape and return the normalized copy.
-
-    Closed on keys, types, enum values, UUID form, and serialized byte size. This
-    is the wire contract only; the bounded ``payload`` is validated by the
-    operation-specific contract it composes, not here.
-    """
-    obj = _require_dict(envelope, "operation envelope")
-    version = obj.get("contract_version")
-    if not isinstance(version, str) or version not in ACCEPTED_CONTRACT_VERSIONS:
-        raise OperationEnvelopeError(
-            f"operation envelope contract_version must be one of: {', '.join(sorted(ACCEPTED_CONTRACT_VERSIONS))}"
-        )
-    keys = _ENVELOPE_KEYS | {"authority_digest"} if version == AUTHORITY_CONTRACT_VERSION else _ENVELOPE_KEYS
-    _require_exact_keys(obj, "operation envelope", keys)
-
-    normalized: ContractDict = {
-        "contract_version": version,
-        "operation_id": _require_uuid(obj["operation_id"], "operation envelope operation_id"),
-        "request_id": _require_uuid(obj["request_id"], "operation envelope request_id"),
-        "resource": _require_choice(obj["resource"], RESOURCES, "operation envelope resource"),
-        "operation": _require_choice(obj["operation"], OPERATIONS, "operation envelope operation"),
-        "payload": _require_dict(obj["payload"], "operation envelope payload"),
-    }
-    if version == AUTHORITY_CONTRACT_VERSION:
-        digest = obj["authority_digest"]
-        if (
-            not isinstance(digest, str)
-            or len(digest) != 71
-            or not digest.startswith(_DIGEST_PREFIX)
-            or any(character not in "0123456789abcdef" for character in digest[7:])
-        ):
-            raise OperationEnvelopeError("operation envelope authority_digest must be a canonical SHA-256 digest")
-        normalized["authority_digest"] = digest
-
-    serialized = json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    limit = envelope_byte_limit(normalized)
-    if len(serialized) > limit:
-        raise OperationEnvelopeError(f"operation envelope exceeds {limit} bytes ({len(serialized)} bytes)")
-    return normalized
-
-
-def build_operation_envelope(
-    *,
-    operation_id: str | UUID,
-    request_id: str | UUID,
-    resource: str,
-    operation: str,
-    payload: ContractDict,
-    contract_version: str = CONTRACT_VERSION,
-    authority_digest: str | None = None,
-) -> ContractDict:
-    """Construct and validate an operation envelope in one step."""
-    envelope = {
-        "contract_version": contract_version,
-        "operation_id": str(operation_id),
-        "request_id": str(request_id),
-        "resource": resource,
-        "operation": operation,
-        "payload": payload,
-    }
-    if authority_digest is not None:
-        envelope["authority_digest"] = authority_digest
-    return validate_operation_envelope(envelope)

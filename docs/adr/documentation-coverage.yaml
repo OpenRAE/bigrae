@@ -40,6 +40,7 @@
         "shifter/shifter_platform/shared/raes/experiment_dispatch_inputs.py",
         "shifter/shifter_platform/engine/services/_worker/trials.py",
         "shifter/shifter_platform/shared/worker_trial.py",
+        "shifter/shifter_platform/shared/contracts/worker_trial.py",
         "shifter/engine/provisioner/worker_trial/ops.py",
         "shifter/shifter_adapter_sdk/trial.py"
       ]
@@ -103,6 +104,7 @@
         "shifter/shifter_platform/config/_drf_settings.py",
         "shifter/shifter_platform/config/_credential_settings.py",
         "shifter/shifter_platform/shared/operation_*.py",
+        "shifter/shifter_platform/shared/contracts/operation_*.py",
         "shifter/shifter_platform/shared/authorization/contracts.py",
         "shifter/shifter_platform/shared/credentials.py",
         "shifter/shifter_platform/engine/models/_operation_io.py",
@@ -341,6 +343,11 @@
         "shifter/shifter_platform/shared/gcp_runtime_plan.py",
         "shifter/shifter_platform/shared/gcp_cloud_content.py",
         "shifter/shifter_platform/shared/gcp_project_completion.py",
+        "shifter/shifter_platform/shared/contracts/gcp_range_projects.py",
+        "shifter/shifter_platform/shared/contracts/gcp_project_registration.py",
+        "shifter/shifter_platform/shared/contracts/gcp_runtime_plan.py",
+        "shifter/shifter_platform/shared/contracts/gcp_cloud_content.py",
+        "shifter/shifter_platform/shared/contracts/gcp_project_completion.py",
         "shifter/shifter_platform/shared/raes/cloud_*.py",
         "shifter/shifter_platform/engine/models/_gcp_range_projects.py",
         "shifter/shifter_platform/engine/services/_gcp_project/*.py",

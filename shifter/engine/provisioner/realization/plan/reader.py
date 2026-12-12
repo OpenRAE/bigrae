@@ -33,7 +33,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any, cast
 
-from shared.gcp_runtime_plan import cloud_only_node_addresses
+from shared.contracts.gcp_runtime_plan import cloud_only_node_addresses
 
 from realization.plan import contract, domain
 from realization.plan import resources as plan_resources

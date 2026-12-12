@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import psycopg
 import pytest
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
 from range_ops import get_range_instance_ids, run_range_pause, run_range_resume
 from range_ops._pause_resume import UnsupportedRangeLifecycleError

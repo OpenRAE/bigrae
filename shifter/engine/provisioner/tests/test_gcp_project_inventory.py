@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from shared.gcp_range_projects import MAX_BASELINE_BYTES, MAX_PROJECT_SECRETS, GcpProjectBaseline
+from shared.contracts.gcp_range_projects import MAX_BASELINE_BYTES, MAX_PROJECT_SECRETS, GcpProjectBaseline
 
 from gcp.project.inventory import MAX_INVENTORY_BYTES, GcpProjectInventory
 

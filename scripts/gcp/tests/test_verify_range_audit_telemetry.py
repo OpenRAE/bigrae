@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from shared.gcp_range_telemetry import GcpRangeTelemetryPolicy
+from shared.contracts.gcp_range_telemetry import GcpRangeTelemetryPolicy
 
 PROJECT = "acme-shifter"
 RANGE_PROJECT = "acme-ranges"

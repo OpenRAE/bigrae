@@ -31,15 +31,15 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from shared.raes.image_policy import ResolvedImage, is_concrete_image_ref, resolve_from_candidates
-from shared.raes.operation_input import image_lookup_key
+from shared.contracts.raes.image_policy import ResolvedImage, is_concrete_image_ref, resolve_from_candidates
+from shared.contracts.raes.operation_input import image_lookup_key
 
 from config import GCERangeImageProfile
 
 if TYPE_CHECKING:
-    from shared.raes.artifact_binding import ArtifactBinding
-    from shared.raes.operation_input import RaesOperationInput
-    from shared.runtime_plugin_binding import RuntimeTargetImageProfile
+    from shared.contracts.raes.artifact_binding import ArtifactBinding
+    from shared.contracts.raes.operation_input import RaesOperationInput
+    from shared.contracts.runtime_plugin_binding import RuntimeTargetImageProfile
 
     from realization.plan.reader import RaesPlanNode
 

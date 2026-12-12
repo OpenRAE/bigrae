@@ -17,7 +17,7 @@ from typing import Any
 
 import psycopg
 from psycopg import sql
-from shared.operation_results import NGFW_STATE_KEYS, ResultStep
+from shared.contracts.operation_results import NGFW_STATE_KEYS, ResultStep
 
 from db import OperationRef, append_operation_step_result, get_db_connection, get_user_ngfw_data
 from events import (

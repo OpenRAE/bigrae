@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from shared.range_cells import RangeCellContractError, build_gcp_vm_range_cell_result
+from shared.contracts.range_cells import RangeCellContractError, build_gcp_vm_range_cell_result
 
 from config import GCE_BOOTSTRAP_PRECONFIGURED_MACHINE_HOST, GCERangeCellConfig
 from gcp.range_cell.plan import InstancePlan, RangeCellPlan, ResourceDict

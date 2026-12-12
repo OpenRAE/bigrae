@@ -10,7 +10,7 @@ import pytest
 
 
 def _range_cell_variables():
-    from shared.range_cells import build_gcp_vm_range_cell_request, build_scenario_artifact
+    from shared.contracts.range_cells import build_gcp_vm_range_cell_request, build_scenario_artifact
 
     artifact = build_scenario_artifact(
         {
@@ -86,7 +86,7 @@ class TestProviderRouting:
         # is denied by the provisioner defense-in-depth check BEFORE any gdc_* apply
         # call, carrying the stable identity-or-policy code. Both branches share this
         # single patch set so no first-party seam mock count grows (ADR-019-R1).
-        from shared.range_instantiation_policy import POLICY_DENIAL_CODE, InstantiationPurpose
+        from shared.contracts.range_instantiation_policy import POLICY_DENIAL_CODE, InstantiationPurpose
 
         from cloud.exceptions import CloudError
         from range_terraform.runner import apply_range

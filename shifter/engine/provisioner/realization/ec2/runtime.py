@@ -11,9 +11,9 @@ from uuid import UUID
 
 from botocore.client import BaseClient
 from botocore.config import Config
-from shared.aws_session import bounded_aws_session
-from shared.raes.operation_input import image_lookup_key
-from shared.range_instantiation_policy import (
+from shared.contracts.aws_session import bounded_aws_session
+from shared.contracts.raes.operation_input import image_lookup_key
+from shared.contracts.range_instantiation_policy import (
     InstantiationPurpose,
     assert_range_backend_egress_supported,
     evaluate_range_backend_admission,

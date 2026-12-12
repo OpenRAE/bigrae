@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
-from shared.operation_results import ResultStep, parse_result_payload
+from shared.contracts.operation_results import ResultStep, parse_result_payload
 
 from realization.range.cloud import restore_cloud_projects
 

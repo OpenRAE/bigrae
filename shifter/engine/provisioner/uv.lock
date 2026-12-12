@@ -885,7 +885,6 @@ dependencies = [
     { name = "botocore" },
     { name = "cffi" },
     { name = "cryptography" },
-    { name = "debugpy" },
     { name = "dill" },
     { name = "grpcio" },
     { name = "jinja2" },
@@ -912,6 +911,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "debugpy" },
     { name = "freezegun" },
     { name = "mypy" },
     { name = "pytest" },
@@ -931,7 +931,6 @@ requires-dist = [
     { name = "botocore", specifier = ">=1.43.8" },
     { name = "cffi", specifier = ">=2.0.0" },
     { name = "cryptography", specifier = ">=48.0.1" },
-    { name = "debugpy", specifier = ">=1.8.20" },
     { name = "dill", specifier = ">=0.4.1" },
     { name = "grpcio", specifier = ">=1.80.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
@@ -958,6 +957,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "debugpy", specifier = ">=1.8.20" },
     { name = "freezegun", specifier = ">=1.5.5" },
     { name = "mypy" },
     { name = "pytest" },

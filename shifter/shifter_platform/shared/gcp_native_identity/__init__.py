@@ -1,6 +1,6 @@
-"""Native GCP workload/database identity contract, without application imports."""
+"""Compatibility re-export shim for :mod:`shared.contracts.gcp_native_identity`."""
 
-from .contract import (
+from shared.contracts.gcp_native_identity import (
     CLOUD_SQL_PROXY_IMAGE,
     NATIVE_APPLICATION_WORKLOADS,
     NATIVE_POLICY_WORKLOADS,

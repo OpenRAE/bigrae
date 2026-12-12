@@ -38,7 +38,7 @@ from __future__ import annotations
 import json
 from typing import Literal
 
-from shared.gcp_range_telemetry import dump_policy_json
+from shared.contracts.gcp_range_telemetry import dump_policy_json
 
 from . import warm_pool
 from .capacity_profiles_gcp import resolve_capacity_profile
@@ -252,7 +252,7 @@ def render_mission_control_lease_env(config: RootConfig) -> str:
     the other runtime env renderers this emits exactly one ``KEY=VALUE`` line (no header comment),
     because the producers split each rendered line on ``=``.
     """
-    from shared.mission_control_lease import MissionControlLeasePolicy, dump_policy_json
+    from shared.contracts.mission_control_lease import MissionControlLeasePolicy, dump_policy_json
 
     from . import mission_control_lease
 

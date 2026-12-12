@@ -6,7 +6,7 @@ from copy import deepcopy
 from unittest.mock import MagicMock, patch
 
 import pytest
-from shared.range_cells import (
+from shared.contracts.range_cells import (
     RangeCellContractError,
     build_gcp_vm_range_cell_request,
     build_scenario_artifact,

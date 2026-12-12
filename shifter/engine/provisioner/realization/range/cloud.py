@@ -6,7 +6,7 @@ import logging
 import traceback
 from typing import Any, Protocol, cast
 
-from shared.gcp_range_projects import GcpProjectRestorationProof, GcpProjectState
+from shared.contracts.gcp_range_projects import GcpProjectRestorationProof, GcpProjectState
 
 from config import GCERangeCellConfig
 from db import RaesOperationRun

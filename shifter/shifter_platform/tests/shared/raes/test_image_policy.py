@@ -153,12 +153,12 @@ class TestSingleCanonicalImplementation:
 
     def test_provisioner_image_builder_imports_the_shared_policy(self) -> None:
         source = (_PROVISIONER / "realization" / "gcp" / "image.py").read_text(encoding="utf-8")
-        assert "from shared.raes.image_policy import" in source
+        assert "from shared.contracts.raes.image_policy import" in source
 
     def test_shared_policy_stays_dependency_light(self) -> None:
-        # The provisioner image copies `shared/` onto PYTHONPATH without the
+        # The provisioner image copies `shared/contracts/` onto PYTHONPATH without the
         # portal's dependencies, so this module must import stdlib only.
-        import shared.raes.image_policy as policy
+        import shared.contracts.raes.image_policy as policy
 
         source = Path(policy.__file__).read_text(encoding="utf-8")
         for line in source.splitlines():

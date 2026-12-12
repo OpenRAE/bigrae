@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from shared.enums import ResourceStatus
+from shared.contracts.enums import ResourceStatus
 
 
 @pytest.mark.parametrize(

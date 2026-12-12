@@ -25,8 +25,8 @@ import logging
 from collections.abc import Sequence
 from uuid import UUID
 
-from shared.raes.completion_evidence import build_completion_evidence
-from shared.warm_pool.activation_input import ActivationInput
+from shared.contracts.raes.completion_evidence import build_completion_evidence
+from shared.contracts.warm_pool.activation_input import ActivationInput
 
 from cloud.exceptions import CloudError
 from config import GCERangeCellConfig

@@ -31,7 +31,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from shared.raes.participant_access import ParticipantAccessBinding, ParticipantAccessError
+from shared.contracts.raes.participant_access import ParticipantAccessBinding, ParticipantAccessError
 
 from realization.plan.identity import RESERVED_MANAGEMENT_LOGIN
 from realization.plan.reader import RaesPlan

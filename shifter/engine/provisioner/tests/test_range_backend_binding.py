@@ -16,7 +16,7 @@ _OPERATION_ID = "11111111-2222-3333-4444-555555555555"
 
 def _range_cell_variables():
     """Build an admitted GCE VM range-cell request (mirrors test_range_terraform_runner)."""
-    from shared.range_cells import build_gcp_vm_range_cell_request, build_scenario_artifact
+    from shared.contracts.range_cells import build_gcp_vm_range_cell_request, build_scenario_artifact
 
     artifact = build_scenario_artifact(
         {
@@ -170,7 +170,7 @@ class TestResolveOperationBackend:
         assert backend_resolution.resolve_operation_backend({"range_backend": None}, "destroy", _OPERATION_ID) is None
 
     def test_legacy_destroy_without_evidence_fails_closed(self, monkeypatch):
-        from shared.range_instantiation_policy import PREREQUISITE_DENIAL_CODE
+        from shared.contracts.range_instantiation_policy import PREREQUISITE_DENIAL_CODE
 
         from cloud.exceptions import CloudError
         from range_terraform import backend_resolution
@@ -186,7 +186,7 @@ class TestResolveOperationBackend:
     def test_legacy_destroy_without_a_generation_fails_closed(self, monkeypatch):
         # A destroy carrying no canonical generation cannot prove ownership, so
         # it must deny rather than fall back to the mutable env selector (#1666).
-        from shared.range_instantiation_policy import PREREQUISITE_DENIAL_CODE
+        from shared.contracts.range_instantiation_policy import PREREQUISITE_DENIAL_CODE
 
         from cloud.exceptions import CloudError
         from range_terraform import backend_resolution
@@ -210,7 +210,7 @@ class TestResolveOperationBackend:
 
     def test_gcp_provision_with_null_binding_fails_closed(self, monkeypatch):
         """A normal GCP provision must consume the persisted admission binding."""
-        from shared.range_instantiation_policy import PREREQUISITE_DENIAL_CODE
+        from shared.contracts.range_instantiation_policy import PREREQUISITE_DENIAL_CODE
 
         from cloud.exceptions import CloudError
         from range_terraform import backend_resolution
@@ -234,7 +234,7 @@ class TestProvisionRoutesFromBinding:
     """Provision-time validation and dispatch consume one persisted binding."""
 
     def test_gce_binding_validates_artifact_when_selector_matches(self, monkeypatch):
-        from shared.range_cells import build_scenario_artifact
+        from shared.contracts.range_cells import build_scenario_artifact
 
         from range_terraform import ops
 
@@ -302,8 +302,8 @@ class TestProvisionRoutesFromBinding:
         update_status.assert_not_called()
 
     def test_unsupported_composition_fails_before_ngfw_or_dispatch(self, monkeypatch):
-        from shared.range_cells import build_scenario_artifact
-        from shared.range_instantiation_policy import UNSUPPORTED_CAPABILITY_CODE
+        from shared.contracts.range_cells import build_scenario_artifact
+        from shared.contracts.range_instantiation_policy import UNSUPPORTED_CAPABILITY_CODE
 
         from cloud.exceptions import CloudError
         from range_terraform import ops
@@ -349,7 +349,7 @@ class TestProvisionRoutesFromBinding:
         dispatch.assert_not_called()
 
     def test_provision_pipeline_threads_binding_through_every_backend_seam(self, monkeypatch):
-        from shared.range_instantiation_policy import InstantiationPurpose
+        from shared.contracts.range_instantiation_policy import InstantiationPurpose
 
         from range_terraform import ops
 

@@ -54,7 +54,7 @@ The earlier per-user personal organization/workspace compatibility rule in ADR-0
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/management/migrations/0014_principal_providerbinding_and_more.py` (Forward principal and binding schema)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/management/migrations/0015_map_human_principals.py` (Durable user and complete provider-tuple mapping)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/management/migrations/0016_provider_binding_immutability.py` (Database-level binding immutability)
-- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/identity_scope.py` (Explicit principal and resource scope contracts)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/contracts/identity_scope.py` (Explicit principal and resource scope contracts)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/migrations/0025_alter_auditlog_entity_type.py` (Audit vocabulary for account and principal mutations)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/cms/models/provisioning.py` (Explicit account scope alongside retained workspace binding)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/cms/models/range.py` (Explicit account scope on CMS range projection)

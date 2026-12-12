@@ -8,8 +8,8 @@ from uuid import uuid4
 
 import pytest
 from cryptography.fernet import Fernet
-from shared.gcp_project_registration import GcpProjectRegistrationInput
-from shared.operation_envelope import build_operation_envelope
+from shared.contracts.gcp_project_registration import GcpProjectRegistrationInput
+from shared.contracts.operation_envelope import build_operation_envelope
 
 from gcp.project.registration import run_project_registration
 from tests.test_gcp_project_baselines import sdk_errors as sdk_errors

@@ -18,10 +18,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from shared.operation_results import ResultStep
-from shared.raes.content_delivery import DeliveryBinding
-from shared.raes.operation_input import RaesOperationInput
-from shared.raes.participant_access import ParticipantAccessBinding
+from shared.contracts.operation_results import ResultStep
+from shared.contracts.raes.content_delivery import DeliveryBinding
+from shared.contracts.raes.operation_input import RaesOperationInput
+from shared.contracts.raes.participant_access import ParticipantAccessBinding
 
 from config import GCERangeCellConfig, GCERangeImageProfile
 from gcp.range_cell import placement
@@ -764,7 +764,7 @@ class TestRegistryResolver:
     def test_resolver_consumes_a_fenced_artifact_binding(self, monkeypatch):
         # A generation-fenced binding for the node realizes its image verbatim and
         # never touches the legacy registry-projection resolver (#1580, ADR-034-R8).
-        from shared.raes.artifact_binding import ArtifactBinding
+        from shared.contracts.raes.artifact_binding import ArtifactBinding
 
         binding = ArtifactBinding(
             target="node.web",
@@ -885,8 +885,8 @@ class TestOpenVpnOrchestration:
     def _remote():
         from datetime import UTC, datetime, timedelta
 
-        from shared.raes.operation_input import RaesRemoteAccess
-        from shared.remote_access import build_openvpn_capability
+        from shared.contracts.raes.operation_input import RaesRemoteAccess
+        from shared.contracts.remote_access import build_openvpn_capability
 
         return RaesRemoteAccess(
             capability=build_openvpn_capability("provision.node.web#0", datetime.now(UTC) + timedelta(days=1)),

@@ -195,7 +195,7 @@ class TestGetRangeDataNGFWLookup:
 
     def test_preserves_wrapped_scenario_envelope_for_range_cell_validation(self, monkeypatch):
         """The provisioner keeps the producer envelope as well as its payload view."""
-        from shared.range_cells import build_scenario_artifact
+        from shared.contracts.range_cells import build_scenario_artifact
 
         from db.core import get_range_data_by_request_id
 

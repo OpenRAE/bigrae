@@ -144,9 +144,9 @@ large recursive authority limits must still be admitted by the pinned public RAE
 planner; declaring support does not bypass that gate. Full-size public admission
 is tracked in OpenRAE/rae#1885.
 
-`shared.gcp_runtime_plan` explicitly exports the existing compilation, payload
+`shared.contracts.gcp_runtime_plan` explicitly exports the existing compilation, payload
 selection and node-projection entry points. Node helpers live in
-`shared.gcp_runtime_nodes`; existing imports through the plan module remain valid.
+`shared.contracts.gcp_runtime_nodes`; compatibility re-exports under `shared` remain valid for portal callers.
 
 RAE 11.0.1 admits full-size native cloud authorities and preserves scalar-only
 project delegation. Adapter preparation evaluates those authorities with the

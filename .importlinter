@@ -254,3 +254,15 @@ forbidden_modules =
     cms.handlers
 as_packages = False
 allow_indirect_imports = True
+
+# ADR-001-R7 (#2869): shared.contracts ships in the standalone provisioner image
+# and external workers without Django or DRF. Both direct and indirect imports
+# of django and rest_framework are forbidden.
+[importlinter:contract:shared-contracts-django-free]
+name = Shared contracts may not depend on Django or DRF (ADR-001-R7)
+type = forbidden
+source_modules =
+    shared.contracts
+forbidden_modules =
+    django
+    rest_framework

@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Protocol, cast
 from uuid import UUID
 
 from cryptography.fernet import Fernet
-from shared.gcp_project_registration import GcpProjectRegistrationInput, GcpProjectRegistrationReceipt
-from shared.gcp_range_projects import (
+from shared.contracts.gcp_project_registration import GcpProjectRegistrationInput, GcpProjectRegistrationReceipt
+from shared.contracts.gcp_range_projects import (
     MAX_BASELINE_CIPHERTEXT_BYTES,
     GcpBaselineRef,
     GcpProjectBaseline,

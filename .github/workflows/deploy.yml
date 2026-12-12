@@ -75,6 +75,7 @@ jobs:
               - '**'
             shifter_engine:
               - 'shifter/engine/provisioner/**'
+              - 'shifter/shifter_platform/shared/contracts/**'
               # Retired in #1311; its removal changes the engine image context.
               - 'shifter/cyberscript/**'
               - 'platform/terraform/modules/ecr/**'
@@ -167,6 +168,7 @@ jobs:
               - 'shifter/shifter_platform/shared/cloud/gcp/**'
               - 'shifter/shifter_platform/shared/cloud/types.py'
               - 'shifter/engine/provisioner/cloud/gcp/**'
+              - 'shifter/shifter_platform/shared/contracts/**'
               # The GCP portal and provisioner images consume the installation
               # package to resolve/validate the backend at runtime (PLAT-2005),
               # so an installation change must rebuild both GCP consumers.

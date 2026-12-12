@@ -26,13 +26,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from shared.operation_envelope import (
+from shared.contracts.operation_envelope import (
     ACCEPTED_CONTRACT_VERSIONS,
     OperationEnvelopeError,
     validate_operation_envelope,
 )
-from shared.raes.operation_input import RaesOperationInput, RaesOperationInputError, parse_raes_operation_input
-from shared.warm_pool.activation_input import ActivationInput, ActivationInputError, parse_activation_input
+from shared.contracts.raes.operation_input import (
+    RaesOperationInput,
+    RaesOperationInputError,
+    parse_raes_operation_input,
+)
+from shared.contracts.warm_pool.activation_input import ActivationInput, ActivationInputError, parse_activation_input
 
 from db.core import get_db_connection
 

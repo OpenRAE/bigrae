@@ -11,7 +11,7 @@ import logging
 from types import ModuleType
 from typing import Any
 
-from shared.operation_results import ResultStep
+from shared.contracts.operation_results import ResultStep
 
 from db import OperationRef, append_operation_step_result
 from events import (

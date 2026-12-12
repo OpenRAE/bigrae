@@ -8,20 +8,20 @@ from functools import partial
 from typing import Any
 
 from cryptography.fernet import Fernet
-from shared.gcp_cloud_content import open_cloud_content
-from shared.gcp_project_completion import GcpProjectCompletion, cloud_configuration_digest
-from shared.gcp_project_registration import (
+from shared.contracts.gcp_cloud_content import open_cloud_content
+from shared.contracts.gcp_project_completion import GcpProjectCompletion, cloud_configuration_digest
+from shared.contracts.gcp_project_registration import (
     PROTECTED_IMAGE_ENV_NAMES,
     PROTECTED_PROJECT_ENV_NAMES,
     configured_project_ids,
 )
-from shared.gcp_range_projects import (
+from shared.contracts.gcp_range_projects import (
     GcpProjectBaseline,
     GcpProjectRestorationProof,
     GcpProjectState,
     require_project_parity,
 )
-from shared.gcp_runtime_plan import GcpProjectWork, compile_cloud_work
+from shared.contracts.gcp_runtime_plan import GcpProjectWork, compile_cloud_work
 from shifter_adapter_sdk.runtime import canonical_digest
 
 from config._crypto import decrypt_field

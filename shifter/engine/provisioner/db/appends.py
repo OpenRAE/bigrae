@@ -29,9 +29,9 @@ from dataclasses import dataclass
 from typing import Any
 
 import psycopg
-from shared.enums import ResourceStatus
-from shared.operation_envelope import build_operation_envelope, canonical_payload_digest
-from shared.operation_results import build_result_identity, parse_result_payload, result_kind_for
+from shared.contracts.enums import ResourceStatus
+from shared.contracts.operation_envelope import build_operation_envelope, canonical_payload_digest
+from shared.contracts.operation_results import build_result_identity, parse_result_payload, result_kind_for
 
 from log_redact import safe_log_fingerprint
 

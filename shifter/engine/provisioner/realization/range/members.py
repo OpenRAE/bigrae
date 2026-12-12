@@ -62,7 +62,7 @@ def _copy_optional_text(
 
 def realized_management(apply_result: dict[str, object], targets: tuple[str, ...]) -> dict[str, dict[str, object]]:
     """Project only the host access explicitly admitted by immutable input."""
-    from shared.range_management import validate_management_access
+    from shared.contracts.range_management import validate_management_access
 
     if not targets:
         return {}

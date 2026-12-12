@@ -10,7 +10,7 @@ only on ``_crypto`` -- keeps the dependency graph one-directional:
 
 import os
 
-from shared.range_instantiation_policy import GcpRangeBackendError, normalize_gcp_range_backend
+from shared.contracts.range_instantiation_policy import GcpRangeBackendError, normalize_gcp_range_backend
 
 from ._crypto import resolve_cloud_provider
 

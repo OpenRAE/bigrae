@@ -90,7 +90,7 @@ def peers(monkeypatch):
 
 
 def test_provisioner_returns_only_bounded_host_facts(peers):
-    from shared.operation_results import ResultStep, parse_result_payload
+    from shared.contracts.operation_results import ResultStep, parse_result_payload
 
     fragment = subject.worker_observations_fragment(peers.result, ("provision.node.host",))
     safe = fragment["worker_observations"]["provision.node.host#0"]
@@ -176,7 +176,7 @@ def test_ordinary_range_has_no_probe_or_provider_read(peers):
 
 
 def test_invalid_observation_errors_do_not_echo_guest_or_access_material():
-    from shared.worker_observations import validate_worker_observations
+    from shared.contracts.worker_observations import validate_worker_observations
 
     with pytest.raises(ValueError) as error:
         validate_worker_observations({"host#0": {"private_material": "untrusted-value-must-not-escape"}})

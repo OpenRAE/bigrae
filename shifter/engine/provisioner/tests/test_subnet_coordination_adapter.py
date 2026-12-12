@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from shared.subnet_coordination import (
+from shared.contracts.subnet_coordination import (
     REASON_EXHAUSTED,
     REASON_STALE_GENERATION,
     SubnetCoordinationError,

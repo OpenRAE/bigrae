@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from shared.raes.content_delivery import ContentDeliveryError, DeliveryBinding
+from shared.contracts.raes.content_delivery import ContentDeliveryError, DeliveryBinding
 
 from realization.plan import RaesGceCompositionError, RaesPlan, RaesPlanContent, RaesPlanFeature
 

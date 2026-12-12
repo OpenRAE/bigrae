@@ -11,13 +11,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from shared.raes.operation_input import (
+from shared.contracts.raes.operation_input import (
     RaesInputBindings,
     RaesRangeIdentity,
     build_raes_operation_input,
     parse_raes_operation_input,
 )
-from shared.runtime_plugin_binding import RuntimePluginPin, runtime_plugin_requests
+from shared.contracts.runtime_plugin_binding import RuntimePluginPin, runtime_plugin_requests
 from shifter_adapter_sdk.runtime import RuntimePlan
 
 from db.operation_input import RaesOperationRun

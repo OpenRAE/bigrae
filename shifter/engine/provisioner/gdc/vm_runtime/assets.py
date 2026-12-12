@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from shared.sftp_root import sftp_root_output_field
+from shared.contracts.sftp_root import sftp_root_output_field
 
 from config import load_gdc_network_access_config, load_gdc_vmruntime_config
 from executors.factory import get_ssh_username

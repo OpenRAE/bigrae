@@ -20,7 +20,7 @@ import ipaddress
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from shared.range_escape import BoundaryCode
+from shared.contracts.range_escape import BoundaryCode
 
 _IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
