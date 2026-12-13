@@ -277,7 +277,7 @@ class TestCopyObjectConditional:
         import boto3
         from botocore.stub import Stubber
 
-        client = boto3.client("s3", region_name="us-east-2", aws_access_key_id="x", aws_secret_access_key="y")
+        client = boto3.Session(region_name="us-east-2", aws_access_key_id="x", aws_secret_access_key="y").client("s3")
         stubber = Stubber(client)
         stubber.add_response(
             "copy_object",
@@ -459,11 +459,12 @@ class TestExhaustiveBucketOwnerBinding:
         from botocore.config import Config
         from botocore.stub import Stubber
 
-        real_client = boto3.client(
-            "s3",
+        real_client = boto3.Session(
             region_name="us-east-2",
             aws_access_key_id="test-key",
             aws_secret_access_key="test-secret",
+        ).client(
+            "s3",
             config=Config(s3={"addressing_style": "virtual"}, signature_version="s3v4"),
         )
         stubber = Stubber(real_client)
