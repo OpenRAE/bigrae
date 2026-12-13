@@ -1,18 +1,33 @@
 """Provisioner-side extraction of RAES composition placements (ADR-031, ADR-032).
 
-The value objects and pure accessors
-for ``content-placement`` / ``feature-binding`` / ``account-placement`` resources
-in the serialized RAES plan. Pure stdlib (no ``raes_*``, no Pydantic), mirroring
-the compiler payload shapes; the realizer (``realization.plan.bootstrap``) turns these
-into GCE guest bootstrap.
+The wire models and frozen value objects for ``content-placement`` /
+``feature-binding`` / ``account-placement`` resources in the serialized RAES
+plan. The models mirror the compiler payload shapes; the realizer
+(``realization.plan.bootstrap``) turns the value objects into GCE guest bootstrap.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
+
+from pydantic import StrictBool, StrictStr, model_validator
+
+from realization.plan.topology import TopologyCarrier
+from realization.plan.wire import CanonicalOrEmpty, NonBlank, NullableObject, WireModel, blank_as_none
+
+__all__ = [
+    "AccountPayload",
+    "ContentPayload",
+    "FeaturePayload",
+    "RaesPlanAccount",
+    "RaesPlanContent",
+    "RaesPlanFeature",
+    "build_account",
+    "build_content",
+    "build_feature",
+]
 
 _PORTABLE_ACCOUNT_USERNAME = re.compile(r"^[A-Za-z_][A-Za-z0-9._-]{0,31}$")
 _RESERVED_ACCOUNT_USERNAMES = frozenset({"raes"})
@@ -35,11 +50,10 @@ class RaesPlanContent:
     content_type: str
     target_address: str
     # The compiled plan's own resource address (the key it is stored under in the
-    # serialized plan's ``resources`` mapping) -- set post-construction by the
-    # ``realization.plan.reader`` builder, mirroring ``RaesPlanAccount.address``. Source-backed
-    # delivery (#1564) joins a content item to its byte-free delivery binding by
-    # this stable address, never by ``target_address``/``path`` (a node can carry
-    # more than one content item, and paths are author-controlled).
+    # serialized plan's ``resources`` mapping). Source-backed delivery (#1564) joins
+    # a content item to its byte-free delivery binding by this stable address, never
+    # by ``target_address``/``path`` (a node can carry more than one content item,
+    # and paths are author-controlled).
     address: str = ""
     path: str | None = None
     destination: str | None = None
@@ -91,119 +105,211 @@ class RaesPlanFeature:
     ordering_dependencies: tuple[str, ...] = ()
 
 
-def _mapping(value: object) -> Mapping[str, Any]:
-    """Return ``value`` if it is a mapping, else an empty mapping."""
-    return value if isinstance(value, Mapping) else {}
+class SourceRef(WireModel):
+    """A named package source."""
+
+    name: NonBlank
+    version: StrictStr | None = None
 
 
-def _opt_str(value: object) -> str | None:
-    """Return a stripped non-empty string, or None."""
-    return value.strip() if isinstance(value, str) and value.strip() else None
+def _first_present(*values: str | None) -> str | None:
+    """Return the first stripped non-blank value."""
+    return next((value for value in map(blank_as_none, values) if value), None)
 
 
-def _credential_policy_string(spec: Mapping[str, Any], field: str, default: str) -> str:
-    """Preserve omission/default semantics while rejecting explicit malformed values."""
-    raw = spec.get(field, "")
-    if raw == "":
-        return default
-    if not isinstance(raw, str) or raw.strip() != raw:
-        raise ValueError(f"account {field} must be a canonical string")
-    return raw
+def _source_name(source: str | SourceRef | None) -> str | None:
+    """Return a source package name from the string shorthand or the named form."""
+    return blank_as_none(source.name if isinstance(source, SourceRef) else source)
 
 
-def _str_tuple(value: object) -> tuple[str, ...]:
-    """Return the non-empty strings in a list/tuple value as a tuple."""
-    if not isinstance(value, list | tuple):
-        return ()
-    return tuple(item.strip() for item in value if isinstance(item, str) and item.strip())
+def _source_version(source: str | SourceRef | None) -> str | None:
+    """Return the exact authored version of a named source."""
+    return blank_as_none(source.version) if isinstance(source, SourceRef) else None
 
 
-def _source_name(spec: Mapping[str, Any]) -> str | None:
-    """Return a ``source`` package name from a spec (string shorthand or {name})."""
-    source = spec.get("source")
-    if isinstance(source, str):
-        return _opt_str(source)
-    if isinstance(source, Mapping):
-        return _opt_str(source.get("name"))
-    return None
+class ContentItem(WireModel):
+    """One dataset item."""
+
+    name: NonBlank
 
 
-def _source_version(spec: Mapping[str, Any]) -> str | None:
-    """Return an exact authored source version, when present."""
-    source = spec.get("source")
-    return _opt_str(source.get("version")) if isinstance(source, Mapping) else None
+class ContentSpec(NullableObject):
+    """The ``spec`` object of a content placement."""
+
+    type: NonBlank
+    path: StrictStr | None = None
+    destination: StrictStr | None = None
+    text: StrictStr | None = None
+    source: NonBlank | SourceRef | None = None
+    format: StrictStr | None = None
+    items: tuple[ContentItem, ...] = ()
+    sensitive: StrictBool = False
 
 
-def _content_item_names(raw: object) -> tuple[str, ...]:
-    """Return the ``name`` of each dataset item in a content ``items`` list."""
-    if not isinstance(raw, list | tuple):
-        return ()
-    return tuple(name for entry in raw if isinstance(entry, Mapping) and (name := _opt_str(entry.get("name"))))
+class ContentPayload(TopologyCarrier):
+    """A serialized ``content-placement`` payload."""
+
+    content_name: StrictStr | None = None
+    name: StrictStr | None = None
+    target_address: StrictStr | None = None
+    target_node: StrictStr | None = None
+    spec: ContentSpec
+
+    @model_validator(mode="after")
+    def _has_target(self) -> Self:
+        """Require a target node."""
+        if self.target is None:
+            raise ValueError("content placement requires target_address")
+        return self
+
+    @property
+    def target(self) -> str | None:
+        """Return the target node: ``target_address``, else ``target_node``."""
+        return _first_present(self.target_address, self.target_node)
 
 
-def build_content(payload: Mapping[str, Any]) -> RaesPlanContent | None:
-    """Build an RaesPlanContent from a content-placement payload (None if malformed)."""
-    spec = _mapping(payload.get("spec"))
-    content_type = _opt_str(spec.get("type"))
-    target = _opt_str(payload.get("target_address")) or _opt_str(payload.get("target_node"))
-    if content_type is None or target is None:
-        return None
-    text = spec.get("text")
+class AccountSpec(NullableObject):
+    """The ``spec`` object of an account placement."""
+
+    username: StrictStr | None = None
+    groups: tuple[NonBlank, ...] = ()
+    shell: StrictStr | None = None
+    home: StrictStr | None = None
+    mail: StrictStr | None = None
+    spn: StrictStr | None = None
+    auth_method: CanonicalOrEmpty = ""
+    password_strength: CanonicalOrEmpty = ""
+    disabled: StrictBool = False
+    domain_ref: StrictStr | None = None
+
+
+class AccountPayload(TopologyCarrier):
+    """A serialized ``account-placement`` payload."""
+
+    account_name: StrictStr | None = None
+    target_address: StrictStr | None = None
+    node_name: StrictStr | None = None
+    spec: AccountSpec = AccountSpec()
+
+    @model_validator(mode="after")
+    def _portable_identity(self) -> Self:
+        """Require a target and a portable, unreserved username."""
+        if self.target is None:
+            raise ValueError("account placement requires target_address")
+        username = self.username
+        if username is None:
+            raise ValueError("account placement requires username")
+        if not _PORTABLE_ACCOUNT_USERNAME.fullmatch(username):
+            raise ValueError("account username is not portable across supported guest operating systems")
+        if username.casefold() in _RESERVED_ACCOUNT_USERNAMES:
+            raise ValueError("account username is reserved for provisioner management")
+        return self
+
+    @property
+    def username(self) -> str | None:
+        """Return the username: ``spec.username``, else ``account_name``."""
+        return _first_present(self.spec.username, self.account_name)
+
+    @property
+    def target(self) -> str | None:
+        """Return the target node: ``target_address``, else ``node_name``."""
+        return _first_present(self.target_address, self.node_name)
+
+
+class FeatureTemplate(NullableObject):
+    """The ``spec.template`` object of a feature binding."""
+
+    type: NonBlank
+    name: StrictStr | None = None
+    source: NonBlank | SourceRef | None = None
+    destination: StrictStr | None = None
+    environment: Any = None
+
+
+class FeatureSpec(NullableObject):
+    """The ``spec`` object of a feature binding."""
+
+    template: FeatureTemplate
+
+
+class FeaturePayload(TopologyCarrier):
+    """A serialized ``feature-binding`` payload."""
+
+    feature_name: StrictStr | None = None
+    node_address: StrictStr | None = None
+    node_name: StrictStr | None = None
+    spec: FeatureSpec
+
+    @model_validator(mode="after")
+    def _has_identity(self) -> Self:
+        """Require a target node and a feature name."""
+        if self.target is None or self.name is None:
+            raise ValueError("feature binding requires a name and node_address")
+        return self
+
+    @property
+    def name(self) -> str | None:
+        """Return the feature name: ``feature_name``, else the template name."""
+        return _first_present(self.feature_name, self.spec.template.name)
+
+    @property
+    def target(self) -> str | None:
+        """Return the target node: ``node_address``, else ``node_name``."""
+        return _first_present(self.node_address, self.node_name)
+
+
+def build_content(address: str, payload: ContentPayload) -> RaesPlanContent:
+    """Project a validated content placement."""
+    spec = payload.spec
+    content_type = spec.type.strip().lower()
     return RaesPlanContent(
-        name=_opt_str(payload.get("content_name")) or _opt_str(payload.get("name")) or content_type.lower(),
-        content_type=content_type.lower(),
-        target_address=target,
-        path=_opt_str(spec.get("path")),
-        destination=_opt_str(spec.get("destination")),
-        text=text if isinstance(text, str) else None,
-        source_name=_source_name(spec),
-        file_format=_opt_str(spec.get("format")),
-        items=_content_item_names(spec.get("items")),
-        sensitive=spec.get("sensitive") is True,
+        name=_first_present(payload.content_name, payload.name) or content_type,
+        content_type=content_type,
+        target_address=payload.target or "",
+        address=address,
+        path=blank_as_none(spec.path),
+        destination=blank_as_none(spec.destination),
+        text=spec.text,
+        source_name=_source_name(spec.source),
+        file_format=blank_as_none(spec.format),
+        items=tuple(item.name.strip() for item in spec.items),
+        sensitive=spec.sensitive,
     )
 
 
-def build_account(payload: Mapping[str, Any]) -> RaesPlanAccount | None:
-    """Build an RaesPlanAccount from an account-placement payload (None if malformed)."""
-    spec = _mapping(payload.get("spec"))
-    username = _opt_str(spec.get("username")) or _opt_str(payload.get("account_name"))
-    target = _opt_str(payload.get("target_address")) or _opt_str(payload.get("node_name"))
-    if username is None or target is None:
-        return None
-    if not _PORTABLE_ACCOUNT_USERNAME.fullmatch(username):
-        raise ValueError("account username is not portable across supported guest operating systems")
-    if username.casefold() in _RESERVED_ACCOUNT_USERNAMES:
-        raise ValueError("account username is reserved for provisioner management")
+def build_account(address: str, payload: AccountPayload, ordering: tuple[str, ...]) -> RaesPlanAccount:
+    """Project a validated account placement; omitted credential policy takes its default."""
+    spec = payload.spec
+    topology = payload.domain_topology
     return RaesPlanAccount(
-        username=username,
-        target_address=target,
-        groups=_str_tuple(spec.get("groups")),
-        login_shell=_opt_str(spec.get("shell")),
-        home=_opt_str(spec.get("home")),
-        mail=_opt_str(spec.get("mail")),
-        spn=_opt_str(spec.get("spn")),
-        auth_method=_credential_policy_string(spec, "auth_method", "password"),
-        password_strength=_credential_policy_string(spec, "password_strength", "medium"),
-        disabled=spec.get("disabled") is True,
-        domain_ref=_opt_str(spec.get("domain_ref")),
-        domain_id=_opt_str(_mapping(payload.get("domain_topology")).get("domain_id")),
+        username=payload.username or "",
+        target_address=payload.target or "",
+        address=address,
+        groups=tuple(group.strip() for group in spec.groups),
+        login_shell=blank_as_none(spec.shell),
+        home=blank_as_none(spec.home),
+        mail=blank_as_none(spec.mail),
+        spn=blank_as_none(spec.spn),
+        auth_method=spec.auth_method or "password",
+        password_strength=spec.password_strength or "medium",
+        disabled=spec.disabled,
+        domain_ref=blank_as_none(spec.domain_ref),
+        domain_id=topology.domain_id if topology else None,
+        ordering_dependencies=ordering,
     )
 
 
-def build_feature(payload: Mapping[str, Any]) -> RaesPlanFeature | None:
-    """Build an RaesPlanFeature from a feature-binding payload (None if malformed)."""
-    template = _mapping(_mapping(payload.get("spec")).get("template"))
-    feature_type = _opt_str(template.get("type"))
-    target = _opt_str(payload.get("node_address")) or _opt_str(payload.get("node_name"))
-    name = _opt_str(payload.get("feature_name")) or _opt_str(template.get("name"))
-    if feature_type is None or target is None or name is None:
-        return None
+def build_feature(address: str, payload: FeaturePayload, ordering: tuple[str, ...]) -> RaesPlanFeature:
+    """Project a validated feature binding."""
+    template = payload.spec.template
     return RaesPlanFeature(
-        name=name,
-        feature_type=feature_type.lower(),
-        target_address=target,
-        source_name=_source_name(template),
-        source_version=_source_version(template),
-        destination=_opt_str(template.get("destination")),
-        has_environment=template.get("environment") not in (None, {}, []),
+        name=payload.name or "",
+        feature_type=template.type.strip().lower(),
+        target_address=payload.target or "",
+        address=address,
+        source_name=_source_name(template.source),
+        source_version=_source_version(template.source),
+        destination=blank_as_none(template.destination),
+        has_environment=template.environment not in (None, {}, []),
+        ordering_dependencies=ordering,
     )

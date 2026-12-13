@@ -2,8 +2,8 @@
 
 Per ADR-032 Shifter rides the RAES contract: the platform serializes the compiled
 ProvisioningPlan (``serialize_provisioning_plan``) and the provisioner reads it via
-``shifter/engine/provisioner/realization/plan/reader.py`` (loaded standalone, since it is
-pure-stdlib). This test drives that boundary end to end using **only public RAES
+``shifter/engine/provisioner/realization/plan/reader.py`` (loaded standalone, since it
+imports no RAES package). This test drives that boundary end to end using **only public RAES
 contract types** (``raes_contracts``) and the Shifter producer, and asserts the
 consumer extracts the expected Shifter-owned values and enforces the ADR-032-R7
 transport version contract.
@@ -375,23 +375,21 @@ def test_released_public_accessors_agree_with_standalone_reader(reader, name):
         planned_infrastructure_spec,
         planned_node_resources,
         planned_node_source,
-        planned_node_spec,
         planned_resource_name,
     )
 
-    payload = _node_payload()
+    plan = _plan()
+    resource = plan.resources["provision.node.web"]
     if name is None:
-        payload.pop("name")
-    resource = PlannedResource("provision.node.web", RuntimeDomain.PROVISIONING, "node", payload)
-    assert reader._resource_name(resource.address, payload) == planned_resource_name(resource)
-    assert reader._node_spec(payload) == planned_node_spec(resource)
-    assert reader._infrastructure_spec(payload) == planned_infrastructure_spec(resource)
+        resource.payload.pop("name")
+    node = reader.parse_plan(serialize_provisioning_plan(plan)).nodes[0]
+    assert node.name == planned_resource_name(resource)
+    assert node.network_addresses == tuple(planned_infrastructure_spec(resource)["networks"])
     source = planned_node_source(resource)
-    image = reader._image(payload)
-    assert (image.name, image.version) == (source["name"], source["version"])
+    assert (node.image.name, node.image.version) == (source["name"], source["version"])
     sizing = planned_node_resources(resource)
-    assert reader._memory_mib(payload) == sizing["ram"] // (1024 * 1024)
-    assert reader._vcpus(payload) == sizing["cpu"]
+    assert node.ram_mib == sizing["ram"] // (1024 * 1024)
+    assert node.vcpus == sizing["cpu"]
 
 
 @pytest.mark.parametrize(

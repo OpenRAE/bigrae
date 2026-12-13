@@ -81,6 +81,9 @@ The [image dependency design (#3060)](uv-image-dependencies-design-3060.md) reco
 The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
 records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
 
+The [provisioner plan validation preflight (#2874)](raes-plan-pydantic-preflight-2874.md)
+records Pydantic validation ownership, wire compatibility, trusted execution context, and safe error boundaries before implementation.
+
 The [unified cloud adapter preflight (#3058)](unified-cloud-adapters-preflight-3058.md)
 records shared adapter ownership, contract differences, configuration boundaries, and security constraints before consolidation.
 
