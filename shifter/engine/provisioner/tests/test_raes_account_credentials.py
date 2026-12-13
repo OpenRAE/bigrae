@@ -10,10 +10,10 @@ import pytest
 from gcp import guest_secrets
 from plans.set_authorized_key import SetAuthorizedKeyPlan
 from plans.set_local_password import SetLocalPasswordPlan
+from realization.gcp.secret_ops import default_account_credential_ops
 from realization.guest.account_credentials import (
     RaesAccountCredentialError,
     RaesAccountCredentialOps,
-    default_account_credential_ops,
     delete_instance_account_credentials,
     install_instance_account_credentials,
 )

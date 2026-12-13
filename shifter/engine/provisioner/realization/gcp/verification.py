@@ -1,55 +1,33 @@
-"""Post-provisioning RAES guest realization and evidence checks on GCE."""
+"""Bind the shared RAES guest verification sequence to a GCE range cell."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from gcp.range_cell import RangeCellPlan, ResourceDict
 from realization.gcp.apply_types import RaesGceApplyRuntime
-from realization.guest import observe_participant_host_keys, validate_operating_systems
-from realization.plan import RaesPlan, snapshot_resources
+from realization.guest import GuestVerificationOps, verify_realized_guests
+from realization.plan import RaesPlan
 
 
-def _realize_directory(
+def guest_verification_ops(
     plan: RangeCellPlan,
-    raes_plan: RaesPlan,
-    instance_outputs: list[ResourceDict],
     runtime: RaesGceApplyRuntime,
-) -> frozenset[str]:
-    """Realize admitted directory topology when the plan carries a domain."""
-    if raes_plan.domains:
-        runtime.directory_realizer(
-            range_id=plan["range_id"],
-            raes_plan=raes_plan,
-            instance_outputs=instance_outputs,
-            secret_ops=runtime.directory_secret_ops,
-        )
-        return frozenset(
-            account.address
-            for account in raes_plan.accounts
-            if account.domain_ref is not None or account.domain_id is not None
-        )
-    return frozenset()
-
-
-def _realize_content_delivery(
-    raes_plan: RaesPlan,
-    instance_outputs: list[ResourceDict],
-    delivery_bindings: list[dict[str, Any]] | None,
-    runtime: RaesGceApplyRuntime,
-) -> frozenset[str]:
-    """Deliver every source-backed content item when the plan carries one."""
-    if any(item.source_name for item in raes_plan.content) or bool(raes_plan.features):
-        runtime.content_delivery_realizer(
-            raes_plan=raes_plan,
-            instance_outputs=instance_outputs,
-            delivery_bindings=delivery_bindings,
-        )
-        return frozenset(
-            [item.address for item in raes_plan.content if item.source_name]
-            + [feature.address for feature in raes_plan.features]
-        )
-    return frozenset()
+    *,
+    content_delivery_realizer: Callable[..., None] | None = None,
+) -> GuestVerificationOps:
+    """Return the GCE bindings; substrate readback observes this range cell's instances."""
+    return GuestVerificationOps(
+        directory_realizer=runtime.directory_realizer,
+        directory_secret_ops=runtime.directory_secret_ops,
+        content_delivery_realizer=content_delivery_realizer or runtime.content_delivery_realizer,
+        composition_verifier=runtime.composition_verifier,
+        operating_system_observer=runtime.operating_system_observer,
+        host_readiness_verifier=runtime.host_readiness_verifier,
+        observe_substrates=lambda: runtime.substrate_observer(plan, runtime.clients),
+        runtime_plugin=runtime.runtime_plugin,
+    )
 
 
 def _verify_raes_apply(
@@ -60,19 +38,6 @@ def _verify_raes_apply(
     runtime: RaesGceApplyRuntime,
 ) -> ResourceDict:
     """Complete guest realization and return verified range observations."""
-    verified = set(_realize_directory(plan, raes_plan, instance_outputs, runtime))
-    verified.update(_realize_content_delivery(raes_plan, instance_outputs, delivery_bindings, runtime))
-    if runtime.runtime_plugin is not None:
-        runtime.runtime_plugin(raes_plan, instance_outputs)
-    runtime.host_readiness_verifier(instance_outputs)
-    observe_participant_host_keys(instance_outputs)
-    verified.update(runtime.composition_verifier(raes_plan, instance_outputs))
-    operating_systems = runtime.operating_system_observer(raes_plan, instance_outputs)
-    validate_operating_systems(raes_plan, operating_systems)
-    compute_substrates = runtime.substrate_observer(plan, runtime.clients)
-    snapshot_resources(raes_plan, verified)
-    return {
-        "composition_verified_addresses": sorted(verified),
-        "operating_systems": operating_systems,
-        "compute_substrates": compute_substrates,
-    }
+    return verify_realized_guests(
+        plan["range_id"], raes_plan, instance_outputs, delivery_bindings, guest_verification_ops(plan, runtime)
+    )

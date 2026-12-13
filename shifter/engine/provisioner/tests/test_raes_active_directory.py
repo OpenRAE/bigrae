@@ -15,11 +15,8 @@ from plans.raes.active_directory import (
     RaesDomainMemberStatePlan,
     RaesDomainOfflineJoinProvisionPlan,
 )
-from realization.guest.active_directory import (
-    RaesDirectorySecretOps,
-    default_directory_secret_ops,
-    realize_raes_active_directory,
-)
+from realization.gcp.secret_ops import default_directory_secret_ops
+from realization.guest.active_directory import RaesDirectorySecretOps, realize_raes_active_directory
 from realization.plan.reader import RaesPlan, RaesPlanAccount, RaesPlanDomain, RaesPlanNetwork, RaesPlanNode
 
 

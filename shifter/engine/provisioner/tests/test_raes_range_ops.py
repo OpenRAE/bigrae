@@ -27,6 +27,7 @@ from config import GCERangeCellConfig, GCERangeImageProfile
 from gcp.range_cell import placement
 from realization.gcp import image as gcp_image
 from realization.gcp import network_allocation
+from realization.gcp import range_backend as gce_backend
 from realization.plan.reader import RAES_PROVISIONING_PLAN_CONTRACT_VERSION, RaesPlan, RaesPlanImage, RaesPlanNode
 from realization.range import ops
 
@@ -122,13 +123,13 @@ def patched(monkeypatch):
     )
     calls.load_config.return_value = calls.config
     monkeypatch.setattr(ops, "get_raes_operation_input", calls.read_input)
-    monkeypatch.setattr(ops, "load_gce_range_cell_config", calls.load_config)
+    monkeypatch.setattr(gce_backend, "load_gce_range_cell_config", calls.load_config)
     # Placement is read from the range row in gcp.range_cell.placement; stub the DB read
     # there so the RAES lifecycle never touches the real database.
     monkeypatch.setattr(placement, "get_range_data_by_request_id", calls.get_range_data)
-    monkeypatch.setattr(ops, "apply_raes_range_cell", calls.apply)
-    monkeypatch.setattr(ops, "destroy_raes_range_cell", calls.destroy)
-    monkeypatch.setattr(ops, "inventory_raes_range_cell", calls.inventory)
+    monkeypatch.setattr(gce_backend, "apply_raes_range_cell", calls.apply)
+    monkeypatch.setattr(gce_backend, "destroy_raes_range_cell", calls.destroy)
+    monkeypatch.setattr(gce_backend, "inventory_raes_range_cell", calls.inventory)
     monkeypatch.setattr(ops, "append_operation_step_result", calls.append)
     monkeypatch.setattr(network_allocation, "reserve_range_subnets", calls.reserve_subnet)
     monkeypatch.setattr(network_allocation, "read_range_subnets", calls.read_subnet)
@@ -137,7 +138,7 @@ def patched(monkeypatch):
         "load_range_network_config",
         lambda: SimpleNamespace(network_id="platform-network", network_cidr="10.90.0.0/16"),
     )
-    monkeypatch.setattr(ops, "_release_subnet_allocations_best_effort", calls.release_subnet)
+    monkeypatch.setattr(gce_backend, "_release_subnet_allocations_best_effort", calls.release_subnet)
     return calls
 
 
@@ -635,6 +636,18 @@ class TestDestroy:
         ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
         assert _steps(patched) == [ResultStep.RAES_DESTROY_RUNNING, ResultStep.RAES_TERMINAL_DESTROYED]
 
+    def test_rejected_destroyed_result_still_reports_terminal_failure(self, patched):
+        def append(*_args, **kwargs):
+            if kwargs["step"] is ResultStep.RAES_TERMINAL_DESTROYED:
+                raise ValueError("result payload cleanup_inventory is invalid")
+
+        patched.append.side_effect = append
+
+        with pytest.raises(ValueError):
+            ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+
+        assert _steps(patched)[-1] == ResultStep.RAES_TERMINAL_FAILED
+
     def test_open_network_reuses_and_releases_shared_vpc_allocation(self, patched):
         patched.config.network_mode = "shared-vpc"
         patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
@@ -902,8 +915,8 @@ class TestOpenVpnOrchestration:
             state.prepared.append((request_id, range_id, remote_access))
             return state.session
 
-        monkeypatch.setattr(ops, "prepare_raes_openvpn", prepare)
-        monkeypatch.setattr(ops, "cleanup_raes_openvpn", lambda *args: state.cleaned.append(args))
+        monkeypatch.setattr(gce_backend, "prepare_raes_openvpn", prepare)
+        monkeypatch.setattr(gce_backend, "cleanup_raes_openvpn", lambda *args: state.cleaned.append(args))
         return state
 
     def test_provision_carries_the_access_into_the_apply_and_reports_the_profile(self, patched, vpn):
@@ -932,7 +945,9 @@ class TestOpenVpnOrchestration:
 
     def test_the_ec2_backend_fails_closed_before_provisioning(self, monkeypatch, patched, vpn):
         ec2 = MagicMock()
+        gcp_cleanup = MagicMock()
         monkeypatch.setattr("realization.ec2.runtime.provision_ec2_run", ec2)
+        monkeypatch.setattr("realization.gcp.openvpn.cleanup_raes_openvpn", gcp_cleanup)
         patched.read_input.side_effect = lambda *a, **k: _run(
             remote_access=vpn.remote, range_backend="ec2", resource_generation=_OPERATION_ID
         )
@@ -940,6 +955,8 @@ class TestOpenVpnOrchestration:
         with pytest.raises(Exception, match="EC2"):
             ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
         ec2.assert_not_called()
+        # The EC2 backend never prepared a GCP OpenVPN profile, so it removes none.
+        gcp_cleanup.assert_not_called()
         assert str(ResultStep.RAES_TERMINAL_FAILED) in _steps(patched)
 
     def test_destroy_removes_the_pool_rule_and_profile_with_inventory(self, patched, vpn):
