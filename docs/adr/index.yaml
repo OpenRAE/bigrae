@@ -2534,6 +2534,7 @@
       "shifter/shifter_platform/openapi/v2.json",
       "shifter/shifter_platform/openapi/v2.migration.json",
       "shifter/shifter_platform/frontend/src/api/schema-v2.d.ts",
+      "shifter/shifter_platform/tests/shared/test_api_contract_majors.py",
       "docs/architecture/communication-target-discovery-design-3076.md",
       "docs/architecture/api-versioning-policy.md",
       ".github/workflows/_quality.yml"
