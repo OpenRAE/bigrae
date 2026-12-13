@@ -35,11 +35,9 @@ from ._quality_ownership_model import (
 )
 from ._quality_ownership_routing import (
     _QUALITY_INPUT_VALUES,
-    _QUALITY_MATRIX_OUTPUT,
     _quality_docs_only_violations,
     _quality_eval_if,
     _quality_job_reachable,
-    _quality_matrix_reachable,
     _quality_output_wiring_violations,
     _quality_probe_path,
     _quality_ref_routing_violations,
@@ -65,7 +63,7 @@ from .layer_imports import (
 #      job (advisory / continue-on-error / missing jobs do not count); genuine
 #      gaps are recorded as time-bounded docs/adr/exceptions.yaml entries;
 #   3. routing reachability  - a representative change to each unit makes its
-#      declared jobs (and matrix members) run in the real _quality.yml, while a
+#      declared jobs run in the real _quality.yml, while a
 #      docs-only change does not select production jobs.
 # The schema itself is parsed once by scripts/quality_ownership/contract.py -
 # the same module the _quality.yml `paths` job uses - so there is no second
@@ -258,7 +256,6 @@ __all__ = [
     "_QUALITY_CHECK",
     "_QUALITY_CONTRACT_REL",
     "_QUALITY_INPUT_VALUES",
-    "_QUALITY_MATRIX_OUTPUT",
     "_QUALITY_RESPONSIBILITIES",
     "_QUALITY_RULE",
     "_QUALITY_WORKFLOW_REL",
@@ -275,7 +272,6 @@ __all__ = [
     "_quality_job_blocking",
     "_quality_job_reachable",
     "_quality_load_contract",
-    "_quality_matrix_reachable",
     "_quality_output_wiring_violations",
     "_quality_ownership_completeness",
     "_quality_package_reconciliation",

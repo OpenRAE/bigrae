@@ -1,0 +1,33 @@
+# Build context of the provisioner image (#3060).
+#
+# BuildKit reads this file because it has the name of the Dockerfile next to it.
+# The build context is the repository root. Only the files that the Dockerfile
+# copies go into the context; all other paths stay out.
+*
+# The root uv workspace and its lock (#3061).
+!pyproject.toml
+!uv.lock
+!shifter/engine/provisioner/
+!shifter/installation/
+!shifter/shifter_adapter_sdk/
+!shifter/shifter_platform/shared/__init__.py
+!shifter/shifter_platform/shared/contracts/
+
+# Caches, local state, and local secrets. These are the exclusions of
+# shifter/.dockerignore for the paths above.
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/*.egg-info/
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv/
+**/venv/
+**/node_modules/
+**/.coverage
+**/htmlcov/
+**/coverage.xml

@@ -39,6 +39,19 @@ dependencies = [
     "urllib3>=2.6.3",
 ]
 
+[project.optional-dependencies]
+# GCP runtime SDKs. The provisioner image installs this extra (Dockerfile
+# `uv export --extra gcp`).
+gcp = [
+    "google-auth>=2.55.2",
+    "google-cloud-compute>=1.49.0",
+    "google-cloud-iam>=2.24.0",
+    "google-cloud-pubsub>=2.39.0",
+    "google-cloud-secret-manager>=2.29.0",
+    "google-cloud-storage>=3.12.1",
+    "pycdlib>=1.16.0",
+]
+
 [dependency-groups]
 dev = [
     "debugpy>=1.8.20",

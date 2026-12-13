@@ -76,14 +76,14 @@ The SDK build sets `--out-dir dist` to keep its output in the SDK directory.
 | Image | Python dependency source | Change |
 | --- | --- | --- |
 | GCP deployer | `uv export --package bootstrap` from the root lock | The build context adds the root `pyproject.toml` and `uv.lock` |
-| Provisioner | Committed `requirements.lock` and `requirements-gcp.lock` | The locks are exported again from the root lock. The Dockerfile does not change |
+| Provisioner | `uv export --package provisioner` from the root lock (#3060) | The build context is the repository root, limited by `Dockerfile.dockerignore` |
 | Portal, Packer preparation | Their own `uv.lock` | None |
 | OpenVPN | No Python dependencies | None |
 | Lambda package | Its own `uv.lock` | None |
 
 `uv export --frozen` reads the lock and does not resolve.
 It does not need the `pyproject.toml` of the members that are not in the build context.
-Issue #3060 replaces the provisioner requirements locks with an export from `uv.lock`.
+Issue #3060 replaced the provisioner requirements locks with an export from the root `uv.lock`.
 
 ## Systems security engineering
 
@@ -93,8 +93,8 @@ It does not change a runtime trust boundary, credential, or service.
 | Asset | Threat | Control | Verification |
 | --- | --- | --- | --- |
 | Member dependency sets | The unified lock adds or removes a package for a member | The first lock keeps the old versions as preferences | Compare the export of each member from the old and new locks |
-| Security floors | A floor in a member stops having effect | No member has `constraint-dependencies`. The platform keeps its floors in its own lock | Read the member `[tool.uv]` tables |
-| Image installs | An image installs packages that are not hash-pinned | The deployer and provisioner installs keep `--require-hashes` | The provisioner lock check and the deployer image job |
+| Security floors | A floor in a member stops having effect | uv reads `constraint-dependencies` only from the root. The root sets the `oauthlib` floor (#3060). The platform keeps its floors in its own lock | Read the root and member `[tool.uv]` tables |
+| Image installs | An image installs packages that are not hash-pinned | The deployer and provisioner installs keep `--require-hashes` | The provisioner Dockerfile tests and the deployer image job |
 | Deployer build context | The root files open the context to other source | The Dockerfile-specific ignore file adds only `pyproject.toml` and `uv.lock` | Read the ignore file |
 | Dependency updates | No update tool watches a lock | Dependabot has one entry for each lock root | `test_dependabot_owns_every_python_package_root` |
 | CI enforcement | A root lock change does not start the member jobs | `force_full_matrix` includes the root files | The quality-ownership test for the root files |
@@ -115,13 +115,12 @@ flowchart LR
     members[(Member pyproject.toml files)]
     lock[(Root uv.lock)]
     own[(Excluded package locks)]
-    reqs[(Provisioner requirements locks)]
   end
   subgraph ci[CI runner]
     classify[Classify changed paths]
     jobs[Member lint and test jobs]
     deployer[Deployer image build]
-    check[Provisioner lock check]
+    provisioner[Provisioner image build]
   end
   author -->|reviewed change| repo
   bot -->|update pull request| repo
@@ -130,8 +129,7 @@ flowchart LR
   members -->|requirements| lock
   lock -->|frozen member export| jobs
   lock -->|hashed bootstrap export| deployer
-  lock -->|frozen provisioner export| check
-  reqs -->|committed export| check
+  lock -->|hashed provisioner export| provisioner
   classify -->|full matrix for root files| jobs
 ```
 

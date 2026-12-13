@@ -67,7 +67,6 @@ def _selected_kind(event: CTFEvent, request: Request) -> ScoreboardKind:
 class PublicScoreboardView(APIView):
     """Public event scoreboard read surface."""
 
-    versioning_class = None
     permission_classes = [permissions.AllowAny]
 
     @extend_schema(parameters=[PublicScoreboardQuerySerializer], responses=PublicScoreboardResponseSerializer)

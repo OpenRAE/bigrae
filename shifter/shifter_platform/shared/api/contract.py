@@ -1,5 +1,5 @@
 """Generation, canonicalization, and drift checking for the committed
-``/api/v1/`` OpenAPI contract (#1329, ADR-040).
+``/api/<major>/`` OpenAPI contracts (#1329, ADR-040).
 
 The runtime DRF routes, serializers, permissions, and drf-spectacular
 annotations remain the authoring source. This module renders that source into
@@ -47,6 +47,66 @@ _RANGE_SCOPE_OWNER_CORRECTION = (
 def artifact_path(major: str = API_MAJOR) -> Path:
     """Return the committed artifact path for an API major."""
     return ARTIFACT_DIR / f"{major}.json"
+
+
+def migration_path(major: str) -> Path:
+    """Return the migration note that maps a later major's operations to the previous major."""
+    return ARTIFACT_DIR / f"{major}.migration.json"
+
+
+def _operation_ids(document: dict[str, Any]) -> list[str]:
+    """List the operation ids of an OpenAPI document."""
+    return [
+        operation["operationId"]
+        for item in document.get("paths", {}).values()
+        for operation in item.values()
+        if isinstance(operation, dict) and "operationId" in operation
+    ]
+
+
+def check_migration_note(major: str) -> tuple[bool, str]:
+    """Verify that every operation of a later major names the operation it replaces (ADR-040-R2).
+
+    The note must name this major and its predecessor. Each committed operation of
+    this major appears exactly once with a non-empty change summary, and each
+    replaced operation exists in the committed predecessor artifact.
+    """
+    previous = f"v{int(major.removeprefix('v')) - 1}"
+    path = migration_path(major)
+    if not path.exists():
+        return False, f"Migration note is missing: {path}."
+    try:
+        note = json.loads(path.read_text(encoding="utf-8"))
+        current = _operation_ids(json.loads(artifact_path(major).read_text(encoding="utf-8")))
+        replaced = set(_operation_ids(json.loads(artifact_path(previous).read_text(encoding="utf-8"))))
+    except (OSError, ValueError) as exc:
+        return False, f"Migration note or artifact is unreadable: {exc}"
+    problems = _migration_note_problems(note, path.name, major, previous, current, replaced)
+    return not problems, "\n".join(problems)
+
+
+def _migration_note_problems(
+    note: object, name: str, major: str, previous: str, current: list[str], replaced: set[str]
+) -> list[str]:
+    """List each way the migration note fails to cover this major's operations."""
+    if not isinstance(note, dict) or not isinstance(operations := note.get("operations"), list):
+        return [f"{name} must be an object with an operations list."]
+    if note.get("api_major") != major or note.get("replaces") != previous:
+        return [f"{name} must name api_major {major!r} and replaces {previous!r}."]
+    problems = [problem for entry in operations if (problem := _entry_problem(entry, previous, replaced))]
+    noted = [str(entry.get("operation_id")) for entry in operations if isinstance(entry, dict)]
+    if sorted(noted) != sorted(current):
+        problems.append(f"Noted operations {sorted(noted)} differ from {major} operations {sorted(current)}")
+    return problems
+
+
+def _entry_problem(entry: object, previous: str, replaced: set[str]) -> str | None:
+    """Return why one migration entry is invalid, or None."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("change"), str) or not entry["change"].strip():
+        return f"Entry without a change summary: {entry!r}"
+    if entry.get("replaces") not in replaced:
+        return f"{entry.get('operation_id')!r} replaces an unknown {previous} operation"
+    return None
 
 
 def retirement_path(major: str = API_MAJOR) -> Path:
@@ -230,8 +290,8 @@ def apply_accepted_retirements(base_text: str, current_text: str, major: str = A
     return _canonicalize(base)
 
 
-def generate_openapi_document() -> str:
-    """Return the canonical committed-artifact text for the ``/api/v1/`` surface.
+def generate_openapi_document(major: str = API_MAJOR) -> str:
+    """Return the canonical committed-artifact text for the ``/api/<major>/`` surface.
 
     Generation runs drf-spectacular with validation and fail-on-warn, so an
     unresolved serializer, operation-id collision, schema warning, or invalid
@@ -243,6 +303,7 @@ def generate_openapi_document() -> str:
         format="openapi-json",
         validate=True,
         fail_on_warn=True,
+        api_version=major,
         stdout=buffer,
     )
     document: dict[str, Any] = json.loads(buffer.getvalue())
@@ -263,7 +324,7 @@ def write_artifact(major: str = API_MAJOR) -> Path:
     """Regenerate and write the committed OpenAPI artifact. Returns its path."""
     path = artifact_path(major)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(generate_openapi_document(), encoding="utf-8")
+    path.write_text(generate_openapi_document(major), encoding="utf-8")
     return path
 
 
@@ -276,7 +337,7 @@ def check_drift(major: str = API_MAJOR) -> tuple[bool, str]:
     path = artifact_path(major)
     if not path.exists():
         return False, f"Committed artifact is missing: {path}. Run `manage.py api_contract`."
-    current = generate_openapi_document()
+    current = generate_openapi_document(major)
     committed = path.read_text(encoding="utf-8")
     if current == committed:
         return True, ""

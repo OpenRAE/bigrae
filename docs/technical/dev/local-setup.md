@@ -6,7 +6,7 @@ This test configuration does not deploy cloud resources or qualify a live range.
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/)
-- Node 20.19 or later, with npm
+- Node 24 or later, with npm
 - The Python version declared by `shifter/shifter_platform/pyproject.toml`
 
 Start from the repository root in a development checkout.

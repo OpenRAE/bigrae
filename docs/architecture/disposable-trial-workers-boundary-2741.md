@@ -131,7 +131,7 @@ satisfy it. Use an applicable host bootstrap and a synthetic guest probe. Separa
 host reachability, Docker availability and optional software qualification from
 experiment readiness and scientific success. Provision/Job acceptance is not
 qualification. Observe distinct provider VM identities and distinct Docker
-daemon IDs, not just different IPs or container IDs. Fresh hosts must not inherit
+daemon IDs. Different IPs or container IDs are not sufficient. Fresh hosts must not inherit
 cloned Docker state/identity, management host keys or trial data. Rebooting,
 restarting a daemon or changing an experiment reference never makes a used VM
 eligible for another trial.
@@ -207,9 +207,9 @@ into the provisioner or add a second provisioner, Job type or public listener.
 provisioner's `GuestSSHExecutor._invoke_ssh` buffers ordinary command output
 without that bound. Preserve bounds on both guest streams and total execution,
 host-key verification and fixed-command/stdin separation. The provisioner image
-installs hashed `requirements.lock` / `requirements-gcp.lock`, not the portal's
+installs a hashed export of its own `uv.lock` (#3060), not the portal's
 dependencies; an extracted transport must be present in the standalone runtime
-and locks without importing Django or RAES tooling.
+and lock without importing Django or RAES tooling.
 
 ```mermaid
 flowchart LR

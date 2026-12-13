@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from .contracts import AuthorizationDecision, AuthorizationRequest
+from .contracts import AuthorizationDecision, AuthorizationRequest, PermittedObjects, PermittedObjectsRequest
 from .relationships import (
     AuthorizationRelationshipChange,
     RangeParentMove,
@@ -28,6 +28,14 @@ class AuthorizationProvider(Protocol):
     def check(self, request: AuthorizationRequest) -> AuthorizationDecision: ...
 
     def batch_check(self, requests: Sequence[AuthorizationRequest]) -> tuple[AuthorizationDecision, ...]: ...
+
+    def list_permitted_objects(self, request: PermittedObjectsRequest) -> PermittedObjects:
+        """List the objects whose decision relation holds for the principal.
+
+        Return ``complete=False`` unless the list is provably complete. Callers use
+        the list only to scope a query; every returned object still needs ``check``.
+        """
+        ...
 
     def write_relationships(self, change: AuthorizationRelationshipChange | VersionedRelationshipChange) -> None: ...
 

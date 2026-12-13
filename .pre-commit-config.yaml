@@ -168,26 +168,14 @@ repos:
         files: ^shifter/shifter_platform/static/js/.*\.js$
         types: [javascript]
 
-      - id: eslint-mcp-shifter-db
-        name: eslint (mcp/shifter-db)
-        entry: bash -c 'cd mcp/shifter-db && npx eslint .'
+      # One npm workspace (#3062). The root lint covers every MCP package and
+      # uses the installed ESLint; a missing install fails the hook.
+      - id: eslint-mcp
+        name: eslint (mcp)
+        entry: bash -c 'cd mcp && npm run lint'
         language: system
-        files: ^mcp/shifter-db/.*\.js$
-        types: [javascript]
-
-      - id: eslint-mcp-ngfw
-        name: eslint (mcp/ngfw)
-        entry: bash -c 'cd mcp/ngfw && npx eslint .'
-        language: system
-        files: ^mcp/ngfw/.*\.js$
-        types: [javascript]
-
-      - id: eslint-mcp-aws
-        name: eslint (mcp/aws)
-        entry: bash -c 'cd mcp/aws && npx eslint .'
-        language: system
-        files: ^mcp/aws/.*\.js$
-        types: [javascript]
+        files: ^mcp/(.*\.js|package(-lock)?\.json)$
+        pass_filenames: false
 
       - id: stylelint-shifter-platform
         name: stylelint (shifter_platform)
@@ -338,13 +326,6 @@ repos:
   # =============================================================================
   - repo: local
     hooks:
-      - id: provisioner-locks
-        name: provisioner image locks match uv.lock
-        entry: python3 scripts/check_provisioner_locks/check_provisioner_locks.py
-        language: system
-        files: ^(uv\.lock|shifter/engine/provisioner/(pyproject\.toml|requirements(-gcp)?\.lock)|scripts/check_provisioner_locks/.*)$
-        pass_filenames: false
-
       - id: adr-guard-fast
         name: architecture (adr guard fast)
         entry: python3 scripts/adr_guard/adr_guard.py --changed --level fast

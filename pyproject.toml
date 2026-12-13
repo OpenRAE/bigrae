@@ -21,3 +21,13 @@ members = [
     "uat/event-load-harness",
     "uat/range-functional-smoke",
 ]
+
+# uv reads constraint-dependencies only from the workspace root, so security
+# floors for the members are here.
+[tool.uv]
+constraint-dependencies = [
+    # Transitive via requests-oauthlib. oauthlib < 4.0.1 is vulnerable to
+    # CVE-2026-49264 (JSONP reflection XSS) and CVE-2026-49265 (PKCE timing
+    # side-channel).
+    "oauthlib>=4.0.1",
+]

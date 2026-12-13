@@ -1,4 +1,4 @@
-"""Regenerate or drift-check the committed ``/api/v1/`` OpenAPI contract (#1329)."""
+"""Regenerate or drift-check a committed ``/api/<major>/`` OpenAPI contract (#1329)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from shared.api.contract import (
     artifact_path,
     check_breaking_against,
     check_drift,
+    check_migration_note,
     write_artifact,
 )
 
@@ -54,6 +55,11 @@ class Command(BaseCommand):
                     "Run `manage.py api_contract` and commit the result.\n\n" + detail
                 )
             self.stdout.write(self.style.SUCCESS(f"OpenAPI contract {artifact_path(major)} is up to date."))
+            if major != API_MAJOR:
+                noted, detail = check_migration_note(major)
+                if not noted:
+                    raise CommandError(f"API {major} migration note is incomplete (ADR-040-R2).\n\n" + detail)
+                self.stdout.write(self.style.SUCCESS(f"API {major} migration note covers every operation."))
 
         if breaking_against is not None:
             ok, detail = check_breaking_against(breaking_against, major)

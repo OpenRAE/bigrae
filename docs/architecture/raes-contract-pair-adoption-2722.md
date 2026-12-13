@@ -61,10 +61,9 @@ These are incumbents to reuse, not new validation layers to build.
 
 The exact dependency owners are `shifter/shifter_platform/{pyproject.toml,uv.lock}`
 and `shifter/packer/{pyproject.toml,uv.lock}`. The preparation image consumes the
-Packer lock; the platform image exports its frozen lock and overlays hashed
-`requirements-gcp.lock`. Reconcile that overlay if its pinned transitive
-dependencies conflict; retain the existing export/compile commands in the
-Dockerfiles and hash-checked installation. The standalone provisioner has no
+Packer lock; the platform image exports its frozen lock, including the `gcp`
+extra (#3060). Retain the existing export commands in the Dockerfiles and
+hash-checked installation. The standalone provisioner has no
 RAES dependency to add. Do not hand-edit generated lock hashes or introduce git
 dependencies, alternate indexes, fallback imports, model aliases or local
 replacements for released models.

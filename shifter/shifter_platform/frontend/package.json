@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Shifter portal single-page application (ADR-029).",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "dev": "vite",
@@ -18,7 +18,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test e2e/journeys",
     "test:e2e:a11y": "playwright test e2e/a11y",
-    "gen:api": "cd .. && TESTING=1 TEST_DB_BACKEND=sqlite uv run python manage.py api_contract && cd frontend && openapi-typescript ../openapi/v1.json -o src/api/schema.d.ts"
+    "gen:api": "cd .. && TESTING=1 TEST_DB_BACKEND=sqlite uv run python manage.py api_contract && TESTING=1 TEST_DB_BACKEND=sqlite uv run python manage.py api_contract --major v2 && cd frontend && openapi-typescript ../openapi/v1.json -o src/api/schema.d.ts && openapi-typescript ../openapi/v2.json -o src/api/schema-v2.d.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.9",
@@ -48,7 +48,7 @@
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.5.2",
-    "@types/node": "^22.10.2",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.4",

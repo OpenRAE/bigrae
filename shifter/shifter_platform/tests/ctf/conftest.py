@@ -96,6 +96,25 @@ def _relationship_event_decision(request, relationships):
     return _legacy_decision((subject, grant_relation_for_action(request.action), target) in relationships)
 
 
+def _legacy_permitted_events(request, relationships):
+    """List the events whose fake decision allows the action, as ListObjects would."""
+    from types import SimpleNamespace
+
+    from shared.authorization import PermittedObjects
+
+    uuids = frozenset(
+        pk
+        for pk in CTFEvent.objects.values_list("pk", flat=True)
+        if _relationship_event_decision(
+            SimpleNamespace(principal=request.principal, action=request.action, target=SimpleNamespace(uuid=pk)),
+            relationships,
+        ).allowed
+    )
+    if len(uuids) > request.limit:
+        return PermittedObjects(complete=False)
+    return PermittedObjects(complete=True, uuids=uuids)
+
+
 def _legacy_policy_check(request, relationships):
     from management.models import Principal
     from shared.authorization import AuthorizationRequest, TargetRef
@@ -250,6 +269,7 @@ def legacy_ctf_matrix_through_policy(monkeypatch):
         model_id="test-model",
         check=lambda request: _legacy_policy_check(request, relationships),
         batch_check=lambda requests: tuple(_legacy_policy_check(request, relationships) for request in requests),
+        list_permitted_objects=lambda request: _legacy_permitted_events(request, relationships),
         write_relationships=write_relationships,
         read_relationships=read_relationships,
     )
