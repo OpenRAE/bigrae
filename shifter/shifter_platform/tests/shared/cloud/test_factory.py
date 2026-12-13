@@ -24,6 +24,7 @@ class TestFactoryWithAWS:
 
     def test_get_object_storage_returns_aws(self, settings):
         settings.CLOUD_PROVIDER = "aws"
+        settings.AWS_ACCOUNT_ID = "123456789012"
         storage = get_object_storage()
         assert isinstance(storage, ObjectStorage)
 
@@ -91,6 +92,7 @@ class TestFactoryDefaultProvider:
 
     def test_defaults_to_aws(self, settings):
         settings.CLOUD_PROVIDER = "aws"
+        settings.AWS_ACCOUNT_ID = "123456789012"
         # Should not raise
         storage = get_object_storage()
         assert isinstance(storage, ObjectStorage)

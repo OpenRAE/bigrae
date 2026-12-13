@@ -50,12 +50,15 @@ def peers(monkeypatch):
     clients = SimpleNamespace(instances=SimpleNamespace(get=get), disks=SimpleNamespace(get=disk))
     monkeypatch.setattr(subject, "_build_clients", lambda: clients)
     secrets = []
+    pem_bytes = key.export_private_key()
 
-    def secret(ref):
-        secrets.append(ref)
-        return key.export_private_key().decode()
+    class _FakeSecretManagerClient:
+        def access_secret_version(self, *, request):
+            secrets.append(request["name"].removesuffix("/versions/latest"))
+            return SimpleNamespace(payload=SimpleNamespace(data=pem_bytes))
 
-    monkeypatch.setattr(subject.GCPSecretsStore, "get_secret", secret)
+    fake_sdk = SimpleNamespace(SecretManagerServiceClient=lambda: _FakeSecretManagerClient())
+    monkeypatch.setattr("shared.contracts.cloud.gcp.secrets.import_google_module", lambda _name: fake_sdk)
     seen = []
     payload = {"machine_id": "a" * 32, "daemon_id": "b" * 36, "docker_version": "29.1.3", "daemon_count": 1}
 

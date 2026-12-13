@@ -74,6 +74,9 @@ The [unused Terraform boundary (#3055)](terraform-unused-boundary-3055.md) recor
 The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
 records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
 
+The [unified cloud adapter preflight (#3058)](unified-cloud-adapters-preflight-3058.md)
+records shared adapter ownership, contract differences, configuration boundaries, and security constraints before consolidation.
+
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.
 

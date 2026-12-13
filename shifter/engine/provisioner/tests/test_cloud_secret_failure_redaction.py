@@ -16,7 +16,7 @@ _REFERENCE = "projects/synthetic-project/secrets/synthetic-credential"
 
 @pytest.mark.parametrize("provider", ["aws", "gcp"])
 def test_secret_store_failures_omit_provider_payloads_and_raw_secret_references(provider, monkeypatch, caplog):
-    caplog.set_level("DEBUG", logger=f"cloud.{provider}.secrets")
+    caplog.set_level("DEBUG", logger=f"shared.contracts.cloud.{provider}.secrets")
     if provider == "aws":
         error = ClientError({"Error": {"Code": "AccessDenied", "Message": _PRIVATE}}, "GetSecretValue")
         client = SimpleNamespace(get_secret_value=Mock(side_effect=error))
@@ -25,7 +25,7 @@ def test_secret_store_failures_omit_provider_payloads_and_raw_secret_references(
     else:
         client = SimpleNamespace(access_secret_version=Mock(side_effect=RuntimeError(_PRIVATE)))
         sdk = SimpleNamespace(SecretManagerServiceClient=lambda: client)
-        monkeypatch.setattr("cloud.gcp.secrets.import_google_module", lambda name: sdk)
+        monkeypatch.setattr("shared.contracts.cloud.gcp.secrets.import_google_module", lambda name: sdk)
         store = GCPSecretsStore()
 
     with pytest.raises(CloudSecretsError) as raised:

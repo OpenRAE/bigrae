@@ -59,6 +59,14 @@ class _FakePreconditionFailed(Exception):
     """Stand-in for google.api_core.exceptions.PreconditionFailed."""
 
 
+class _FakeNotFound(Exception):
+    """Stand-in for google.api_core.exceptions.NotFound."""
+
+
+class _FakeForbidden(Exception):
+    """Stand-in for google.api_core.exceptions.Forbidden."""
+
+
 def _install_fake_google_storage(storage_client):
     """Inject fake ``google.cloud.storage`` + ``google.api_core.exceptions`` modules.
 
@@ -74,6 +82,8 @@ def _install_fake_google_storage(storage_client):
     api_core_module = ModuleType("google.api_core")
     exceptions_module = ModuleType("google.api_core.exceptions")
     exceptions_module.PreconditionFailed = _FakePreconditionFailed
+    exceptions_module.NotFound = _FakeNotFound
+    exceptions_module.Forbidden = _FakeForbidden
 
     fake_modules = {
         "google": ModuleType("google"),
@@ -307,3 +317,156 @@ class TestDownloadObject:
         dest = str(tmp_path / "x")
         with pytest.raises(ValueError):
             storage.download_object("b", "k", dest, max_bytes=0)
+
+
+class TestReadObjectHeader:
+    def test_conditional_header_checks_the_observed_generation(self):
+        storage = GCPObjectStorage()
+        client = MagicMock()
+        blob = client.bucket.return_value.blob.return_value
+        blob.download_as_bytes.return_value = b"validated-header"
+        with _install_fake_google_storage(client):
+            assert (
+                storage.read_object_header("b", "k", 64, expected_identity={"generation": "42"}) == b"validated-header"
+            )
+        blob.download_as_bytes.assert_called_once_with(start=0, end=63, if_generation_match=42)
+
+    @pytest.mark.parametrize("generation", [True, 1.5, "1.5", "", 0, -1])
+    def test_invalid_generation_never_downloads_header(self, generation):
+        client = MagicMock()
+        with _install_fake_google_storage(client), pytest.raises(CloudStorageError):
+            GCPObjectStorage().read_object_header("b", "k", 64, expected_identity={"generation": generation})
+        client.bucket.assert_not_called()
+
+    def test_calls_download_with_inclusive_range_and_returns_bytes(self):
+        storage = GCPObjectStorage()
+        fake_client = MagicMock()
+        fake_blob = MagicMock()
+        fake_blob.download_as_bytes.return_value = b"\x50\x4b\x03\x04rest"
+        fake_client.bucket.return_value.blob.return_value = fake_blob
+
+        with _install_fake_google_storage(fake_client):
+            result = storage.read_object_header("my-bucket", "my-key", max_bytes=512)
+
+        assert result == b"\x50\x4b\x03\x04rest"
+        fake_blob.download_as_bytes.assert_called_once_with(start=0, end=511)
+
+    def test_rejects_non_positive_max_bytes(self):
+        storage = GCPObjectStorage()
+        with pytest.raises(ValueError):
+            storage.read_object_header("b", "k", max_bytes=0)
+        with pytest.raises(ValueError):
+            storage.read_object_header("b", "k", max_bytes=-1)
+
+
+class TestCopyObjectConditional:
+    def test_passes_source_and_destination_generation_preconditions(self):
+        storage = GCPObjectStorage()
+        fake_client = MagicMock()
+        source_bucket = fake_client.bucket.return_value
+
+        with _install_fake_google_storage(fake_client):
+            storage.copy_object_conditional("b", "src", "dst", expected_identity={"etag": "e", "generation": 777})
+
+        kwargs = source_bucket.copy_blob.call_args.kwargs
+        assert kwargs["if_source_generation_match"] == 777
+        assert kwargs["if_generation_match"] == 0
+        assert source_bucket.copy_blob.call_args.args[2] == "dst"
+
+    def test_precondition_failure_maps_to_object_precondition_error(self):
+        storage = GCPObjectStorage()
+        fake_client = MagicMock()
+        fake_client.bucket.return_value.copy_blob.side_effect = _FakePreconditionFailed("generation mismatch")
+
+        with _install_fake_google_storage(fake_client), pytest.raises(ObjectPreconditionError):
+            storage.copy_object_conditional("b", "src", "dst", expected_identity={"generation": 777})
+
+    def test_missing_source_generation_fails_closed(self):
+        storage = GCPObjectStorage()
+        with pytest.raises(CloudStorageError):
+            storage.copy_object_conditional("b", "src", "dst", expected_identity={"etag": "e"})
+
+
+class TestDeleteObject:
+    def test_missing_object_is_already_absent(self):
+        storage = GCPObjectStorage()
+        fake_client = MagicMock()
+        fake_client.bucket.return_value.blob.return_value.delete.side_effect = _FakeNotFound("gone")
+
+        with _install_fake_google_storage(fake_client):
+            storage.delete_object("b", "k")
+
+        fake_client.bucket.return_value.blob.assert_called_once_with("k")
+
+    @pytest.mark.parametrize("failure", [_FakeForbidden("denied"), RuntimeError("transport error")])
+    def test_permission_and_transient_failures_are_not_absence(self, failure):
+        storage = GCPObjectStorage()
+        fake_client = MagicMock()
+        fake_client.bucket.return_value.blob.return_value.delete.side_effect = failure
+
+        with _install_fake_google_storage(fake_client), pytest.raises(CloudStorageError):
+            storage.delete_object("b", "k")
+
+
+class TestUploadNewObject:
+    def test_uploads_with_generation_zero_and_maps_precondition(self, tmp_path):
+        src = tmp_path / "artifact.bin"
+        src.write_bytes(b"payload")
+        storage = GCPObjectStorage()
+        fake_client = MagicMock()
+
+        with _install_fake_google_storage(fake_client):
+            storage.upload_new_object("b", "k", str(src))
+        fake_client.bucket.return_value.blob.return_value.upload_from_filename.assert_called_once_with(
+            str(src), if_generation_match=0
+        )
+
+        fake_client.bucket.return_value.blob.return_value.upload_from_filename.side_effect = _FakePreconditionFailed(
+            "exists"
+        )
+        with _install_fake_google_storage(fake_client), pytest.raises(ObjectPreconditionError):
+            storage.upload_new_object("b", "k", str(src))
+
+
+def test_download_can_inspect_a_version_bound_stream_without_disk():
+    import io
+
+    client = MagicMock()
+    blob = client.bucket.return_value.blob.return_value
+    blob.etag = "synthetic-etag"
+    blob.generation = 42
+    blob.download_to_file.side_effect = lambda stream, **kwargs: stream.write(b"installer")
+    destination = io.BytesIO()
+    with _install_fake_google_storage(client):
+        identity = GCPObjectStorage().download_object(
+            "bucket",
+            "object",
+            destination,
+            max_bytes=9,
+            expected_identity={"content_length": 9, "generation": 42},
+        )
+    assert destination.getvalue() == b"installer"
+    assert identity["content_length"] == 9
+    assert not destination.closed
+    assert blob.download_to_file.call_args.kwargs == {"if_generation_match": 42}
+
+
+class TestPresignedUploadUrlIamSigning:
+    def test_upload_url_uses_iam_signblob_and_binds_content_length(self):
+        fake_client, fake_blob = _client_returning("https://storage.googleapis.com/signed-put")
+        fake_creds = MagicMock(spec=["refresh", "service_account_email", "token"])
+        fake_creds.service_account_email = "portal@proj.iam.gserviceaccount.com"
+        fake_creds.token = "ya29.access"
+
+        with _install_fake_google(fake_client, lambda: (fake_creds, "proj")):
+            url = GCPObjectStorage().generate_presigned_upload_url(
+                "b", "k", "application/octet-stream", 600, content_length=1500
+            )
+
+        assert url == "https://storage.googleapis.com/signed-put"
+        kwargs = fake_blob.generate_signed_url.call_args.kwargs
+        assert kwargs["method"] == "PUT"
+        assert kwargs["content_type"] == "application/octet-stream"
+        assert kwargs["headers"] == {"Content-Length": "1500"}
+        assert kwargs["service_account_email"] == "portal@proj.iam.gserviceaccount.com"
+        assert kwargs["access_token"] == "ya29.access"

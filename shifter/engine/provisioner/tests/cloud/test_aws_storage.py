@@ -9,11 +9,12 @@ patched to return a fake S3 client, instead of patching the first-party
 
 from __future__ import annotations
 
+import logging
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError
 
 from cloud.aws.storage import AWSObjectStorage
 from cloud.exceptions import CloudStorageError, ObjectPreconditionError
@@ -173,8 +174,11 @@ class TestExpectedBucketOwner:
     _OWNER = "123456789012"
 
     def test_head_and_delete_and_get_bind_owner_when_configured(self, tmp_path, monkeypatch):
+        from cloud import get_object_storage
+
+        monkeypatch.setenv("CLOUD_PROVIDER", "aws")
         monkeypatch.setenv("AWS_S3_EXPECTED_BUCKET_OWNER", self._OWNER)
-        storage = AWSObjectStorage()
+        storage = get_object_storage()
         fake_client = MagicMock()
         fake_client.head_object.return_value = {"ContentLength": 1, "ETag": '"e"'}
         fake_client.get_object.return_value = {"Body": BytesIO(b"d"), "ETag": '"e"'}
@@ -208,3 +212,294 @@ class TestExpectedBucketOwner:
         assert "ExpectedBucketOwner" not in fake_client.head_object.call_args.kwargs
         assert "ExpectedBucketOwner" not in fake_client.delete_object.call_args.kwargs
         assert "ExpectedBucketOwner" not in fake_client.get_object.call_args.kwargs
+
+
+class TestReadObjectHeader:
+    def test_passes_correct_range_and_returns_body(self):
+        storage = AWSObjectStorage()
+        fake_client = MagicMock()
+        fake_client.get_object.return_value = {"Body": BytesIO(b"\x50\x4b\x03\x04rest")}
+
+        with patch("boto3.client", return_value=fake_client):
+            result = storage.read_object_header("my-bucket", "my-key", max_bytes=512)
+
+        assert result == b"\x50\x4b\x03\x04rest"
+        fake_client.get_object.assert_called_once_with(
+            Bucket="my-bucket",
+            Key="my-key",
+            Range="bytes=0-511",
+        )
+
+    def test_truncates_to_max_bytes_when_body_is_longer(self):
+        storage = AWSObjectStorage()
+        fake_client = MagicMock()
+        fake_client.get_object.return_value = {"Body": BytesIO(b"x" * 2048)}
+
+        with patch("boto3.client", return_value=fake_client):
+            result = storage.read_object_header("b", "k", max_bytes=128)
+
+        assert len(result) <= 128
+
+    def test_rejects_non_positive_max_bytes(self):
+        storage = AWSObjectStorage()
+        with pytest.raises(ValueError):
+            storage.read_object_header("b", "k", max_bytes=0)
+        with pytest.raises(ValueError):
+            storage.read_object_header("b", "k", max_bytes=-1)
+
+    def test_404_and_other_client_errors_map_to_cloud_storage_error(self):
+        storage = AWSObjectStorage()
+        for code in ("NoSuchKey", "AccessDenied"):
+            fake_client = MagicMock()
+            fake_client.get_object.side_effect = _make_client_error(code, "GetObject")
+            with patch("boto3.client", return_value=fake_client), pytest.raises(CloudStorageError):
+                storage.read_object_header("b", "k", max_bytes=512)
+
+
+class TestCopyObjectConditional:
+    def test_passes_source_etag_precondition(self):
+        storage = AWSObjectStorage()
+        fake_client = MagicMock()
+
+        with patch("boto3.client", return_value=fake_client):
+            storage.copy_object_conditional(
+                "my-bucket", "src", "dst", expected_identity={"content_length": 10, "etag": "abc123"}
+            )
+
+        kwargs = fake_client.copy_object.call_args.kwargs
+        assert kwargs["Bucket"] == "my-bucket"
+        assert kwargs["CopySource"] == {"Bucket": "my-bucket", "Key": "src"}
+        assert kwargs["Key"] == "dst"
+        assert kwargs["CopySourceIfMatch"] == "abc123"
+        assert "IfNoneMatch" not in kwargs
+
+    def test_params_pass_real_botocore_validation(self):
+        import boto3
+        from botocore.stub import Stubber
+
+        client = boto3.client("s3", region_name="us-east-2", aws_access_key_id="x", aws_secret_access_key="y")
+        stubber = Stubber(client)
+        stubber.add_response(
+            "copy_object",
+            {},
+            {
+                "Bucket": "b",
+                "CopySource": {"Bucket": "b", "Key": "src"},
+                "Key": "dst",
+                "CopySourceIfMatch": "abc123",
+            },
+        )
+        storage = AWSObjectStorage()
+        with stubber, patch("boto3.client", return_value=client):
+            storage.copy_object_conditional("b", "src", "dst", expected_identity={"etag": "abc123"})
+        stubber.assert_no_pending_responses()
+
+    def test_precondition_and_conflict_map_to_object_precondition_error(self):
+        storage = AWSObjectStorage()
+        for err in (
+            _precondition_error("CopyObject"),
+            ClientError(
+                {"Error": {"Code": "ConditionalRequestConflict"}, "ResponseMetadata": {"HTTPStatusCode": 409}},
+                "CopyObject",
+            ),
+        ):
+            fake_client = MagicMock()
+            fake_client.copy_object.side_effect = err
+            with patch("boto3.client", return_value=fake_client), pytest.raises(ObjectPreconditionError):
+                storage.copy_object_conditional("b", "src", "dst", expected_identity={"etag": "abc123"})
+
+    def test_other_client_error_maps_to_cloud_storage_error(self):
+        storage = AWSObjectStorage()
+        fake_client = MagicMock()
+        fake_client.copy_object.side_effect = _make_client_error("AccessDenied", "CopyObject")
+
+        with patch("boto3.client", return_value=fake_client), pytest.raises(CloudStorageError) as exc:
+            storage.copy_object_conditional("b", "src", "dst", expected_identity={"etag": "abc123"})
+        assert not isinstance(exc.value, ObjectPreconditionError)
+
+    def test_missing_source_etag_fails_closed(self):
+        storage = AWSObjectStorage()
+        with pytest.raises(CloudStorageError):
+            storage.copy_object_conditional("b", "src", "dst", expected_identity={"content_length": 10})
+
+
+class TestHeadObjectLogging:
+    def test_missing_object_raises_without_an_error_traceback(self, caplog):
+        storage = AWSObjectStorage()
+        fake_client = MagicMock()
+        fake_client.head_object.side_effect = ClientError(
+            {"Error": {"Code": "404", "Message": "Not Found"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
+            "HeadObject",
+        )
+
+        with (
+            patch("boto3.client", return_value=fake_client),
+            caplog.at_level(logging.ERROR, logger="shared.contracts.cloud.aws.storage"),
+            pytest.raises(CloudStorageError, match="S3 object not found"),
+        ):
+            storage.head_object("b", "k")
+
+        assert not caplog.records
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            _make_client_error("AccessDenied", "HeadObject"),
+            EndpointConnectionError(endpoint_url="https://storage.example.test"),
+        ],
+    )
+    def test_provider_failures_remain_errors_instead_of_missing_objects(self, failure, caplog):
+        client = MagicMock()
+        client.head_object.side_effect = failure
+        with (
+            patch("boto3.client", return_value=client),
+            caplog.at_level(logging.ERROR, logger="shared.contracts.cloud.aws.storage"),
+            pytest.raises(CloudStorageError, match="Failed to head S3 object") as raised,
+        ):
+            AWSObjectStorage().head_object("synthetic-bucket", "synthetic-object")
+
+        assert raised.value.__cause__ is failure
+        [record] = [record for record in caplog.records if record.name == "shared.contracts.cloud.aws.storage"]
+        assert record.levelno == logging.ERROR
+        assert record.exc_info[1] is failure
+
+
+class TestGeneratePresignedUploadUrl:
+    def test_binds_content_length_into_signed_params_when_provided(self):
+        storage = AWSObjectStorage()
+        fake_client = MagicMock()
+        fake_client.generate_presigned_url.return_value = "https://s3.example/put"
+
+        with patch("boto3.client", return_value=fake_client):
+            url = storage.generate_presigned_upload_url("b", "k", "application/octet-stream", 600, content_length=1500)
+
+        assert url == "https://s3.example/put"
+        params = fake_client.generate_presigned_url.call_args.kwargs["Params"]
+        assert params["ContentLength"] == 1500
+        assert params["ContentType"] == "application/octet-stream"
+
+    def test_omits_content_length_when_absent(self):
+        storage = AWSObjectStorage()
+        fake_client = MagicMock()
+        fake_client.generate_presigned_url.return_value = "https://s3.example/put"
+
+        with patch("boto3.client", return_value=fake_client):
+            storage.generate_presigned_upload_url("b", "k", "application/octet-stream", 600)
+
+        params = fake_client.generate_presigned_url.call_args.kwargs["Params"]
+        assert "ContentLength" not in params
+
+
+class TestUploadNewObject:
+    def test_uploads_with_if_none_match_and_maps_precondition(self, tmp_path):
+        src = tmp_path / "artifact.bin"
+        src.write_bytes(b"payload")
+        storage = AWSObjectStorage()
+        fake_client = MagicMock()
+
+        with patch("boto3.client", return_value=fake_client):
+            storage.upload_new_object("b", "k", str(src))
+        assert fake_client.put_object.call_args.kwargs["IfNoneMatch"] == "*"
+
+        fake_client.put_object.side_effect = _make_client_error("PreconditionFailed", "PutObject")
+        with patch("boto3.client", return_value=fake_client), pytest.raises(ObjectPreconditionError):
+            storage.upload_new_object("b", "k", str(src))
+
+
+class TestExhaustiveBucketOwnerBinding:
+    _OWNER = "123456789012"
+
+    def test_every_s3_operation_binds_expected_bucket_owner(self, tmp_path):
+        src = tmp_path / "src.bin"
+        src.write_bytes(b"payload")
+        dest = tmp_path / "dest.bin"
+        storage = AWSObjectStorage(expected_bucket_owner=self._OWNER)
+
+        fake_client = MagicMock()
+        fake_client.head_object.return_value = {"ContentLength": 7, "ETag": '"etag-1"'}
+        fake_client.get_object.side_effect = lambda **_kw: {"Body": BytesIO(b"payload"), "ETag": '"etag-1"'}
+        fake_client.generate_presigned_url.return_value = "https://s3.example/signed"
+
+        with patch("boto3.client", return_value=fake_client):
+            storage.upload_file(BytesIO(b"payload"), "b", "k", content_type="application/octet-stream")
+            storage.upload_new_object("b", "k", str(src))
+            storage.delete_object("b", "k")
+            storage.copy_object("b", "src", "dst")
+            storage.copy_object_conditional("b", "src", "dst", expected_identity={"etag": "etag-1"})
+            storage.object_exists("b", "k")
+            storage.head_object("b", "k")
+            storage.read_object_header("b", "k", max_bytes=4)
+            storage.download_object("b", "k", str(dest), max_bytes=16)
+            storage.generate_presigned_upload_url("b", "k", "application/octet-stream", 60, content_length=7)
+            storage.generate_presigned_download_url("b", "k", 60, object_version="v1")
+            storage.tag_object("b", "k", {"env": "prod"})
+
+        assert fake_client.upload_fileobj.call_args.kwargs["ExtraArgs"]["ExpectedBucketOwner"] == self._OWNER
+        assert fake_client.put_object.call_args.kwargs["ExpectedBucketOwner"] == self._OWNER
+        assert fake_client.delete_object.call_args.kwargs["ExpectedBucketOwner"] == self._OWNER
+        assert len(fake_client.copy_object.call_args_list) == 2
+        for call in fake_client.copy_object.call_args_list:
+            assert call.kwargs["ExpectedBucketOwner"] == self._OWNER
+            assert call.kwargs["ExpectedSourceBucketOwner"] == self._OWNER
+        assert len(fake_client.head_object.call_args_list) == 2
+        for call in fake_client.head_object.call_args_list:
+            assert call.kwargs["ExpectedBucketOwner"] == self._OWNER
+        assert len(fake_client.get_object.call_args_list) == 2
+        for call in fake_client.get_object.call_args_list:
+            assert call.kwargs["ExpectedBucketOwner"] == self._OWNER
+        assert len(fake_client.head_bucket.call_args_list) == 2
+        for call in fake_client.head_bucket.call_args_list:
+            assert call.kwargs["ExpectedBucketOwner"] == self._OWNER
+        assert fake_client.put_object_tagging.call_args.kwargs["ExpectedBucketOwner"] == self._OWNER
+
+    def test_presigned_urls_do_not_require_unpassed_owner_header_in_signed_headers(self):
+        from urllib.parse import parse_qs, urlparse
+
+        import boto3
+        from botocore.config import Config
+        from botocore.stub import Stubber
+
+        real_client = boto3.client(
+            "s3",
+            region_name="us-east-2",
+            aws_access_key_id="test-key",
+            aws_secret_access_key="test-secret",
+            config=Config(s3={"addressing_style": "virtual"}, signature_version="s3v4"),
+        )
+        stubber = Stubber(real_client)
+        stubber.add_response("head_bucket", {}, {"Bucket": "b", "ExpectedBucketOwner": self._OWNER})
+        stubber.add_response("head_bucket", {}, {"Bucket": "b", "ExpectedBucketOwner": self._OWNER})
+        storage = AWSObjectStorage(expected_bucket_owner=self._OWNER, client=real_client)
+
+        with stubber:
+            put_url = storage.generate_presigned_upload_url("b", "k", "application/octet-stream", 60, content_length=7)
+            get_url = storage.generate_presigned_download_url("b", "k", 60, object_version="v1")
+        stubber.assert_no_pending_responses()
+
+        for url in (put_url, get_url):
+            signed_headers = parse_qs(urlparse(url).query).get("X-Amz-SignedHeaders", [""])[0]
+            assert signed_headers
+            assert "x-amz-expected-bucket-owner" not in signed_headers
+
+    def test_presigning_fails_closed_when_bucket_owner_check_fails(self):
+        fake_client = MagicMock()
+        fake_client.head_bucket.side_effect = _make_client_error("AccessDenied", "HeadBucket")
+        storage = AWSObjectStorage(expected_bucket_owner=self._OWNER, client=fake_client)
+
+        with pytest.raises(CloudStorageError):
+            storage.generate_presigned_upload_url("b", "k", "application/octet-stream", 60)
+        with pytest.raises(CloudStorageError):
+            storage.generate_presigned_download_url("b", "k", 60)
+        fake_client.generate_presigned_url.assert_not_called()
+
+    def test_factory_fails_closed_without_aws_account_id_or_endpoint_override(self, monkeypatch):
+        from cloud import get_object_storage
+
+        monkeypatch.setenv("CLOUD_PROVIDER", "aws")
+        monkeypatch.delenv("ENVIRONMENT", raising=False)
+        monkeypatch.delenv("AWS_ACCOUNT_ID", raising=False)
+        monkeypatch.delenv("AWS_S3_EXPECTED_BUCKET_OWNER", raising=False)
+        monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
+
+        with pytest.raises(CloudStorageError, match="AWS_ACCOUNT_ID"):
+            get_object_storage()

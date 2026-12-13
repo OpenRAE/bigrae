@@ -38,7 +38,7 @@ class TestFactoryWithAWS:
         auth = get_db_auth()
         assert isinstance(auth, DBAuth)
 
-    @patch.dict("os.environ", {"CLOUD_PROVIDER": "aws"})
+    @patch.dict("os.environ", {"CLOUD_PROVIDER": "aws", "AWS_ACCOUNT_ID": "123456789012"})
     def test_get_object_storage_returns_aws(self):
         storage = get_object_storage()
         assert isinstance(storage, ObjectStorage)

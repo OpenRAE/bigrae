@@ -438,6 +438,7 @@
     "evidence": [
       "shifter/shifter_platform/shared/cloud/__init__.py",
       "shifter/engine/provisioner/cloud/__init__.py",
+      "docs/architecture/unified-cloud-adapters-preflight-3058.md",
       "shifter/shifter_platform/config/settings.py",
       "shifter/shifter_platform/entrypoint.sh",
       ".github/workflows/deploy.yml",
