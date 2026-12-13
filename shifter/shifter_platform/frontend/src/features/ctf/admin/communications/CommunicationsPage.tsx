@@ -83,8 +83,10 @@ function CampaignList({ parent }: Readonly<{ parent: CommunicationParent }>) {
 export function CommunicationsPage() {
   const [parentKey, setParentKey] = useState("");
   const all = useCommunicationTargets();
-  const parents = all.data?.pages[0]?.parents ?? [];
-  const active = selectedParent(parents, parentKey);
+  // Each discovery page names only its own events' parents, so merge every loaded page.
+  const parents = uniqueParents(all.data?.pages.flatMap((page) => page.parents) ?? []);
+  const discoveryComplete = all.isSuccess && !all.hasNextPage;
+  const active = selectedParent(parents, parentKey, discoveryComplete);
   const targets = useCommunicationTargets(active);
   const events = targets.data?.pages.flatMap((page) => page.events) ?? [];
 
@@ -106,10 +108,10 @@ export function CommunicationsPage() {
           </AlertDescription>
         </Alert>
       ) : null}
-      {all.isSuccess && parents.length === 0 ? (
+      {discoveryComplete && parents.length === 0 ? (
         <p className="text-sm text-muted-foreground">You cannot send communications to any event.</p>
       ) : null}
-      {parents.length > 1 ? (
+      {parents.length > 1 || (parents.length > 0 && all.hasNextPage) ? (
         <div className="max-w-sm space-y-2">
           <Label htmlFor="comm-parent">Account, organization or workspace</Label>
           <select
@@ -125,6 +127,16 @@ export function CommunicationsPage() {
               </option>
             ))}
           </select>
+        </div>
+      ) : null}
+      {all.hasNextPage ? (
+        <div className="flex items-center gap-3">
+          <p className="text-sm text-muted-foreground">
+            {parents.length === 0 ? "No events found yet." : "More of your events may exist."}
+          </p>
+          <Button size="sm" variant="outline" disabled={all.isFetchingNextPage} onClick={() => void all.fetchNextPage()}>
+            Search more events
+          </Button>
         </div>
       ) : null}
       {active && all.isSuccess && targets.isSuccess ? (
@@ -166,7 +178,19 @@ function keyFor(parent: CommunicationParent): string {
   return `${parent.kind}:${parent.id}`;
 }
 
-function selectedParent(parents: CommunicationParent[], selectedKey: string): CommunicationParent | undefined {
+function uniqueParents<T extends CommunicationParent & { name: string }>(rows: T[]): T[] {
+  const byKey = new Map(rows.map((parent) => [keyFor(parent), parent]));
+  return [...byKey.values()].sort(
+    (left, right) => left.name.localeCompare(right.name) || keyFor(left).localeCompare(keyFor(right)),
+  );
+}
+
+function selectedParent(
+  parents: CommunicationParent[],
+  selectedKey: string,
+  discoveryComplete: boolean,
+): CommunicationParent | undefined {
   const selected = parents.find((parent) => keyFor(parent) === selectedKey);
-  return selected ?? (selectedKey === "" && parents.length === 1 ? parents[0] : undefined);
+  // Choose the only parent automatically only when no later page can add another.
+  return selected ?? (selectedKey === "" && discoveryComplete && parents.length === 1 ? parents[0] : undefined);
 }

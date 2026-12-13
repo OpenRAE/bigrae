@@ -845,3 +845,14 @@ discovery, not a second authorization path. Parent names are disclosed only for
 already-admitted event scopes through the owning Workspaces service. Revision,
 release and cancellation attribution identify the actual principal and credential;
 service actions never inherit a human contact's identity.
+
+Communication discovery first asks the authorization provider for the principal's permitted events.
+The provider returns a list only when it can prove that the list is complete; otherwise discovery fails closed.
+API v2 communication discovery scans one bounded candidate window for each request.
+SQL narrows the window to permitted events, by exact parent placement, and by the credential ceiling.
+Live event admission applies to each candidate before projection.
+An opaque, encrypted cursor continues the scan. Unrelated tenants' events never enter the scan, so they cannot exhaust discovery or change its pages.
+The v1 offset routes stay available under ADR-040.
+Pages and parent labels contain admitted events only; exact parent placement does
+not include descendants. The [#3076 design](../architecture/communication-target-discovery-design-3076.md)
+records the decision and the rejected provider shortlist.

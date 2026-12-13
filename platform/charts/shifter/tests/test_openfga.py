@@ -70,6 +70,9 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
     assert environment["OPENFGA_GRPC_ADDR"]["value"] == "127.0.0.1:8081"
     assert environment["OPENFGA_PLAYGROUND_ENABLED"]["value"] == "false"
     assert environment["OPENFGA_PROFILER_ENABLED"]["value"] == "false"
+    # The platform proves ListObjects completeness from these two server settings.
+    assert environment["OPENFGA_LIST_OBJECTS_MAX_RESULTS"]["value"] == "0"
+    assert environment["OPENFGA_LIST_OBJECTS_DEADLINE"]["value"] == "3000ms"
     assert environment["OPENFGA_DATASTORE_URI"]["valueFrom"]["secretKeyRef"]["key"] == "datastore-uri"
     assert by_identity["Service", "openfga"]["spec"]["type"] == "ClusterIP"
     assert ("Ingress", "openfga") not in by_identity
@@ -104,6 +107,7 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
     assert len(portal_env_names) == len(set(portal_env_names))
     assert portal_environment["OPENFGA_API_TOKEN_FILE"]["value"] == "/run/secrets/openfga/token"
     assert portal_environment["OPENFGA_CA_CERT_PATH"]["value"] == "/run/secrets/openfga-ca/ca.crt"
+    assert portal_environment["OPENFGA_LIST_OBJECTS_DEADLINE_MS"]["value"] == "3000"
     for workload in (
         "worker-cms",
         "worker-engine",
@@ -118,6 +122,7 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
         volumes = {item["name"] for item in pod["volumes"]}
         assert environment["OPENFGA_STORE_ID"]["value"] == "01J00000000000000000000001"
         assert environment["OPENFGA_MODEL_ID"]["value"] == "01J00000000000000000000000"
+        assert environment["OPENFGA_LIST_OBJECTS_DEADLINE_MS"]["value"] == "3000"
         assert {"openfga-token", "openfga-ca"} <= mounts
         assert {"openfga-token", "openfga-ca"} <= volumes
     assert ("NetworkPolicy", "allow-portal-to-openfga") in by_identity
@@ -130,6 +135,8 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
         {"image": "openfga/openfga:v1.20.0"},
         {"databaseCidrs": []},
         {"storeId": "latest"},
+        {"listObjectsDeadlineMs": 99},
+        {"listObjectsDeadlineMs": "3s"},
     ],
 )
 def test_enabled_contract_rejects_unpinned_or_incomplete_values(tmp_path, overrides) -> None:

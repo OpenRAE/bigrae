@@ -1,0 +1,578 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "BigRAE Platform API",
+    "version": "v2",
+    "description": "Authenticated HTTP/JSON API for BigRAE platform integrations."
+  },
+  "paths": {
+    "/api/v2/ctf/communications/target-options/": {
+      "get": {
+        "operationId": "ctf_communications_target_options_scan",
+        "description": "List admitted events and their parents from one bounded scan window.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "account",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "minLength": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 100
+            }
+          },
+          {
+            "in": "query",
+            "name": "organization",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "tags": [
+          "ctf"
+        ],
+        "security": [
+          {
+            "ApiTokenAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunicationTargetOptionsScan"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication failed."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied."
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request conflicts with current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request was throttled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scopes": [
+          "ctf:communication:read"
+        ]
+      }
+    },
+    "/api/v2/ctf/communications/targets/": {
+      "get": {
+        "operationId": "ctf_communications_targets_scan",
+        "description": "Project authorized workspace targets from one bounded scan window.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "minLength": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 100
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "tags": [
+          "ctf"
+        ],
+        "security": [
+          {
+            "ApiTokenAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunicationTargetScan"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication failed."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied."
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request conflicts with current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request was throttled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scopes": [
+          "ctf:communication:read"
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "type": "object",
+        "description": "Schema-only component for the canonical platform API error envelope.\n\nMirrors :func:`shared.api.errors.api_exception_handler` /\n:func:`shared.api.errors.api_error_response` output. It describes the wire\ncontract; it never runs at request time.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "ApiErrorBody": {
+        "type": "object",
+        "description": "Schema-only description of the ``shared.api.errors`` envelope body.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable error code."
+          },
+          "message": {
+            "type": "string",
+            "description": "Safe, user-facing error message."
+          },
+          "details": {
+            "description": "Optional structured field-level detail (present on validation errors)."
+          },
+          "request_id": {
+            "type": "string",
+            "description": "Correlation id echoed from the X-Request-ID request header, when present."
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "CommunicationNativeTargetEvent": {
+        "type": "object",
+        "description": "A native target with explicit placement and display time zone.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          },
+          "name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "status": {
+            "type": "string",
+            "readOnly": true
+          },
+          "event_timezone": {
+            "type": "string",
+            "readOnly": true
+          },
+          "event_start": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "event_end": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "parent": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommunicationParent"
+              }
+            ],
+            "readOnly": true
+          }
+        },
+        "required": [
+          "event_end",
+          "event_start",
+          "event_timezone",
+          "id",
+          "name",
+          "parent",
+          "status"
+        ]
+      },
+      "CommunicationParent": {
+        "type": "object",
+        "description": "The exact direct placement of an authorized event.",
+        "properties": {
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HierarchyParentKindEnum"
+              }
+            ],
+            "readOnly": true
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ]
+      },
+      "CommunicationParentOption": {
+        "type": "object",
+        "description": "One authorized event's parent display label, without directory authority.",
+        "properties": {
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HierarchyParentKindEnum"
+              }
+            ],
+            "readOnly": true
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          },
+          "name": {
+            "type": "string",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name"
+        ]
+      },
+      "CommunicationTargetEvent": {
+        "type": "object",
+        "description": "An event the actor may message, with its display time zone.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          },
+          "name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "status": {
+            "type": "string",
+            "readOnly": true
+          },
+          "event_timezone": {
+            "type": "string",
+            "readOnly": true
+          },
+          "event_start": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "event_end": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "event_end",
+          "event_start",
+          "event_timezone",
+          "id",
+          "name",
+          "status",
+          "workspace_id"
+        ]
+      },
+      "CommunicationTargetOptionsScan": {
+        "type": "object",
+        "description": "v2: the parents of this page's authorized events, and the scan continuation.",
+        "properties": {
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommunicationParentOption"
+            },
+            "readOnly": true
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommunicationNativeTargetEvent"
+            },
+            "readOnly": true
+          },
+          "next_cursor": {
+            "type": "string",
+            "readOnly": true,
+            "nullable": true
+          }
+        },
+        "required": [
+          "events",
+          "next_cursor",
+          "parents"
+        ]
+      },
+      "CommunicationTargetScan": {
+        "type": "object",
+        "description": "v2: the workspaces of this page's authorized events, and the scan continuation.",
+        "properties": {
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommunicationWorkspace"
+            },
+            "readOnly": true
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommunicationTargetEvent"
+            },
+            "readOnly": true
+          },
+          "next_cursor": {
+            "type": "string",
+            "readOnly": true,
+            "nullable": true
+          }
+        },
+        "required": [
+          "events",
+          "next_cursor",
+          "workspaces"
+        ]
+      },
+      "CommunicationWorkspace": {
+        "type": "object",
+        "description": "Public workspace identity and display name.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          },
+          "name": {
+            "type": "string",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "HierarchyParentKindEnum": {
+        "enum": [
+          "account",
+          "organization",
+          "workspace"
+        ],
+        "type": "string",
+        "description": "* `account` - account\n* `organization` - organization\n* `workspace` - workspace"
+      }
+    },
+    "securitySchemes": {
+      "ApiTokenAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Knox opaque credential or native cloud service identity token",
+        "description": "Use a personal Knox credential with live authorization, or an explicitly admitted audience-bound native service identity token. GCP accepts Google service ID tokens; AWS accepts STS web identity tokens. Cloud access tokens and human provider ID tokens are not application bearer credentials."
+      },
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "sessionid"
+      }
+    }
+  }
+}

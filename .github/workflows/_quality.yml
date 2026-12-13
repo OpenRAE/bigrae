@@ -971,13 +971,18 @@ jobs:
           TEST_DB_BACKEND: sqlite
           DJANGO_DEBUG: "true"
           DJANGO_SECRET_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
-        run: uv run python manage.py api_contract --check
+        # Each published major has its own artifact. Later majors also need a
+        # complete migration note (ADR-040-R2).
+        run: |
+          uv run python manage.py api_contract --check
+          uv run python manage.py api_contract --check --major v2
 
       - name: SPA types match the committed contract
         working-directory: shifter/shifter_platform/frontend
         run: |
           npx openapi-typescript ../openapi/v1.json -o src/api/schema.d.ts
-          git diff --exit-code -- src/api/schema.d.ts
+          npx openapi-typescript ../openapi/v2.json -o src/api/schema-v2.d.ts
+          git diff --exit-code -- src/api/schema.d.ts src/api/schema-v2.d.ts
 
       - name: Install oasdiff (pinned, checksum-verified)
         run: |
@@ -999,7 +1004,9 @@ jobs:
           DJANGO_DEBUG: "true"
           DJANGO_SECRET_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: uv run python manage.py api_contract --breaking-against "${BASE_SHA}"
+        run: |
+          uv run python manage.py api_contract --breaking-against "${BASE_SHA}"
+          uv run python manage.py api_contract --breaking-against "${BASE_SHA}" --major v2
 
   provisioner-lint:
     permissions:

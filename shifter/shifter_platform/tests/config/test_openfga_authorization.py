@@ -575,3 +575,122 @@ def test_missing_stale_or_ambiguous_parent_denies_before_permission_evaluation(p
     assert not provider.batch_check((_request(),))[0].allowed
     assert client.check_call is None
     assert client.batch_call is None
+
+
+class _ListClient:
+    """Return one ListObjects response after an optional elapsed time."""
+
+    def __init__(self, objects: object = (), *, error: Exception | None = None, clock=None, elapsed: float = 0.0):
+        self.objects = objects
+        self.error = error
+        self.clock = clock
+        self.elapsed = elapsed
+        self.call: tuple[object, object] | None = None
+
+    def list_objects(self, body: object, options: object) -> object:
+        self.call = (body, options)
+        if self.clock is not None:
+            self.clock["now"] += self.elapsed
+        if self.error:
+            raise self.error
+        return SimpleNamespace(objects=self.objects)
+
+
+def _list_request(limit: int = 3):
+    from shared.authorization import PermittedObjectsRequest
+
+    return PermittedObjectsRequest(PrincipalRef(PRINCIPAL_ID, "human"), "event.manage_communications", limit)
+
+
+@pytest.fixture
+def fake_clock(monkeypatch):
+    from config import openfga_authorization
+
+    clock = {"now": 100.0}
+    monkeypatch.setattr(openfga_authorization.time, "monotonic", lambda: clock["now"])
+    return clock
+
+
+def test_list_permitted_objects_returns_a_complete_list_with_the_decision_relation(fake_clock) -> None:
+    first, second = uuid4(), uuid4()
+    client = _ListClient([f"event:{first}", f"event:{second}"], clock=fake_clock, elapsed=2.999)
+    provider = OpenFgaAuthorizationProvider(_settings(list_objects_deadline_ms=3000), client=client)
+
+    result = provider.list_permitted_objects(_list_request())
+
+    assert result.complete is True
+    assert result.uuids == frozenset({first, second})
+    body, options = client.call
+    assert (body.user, body.relation, body.type) == (
+        f"principal:{PRINCIPAL_ID}",
+        "can_event_manage_communications",
+        "event",
+    )
+    assert options == {"authorization_model_id": MODEL_ID, "consistency": "HIGHER_CONSISTENCY"}
+
+
+@pytest.mark.parametrize(
+    ("objects", "elapsed", "error"),
+    [
+        ([], 3.0, None),
+        ([f"event:{uuid4()}"], 4.5, None),
+        ([f"event:{uuid4()}" for _ in range(4)], 0.0, None),
+        (["range:" + str(uuid4())], 0.0, None),
+        (["event:not-a-uuid"], 0.0, None),
+        (["event:00000000-0000-0000-0000-000000000000"], 0.0, None),
+        ([f"event:{UUID(int=7)}", f"event:{UUID(int=7)}"], 0.0, None),
+        (None, 0.0, None),
+        ([], 0.0, RuntimeError("provider detail")),
+    ],
+    ids=[
+        "at-deadline",
+        "after-deadline",
+        "over-limit",
+        "other-type",
+        "malformed",
+        "nil-uuid",
+        "duplicate",
+        "no-list",
+        "error",
+    ],
+)
+def test_list_permitted_objects_fails_closed_unless_provably_complete(fake_clock, objects, elapsed, error) -> None:
+    client = _ListClient(objects, error=error, clock=fake_clock, elapsed=elapsed)
+    provider = OpenFgaAuthorizationProvider(_settings(list_objects_deadline_ms=3000), client=client)
+
+    result = provider.list_permitted_objects(_list_request())
+
+    assert result.complete is False
+    assert result.uuids == frozenset()
+
+
+def test_list_objects_deadline_setting_is_bounded_and_read_from_django(tmp_path) -> None:
+    with pytest.raises(ValueError, match="ListObjects"):
+        _settings(list_objects_deadline_ms=99)
+    with pytest.raises(ValueError, match="ListObjects"):
+        _settings(list_objects_deadline_ms=10_001)
+    token_file = tmp_path / "token"
+    token_file.write_text("mounted-token\n")
+    with override_settings(
+        OPENFGA_API_URL="https://openfga.internal.example",
+        OPENFGA_STORE_ID=STORE_ID,
+        OPENFGA_MODEL_ID=MODEL_ID,
+        OPENFGA_API_TOKEN_FILE=str(token_file),
+        OPENFGA_CA_CERT_PATH="/run/secrets/openfga-ca/ca.crt",
+        OPENFGA_TIMEOUT_MS=1200,
+        OPENFGA_LIST_OBJECTS_DEADLINE_MS=2500,
+    ):
+        assert runtime_settings_from_django().list_objects_deadline_ms == 2500
+
+
+@pytest.mark.parametrize(
+    ("action", "limit"),
+    [("installation.use_personal_tokens", 1), ("event.read", 0), ("event.read", 10_001), ("unknown.action", 1)],
+)
+def test_permitted_objects_request_rejects_unlistable_requests(action, limit) -> None:
+    from shared.authorization import AuthorizationContractError, PermittedObjects, PermittedObjectsRequest
+
+    with pytest.raises(AuthorizationContractError):
+        PermittedObjectsRequest(PrincipalRef(PRINCIPAL_ID, "human"), action, limit)
+    with pytest.raises(AuthorizationContractError):
+        PermittedObjects(complete=False, uuids=frozenset({uuid4()}))

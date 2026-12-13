@@ -2530,6 +2530,11 @@
       "shifter/shifter_platform/config/management/commands/api_contract.py",
       "shifter/shifter_platform/openapi/v1.json",
       "shifter/shifter_platform/frontend/src/api/schema.d.ts",
+      "shifter/shifter_platform/config/api_v2_urls.py",
+      "shifter/shifter_platform/openapi/v2.json",
+      "shifter/shifter_platform/openapi/v2.migration.json",
+      "shifter/shifter_platform/frontend/src/api/schema-v2.d.ts",
+      "docs/architecture/communication-target-discovery-design-3076.md",
       "docs/architecture/api-versioning-policy.md",
       ".github/workflows/_quality.yml"
     ]
@@ -4452,6 +4457,7 @@
       "https://github.com/Brad-Edwards/bigrae/issues/2316",
       "https://github.com/Brad-Edwards/bigrae/issues/2321",
       "docs/adr/066-account-principal-resource-scope.md",
+      "docs/architecture/communication-target-discovery-design-3076.md",
       "docs/_deprecated/architecture/account-principal-scope-preflight-2314.md",
       "docs/_deprecated/architecture/workspace-lifecycle-preflight-1940.md",
       "docs/architecture/integrated-identity-cutover-preflight-2321.md",

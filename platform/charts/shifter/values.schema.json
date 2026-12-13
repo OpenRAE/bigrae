@@ -72,6 +72,7 @@
         "hostname",
         "storeId",
         "modelId",
+        "listObjectsDeadlineMs",
         "runtimeSecretName",
         "caConfigMapName",
         "databaseCidrs",
@@ -107,6 +108,11 @@
         "modelId": {
           "type": "string",
           "pattern": "^$|^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "listObjectsDeadlineMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 10000
         },
         "runtimeSecretName": {
           "$ref": "#/$defs/dnsLabel"

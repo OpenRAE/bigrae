@@ -19,11 +19,17 @@ Use a deployment-admin identity, separate from the portal runtime workload, to:
 4. create the runtime preshared key and TLS certificate/CA material in the provider secret store; and
 5. set `openfga.storeId`, `openfga.modelId`, database CIDRs, hostname and out-of-band secret/config-map names.
 
-Do not place database URIs, preshared keys or private keys in Helm values. Do not give the portal datastore or model-administration credentials. The application runtime allowlists only check, batch-check, transactional write, exact read and bounded read-changes methods even though OpenFGA preshared authentication does not provide method-level authorization.
+Do not place database URIs, preshared keys or private keys in Helm values. Do not give the portal datastore or model-administration credentials. The application runtime uses only check, batch-check, list-objects, transactional write, exact read and bounded read-changes methods even though OpenFGA preshared authentication does not provide method-level authorization.
 
 ## Server posture
 
 The chart pins OpenFGA 1.20.0 by digest and uses a ClusterIP without ingress. It verifies TLS hostnames through the mounted CA and requires preshared authentication. Plaintext gRPC binds only to loopback. Playground and profiler are disabled. NetworkPolicy permits portal-to-OpenFGA and OpenFGA/deployment-admin-to-PostgreSQL traffic only. Resource requests/limits, PostgreSQL pool bounds, readiness/liveness probes, metrics, a disruption budget and two anti-affined replicas are explicit.
+
+OpenFGA 1.20.0 truncates a ListObjects result without an error at its result limit or deadline.
+The chart sets `OPENFGA_LIST_OBJECTS_MAX_RESULTS=0`, which removes the result limit.
+`openfga.listObjectsDeadlineMs` (default 3000) sets the server's `OPENFGA_LIST_OBJECTS_DEADLINE` and the platform's `OPENFGA_LIST_OBJECTS_DEADLINE_MS`.
+The platform rejects a list that arrives at or after that deadline as incomplete, so discovery fails closed with HTTP 503.
+Do not set these server values outside the chart (#3076).
 
 The `openfga-admin` service account and its database/DNS egress policy are earlier pre-install/pre-upgrade hook prerequisites for the `openfga-datastore-migrate` hook. They remain available for the job's lifetime and are replaced before the next hook run; the completed job is cleaned up. This also permits first-time enablement on an existing namespace with default-deny policies. The migration must finish before rollout. Store/model publication remains an explicit deployment-admin step because the runtime adapter intentionally has no administration API.
 

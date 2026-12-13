@@ -15,6 +15,8 @@ from .contracts import (
     AuthorizationRequest,
     CredentialCeiling,
     DecisionKind,
+    PermittedObjects,
+    PermittedObjectsRequest,
     TargetRef,
 )
 from .inventory import (
@@ -71,6 +73,8 @@ __all__ = [
     "DecisionKind",
     "GroupMembershipChange",
     "HierarchyRelationshipChange",
+    "PermittedObjects",
+    "PermittedObjectsRequest",
     "PolicyEffect",
     "PolicyRelationshipChange",
     "PredefinedPolicyDefinition",

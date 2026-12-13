@@ -87,13 +87,21 @@ owner, an expiry, the affected surface, and migration evidence. A pull-request
 label, a commit-message token, or an `info.version` edit alone does not
 authorize a break.
 
+## Published majors
+
+`/api/v2/` holds only the operations whose v1 contract changed. Every other operation stays in v1.
+`config/api_v2_urls.py` mounts v2 in the `v2` namespace; `ctf/api/urls_v2.py` holds its CTF routes. `openapi/v2.json` is its committed artifact.
+`openapi/v2.migration.json` names each v2 operation once, the v1 operation that it replaces, and the change.
+`manage.py api_contract --check --major v2` fails when an operation, a replaced v1 operation, or a change summary is missing.
+The first v2 operations are the two communication target discovery routes (#3076).
+
 ## Continuous integration gates
 
 The `API contract (shifter_platform)` job in `.github/workflows/_quality.yml`
 runs on every pull request that touches the platform:
 
-- **Drift gate.** A fresh, hermetic generation must match the committed
-  artifact byte for byte (`manage.py api_contract --check`). Generation fails on
+- **Drift gate.** For each published major, a fresh, hermetic generation must match the committed
+  artifact byte for byte (`manage.py api_contract --check`, and `--major v2`). Generation fails on
   any warning, unresolved serializer, operation-id collision, or invalid
   document, so a graceful-fallback schema can never be published.
 - **Single-page-application types gate.** Regenerating `schema.d.ts` from the

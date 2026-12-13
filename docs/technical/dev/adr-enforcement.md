@@ -1223,6 +1223,9 @@ The IAM checker now rejects the former model-source secret grant like any other 
 The OpenAPI breaking-change gate accepts exact enum-value retirements in `openapi/v1.retirements.json`.
 Each retired value is named, carries the ADR and issue, and fails the gate if the current contract reintroduces it.
 The #2909 record retires the model-access paths, response fields, token scope values, and the `model_sources` integration value.
+The API contract job runs the drift, type, and breaking-change gates for each published major: `openapi/v1.json` and `openapi/v2.json`.
+For a later major, `api_contract --check --major v2` also requires `openapi/v2.migration.json`.
+That note must name every v2 operation once, give a change summary, and name an existing v1 operation that it replaces (ADR-040-R2, #3076).
 
 ## Architecture handbook drift (ADR-022-R2)
 

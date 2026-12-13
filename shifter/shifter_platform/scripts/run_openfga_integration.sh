@@ -76,6 +76,8 @@ docker run -d --name "${SERVER_NAME}" --network "${NETWORK_NAME}" \
   -e OPENFGA_GRPC_ADDR=127.0.0.1:8081 \
   -e OPENFGA_PLAYGROUND_ENABLED=false \
   -e OPENFGA_PROFILER_ENABLED=false \
+  -e OPENFGA_LIST_OBJECTS_MAX_RESULTS=0 \
+  -e OPENFGA_LIST_OBJECTS_DEADLINE=3000ms \
   "${OPENFGA_IMAGE}" run >/dev/null
 
 SERVER_PORT="$(docker port "${SERVER_NAME}" 8080/tcp | sed -n 's/.*://p')"
@@ -121,6 +123,8 @@ docker run -d --name "${RUNTIME_SERVER_NAME}" --network "${NETWORK_NAME}" \
   -e OPENFGA_GRPC_ADDR=127.0.0.1:8081 \
   -e OPENFGA_PLAYGROUND_ENABLED=false \
   -e OPENFGA_PROFILER_ENABLED=false \
+  -e OPENFGA_LIST_OBJECTS_MAX_RESULTS=0 \
+  -e OPENFGA_LIST_OBJECTS_DEADLINE=3000ms \
   "${OPENFGA_IMAGE}" run >/dev/null
 RUNTIME_SERVER_PORT="$(docker port "${RUNTIME_SERVER_NAME}" 8080/tcp | sed -n 's/.*://p')"
 API_URL="https://localhost:${RUNTIME_SERVER_PORT}"
@@ -149,6 +153,7 @@ export OPENFGA_INTEGRATION_MODEL_ID="${MODEL_ID}"
 export OPENFGA_INTEGRATION_TOKEN="${TOKEN}"
 export OPENFGA_INTEGRATION_CA_CERT="${FIXTURE_DIR}/tls.crt"
 export OPENFGA_INTEGRATION_REQUIRED=1
+export OPENFGA_INTEGRATION_LIST_OBJECTS_DEADLINE_MS=3000
 
 if [[ "${1:-}" == "--browser" ]]; then
   shift
@@ -164,6 +169,7 @@ if [[ "${1:-}" == "--browser" ]]; then
   export OPENFGA_MODEL_ID="${MODEL_ID}"
   export OPENFGA_API_TOKEN_FILE="${FIXTURE_DIR}/runtime-token"
   export OPENFGA_CA_CERT_PATH="${FIXTURE_DIR}/tls.crt"
+  export OPENFGA_LIST_OBJECTS_DEADLINE_MS=3000
   export DJANGO_DEBUG=true
   uv run --no-build --no-sync python manage.py migrate --noinput
   uv run --no-build --no-sync python manage.py seed_e2e
