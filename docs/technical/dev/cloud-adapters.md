@@ -18,6 +18,10 @@ It has no Django dependency.
 Shared cloud services (`EventBus`, `SecretsStore`, `ObjectStorage`) and shared exceptions live once under `shifter/shifter_platform/shared/contracts/cloud/` without Django imports; each caller's composition layer passes resolved configuration values in.
 Platform-only and provisioner-only ports remain in their owning packages.
 
+Portal application code imports no cloud SDK.
+Only `shared.cloud` and `shared.contracts.cloud` import `boto3`, `botocore`, `google`, or `firebase_admin` (ADR-005-R4).
+The `cloud-sdk-confined-to-adapters` contract in repository-root `.importlinter` enforces this rule.
+
 ## Shared Contracts Adapters
 
 Source: `shifter/shifter_platform/shared/contracts/cloud/types.py`.
@@ -40,9 +44,12 @@ Factories: `shifter/shifter_platform/shared/cloud/__init__.py`.
 | `QueueConsumer` | `receive_messages`, `delete_message` | SQS | Pub/Sub |
 | `QueuePublisher` | `send_message` | SQS | Pub/Sub |
 | `CapacityInventory` | `observe` | AWS capacity observations | GCP capacity observations |
+| `MetricPublisher` | `put_metric_data` | CloudWatch | Cloud Monitoring |
 
 Factories include `get_object_storage`, `get_task_runner`, `get_queue_consumer`, `get_queue_publisher`, and `get_secrets_store`.
 `get_event_bus` and `get_capacity_inventory` expose the additional platform protocols.
+`get_metric_publisher` and `metric_publisher_factory` select the metric publisher from `CLOUD_PROVIDER`; metric publication needs no declared capability.
+`MetricSeriesNaming` sets the Cloud Monitoring series names and label keys that each caller already publishes.
 GCE preparation also has the tenant-bound `get_preparation_task` and `get_preparation_readback` factories.
 
 Storage preconditions bind reads and conditional copies to the observed object identity.
@@ -50,6 +57,23 @@ Bounded downloads reject oversized or replaced objects.
 Task interruption reports control disposition; it does not report range-lifecycle success.
 Capacity observation is read-only and reports unavailable observations with a reason code.
 Use the source protocol signatures for exact arguments and failure contracts.
+
+## Single-Provider Integrations
+
+A provider service with no counterpart stays one module outside the `aws/` and `gcp/` directory pair.
+The application keeps its policy; the module does only the provider operation.
+
+| Module | Provider | Operation |
+| --- | --- | --- |
+| `shared/cloud/cognito_directory.py` | AWS | Cognito `AdminGetUser` state for the session recheck |
+| `shared/cloud/rds_iam_auth.py` | AWS | RDS IAM token signing with one client for each region |
+| `shared/cloud/s3_audit_archive.py` | AWS | Create-only, checksum-verified audit archive objects |
+| `shared/cloud/ses_email.py` | AWS | SES client limits, the deadline `before-send` hook, and the SES error code |
+| `shared/cloud/google_identity.py` | GCP | Google ID-token verification with a bounded certificate request |
+| `shared/cloud/firebase_identity.py` | GCP | Identity Platform token verification and user state |
+| `shared/contracts/cloud/aws_session.py` | AWS | A session that bounds credential-chain HTTP |
+
+The Django-free `aws/artifact_store.py` and `gcp/artifact_store.py` under `shared/contracts/cloud/` hold the feature-artifact Job writers.
 
 ## Provisioner Adapters
 
@@ -64,6 +88,7 @@ Factories: `shifter/engine/provisioner/cloud/__init__.py`.
 
 Factories are `get_event_bus`, `get_config_store`, `get_db_auth`, `get_secrets_store`, `get_object_storage`, and `get_network_inventory`.
 An explicit object version binds a signed download URL to that immutable version.
+A download file name makes the signed response an attachment with that name; an unsafe header value is refused.
 `upload_new_object` refuses replacement of an existing object.
 The protocol defines bounded download and identity-precondition failures.
 
@@ -108,6 +133,7 @@ Do not report deployment qualification from protocol conformance alone.
 | Canonical shared adapters and protocols | `shifter/shifter_platform/shared/contracts/cloud/` |
 | Platform protocols and factories | `shifter/shifter_platform/shared/cloud/` |
 | Platform-only implementations | `shared/cloud/aws/`, `shared/cloud/gcp/` within the platform package |
+| Platform single-provider integrations | `shared/cloud/*.py` within the platform package |
 | Provisioner protocols and factories | `shifter/engine/provisioner/cloud/` |
 | Provisioner-only implementations | `cloud/aws/`, `cloud/gcp/` within the provisioner package |
 | Backend registry and capability contract | The `installation.registry` and `installation.contract` modules under `shifter/installation/` |

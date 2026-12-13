@@ -17,6 +17,8 @@ Usage:
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -41,6 +43,8 @@ if TYPE_CHECKING:
     from shared.cloud.types import (
         CapacityInventory,
         EventBus,
+        MetricPublisher,
+        MetricSeriesNaming,
         ObjectStorage,
         QueueConsumer,
         QueuePublisher,
@@ -220,6 +224,39 @@ def get_capacity_inventory() -> CapacityInventory:
 
         return GCPCapacityInventory()
     raise CloudProviderNotImplementedError(provider, BackendCapability.CAPACITY_INVENTORY)
+
+
+def metric_publisher_factory(naming: MetricSeriesNaming | None = None) -> Callable[[], MetricPublisher]:
+    """Select the provider's metric publisher now; build it when the result is called.
+
+    ``naming`` keeps a caller's existing series names on providers without metric
+    namespaces. Metric publication is optional telemetry, so it needs no declared
+    backend capability. An unknown provider fails closed and never uses CloudWatch.
+    """
+    provider = str(_get_provider()).lower()
+    if provider == "aws":
+        from shared.cloud.aws.metrics import CloudWatchMetricPublisher
+
+        return CloudWatchMetricPublisher
+    if provider == "gcp":
+        return partial(_gcp_metric_publisher, naming)
+    raise CloudProviderNotImplementedError(provider, "metrics")
+
+
+def _gcp_metric_publisher(naming: MetricSeriesNaming | None) -> MetricPublisher:
+    """Build a Cloud Monitoring publisher for the configured project."""
+    from shared.cloud.gcp.base import get_project_id
+    from shared.cloud.gcp.metrics import GCPMetricPublisher
+
+    project_id = get_project_id()
+    if not project_id:
+        raise ValueError("GCP project ID is required to publish metrics")
+    return GCPMetricPublisher(project_id, naming=naming)
+
+
+def get_metric_publisher(naming: MetricSeriesNaming | None = None) -> MetricPublisher:
+    """Return a MetricPublisher implementation for the configured provider."""
+    return metric_publisher_factory(naming)()
 
 
 def get_event_bus() -> EventBus:

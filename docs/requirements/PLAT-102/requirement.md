@@ -32,6 +32,7 @@ Programmatic API access enables scripts, integrations, and automation workflows 
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/management/personal_credentials.py` (Live-granted personal issuance, rotation and owner revocation)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/management/service_credentials.py` (Independent service admission and lifecycle)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/config/service_identity.py` (Native exact-audience service verification)
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/cloud/google_identity.py` (Google ID-token verification with a bounded certificate request)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_client/__init__.py` (Separate automatically renewable native app/cloud transports)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/frontend/src/features/credentials/AccessCredentialsPage.tsx` (Session credential management and volatile one-time delivery)
 - TESTS → TEST `shifter/shifter_platform/tests/management/test_credential_api.py`

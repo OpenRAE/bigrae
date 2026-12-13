@@ -124,7 +124,6 @@ def test_native_service_can_be_admitted_and_read_its_participant_projection_via_
 ):
     from rest_framework.test import APIClient
 
-    from config import service_identity
     from ctf.models import CTFEvent, CTFParticipant
     from management import services
     from management.models import Principal, ProviderBinding, ServiceCredentialAdmission
@@ -187,7 +186,7 @@ def test_native_service_can_be_admitted_and_read_its_participant_projection_via_
         "email": "qa@synthetic.iam.gserviceaccount.com",
         "email_verified": True,
     }
-    monkeypatch.setattr(service_identity.id_token, "verify_oauth2_token", lambda *args, **kwargs: claims)
+    monkeypatch.setattr("google.oauth2.id_token.verify_oauth2_token", lambda *args, **kwargs: claims)
     client.credentials(HTTP_AUTHORIZATION="Bearer header.payload.signature")
     path = f"/api/v1/ctf/me/events/{event.pk}/participant/"
     response = client.get(path)
@@ -224,7 +223,6 @@ def test_read_only_service_http_proof_cannot_mutate_webhooks(ctf_event, settings
 
     from rest_framework.test import APIClient
 
-    from config import service_identity
     from management.models import Principal, ProviderBinding, ServiceCredentialAdmission
     from shared.authorization import (
         AdministrativeRoleChange,
@@ -254,8 +252,7 @@ def test_read_only_service_http_proof_cannot_mutate_webhooks(ctf_event, settings
         )
     )
     monkeypatch.setattr(
-        service_identity.id_token,
-        "verify_oauth2_token",
+        "google.oauth2.id_token.verify_oauth2_token",
         lambda *args, **kwargs: {
             "iss": "https://accounts.google.com",
             "aud": settings.GCP_SERVICE_TOKEN_AUDIENCE,

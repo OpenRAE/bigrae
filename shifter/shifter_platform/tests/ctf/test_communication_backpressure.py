@@ -31,7 +31,7 @@ class _NullPublisher:
 @pytest.fixture(autouse=True)
 def _hermetic_metrics(monkeypatch):
     """Keep admission-denial metrics off the real cloud (ADR-019: mock the transport)."""
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: _NullPublisher())
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: _NullPublisher())
 
 
 @pytest.fixture(autouse=True)

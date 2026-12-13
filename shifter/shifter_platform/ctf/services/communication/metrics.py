@@ -1,8 +1,8 @@
 """Operator metrics for the scoped-communication delivery engine (ADR-051-R12, #2098).
 
-Mirrors the provider-aware, fail-soft pattern of ``shared.warm_pool.metrics``
-(CloudWatch on AWS, Cloud Monitoring on GCP) in its own ``Shifter/CtfCommunication``
-namespace, rather than importing ``config`` from CTF. Emission never raises: a
+Mirrors the fail-soft pattern of ``shared.warm_pool.metrics`` in its own
+``Shifter/CtfCommunication`` namespace through the provider-selected ``shared.cloud``
+metric publisher (CloudWatch on AWS, Cloud Monitoring on GCP). Emission never raises: a
 metrics outage can never change delivery truth.
 
 Every dimension is a CLOSED, low-cardinality label -- outcome / channel / reason /
@@ -14,17 +14,15 @@ audit evidence, not in metric labels.
 from __future__ import annotations
 
 import logging
-import time
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING
 
-import boto3
 from django.conf import settings
 from django.db.models import Count, Min
-from google.cloud import monitoring_v3
 
 from ctf.enums_communication import CommunicationChannel, DeliveryStatus
 from ctf.models import DeliveryAttempt
-from shared.cloud.gcp.base import get_project_id
+from shared.cloud import get_metric_publisher
+from shared.cloud.types import MetricPublisher
 from shared.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -56,25 +54,9 @@ _BACKLOG_STATUSES = (
 )
 
 
-class MetricPublisher(Protocol):
-    """The ``put_metric_data(Namespace=..., MetricData=...)`` surface both providers expose."""
-
-    def put_metric_data(self, **kwargs: object) -> object: ...
-
-
 def _namespace() -> str:
     """Return the configured metrics namespace (default ``Shifter/CtfCommunication``)."""
     return getattr(settings, "CTF_COMMUNICATION_METRICS_NAMESPACE", _NAMESPACE_DEFAULT)
-
-
-def _resolve_client() -> MetricPublisher:
-    """Return the provider-selected metric publisher (fail-closed on unknown provider)."""
-    provider = str(getattr(settings, "CLOUD_PROVIDER", "")).lower()
-    if provider == "aws":
-        return boto3.client("cloudwatch")
-    if provider == "gcp":
-        return _GcpMonitoringPublisher()
-    raise RuntimeError(f"unsupported CLOUD_PROVIDER for communication metrics: {provider!r}")
 
 
 def _publish(metric_data: list[dict[str, object]], *, client: MetricPublisher | None) -> bool:
@@ -82,7 +64,7 @@ def _publish(metric_data: list[dict[str, object]], *, client: MetricPublisher | 
     if not metric_data:
         return True
     try:
-        publisher = client or _resolve_client()
+        publisher = client or get_metric_publisher()
         publisher.put_metric_data(Namespace=_namespace(), MetricData=metric_data)
         return True
     # Observability is best-effort; a metrics outage never breaks delivery.
@@ -148,34 +130,3 @@ def emit_admission_denied(*, scope_class: str, client: MetricPublisher | None = 
         [_counter(_ADMISSION_DENIED, [{"Name": "ScopeClass", "Value": scope_class}], 1)],
         client=client,
     )
-
-
-class _GcpMonitoringPublisher:
-    """``put_metric_data``-compatible Cloud Monitoring adapter (mirrors warm-pool's)."""
-
-    @staticmethod
-    def put_metric_data(**kwargs: object) -> None:
-
-        project_id = get_project_id()
-        project_name = f"projects/{project_id}"
-        namespace = str(kwargs.get("Namespace", _NAMESPACE_DEFAULT)).strip("/").replace("/", ".").lower()
-        metric_data: list[dict[str, Any]] = kwargs["MetricData"]  # type: ignore[assignment]
-        now_seconds = int(time.time())
-        client = monitoring_v3.MetricServiceClient()
-        series: list[Any] = []
-        for entry in metric_data:
-            labels = {str(d["Name"]): str(d["Value"]) for d in entry.get("Dimensions", [])}
-            ts = monitoring_v3.TimeSeries()
-            ts.metric.type = f"custom.googleapis.com/{namespace}/{str(entry['MetricName']).lower()}"
-            ts.metric.labels.update(labels)
-            ts.resource.type = "global"
-            ts.resource.labels["project_id"] = project_id
-            point = monitoring_v3.Point(
-                {
-                    "interval": {"end_time": {"seconds": now_seconds}},
-                    "value": {"double_value": float(entry["Value"])},
-                }
-            )
-            ts.points = [point]
-            series.append(ts)
-        client.create_time_series(name=project_name, time_series=series)

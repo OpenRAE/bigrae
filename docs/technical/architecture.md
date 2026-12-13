@@ -209,6 +209,9 @@ Caller factories in the platform and provisioner pass resolved configuration, ca
 The provisioner's `cloud/` package retains provisioner-only ports (`ConfigStore`, `DBAuth`, `NetworkInventory`) and validated provider selection.
 Credential domain code supplies exact names, ownership metadata, migration locations, and value factories.
 It retains guest installation and rotation ordering.
+
+Portal application code imports no cloud SDK; only `shared.cloud` and `shared.contracts.cloud` import one.
+An Import Linter contract in `.importlinter` enforces this boundary (ADR-005-R4).
 The [cloud adapter reference](dev/cloud-adapters.md) defines the shared and caller-specific operations.
 
 ## Deployables and cloud boundaries

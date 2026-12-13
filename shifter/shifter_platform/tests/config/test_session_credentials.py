@@ -123,9 +123,9 @@ COGNITO_ISSUER = "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_Syntheti
 
 @pytest.mark.django_db
 def test_cognito_session_rechecks_directory_and_enforces_limits(django_user_model, monkeypatch, settings):
-    from config import cognito_directory
     from config.session_credentials import establish_identity_session, validate_session
     from management.services import bind_provider_identity
+    from shared.cloud import cognito_directory
 
     settings.OIDC_ISSUER_URL = COGNITO_ISSUER
     settings.IDENTITY_SESSION_RECHECK_SECONDS = 60
@@ -175,7 +175,7 @@ def test_cognito_session_rechecks_directory_and_enforces_limits(django_user_mode
 
 
 def test_cognito_directory_reads_exact_pool_and_maps_missing_user(monkeypatch):
-    from config import cognito_directory
+    from shared.cloud import cognito_directory
 
     class _NotFound(Exception):
         pass

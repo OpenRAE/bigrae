@@ -37,7 +37,6 @@ def test_real_provider_native_catalog_bootstrap(
         )
         principal_uuid = human.principal.uuid
     else:
-        from config import service_identity
         from management.models import ServiceCredentialAdmission
         from management.service_credentials import create_service_credential
 
@@ -63,7 +62,7 @@ def test_real_provider_native_catalog_bootstrap(
             "email": "catalog@synthetic-project.iam.gserviceaccount.com",
             "email_verified": True,
         }
-        monkeypatch.setattr(service_identity.id_token, "verify_oauth2_token", lambda *args, **kwargs: claims)
+        monkeypatch.setattr("google.oauth2.id_token.verify_oauth2_token", lambda *args, **kwargs: claims)
         proof = "header.payload.signature"
     path = tmp_path / "native-credential"
     path.write_text(proof)

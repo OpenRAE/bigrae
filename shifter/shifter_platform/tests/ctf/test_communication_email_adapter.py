@@ -52,7 +52,7 @@ class RefusingBackend(BaseEmailBackend):
 
 @pytest.fixture(autouse=True)
 def _hermetic_metrics(monkeypatch):
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: _NullPublisher())
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: _NullPublisher())
 
 
 @pytest.fixture(autouse=True)

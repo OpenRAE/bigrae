@@ -130,26 +130,12 @@ def test_drained_channels_report_zero_backlog(db):
     assert depth == {"email": 0.0, "in_app": 0.0}
 
 
-def test_resolve_client_selects_aws(settings, monkeypatch):
-    settings.CLOUD_PROVIDER = "aws"
-    import boto3
-
-    monkeypatch.setattr(boto3, "client", lambda name: f"boto-{name}")
-    assert metrics._resolve_client() == "boto-cloudwatch"
-
-
-def test_resolve_client_selects_gcp(settings):
-    settings.CLOUD_PROVIDER = "gcp"
-    assert isinstance(metrics._resolve_client(), metrics._GcpMonitoringPublisher)
-
-
-def test_resolve_client_rejects_unknown_provider(settings):
+def test_unknown_provider_is_fail_soft(settings):
     settings.CLOUD_PROVIDER = "azure"
-    with pytest.raises(RuntimeError):
-        metrics._resolve_client()
+    assert metrics.emit_admission_denied(scope_class="event") is False
 
 
-def test_gcp_publisher_writes_a_time_series(monkeypatch):
+def test_gcp_publication_keeps_the_communication_series(settings, monkeypatch):
     captured: dict[str, object] = {}
 
     class _FakeClient:
@@ -159,20 +145,13 @@ def test_gcp_publisher_writes_a_time_series(monkeypatch):
 
     from google.cloud import monitoring_v3
 
+    settings.CLOUD_PROVIDER = "gcp"
+    settings.GCP_PROJECT_ID = "proj-1"
     monkeypatch.setattr(monitoring_v3, "MetricServiceClient", lambda: _FakeClient())
-    monkeypatch.setattr("ctf.services.communication.metrics.get_project_id", lambda: "proj-1")
 
-    metrics._GcpMonitoringPublisher().put_metric_data(
-        Namespace="Shifter/CtfCommunication",
-        MetricData=[
-            {
-                "MetricName": "BacklogDepth",
-                "Dimensions": [{"Name": "Channel", "Value": "in_app"}],
-                "Value": 3.0,
-                "Unit": "Count",
-            }
-        ],
-    )
+    assert metrics.emit_admission_denied(scope_class="event") is True
 
     assert captured["name"] == "projects/proj-1"
-    assert len(captured["series"]) == 1
+    (series,) = captured["series"]
+    assert series.metric.type == "custom.googleapis.com/shifter.ctfcommunication/admissiondenied"
+    assert dict(series.metric.labels) == {"ScopeClass": "event"}

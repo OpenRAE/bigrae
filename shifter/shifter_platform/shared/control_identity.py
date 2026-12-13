@@ -3,26 +3,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from google.auth.transport import Response
-
-
-class GoogleRequest(Protocol):
-    """Bounded HTTP callback consumed by Google's token verification transport."""
-
-    def __call__(
-        self,
-        url: str,
-        method: str = "GET",
-        body: bytes | None = None,
-        headers: Mapping[str, str] | None = None,
-        **kwargs: object,
-    ) -> Response:
-        """Perform one bounded certificate request for token verification."""
-        ...
+    from shared.cloud.google_identity import GoogleRequest
 
 
 class ControlAssertionError(ValueError):
@@ -30,13 +14,23 @@ class ControlAssertionError(ValueError):
 
 
 _UNAUTHORIZED = "control.unauthorized"
+# Bound on the Google certificate request made during verification.
+_CERTIFICATE_TIMEOUT_SECONDS = 5
 
 
 def verify_google_control_assertion(
-    assertion: str, *, audience: str, expected_subject: str, expected_subject_id: str, request: GoogleRequest
+    assertion: str,
+    *,
+    audience: str,
+    expected_subject: str,
+    expected_subject_id: str,
+    request: GoogleRequest | None = None,
 ) -> None:
-    """Bind the verified email and immutable Google subject to applied identity."""
-    from google.oauth2.id_token import verify_oauth2_token
+    """Bind the verified email and immutable Google subject to applied identity.
+
+    ``request`` replaces the default certificate transport.
+    """
+    from shared.cloud.google_identity import verify_google_id_token
 
     try:
         if (
@@ -45,7 +39,9 @@ def verify_google_control_assertion(
             or not re.fullmatch(r"\d{10,32}", expected_subject_id, flags=re.ASCII)
         ):
             raise ValueError
-        claims = verify_oauth2_token(assertion[7:], request, audience=audience)
+        claims = verify_google_id_token(
+            assertion[7:], audience=audience, timeout=_CERTIFICATE_TIMEOUT_SECONDS, request=request
+        )
         if (
             claims.get("email") != expected_subject
             or claims.get("email_verified") is not True
