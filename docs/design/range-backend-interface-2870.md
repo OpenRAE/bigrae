@@ -11,8 +11,8 @@ Paths are relative to `shifter/engine/provisioner/`, unless they start with `shi
 | Component | Responsibility |
 | --- | --- |
 | `realization/range/ops.py` | Generation fence, input read, lifecycle results, completion evidence, and failure classification. It has no backend name and no provider import. |
-| `realization/range/backend.py` | The `RangeBackend` and `ActivatedRange` protocols, the `ProvisionedRange` value, and `select_range_backend`. It is the composition root that maps a backend slug to its implementation. |
-| `realization/range/contract.py` | `require_live_fire_binding`, failure classification, and the neutral `vpn_access` result fragment. |
+| `realization/range/backend.py` | The `RangeBackend` and `ActivatedRange` protocols, the `ProvisionedRange` value, and `select_range_backend`. It is the composition root that maps a backend slug to its implementation. Each backend class subclasses `RangeBackend`, so mypy checks its methods. |
+| `realization/range/contract.py` | `require_live_fire_binding`, `refuse_unimplemented`, failure classification, and the neutral `vpn_access` result fragment. |
 | `realization/gcp/range_backend.py` | `GceRangeBackend`: placement, configuration, subnet allocation, OpenVPN, registered projects, apply, destroy, inventory, activation, and worker observation. |
 | `realization/ec2/range_backend.py` | `Ec2RangeBackend`: the existing EC2 runtime functions behind the same protocol. |
 | `realization/range/backend.py::UnsupportedRangeBackend` | The refusal for a missing or unregistered slug. It never realizes a range. |
@@ -33,7 +33,7 @@ classDiagram
         provision(run, effective_run, plugin_plans) ProvisionedRange
         compensate_failed_provision(run, prepared)
         destroy(run, effective_run) cleanup_inventory
-        activate(request_id, activation_run) ActivatedRange
+        activate(activation_run) ActivatedRange
     }
     class ProvisionedRange {
         result

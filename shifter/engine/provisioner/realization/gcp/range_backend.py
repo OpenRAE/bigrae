@@ -43,7 +43,7 @@ from realization.gcp.openvpn import (
 )
 from realization.gcp.worker_observation import worker_observations_fragment
 from realization.plan import parse_plan
-from realization.range.backend import ProvisionedRange
+from realization.range.backend import ProvisionedRange, RangeBackend
 from realization.range.contract import require_live_fire_binding
 from subnet_allocation import _release_subnet_allocations_best_effort
 
@@ -117,7 +117,7 @@ def _raes_cleanup_inventory(
 
 
 @dataclass
-class GceRangeBackend:
+class GceRangeBackend(RangeBackend):
     """GCE effects for one operation; provision state stays here for its compensation."""
 
     _network_allocation: GceNetworkAllocation | None = None
@@ -233,10 +233,11 @@ class GceRangeBackend:
             _release_subnet_allocations_best_effort(request_id, operation_id=generation)
         return cleanup_inventory
 
-    def activate(self, request_id: str, run: ActivationRun) -> ActivationResult:
+    def activate(self, run: ActivationRun) -> ActivationResult:
         """Activate a warm claim only after old access is revoked and claimant access is verified."""
         from realization.gcp.activation.activate import activate_raes_range_cell, default_activation_ops
 
+        request_id = run.request_id
         activation = run.input
         operation_input = activation.raes_input
         config = _placed_config(request_id, operation_input)
@@ -244,9 +245,7 @@ class GceRangeBackend:
         network_allocation = allocated_networks_for_destroy(request_id, run.operation_id, raes_plan, config)
         # The claimant's OpenVPN credentials, keyed on the range's request id like
         # a cold provision; the warm-prepare generation never held any (#2030).
-        openvpn = prepare_raes_openvpn(
-            run.request_id, activation.legacy_range_id, raes_plan, operation_input.remote_access
-        )
+        openvpn = prepare_raes_openvpn(request_id, activation.legacy_range_id, raes_plan, operation_input.remote_access)
         return activate_raes_range_cell(
             activation=activation,
             prepared_generation=UUID(activation.prepared_generation_fence),

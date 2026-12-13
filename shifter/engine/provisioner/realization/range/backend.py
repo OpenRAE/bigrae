@@ -12,20 +12,20 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, NoReturn, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-from realization.range.contract import require_live_fire_binding
+from realization.plan import RaesPlan
+from realization.range.contract import refuse_unimplemented
 
 if TYPE_CHECKING:
     from shared.contracts.raes.operation_input import RaesOperationInput
 
     from db import RaesOperationRun
     from db.operation_input import ActivationRun
-    from realization.plan import RaesPlan
     from runtime_plugin.execution import GuestPluginPlans
 
 #: Prepare the effective plan and refuse native cloud work the backend cannot realize.
-PrepareCloudPlan = Callable[..., "tuple[RaesPlan, Any]"]
+PrepareCloudPlan = Callable[..., tuple[RaesPlan, Any]]
 
 _WORKER_OBSERVATION_UNSUPPORTED = "Worker host observation backend is unsupported"
 
@@ -65,7 +65,7 @@ class RangeBackend(Protocol):
     def destroy(self, run: RaesOperationRun, effective_run: RaesOperationRun) -> dict[str, Any]:
         """Remove every owned resource and return the independent cleanup inventory."""
 
-    def activate(self, request_id: str, run: ActivationRun) -> ActivatedRange:
+    def activate(self, run: ActivationRun) -> ActivatedRange:
         """Activate a warm claim for its claimant."""
 
 
@@ -76,7 +76,7 @@ def refuse_worker_targets(operation_input: RaesOperationInput) -> None:
 
 
 @dataclass
-class UnsupportedRangeBackend:
+class UnsupportedRangeBackend(RangeBackend):
     """A missing or unregistered binding: prepare as before, then refuse before any effect."""
 
     prepare: PrepareCloudPlan
@@ -100,15 +100,9 @@ class UnsupportedRangeBackend:
         self.prepare(run, effective_run, cleanup_only=True)
         refuse_unimplemented(effective_run.input)
 
-    def activate(self, request_id: str, run: ActivationRun) -> ActivatedRange:
+    def activate(self, run: ActivationRun) -> ActivatedRange:
         """Refuse with the binding's own denial code."""
         refuse_unimplemented(run.input.raes_input)
-
-
-def refuse_unimplemented(operation_input: RaesOperationInput) -> NoReturn:
-    """Raise the binding denial for an operation that this backend does not implement."""
-    require_live_fire_binding(operation_input, frozenset())
-    raise AssertionError("an unimplemented range backend was admitted")
 
 
 def _gce() -> RangeBackend:

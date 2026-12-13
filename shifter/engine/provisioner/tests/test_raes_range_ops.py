@@ -28,6 +28,7 @@ from gcp.range_cell import placement
 from realization.gcp import image as gcp_image
 from realization.gcp import network_allocation
 from realization.gcp import range_backend as gce_backend
+from realization.plan import parse_plan
 from realization.plan.reader import RAES_PROVISIONING_PLAN_CONTRACT_VERSION, RaesPlan, RaesPlanImage, RaesPlanNode
 from realization.range import ops
 
@@ -276,6 +277,58 @@ class TestProvision:
 
         patched.inventory.assert_called_once()
         patched.release_subnet.assert_called_once_with("req-1", operation_id=_OPERATION_ID)
+
+    def test_a_pre_mutation_release_is_not_repeated_by_compensation(self, patched):
+        patched.config.network_mode = "shared-vpc"
+        patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
+
+        def fail_before_mutation(*_args, options, **_kwargs):
+            options.on_pre_mutation_failure()
+            raise RuntimeError("preflight failed")
+
+        patched.apply.side_effect = fail_before_mutation
+
+        with pytest.raises(RuntimeError, match="preflight failed"):
+            ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        patched.release_subnet.assert_called_once_with("req-1", operation_id=_OPERATION_ID)
+        patched.inventory.assert_not_called()
+
+    def test_registered_projects_follow_guest_preflight_and_complete_from_their_observation(self, monkeypatch, patched):
+        order = []
+        cloud = SimpleNamespace(attachments={"node.web": "web@scenario.example"})
+        monkeypatch.setattr(
+            gce_backend,
+            "prepare_cloud_plan",
+            lambda run, effective, **_kwargs: (parse_plan(effective.input.plan), cloud),
+        )
+        monkeypatch.setattr(
+            gce_backend,
+            "realize_cloud_projects",
+            lambda runtime, config: order.append("cloud") or {"scenario-project": "ready"},
+        )
+        observed = []
+        monkeypatch.setattr(
+            gce_backend,
+            "cloud_completion",
+            lambda runtime, states, config, instances: observed.append((runtime, dict(states), instances)) or [],
+        )
+        result = patched.apply.return_value
+
+        def apply(*_args, options, **_kwargs):
+            assert options.cloud_service_accounts == cloud.attachments
+            order.append("preflight")
+            options.before_provider_mutation()
+            order.append("guests")
+            return result
+
+        patched.apply.side_effect = apply
+
+        ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
+
+        assert order == ["preflight", "cloud", "guests"]
+        assert observed == [(cloud, {"scenario-project": "ready"}, result["instances"])]
+        assert _steps(patched)[-1] == ResultStep.RAES_TERMINAL_READY
 
     def test_the_terminal_result_carries_the_realized_access_projection(self, patched):
         """One generation, one atomic apply: READY carries its own realized state."""
@@ -636,6 +689,17 @@ class TestDestroy:
         ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
         assert _steps(patched) == [ResultStep.RAES_DESTROY_RUNNING, ResultStep.RAES_TERMINAL_DESTROYED]
 
+    def test_a_failed_inventory_reports_incomplete_and_retains_the_reservation(self, patched):
+        patched.config.network_mode = "shared-vpc"
+        patched.read_input.side_effect = lambda *a, **k: _run(plan=_open_network_plan())
+        patched.inventory.side_effect = RuntimeError("inventory unavailable")
+
+        ops.run_raes_range_destroy("req-1", operation_id=_OPERATION_ID)
+
+        inventory = _payload_for(patched, ResultStep.RAES_TERMINAL_DESTROYED)["cleanup_inventory"]
+        assert inventory["outcome"] == "INCOMPLETE"
+        patched.release_subnet.assert_not_called()
+
     def test_rejected_destroyed_result_still_reports_terminal_failure(self, patched):
         def append(*_args, **kwargs):
             if kwargs["step"] is ResultStep.RAES_TERMINAL_DESTROYED:
@@ -982,3 +1046,15 @@ def test_worker_observation_refuses_unsupported_backend_before_guest_effects(pat
     with pytest.raises(ValueError, match="Worker host observation backend is unsupported"):
         ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
     assert not patched.apply.called
+
+
+def test_a_registered_backend_outside_the_implementation_set_is_a_prerequisite_denial():
+    from cloud.exceptions import CloudError
+    from realization.range.contract import require_live_fire_binding
+
+    operation_input = _run(range_backend="ec2", resource_generation=_OPERATION_ID).input
+
+    assert require_live_fire_binding(operation_input, frozenset({"ec2"})) == "ec2"
+    with pytest.raises(CloudError) as exc:
+        require_live_fire_binding(operation_input, frozenset({"gce"}))
+    assert exc.value.code == "prerequisite"

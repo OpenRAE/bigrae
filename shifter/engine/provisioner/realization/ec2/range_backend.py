@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from realization.errors import RaesRealizationError
-from realization.range.backend import PrepareCloudPlan, ProvisionedRange, refuse_unimplemented, refuse_worker_targets
+from realization.range.backend import PrepareCloudPlan, ProvisionedRange, RangeBackend, refuse_worker_targets
+from realization.range.contract import refuse_unimplemented
 
 if TYPE_CHECKING:
     from shared.contracts.raes.operation_input import RaesOperationInput
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class Ec2RangeBackend:
+class Ec2RangeBackend(RangeBackend):
     """EC2 effects for one operation; ``prepare`` refuses native cloud work before them."""
 
     prepare: PrepareCloudPlan
@@ -49,6 +50,6 @@ class Ec2RangeBackend:
         self.prepare(run, effective_run, cleanup_only=True)
         return destroy_ec2_run(effective_run)
 
-    def activate(self, request_id: str, run: ActivationRun) -> ActivatedRange:
+    def activate(self, run: ActivationRun) -> ActivatedRange:
         """EC2 has no warm activation; refuse with the binding's denial code."""
         refuse_unimplemented(run.input.raes_input)

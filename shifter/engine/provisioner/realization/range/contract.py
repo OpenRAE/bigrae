@@ -1,5 +1,7 @@
 """Closed backend admission and diagnostic classification for native lifecycle results."""
 
+from typing import NoReturn
+
 from shared.contracts.raes.operation_input import RaesOperationInput
 from shared.contracts.range_instantiation_policy import (
     POLICY_DENIAL_CODE,
@@ -16,6 +18,7 @@ from realization.guest import RaesContentDeliveryError
 _FAILURE_REASON_CODE = "cloud_operation_failed"
 _INVALID_STATE_REASON_CODE = "invalid_state"
 _TIMEOUT_REASON_CODE = "cloud_timeout"
+_NOT_IMPLEMENTED = "RAES range backend does not implement this operation"
 
 
 def _binding_error(message: str, code: str) -> CloudError:
@@ -31,6 +34,20 @@ def require_live_fire_binding(operation_input: RaesOperationInput, implemented: 
     The binding, then the purpose, then the registered admission, then the
     implementation set: each failure keeps its closed denial code.
     """
+    backend = _admitted_live_fire_backend(operation_input)
+    if backend not in implemented:
+        raise _binding_error(_NOT_IMPLEMENTED, PREREQUISITE_DENIAL_CODE)
+    return backend
+
+
+def refuse_unimplemented(operation_input: RaesOperationInput) -> NoReturn:
+    """Raise the binding denial for an operation that the selected backend does not implement."""
+    _admitted_live_fire_backend(operation_input)
+    raise _binding_error(_NOT_IMPLEMENTED, PREREQUISITE_DENIAL_CODE)
+
+
+def _admitted_live_fire_backend(operation_input: RaesOperationInput) -> str:
+    """Return the registered backend of a live-fire binding, or raise its closed denial."""
     raw_backend = operation_input.range_backend
     if not raw_backend:
         raise _binding_error("RAES range ownership binding is missing", PREREQUISITE_DENIAL_CODE)
@@ -46,8 +63,6 @@ def require_live_fire_binding(operation_input: RaesOperationInput, implemented: 
     admission = evaluate_range_backend_admission(raw_backend, purpose)
     if not admission.admitted:
         raise _binding_error(admission.reason, admission.code)
-    if admission.backend not in implemented:
-        raise _binding_error("RAES range backend does not implement this operation", PREREQUISITE_DENIAL_CODE)
     return admission.backend
 
 

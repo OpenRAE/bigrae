@@ -206,7 +206,7 @@ def run_raes_range_activate(request_id: str, *, operation_id: str | None = None)
         operation_input = run.input.raes_input
         if operation_input.runtime_plugin is not None or operation_input.gcp_projects or operation_input.cloud_content:
             raise RaesRealizationError("Runtime plugin and cloud warm activation are not supported")
-        result = select_range_backend(operation_input).activate(request_id, run)
+        result = select_range_backend(operation_input).activate(run)
         resources = result.completion["resources"]
     except Exception as exc:
         reason_code, diagnostic = _classify_failure(exc, "raes range activate")
