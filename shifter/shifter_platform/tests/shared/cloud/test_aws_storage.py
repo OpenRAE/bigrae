@@ -16,8 +16,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 
-from cloud.aws.storage import AWSObjectStorage
-from cloud.exceptions import CloudStorageError, ObjectPreconditionError
+from shared.contracts.cloud.aws.storage import AWSObjectStorage
+from shared.contracts.cloud.exceptions import CloudStorageError, ObjectPreconditionError
 
 
 def _make_client_error(code: str, op: str = "HeadObject") -> ClientError:
@@ -173,11 +173,11 @@ class TestExpectedBucketOwner:
 
     _OWNER = "123456789012"
 
-    def test_head_and_delete_and_get_bind_owner_when_configured(self, tmp_path, monkeypatch):
-        from cloud import get_object_storage
+    def test_head_and_delete_and_get_bind_owner_when_configured(self, tmp_path, settings):
+        from shared.cloud import get_object_storage
 
-        monkeypatch.setenv("CLOUD_PROVIDER", "aws")
-        monkeypatch.setenv("AWS_S3_EXPECTED_BUCKET_OWNER", self._OWNER)
+        settings.CLOUD_PROVIDER = "aws"
+        settings.AWS_ACCOUNT_ID = self._OWNER
         storage = get_object_storage()
         fake_client = MagicMock()
         fake_client.head_object.return_value = {"ContentLength": 1, "ETag": '"e"'}
@@ -493,10 +493,11 @@ class TestExhaustiveBucketOwnerBinding:
             storage.generate_presigned_download_url("b", "k", 60)
         fake_client.generate_presigned_url.assert_not_called()
 
-    def test_factory_fails_closed_without_aws_account_id_or_endpoint_override(self, monkeypatch):
-        from cloud import get_object_storage
+    def test_factory_fails_closed_without_aws_account_id_or_endpoint_override(self, settings, monkeypatch):
+        from shared.cloud import get_object_storage
 
-        monkeypatch.setenv("CLOUD_PROVIDER", "aws")
+        settings.CLOUD_PROVIDER = "aws"
+        settings.AWS_ACCOUNT_ID = ""
         monkeypatch.delenv("ENVIRONMENT", raising=False)
         monkeypatch.delenv("AWS_ACCOUNT_ID", raising=False)
         monkeypatch.delenv("AWS_S3_EXPECTED_BUCKET_OWNER", raising=False)

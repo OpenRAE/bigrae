@@ -15,8 +15,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from cloud.exceptions import CloudStorageError, ObjectPreconditionError
-from cloud.gcp.storage import GCPObjectStorage
+from shared.contracts.cloud.exceptions import CloudStorageError, ObjectPreconditionError
+from shared.contracts.cloud.gcp.storage import GCPObjectStorage
 
 
 def _install_fake_google(storage_client, auth_default):
@@ -470,3 +470,32 @@ class TestPresignedUploadUrlIamSigning:
         assert kwargs["headers"] == {"Content-Length": "1500"}
         assert kwargs["service_account_email"] == "portal@proj.iam.gserviceaccount.com"
         assert kwargs["access_token"] == "ya29.access"
+
+
+class TestGcsUploadCopyExistsAndTag:
+    def test_upload_copy_exists_and_tag_operations(self):
+        import io
+
+        fake_client = MagicMock()
+        fake_bucket = fake_client.bucket.return_value
+        fake_blob = MagicMock()
+        fake_blob.metadata = {"existing": "1"}
+        fake_bucket.blob.return_value = fake_blob
+        fake_bucket.get_blob.side_effect = [fake_blob, None, fake_blob, None]
+
+        storage = GCPObjectStorage(client=fake_client)
+        storage.upload_file(io.BytesIO(b"abc"), "b", "k", content_type="text/plain")
+        fake_blob.upload_from_file.assert_called_once()
+
+        storage.copy_object("b", "src", "dst")
+        fake_bucket.copy_blob.assert_called_once_with(fake_blob, fake_bucket, "dst")
+
+        assert storage.object_exists("b", "k") is True
+        assert storage.object_exists("b", "missing") is False
+
+        storage.tag_object("b", "k", {"env": "test"})
+        assert fake_blob.metadata == {"existing": "1", "env": "test"}
+        fake_blob.patch.assert_called_once()
+
+        with pytest.raises(CloudStorageError, match="not found"):
+            storage.tag_object("b", "missing", {"env": "test"})
