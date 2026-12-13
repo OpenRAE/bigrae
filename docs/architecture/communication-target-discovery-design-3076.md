@@ -52,7 +52,10 @@ The [versioned source](https://github.com/openfga/openfga/blob/v1.20.0/pkg/serve
 The server deadline starts after the request arrives, so it cannot fire before the client round trip ends.
 The provider sends one attempt, because the SDK retry count is zero.
 Thus a response received before the deadline is complete.
+
 The chart sets the server's `OPENFGA_LIST_OBJECTS_DEADLINE` and the platform's `OPENFGA_LIST_OBJECTS_DEADLINE_MS` from `openfga.listObjectsDeadlineMs`.
+The ListObjects client uses this deadline as its request timeout, not the shorter check timeout `OPENFGA_TIMEOUT_MS`.
+The deadline is 1000 to 10000 ms, because the SDK reads a timeout of 100 or less as seconds.
 Datastore and resolution-depth errors fail the whole request.
 The model declares no conditions, so a dropped condition error cannot shorten the list.
 

@@ -135,7 +135,7 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
         {"image": "openfga/openfga:v1.20.0"},
         {"databaseCidrs": []},
         {"storeId": "latest"},
-        {"listObjectsDeadlineMs": 99},
+        {"listObjectsDeadlineMs": 999},
         {"listObjectsDeadlineMs": "3s"},
     ],
 )

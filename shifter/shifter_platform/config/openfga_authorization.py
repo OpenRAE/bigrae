@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -66,6 +66,12 @@ _RANGE_PARENT_RELATIONS = ("account", "organization", "workspace", "event")
 type _SdkOptions = dict[str, int | str | dict[str, int | str]]
 
 
+class _ObjectLister(Protocol):
+    """The one SDK call that lists the objects a user can act on."""
+
+    def list_objects(self, body: ClientListObjectsRequest, options: _SdkOptions | None = None) -> object: ...
+
+
 @dataclass(frozen=True, slots=True)
 class OpenFgaRuntimeSettings:
     """Validated private runtime binding; store/model administration is absent."""
@@ -90,8 +96,9 @@ class OpenFgaRuntimeSettings:
             raise ValueError("OpenFGA CA certificate path is required")
         if not 100 <= self.timeout_ms <= 10_000:
             raise ValueError("OpenFGA timeout must be between 100 and 10000 milliseconds")
-        if not 100 <= self.list_objects_deadline_ms <= 10_000:
-            raise ValueError("OpenFGA ListObjects deadline must be between 100 and 10000 milliseconds")
+        # The SDK reads a timeout of 100 or less as seconds, so the floor stays well above it.
+        if not 1000 <= self.list_objects_deadline_ms <= 10_000:
+            raise ValueError("OpenFGA ListObjects deadline must be between 1000 and 10000 milliseconds")
 
 
 def _validate_api_url(api_url: str) -> None:
@@ -105,8 +112,8 @@ def _validate_api_url(api_url: str) -> None:
         raise ValueError("OpenFGA api_url must use https")
 
 
-def _sdk_client(settings: OpenFgaRuntimeSettings) -> OpenFgaClient:
-    """Construct the pinned SDK client without automatic write retries."""
+def _sdk_client(settings: OpenFgaRuntimeSettings, timeout_ms: int) -> OpenFgaClient:
+    """Construct the pinned SDK client with one request timeout and without automatic retries."""
     credentials = Credentials(
         method="api_token",
         configuration=CredentialConfiguration(api_token=settings.api_token),
@@ -117,7 +124,7 @@ def _sdk_client(settings: OpenFgaRuntimeSettings) -> OpenFgaClient:
         authorization_model_id=settings.model_id,
         credentials=credentials,
         ssl_ca_cert=settings.ca_cert_path,
-        timeout_millisec=settings.timeout_ms,
+        timeout_millisec=timeout_ms,
         # The durable operation layer owns write retry and reconciliation.
         retry_params=RetryParams(max_retry=0),
     )
@@ -245,7 +252,19 @@ class OpenFgaAuthorizationProvider:
 
     def __init__(self, settings: OpenFgaRuntimeSettings, *, client: Any | None = None) -> None:
         self._settings = settings
-        self._client = client if client is not None else _sdk_client(settings)
+        self._client = client if client is not None else _sdk_client(settings, settings.timeout_ms)
+        self._list_client: _ObjectLister | None = client
+
+    @property
+    def _lists(self) -> _ObjectLister:
+        """Return the ListObjects client, whose request timeout is the server deadline.
+
+        The check timeout is shorter than the ListObjects deadline. A reply at or
+        after the deadline is rejected, so a longer wait cannot help.
+        """
+        if self._list_client is None:
+            self._list_client = _sdk_client(self._settings, self._settings.list_objects_deadline_ms)
+        return self._list_client
 
     @property
     def store_id(self) -> str:
@@ -366,7 +385,7 @@ class OpenFgaAuthorizationProvider:
         )
         started = time.monotonic()
         try:
-            response = self._client.list_objects(body, self._options)
+            response = self._lists.list_objects(body, self._options)
         # fail closed; OpenFGA calls carry the API token, so log the type only
         except Exception as exc:  # noqa: BLE001
             logger.error("OpenFGA list objects failed closed: exc_type=%s", type(exc).__name__, exc_info=False)

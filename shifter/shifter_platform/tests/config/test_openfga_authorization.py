@@ -666,7 +666,7 @@ def test_list_permitted_objects_fails_closed_unless_provably_complete(fake_clock
 
 def test_list_objects_deadline_setting_is_bounded_and_read_from_django(tmp_path) -> None:
     with pytest.raises(ValueError, match="ListObjects"):
-        _settings(list_objects_deadline_ms=99)
+        _settings(list_objects_deadline_ms=999)
     with pytest.raises(ValueError, match="ListObjects"):
         _settings(list_objects_deadline_ms=10_001)
     token_file = tmp_path / "token"
@@ -681,6 +681,24 @@ def test_list_objects_deadline_setting_is_bounded_and_read_from_django(tmp_path)
         OPENFGA_LIST_OBJECTS_DEADLINE_MS=2500,
     ):
         assert runtime_settings_from_django().list_objects_deadline_ms == 2500
+
+
+def test_list_objects_uses_a_client_whose_timeout_is_the_server_deadline(monkeypatch) -> None:
+    from config import openfga_authorization
+
+    timeouts: list[int] = []
+
+    def sdk_client(settings, timeout_ms):
+        timeouts.append(timeout_ms)
+        return _ListClient([])
+
+    monkeypatch.setattr(openfga_authorization, "_sdk_client", sdk_client)
+    provider = OpenFgaAuthorizationProvider(_settings(timeout_ms=1500, list_objects_deadline_ms=3000))
+    assert timeouts == [1500]
+
+    assert provider.list_permitted_objects(_list_request()).complete is True
+    provider.list_permitted_objects(_list_request())
+    assert timeouts == [1500, 3000]
 
 
 @pytest.mark.parametrize(

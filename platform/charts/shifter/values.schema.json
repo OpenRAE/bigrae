@@ -111,7 +111,7 @@
         },
         "listObjectsDeadlineMs": {
           "type": "integer",
-          "minimum": 100,
+          "minimum": 1000,
           "maximum": 10000
         },
         "runtimeSecretName": {

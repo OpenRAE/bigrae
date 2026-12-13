@@ -136,6 +136,7 @@ Runtime admission stays closed until the cutover journal reaches its verified te
 
 Communication target discovery asks OpenFGA ListObjects for the caller's permitted events before it orders candidates (#3076).
 The provider accepts only a provably complete list, as the [OpenFGA operations guide](../ops/openfga.md) describes.
+Its ListObjects client uses the server ListObjects deadline as its request timeout.
 
 The one-time converter preserves stable resource identifiers and stops on ambiguous ownership or provider facts.
 It verifies relationship readback and bootstraps one exact provider-bound administrator.
