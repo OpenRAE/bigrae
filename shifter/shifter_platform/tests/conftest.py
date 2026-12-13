@@ -15,6 +15,7 @@ if str(SHIFTER_DIR) not in sys.path:
 os.environ["TESTING"] = "1"
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("DJANGO_SECRET_KEY", "shifter-platform-tests-secret-key")
+os.environ.setdefault("AWS_ACCOUNT_ID", "123456789012")
 
 from unittest.mock import MagicMock, Mock  # noqa: E402
 

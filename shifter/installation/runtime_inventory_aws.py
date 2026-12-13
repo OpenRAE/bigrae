@@ -156,6 +156,7 @@ AWS_PROVISIONER_FORWARDED_RUNTIME_ENV_KEYS: frozenset[str] = frozenset(
         "ENVIRONMENT",
         "DEPLOYMENT_ENVIRONMENT",
         "AWS_REGION",
+        "AWS_ACCOUNT_ID",
         "SECRETS_KMS_KEY_ARN",
         "DB_HOST",
         "DB_PORT",

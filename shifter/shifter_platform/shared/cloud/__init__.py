@@ -16,6 +16,7 @@ Usage:
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -64,13 +65,35 @@ def _require_capability(capability: BackendCapability) -> str:
     return provider
 
 
+def _resolve_aws_bucket_owner(endpoint_url: str | None) -> str:
+    """Resolve and enforce the AWS account ID used for S3 ExpectedBucketOwner."""
+    from shared.cloud.exceptions import CloudStorageError
+
+    candidates = (
+        getattr(settings, "AWS_ACCOUNT_ID", ""),
+        os.environ.get("AWS_ACCOUNT_ID", ""),
+        os.environ.get("AWS_S3_EXPECTED_BUCKET_OWNER", ""),
+        getattr(settings, "AWS_S3_EXPECTED_BUCKET_OWNER", ""),
+    )
+    owner = next((str(val).strip() for val in candidates if val and str(val).strip()), "")
+    if not owner and not endpoint_url:
+        raise CloudStorageError("AWS_ACCOUNT_ID is required for S3 bucket ownership verification")
+    return owner
+
+
 def get_object_storage() -> ObjectStorage:
     """Return an ObjectStorage implementation for the configured provider."""
     provider = _require_capability(BackendCapability.STORAGE)
     if provider == "aws":
         from shared.cloud.aws.storage import AWSObjectStorage
 
-        return AWSObjectStorage()
+        region = str(getattr(settings, "CLOUD_REGION", None) or getattr(settings, "AWS_S3_REGION", "us-east-2"))
+        endpoint_url = os.environ.get("AWS_ENDPOINT_URL") or None
+        return AWSObjectStorage(
+            region=region,
+            endpoint_url=endpoint_url,
+            expected_bucket_owner=_resolve_aws_bucket_owner(endpoint_url),
+        )
     if provider == "gcp":
         from shared.cloud.gcp.storage import GCPObjectStorage
 
@@ -157,13 +180,25 @@ def get_secrets_store() -> SecretsStore:
     """Return a SecretsStore implementation for the configured provider."""
     provider = _require_capability(BackendCapability.SECRETS)
     if provider == "aws":
+        from shared.cloud.aws.config import secrets_client_config
         from shared.cloud.aws.secrets import AWSSecretsStore
 
-        return AWSSecretsStore()
+        region = str(getattr(settings, "CLOUD_REGION", None) or getattr(settings, "AWS_REGION", "us-east-2"))
+        endpoint_url = os.environ.get("AWS_ENDPOINT_URL") or None
+        return AWSSecretsStore(
+            region=region,
+            endpoint_url=endpoint_url,
+            config=secrets_client_config(),
+        )
     if provider == "gcp":
+        from shared.cloud.gcp.base import get_project_id
+        from shared.cloud.gcp.config import secrets_request_timeout
         from shared.cloud.gcp.secrets import GCPSecretsStore
 
-        return GCPSecretsStore()
+        return GCPSecretsStore(
+            project_id=get_project_id(),
+            timeout=secrets_request_timeout(),
+        )
     raise CloudProviderNotImplementedError(provider, BackendCapability.SECRETS)
 
 
@@ -193,9 +228,12 @@ def get_event_bus() -> EventBus:
     if provider == "aws":
         from shared.cloud.aws.event_bus import AWSEventBus
 
-        return AWSEventBus()
+        region = str(getattr(settings, "CLOUD_REGION", None) or getattr(settings, "AWS_REGION", "us-east-2"))
+        endpoint_url = os.environ.get("AWS_ENDPOINT_URL") or None
+        return AWSEventBus(region=region, endpoint_url=endpoint_url)
     if provider == "gcp":
+        from shared.cloud.gcp.base import get_project_id
         from shared.cloud.gcp.event_bus import GCPEventBus
 
-        return GCPEventBus()
+        return GCPEventBus(project_id=get_project_id())
     raise CloudProviderNotImplementedError(provider, BackendCapability.EVENT_BUS)

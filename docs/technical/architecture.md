@@ -204,10 +204,12 @@ requires current eligible participation and visible content. Provider failure
 cannot become a membership fallback, and normal HTTP caches must not retain
 protected image responses after permission changes.
 
-The provisioner's `cloud/` adapters own secret-store SDK calls and validated provider selection.
+The shared cloud adapters in `shared.contracts.cloud` implement event-bus, secrets, and object-storage operations without Django imports.
+Caller factories in the platform and provisioner pass resolved configuration, capability checks, and `AWS_ACCOUNT_ID` bucket-owner bindings into those adapters.
+The provisioner's `cloud/` package retains provisioner-only ports (`ConfigStore`, `DBAuth`, `NetworkInventory`) and validated provider selection.
 Credential domain code supplies exact names, ownership metadata, migration locations, and value factories.
 It retains guest installation and rotation ordering.
-The [cloud adapter reference](dev/cloud-adapters.md#provisioner-adapters) defines the storage operations.
+The [cloud adapter reference](dev/cloud-adapters.md) defines the shared and caller-specific operations.
 
 ## Deployables and cloud boundaries
 

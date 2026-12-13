@@ -21,7 +21,7 @@ def test_provider_failure_redacts_resource_name_and_provider_message(caplog):
         patch.dict("sys.modules", {"google.cloud.secretmanager": module}),
         pytest.raises(CloudSecretsError) as excinfo,
     ):
-        GCPSecretsStore.get_secret(resource)
+        GCPSecretsStore().get_secret(resource)
 
     assert str(excinfo.value) == "Failed to retrieve GCP secret"
     assert excinfo.value.__cause__ is None

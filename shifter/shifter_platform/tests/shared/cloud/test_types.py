@@ -17,6 +17,9 @@ class TestProtocolStructuralTyping:
             def upload_file(self, file_obj, bucket, key, content_type=""):
                 pass
 
+            def upload_new_object(self, bucket, key, source_path):
+                pass
+
             def delete_object(self, bucket, key):
                 pass
 
@@ -94,6 +97,12 @@ class TestProtocolStructuralTyping:
         class FakeSecrets:
             def get_secret(self, secret_id):
                 return ""
+
+            def read_or_create(self, context, factory):
+                return "ref", factory()
+
+            def delete_all(self, context):
+                pass
 
         assert isinstance(FakeSecrets(), SecretsStore)
 
