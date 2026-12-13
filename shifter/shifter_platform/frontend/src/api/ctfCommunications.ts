@@ -3,13 +3,14 @@ import { useRef } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "./client";
 import type { components } from "./schema";
+import type { components as componentsV2 } from "./schema-v2";
 
 const COMMUNICATION_QUERY_KEY = "ctf-communications";
 
 export type Campaign = components["schemas"]["CommunicationCampaignSummary"];
 type Intent = components["schemas"]["CommunicationIntent"];
 type CampaignList = components["schemas"]["CampaignList"];
-export type CommunicationTargets = components["schemas"]["CommunicationTargetOptions"];
+export type CommunicationTargets = componentsV2["schemas"]["CommunicationTargetOptionsScan"];
 export type CommunicationPreview = components["schemas"]["CommunicationPreview"];
 export type DeliveryReport = components["schemas"]["CommunicationDeliveryReport"];
 export type RecipientPage = components["schemas"]["CommunicationRecipientPage"];
@@ -131,15 +132,17 @@ export function useCancelCtfCommunication(eventId?: string) {
 
 // --- Multi-event console (#2052) -----------------------------------------------
 
+// Each page scans one bounded window; a page can be empty while next_cursor continues.
 export function useCommunicationTargets(parent?: CommunicationParent) {
   return useInfiniteQuery({
     queryKey: keys.targets(parent),
-    initialPageParam: 0,
-    getNextPageParam: (page: CommunicationTargets) => page.next_offset ?? undefined,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: CommunicationTargets) => page.next_cursor ?? undefined,
     queryFn: ({ pageParam, signal }) =>
       apiFetch<CommunicationTargets>("/ctf/communications/target-options/", {
         signal,
-        query: { ...(parent ? { [parent.kind]: parent.id } : {}), limit: 100, offset: pageParam },
+        apiMajor: "v2",
+        query: { ...(parent ? { [parent.kind]: parent.id } : {}), limit: 100, cursor: pageParam },
       }),
   });
 }

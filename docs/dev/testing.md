@@ -21,7 +21,7 @@ That configuration does not require running the complete suite locally during or
 
 Package targets synchronize dependencies with `uv sync` or `npm ci`.
 Helper targets supply their own tool options. `make help` lists the targets.
-Base prerequisites are `uv` and Node 20.19 or later with npm.
+Base prerequisites are `uv` and Node 24 or later with npm.
 The prerequisites column lists additional tools or services.
 
 ### Unit and package lanes
@@ -87,6 +87,8 @@ TESTING=1 TEST_DB_BACKEND=sqlite DJANGO_DEBUG=true \
   uv run python manage.py api_contract --check
 ```
 
+Add `--major v2` to check the v2 contract and its migration note.
+
 The two browser targets build the SPA and use SQLite. CI uses PostgreSQL. Each
 target deletes `shifter/shifter_platform/db.sqlite3`. Do not run them at the same
 time or against an active development server. Both lanes fail on a Content
@@ -96,10 +98,12 @@ Security Policy violation. See [browser security policy](#browser-security-polic
 
 | Lane | Lane command | Prerequisites | CI job | `make test` |
 | --- | --- | --- | --- | --- |
-| MCP server packages | `make test-mcp` | None | Lint JavaScript (mcp/`<package>`), Tests JavaScript (mcp/`<package>`) | yes |
+| MCP server packages | `make test-mcp` | None | Lint JavaScript (mcp), Tests JavaScript (mcp) | yes |
 
-`make test-mcp` runs `npm ci`, `npm run lint` and `npm test` in each package
-under `mcp/`. Lint allows zero warnings.
+The MCP packages are one npm workspace in `mcp/`.
+`make test-mcp` runs `npm ci`, `npm run lint`, and `npm test` from that directory.
+The root lint covers all packages and allows zero warnings.
+The root test runs the test script of each package.
 
 ### Policy and static checks
 
@@ -343,7 +347,7 @@ Each tool owns one file type:
 | --- | --- | --- |
 | Packer template | `packer validate` for the AWS and GCP directories, with the plugin versions in `packer-plugins.lock` | Tests (packer) |
 | Packer template | Security and composition rules on the parsed templates, in `test_template_policy.py` | Tests (packer) |
-| Shell script | ShellCheck | Lint (packer) |
+| Shell script | ShellCheck and syntax-tree download rules in `lint/shell_downloads.py` | Lint (packer) |
 | PowerShell script | PSScriptAnalyzer with `shifter/packer/PSScriptAnalyzerSettings.psd1` | Lint (packer) |
 | Script and workflow step behavior | The script or the workflow `run:` step runs against command shims | Tests (packer) |
 | PowerShell script behavior | The script runs in `pwsh` against PowerShell function doubles and fake drives, in `test_windows_scripts.py` | Tests (packer) |

@@ -90,8 +90,8 @@ The integration branch's Bandit jobs also cover these tools and the three
 inspection scripts. ShellCheck covers smoke and container scripts.
 
 The commit hook includes the stack smoke helper as an input when it checks changed scripts.
-MCP lint jobs reject security warnings, and the shared package has a test-matrix
-entry. The existing kube-linter job supplies blocking Kubernetes security policy.
+The MCP lint job rejects security warnings. The MCP test job runs the tests of
+every workspace package, including the shared package. The existing kube-linter job supplies blocking Kubernetes security policy.
 
 
 Checkov's separate Kubernetes checks are a blocking gate under ADR-004-R11 (#2558).
@@ -104,12 +104,12 @@ The unused root branding assets have been removed after a consumer search.
 The user also retired the two unused vendor CloudFormation installers.
 Their quality owner and identifier exception have been removed.
 
-The `provisioner-locks` hook and provisioner CI job check that the image's Python
-requirements match `uv.lock`. The default export must match the frozen uv export;
-GCP packages present in `uv.lock` must have the same versions. The image keeps
-its existing pip-based install from these hash-pinned exports. Use the documented
-[uv export command](https://docs.astral.sh/uv/concepts/projects/export/) when
-regenerating them. The Guacamole image job also tests direct and nested jar
+The portal and provisioner images install a hash-pinned
+[uv export](https://docs.astral.sh/uv/concepts/projects/export/) of their
+`uv.lock` with the `gcp` extra. The portal uses its own `uv.lock`. The
+provisioner uses the root workspace `uv.lock`. No requirements lock is
+committed. The portal and provisioner lint jobs run `uv sync --locked`, which
+fails when the lock is stale. The Guacamole image job also tests direct and nested jar
 replacement, including rejection when an expected archive or dependency is absent.
 
 Bootstrap regression tests use process boundaries for the affected CLI and GDC
@@ -993,7 +993,7 @@ one parser for it. The `_quality.yml` path-detection job runs
 rejects any unclassified changed path before it emits job selection (the
 fail-closed boundary). The `quality-path-ownership` check enforces ADR-004-R24 against the complete repository. It checks estate completeness, per-path lint/security/test ownership, and reachability through the real workflow.
 
-Issue #202 assigned blocking owners to the identified gaps. ADR tooling and stack-smoke helpers have Ruff/Bandit lanes; shell harnesses also have ShellCheck. Three standalone deployment utilities share a blocking Bandit lane. MCP security rules are errors, and its shared package has a test-matrix entry. Kubernetes and Helm inputs use kube-linter.
+Issue #202 assigned blocking owners to the identified gaps. ADR tooling and stack-smoke helpers have Ruff/Bandit lanes; shell harnesses also have ShellCheck. Three standalone deployment utilities share a blocking Bandit lane. MCP security rules are errors, and the MCP test job runs every workspace package, including the shared package. Kubernetes and Helm inputs use kube-linter.
 
 Container inputs use BuildKit checks/ShellCheck/Trivy; the root
 Docker context is separately routed through the portal build and stack smoke.
@@ -1013,7 +1013,7 @@ To add a production path:
 
 1. Add a quality unit to `quality_units` with its `paths` and the real
    `_quality.yml` jobs under `responsibilities.lint`,
-   `responsibilities.security`, and `responsibilities.test`. Use a `{job, matrix}` entry when one job serves several packages. Set `packages` to first-party identifiers matching `scripts/check_layer_imports/layer_imports.yaml`.
+   `responsibilities.security`, and `responsibilities.test`. Each entry is a job id. Set `packages` to first-party identifiers matching `scripts/check_layer_imports/layer_imports.yaml`.
 2. If the path is not production source, add a typed `exclusions` entry instead
    (`docs`, `test`, `generated`, `vendor`, `metadata`, or `config`) with a
    reason. Exclusions never route jobs.
@@ -1057,6 +1057,18 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 
 ## Guardrail maintenance log
 
+- **MCP npm workspace (#3062)**: the MCP packages are one npm workspace with one lock and one ESLint configuration.
+  The quality contract has one `mcp` unit. `mcp-lint` and `mcp-tests` each install once and do not use a matrix.
+  The contract rejects the retired `mcp` unit key and the `matrix` job selector.
+  The `quality-path-ownership` routing check now tests only job reachability for each declared job.
+  One `eslint-mcp` hook replaces the hooks for the retired `mcp/shifter-db` and `mcp/aws` directories and the `mcp/ngfw` hook.
+  Dependabot has one npm entry for `/mcp`.
+- **Node.js 24 (#3062)**: CI, package engines, the portal frontend build stage, and the Packer images use Node.js 24.
+  Node.js 20 reached end of life on 2026-04-30.
+- **Packer installer downloads (#3062)**: Packer provisioning verifies each network download before it runs.
+  The `packer-lint` job runs `shifter/packer/lint/shell_downloads.py` on both shell script trees.
+  Its syntax-tree rules reject unverified downloads, downloads piped into a shell, and unpinned clones.
+  `test_shell_download_rules.py` supplies accepted and rejected examples for each rule.
 - **MCP policy contract comments (#2809)**: `.shifter.yaml` and `mcp/ops/policy.js` now describe the shipped plan/execute wrapper.
   Configuration values and JavaScript statements remain unchanged.
   The [operations security reference](https://github.com/OpenRAE/bigrae/blob/dev/mcp/ops/SECURITY.md) describes the current class-wide contract.
@@ -1223,6 +1235,10 @@ The IAM checker now rejects the former model-source secret grant like any other 
 The OpenAPI breaking-change gate accepts exact enum-value retirements in `openapi/v1.retirements.json`.
 Each retired value is named, carries the ADR and issue, and fails the gate if the current contract reintroduces it.
 The #2909 record retires the model-access paths, response fields, token scope values, and the `model_sources` integration value.
+
+The API contract job runs the drift, type, and breaking-change gates for each published major: `openapi/v1.json` and `openapi/v2.json`.
+For a later major, `api_contract --check --major v2` also requires `openapi/v2.migration.json`.
+That note must name every v2 operation once, give a change summary, and name an existing v1 operation that it replaces (ADR-040-R2, #3076).
 
 ## Architecture handbook drift (ADR-022-R2)
 

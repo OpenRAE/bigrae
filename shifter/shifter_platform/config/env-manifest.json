@@ -713,6 +713,11 @@
       "source_file": "config/_openfga_settings.py"
     },
     {
+      "default": "'3000'",
+      "name": "OPENFGA_LIST_OBJECTS_DEADLINE_MS",
+      "source_file": "config/_openfga_settings.py"
+    },
+    {
       "default": "''",
       "name": "OPENFGA_MODEL_ID",
       "source_file": "config/_openfga_settings.py"

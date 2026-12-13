@@ -134,6 +134,10 @@ one coordinated hard cut. Referenced credentials and the pinned OpenFGA model be
 Owning-domain service facades convert retained SQL state.
 Runtime admission stays closed until the cutover journal reaches its verified terminal state. There is no legacy authorization fallback or mixed runtime mode.
 
+Communication target discovery asks OpenFGA ListObjects for the caller's permitted events before it orders candidates (#3076).
+The provider accepts only a provably complete list, as the [OpenFGA operations guide](../ops/openfga.md) describes.
+Its ListObjects client uses the server ListObjects deadline as its request timeout.
+
 The one-time converter preserves stable resource identifiers and stops on ambiguous ownership or provider facts.
 It verifies relationship readback and bootstraps one exact provider-bound administrator.
 It invalidates pre-cutover sessions and API tokens before activation.
@@ -564,6 +568,10 @@ Inside `cms`, imports are at module level and the package has no import cycle (A
 | `shifter/shifter_adapter_sdk` | Independent adapter ABI | Public verification, runtime and preparation contracts; no application imports |
 | `mcp/*`, `scripts/*`, `shifter/packer` | Tool clients, operator/build automation and image recipes | Their declared APIs and package dependencies; no alternate business-state owner |
 
+The root uv workspace resolves the provisioner, OpenVPN, installation, client, SDK, script and UAT packages in one `uv.lock`.
+The platform, Packer and the OpenFGA rotation Lambda keep their own locks because their Python requirements differ (#3061).
+Workspace membership shares a dependency resolution. It does not permit an import between packages.
+
 Cross-domain access uses public service facades and validated scalar identifiers,
 not another app's model or a private split-package module. Concrete per-symbol
 allowlists remain authoritative when a table entry is broader.
@@ -609,11 +617,13 @@ including profiles stored before that setting was added.
 
 The versioned application API is `/api/v1/`, composed by `config/api_urls.py`.
 It mounts `config/account_admin_urls.py` first. That configuration gives each
-administration route one handler.
+administration route one handler. `/api/v2/`, composed by `config/api_v2_urls.py`,
+holds only operations whose v1 contract changed. It holds the two communication
+target discovery routes (#3076). Their v1 routes stay available.
 
 Authenticated `/api/v1/schema/` and `/api/v1/docs/` expose OpenAPI and Swagger;
 the [published contract](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/openapi/v1.json)
-is generated. Schema filtering means it is not a complete inventory of mounted
+is generated. `/api/v2/schema/` and `openapi/v2.json` do the same for v2. Schema filtering means it is not a complete inventory of mounted
 routes. [API development](dev/api.md) describes serializers, scopes, session/CSRF
 and sanitized errors. Credential migration is subject to ADR-066 activation;
 clients must use the deployed credential contract and service authorization.

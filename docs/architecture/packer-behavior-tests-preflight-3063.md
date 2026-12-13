@@ -192,3 +192,16 @@ The second review found that the GCP Kali image kept the password `kali` for the
 - The template policy lets only the GCP identity re-arm run after the shared cleanup.
 
 These changes are not verified by a real image build.
+
+## Base integration
+
+The download helper keeps one PowerShell API, `Invoke-VerifiedDownload`, after the base merge.
+Each consuming script deletes its helper upload after loading it.
+The template policy requires a fresh upload before each consumer.
+The merged installer versions keep their reviewed SHA-256 values.
+
+The shell download rules use the Tree-sitter Bash parser, alongside ShellCheck in `packer-lint`.
+These rules replace the base branch's raw-text download tests.
+Synthetic accepted and rejected scripts verify each rule.
+Comments and package names cannot satisfy the rules.
+The [Tree-sitter Python reference](https://tree-sitter.github.io/py-tree-sitter/) describes the parser API.

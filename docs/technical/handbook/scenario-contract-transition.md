@@ -51,6 +51,11 @@ The 2026-12-12 dependency security update (#3047) raised the Django floor to
 6.0.11 for CVE-2026-115868. It did not change the RAES package pins, the
 serialized plan versions, the ownership boundary, or the migration contract.
 
+The 2026-12-12 image dependency change (#3060) moved the GCP SDKs into the
+`gcp` extra and added an `oauthlib` constraint. It did not change the RAES
+package pins, the serialized plan versions, the ownership boundary, or the
+migration contract.
+
 Only `shared.raes` and `shared.contracts.raes` import the released RAES module family. That boundary validates and
 compiles authored intent into the RAES ProvisioningPlan. The independent
 provisioner `realization.plan` package validates and reads plain serialized data,

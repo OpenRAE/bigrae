@@ -1,7 +1,7 @@
 /**
  * Single typed fetch client for the SPA. Every ADR-029 API-client convention
  * lives here, not in components:
- *  - base `/api/v1/`, single origin, `credentials: same-origin`
+ *  - base `/api/v1/` (or an explicit `/api/v2/` operation), single origin, `credentials: same-origin`
  *  - session cookie is the browser credential; no bearer token is sent
  *  - `X-CSRFToken` header on unsafe methods (from the csrftoken cookie)
  *  - `X-Request-ID` propagation for client/server log correlation
@@ -13,6 +13,9 @@ import { ApiError, type ApiErrorEnvelope } from "./errors";
 
 export const API_BASE = "/api/v1";
 
+/** API majors the SPA calls. v2 holds only operations whose v1 contract changed (ADR-040). */
+export type ApiMajor = "v1" | "v2";
+
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export type QueryValue = string | number | boolean | undefined | null;
@@ -22,6 +25,7 @@ export interface RequestOptions {
   body?: unknown;
   query?: Record<string, QueryValue>;
   signal?: AbortSignal;
+  apiMajor?: ApiMajor;
 }
 
 export interface DownloadOptions extends RequestOptions {
@@ -48,11 +52,11 @@ function newRequestId(): string {
 // another endpoint (client-side path traversal).
 const UNSAFE_API_PATH = /(?:^|\/)(?:\.|%2e){1,2}(?:[/?]|$)|[\\#]/i;
 
-function buildUrl(path: string, query?: Record<string, QueryValue>): string {
+function buildUrl(path: string, query?: Record<string, QueryValue>, apiMajor: ApiMajor = "v1"): string {
   if (UNSAFE_API_PATH.test(path)) {
     throw new ApiError(400, { code: "invalid_path", message: "The request path is not valid." });
   }
-  const url = new URL(`${API_BASE}${path}`, globalThis.location.origin);
+  const url = new URL(`/api/${apiMajor}${path}`, globalThis.location.origin);
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null) {
@@ -114,7 +118,7 @@ function parseErrorPayload(text: string): unknown {
 
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { init } = buildRequest(options);
-  const response = await fetch(buildUrl(path, options.query), init);
+  const response = await fetch(buildUrl(path, options.query, options.apiMajor), init);
 
   if (response.status === 204) {
     return undefined as T;
@@ -132,7 +136,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
 /** Fetch a bounded binary response while retaining the canonical JSON error path. */
 export async function apiDownload(path: string, options: DownloadOptions): Promise<Blob> {
   const { init } = buildRequest(options);
-  const response = await fetch(buildUrl(path, options.query), init);
+  const response = await fetch(buildUrl(path, options.query, options.apiMajor), init);
   const mediaType = response.headers.get("Content-Type")?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
 
   if (!response.ok || response.status === 202) {

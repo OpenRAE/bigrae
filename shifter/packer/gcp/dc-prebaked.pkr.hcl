@@ -81,11 +81,10 @@ build {
     script           = "../scripts/windows/base.ps1"
   }
 
-  // The download helper that services.ps1, tools.ps1, and install-virtio.ps1
-  // dot-source: each installer runs only when its pinned SHA-256 matches.
+  // Upload the verified-download helper that the next script loads and deletes.
   provisioner "file" {
     source      = "../scripts/windows/verified-download.ps1"
-    destination = "C:\\Windows\\Temp\\shifter-verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
   }
 
   // OpenSSH (harmless; useful for operator access to the DC).
@@ -94,6 +93,12 @@ build {
     elevated_password = var.winrm_bootstrap_password
     environment_vars  = ["PACKER_ROLE=dc"]
     script            = "../scripts/windows/services.ps1"
+  }
+
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "../scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
   }
 
   // Stage upstream virtio-win drivers so the image also binds GDC's virtio NIC.

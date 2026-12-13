@@ -18,6 +18,12 @@ if (-not $Role) {
 
 $ErrorActionPreference = "Stop"
 
+# Load Invoke-VerifiedDownload. Packer uploads the helper before this script
+# runs, and this script deletes it.
+$verifiedDownload = "C:\Windows\Temp\verified-download.ps1"
+. $verifiedDownload
+Remove-Item -Path $verifiedDownload -Force
+
 Write-Host "=== Installing services (Role: $Role) ==="
 
 if ($Role -eq "victim") {
@@ -25,9 +31,6 @@ if ($Role -eq "victim") {
     # XAMPP (Apache, MySQL, PHP)
     # ------------------------------------------------------------------------------
     Write-Host "=== Installing XAMPP ==="
-    # The Packer template uploads the helper before this script runs.
-    . "C:\Windows\Temp\shifter-verified-download.ps1"
-
     $xamppVersion = "8.2.12"
     $xamppInstaller = "xampp-windows-x64-$xamppVersion-0-VS16-installer.exe"
     $xamppUrl = "https://sourceforge.net/projects/xampp/files/XAMPP%20Windows/$xamppVersion/$xamppInstaller/download"

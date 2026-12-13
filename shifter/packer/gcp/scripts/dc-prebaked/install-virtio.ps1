@@ -14,7 +14,11 @@ $ErrorActionPreference = "Stop"
 Start-Transcript -Path "C:\install-virtio.log" -Append -Force
 Write-Host "=== install-virtio $(Get-Date -Format o) ==="
 
-. "C:\Windows\Temp\shifter-verified-download.ps1"
+# Load Invoke-VerifiedDownload. Packer uploads the helper before this script
+# runs, and this script deletes it.
+$verifiedDownload = "C:\Windows\Temp\verified-download.ps1"
+. $verifiedDownload
+Remove-Item -Path $verifiedDownload -Force
 
 # virtio-win 0.1.302. The publisher posts no checksum for the ISO, so the
 # SHA-256 pins the file that was downloaded and checked for this change.

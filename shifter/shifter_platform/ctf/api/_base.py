@@ -246,6 +246,7 @@ def ctf_error_response(request: Request, exc: Exception) -> Response:
             "CTF_COMMUNICATION_NO_TARGETS",
             "CTF_COMMUNICATION_SOURCE_UNKNOWN",
             "CTF_COMMUNICATION_AUDIENCE_TOO_LARGE",
+            "CTF_COMMUNICATION_CURSOR_INVALID",
         }:
             code, message, status_code = "invalid", "Invalid request", 400
         elif domain_code in {

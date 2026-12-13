@@ -15,11 +15,16 @@ OPENFGA_MODEL_ID = os.environ.get("OPENFGA_MODEL_ID", "").strip()
 OPENFGA_API_TOKEN_FILE = os.environ.get("OPENFGA_API_TOKEN_FILE", "").strip()
 OPENFGA_CA_CERT_PATH = os.environ.get("OPENFGA_CA_CERT_PATH", "").strip()
 OPENFGA_TIMEOUT_MS = int(os.environ.get("OPENFGA_TIMEOUT_MS", "1500"))
+# The server's ListObjects deadline. The chart sets this value and the server's
+# OPENFGA_LIST_OBJECTS_DEADLINE from one source, so the provider can prove that a
+# list returned before this time is not truncated.
+OPENFGA_LIST_OBJECTS_DEADLINE_MS = int(os.environ.get("OPENFGA_LIST_OBJECTS_DEADLINE_MS", "3000"))
 
 __all__ = [
     "OPENFGA_API_TOKEN_FILE",
     "OPENFGA_API_URL",
     "OPENFGA_CA_CERT_PATH",
+    "OPENFGA_LIST_OBJECTS_DEADLINE_MS",
     "OPENFGA_MODEL_ID",
     "OPENFGA_STORE_ID",
     "OPENFGA_TIMEOUT_MS",

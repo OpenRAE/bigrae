@@ -163,7 +163,9 @@ jobs:
               - 'scripts/bootstrap/deploy.py'
               - 'scripts/bootstrap/preflight.py'
               - 'scripts/bootstrap/pyproject.toml'
-              - 'scripts/bootstrap/uv.lock'
+              # The root uv workspace lock holds the deployer Python dependencies (#3061).
+              - 'pyproject.toml'
+              - 'uv.lock'
               - 'scripts/smoke-test-gcp.sh'
               - 'shifter/shifter_platform/shared/cloud/gcp/**'
               - 'shifter/shifter_platform/shared/cloud/types.py'
@@ -178,10 +180,13 @@ jobs:
               - 'shifter/shifter_platform/entrypoint.sh'
               - 'shifter/shifter_platform/entrypoint-lib.sh'
               - 'shifter/shifter_platform/shared/management/commands/run_worker.py'
-              - 'shifter/shifter_platform/requirements-gcp.txt'
-              - 'shifter/shifter_platform/requirements-gcp.lock'
-              - 'shifter/engine/provisioner/requirements-gcp.lock'
-              - 'shifter/engine/provisioner/requirements.lock'
+              # The GCP portal and provisioner images install the `gcp` extra
+              # (#3060). The portal uses its own uv.lock. The provisioner uses
+              # the root workspace pyproject.toml and uv.lock, listed above.
+              - 'shifter/shifter_platform/pyproject.toml'
+              - 'shifter/shifter_platform/uv.lock'
+              - 'shifter/engine/provisioner/pyproject.toml'
+              - 'shifter/engine/provisioner/Dockerfile.dockerignore'
               - 'shifter/shifter_platform/Dockerfile'
               - 'shifter/engine/provisioner/Dockerfile'
               - '.github/workflows/deploy.yml'
@@ -339,7 +344,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20.19'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: shifter/shifter_platform/frontend/package-lock.json
       - name: Install Python dependencies

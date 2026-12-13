@@ -18,6 +18,7 @@ fetch_verified \
   "https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/${SSM_AGENT_VERSION}/debian_amd64/amazon-ssm-agent.deb" \
   "${SSM_AGENT_SHA256}" /tmp/amazon-ssm-agent.deb
 dpkg -i /tmp/amazon-ssm-agent.deb
+rm -f /tmp/amazon-ssm-agent.deb
 systemctl enable amazon-ssm-agent
 
 echo "=== Installing XFCE desktop and xrdp for RDP access ==="

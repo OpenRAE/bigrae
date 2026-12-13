@@ -32,7 +32,7 @@ protocol under `bigrae_adapter_sdk.preparation`. Successful receipts must carry
 phase-specific evidence; a failure carries only a bounded reason code. Receipt
 validation does not authorize execution or admit an artifact.
 
-Build with `uv build`. Test installation in a separate environment against the
+Build with `uv build --out-dir dist`. Test installation in a separate environment against the
 built wheel, without adding the BigRAE checkout to `PYTHONPATH`.
 
 The optional `runtime` extra provides the independent runtime-plugin protocol.

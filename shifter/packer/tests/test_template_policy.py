@@ -25,7 +25,9 @@ AWS_ONLY_SCRIPTS = "scripts/aws/"
 AWS_WINDOWS_DNS_RESET = "scripts/aws/windows-ec2launch-dns.ps1"
 # Uploads, as "source -> guest path", that a script reads when it runs. Each
 # download in these scripts is kept only when its pinned SHA-256 or key matches.
-WINDOWS_HELPER = "scripts/windows/verified-download.ps1 -> C:\\Windows\\Temp\\shifter-verified-download.ps1"
+WINDOWS_HELPER = "scripts/windows/verified-download.ps1 -> C:\\Windows\\Temp\\verified-download.ps1"
+# A script deletes these uploads after it reads them, so each script needs its own upload.
+CONSUMED_UPLOADS = frozenset({WINDOWS_HELPER})
 LINUX_HELPER = "scripts/common/verified-fetch.sh -> /tmp/shifter-verified-fetch.sh"
 CALDERA_LOCKS = (
     "scripts/kali/caldera-requirements.lock -> /tmp/caldera-requirements.lock",
@@ -253,14 +255,20 @@ def gce_build_binding_violations(template: Template) -> list[str]:
 
 
 def required_upload_violations(template: Template) -> list[str]:
-    """A script that downloads a build input runs after its download helper and hash locks are uploaded."""
+    """A script that downloads a build input runs after its download helper and hash locks are uploaded.
+
+    A consumed upload must come after the previous script, because that script deleted it.
+    """
     violations = []
+    previous_script = -1
     for index, (kind, path) in enumerate(template.steps):
         if kind != "script":
             continue
         for upload in REQUIRED_UPLOADS.get(path, ()):
-            if ("upload", upload) not in template.steps[:index]:
+            start = previous_script + 1 if upload in CONSUMED_UPLOADS else 0
+            if ("upload", upload) not in template.steps[start:index]:
                 violations.append(f"{path}: upload {upload} before it")
+        previous_script = index
     return violations
 
 
@@ -423,6 +431,7 @@ def _provisioning_build(*steps: str) -> str:
     ("image_type", "steps"),
     [
         ("windows", ["scripts/windows/services.ps1"]),
+        ("windows", [f"upload {WINDOWS_HELPER}", "scripts/windows/services.ps1", "scripts/windows/tools.ps1"]),
         ("windows", ["scripts/windows/tools.ps1", f"upload {WINDOWS_HELPER}"]),
         ("windows", ["upload scripts/windows/verified-download.ps1 -> C:\\Temp\\x.ps1", "scripts/windows/tools.ps1"]),
         ("ubuntu", ["scripts/ubuntu/tools.sh"]),
@@ -440,6 +449,16 @@ def test_download_before_its_helper_and_locks_are_uploaded_fails(image_type, ste
     ("image_type", "steps"),
     [
         ("windows", [f"upload {WINDOWS_HELPER}", "scripts/windows/services.ps1"]),
+        (
+            "windows",
+            [
+                f"upload {WINDOWS_HELPER}",
+                "scripts/windows/services.ps1",
+                f"upload {WINDOWS_HELPER}",
+                "scripts/windows/tools.ps1",
+            ],
+        ),
+        ("kali", [f"upload {LINUX_HELPER}", "scripts/aws/debian-to-kali.sh", "scripts/kali/base.sh"]),
         ("kali", [f"upload {LINUX_HELPER}", *(f"upload {lock}" for lock in CALDERA_LOCKS), "scripts/kali/caldera.sh"]),
     ],
 )

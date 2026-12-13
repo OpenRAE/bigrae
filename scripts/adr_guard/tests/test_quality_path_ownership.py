@@ -109,13 +109,10 @@ def _gated_if(category: str, *, test: bool = False) -> str:
     return "${{ " + inner + " }}"
 
 
-_MATRIX_OUTPUT = {"mcp-lint": "mcp_lint_packages", "mcp-tests": "mcp_test_packages"}
-
-
 def synthetic_workflow(contract_dict: dict) -> str:
     """Generate a _quality.yml whose paths-job outputs and per-responsibility
-    jobs match a contract, so the output-wiring, matrix-consumption, and routing
-    checks pass for a valid contract. Negative tests mutate the result."""
+    jobs match a contract, so the output-wiring and routing checks pass for a
+    valid contract. Negative tests mutate the result."""
     contract = C.build_contract(contract_dict)
     emitted = C.compute_outputs(contract, None, run_full_matrix=True).keys()
     outputs = {key: "${{ steps.detect.outputs." + key + " }}" for key in emitted}
@@ -123,18 +120,7 @@ def synthetic_workflow(contract_dict: dict) -> str:
     for unit in contract.units:
         for resp, refs in unit.responsibilities.items():
             for ref in refs:
-                if ref.job in jobs:
-                    continue
-                if ref.matrix:
-                    matrix_key = ref.matrix[0][0]
-                    output = _MATRIX_OUTPUT.get(ref.job, f"{matrix_key}s")
-                    any_output = "mcp_lint_any" if ref.job == "mcp-lint" else "mcp_test_any"
-                    jobs[ref.job] = {
-                        "needs": ["paths"],
-                        "if": "${{ needs.paths.outputs." + any_output + " == 'true' }}",
-                        "strategy": {"matrix": {matrix_key: "${{ fromJSON(needs.paths.outputs." + output + ") }}"}},
-                    }
-                else:
+                if ref.job not in jobs:
                     jobs[ref.job] = {"needs": ["paths"], "if": _gated_if(unit.id, test=(resp == "test"))}
     return yaml.safe_dump({"name": "Quality", "on": "workflow_call", "jobs": jobs})
 
@@ -248,6 +234,17 @@ class SchemaValidationTests(unittest.TestCase):
         for pattern in ("**", "*", "**/*"):
             self.assertFalse(C.is_bounded_pattern(pattern), pattern)
 
+    def test_retired_mcp_unit_key_rejected(self):
+        # One npm workspace replaced the per-package MCP matrix (#3062).
+        data = json.loads(json.dumps(DEFAULT_CONTRACT))
+        data["quality_units"][0]["mcp"] = {"package": "alpha"}
+        self.assertTrue(any("unknown key" in e and "mcp" in e for e in C.validate_schema(data)))
+
+    def test_matrix_job_selector_rejected(self):
+        data = json.loads(json.dumps(DEFAULT_CONTRACT))
+        data["quality_units"][0]["responsibilities"]["lint"] = [{"job": "alpha-lint", "matrix": {"package": "alpha"}}]
+        self.assertTrue(any("must be a job id string" in e for e in C.validate_schema(data)))
+
     def test_missing_responsibility_key_defaults_empty_not_error(self):
         # A responsibility may be omitted/empty; ownership-completeness (not the
         # schema) flags the gap, so an exception can cover it.
@@ -318,35 +315,10 @@ class ClassificationTests(unittest.TestCase):
         with self.assertRaises(C.ContractError):
             C.compute_outputs(contract, ["src/alpha/mod.py"])
 
-    def test_mcp_fanout_all_on_shared_change(self):
-        data = json.loads(json.dumps(DEFAULT_CONTRACT))
-        data["quality_units"] = [
-            {
-                "id": "mcp_a",
-                "paths": ["mcp/a/**"],
-                "mcp": {"package": "a"},
-                "responsibilities": {
-                    "lint": [{"job": "mcp-lint", "matrix": {"package": "a"}}],
-                    "security": [],
-                    "test": [{"job": "mcp-tests", "matrix": {"package": "a"}}],
-                },
-            },
-            {
-                "id": "mcp_shared",
-                "paths": ["mcp/shared/**"],
-                "mcp": {"package": "shared", "fanout_all_on_change": True},
-                "responsibilities": {
-                    "lint": [{"job": "mcp-lint", "matrix": {"package": "shared"}}],
-                    "security": [],
-                    "test": [],
-                },
-            },
-        ]
-        data["exclusions"] = [{"type": "docs", "reason": "d", "paths": ["docs/**"]}]
-        contract = C.build_contract(data)
-        out = C.compute_outputs(contract, ["mcp/shared/x.js"])
-        self.assertEqual(json.loads(out["mcp_lint_packages"]), ["a", "shared"])
-        # shared change fans lint out to all packages even though only shared changed.
+    def test_compute_outputs_emits_only_unit_and_routing_keys(self):
+        contract = C.build_contract(DEFAULT_CONTRACT)
+        out = C.compute_outputs(contract, None, run_full_matrix=True)
+        self.assertEqual(set(out), {"ci_workflows", "alpha", "common", "run_all", "run_sonar"})
 
 
 # --------------------------------------------------------------------------- #
@@ -659,47 +631,6 @@ class QualityOwnershipCheckTests(unittest.TestCase):
                 msg=messages(run_check(root)),
             )
 
-    def test_matrix_member_not_selected_flagged(self):
-        data = json.loads(json.dumps(DEFAULT_CONTRACT))
-        data["quality_units"] = [
-            {
-                "id": "mcp_a",
-                "paths": ["mcp/a/**"],
-                "mcp": {"package": "a"},
-                "responsibilities": {
-                    # Declares the WRONG matrix member (b), which is never
-                    # selected when only mcp_a changes.
-                    "lint": [{"job": "mcp-lint", "matrix": {"package": "b"}}],
-                    "security": [],
-                    "test": [{"job": "mcp-tests", "matrix": {"package": "a"}}],
-                },
-            },
-        ]
-        data["exclusions"] = [
-            {"type": "docs", "reason": "d", "paths": ["docs/**"]},
-            {
-                "type": "config",
-                "reason": "scaffolding",
-                "paths": [
-                    "scripts/quality_ownership/**",
-                    "scripts/check_layer_imports/**",
-                ],
-            },
-        ]
-        cls = {"classification": {"support_contracts": []}}
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            write_repo(
-                root,
-                contract=data,
-                classification=cls,
-                estate=["mcp/a/x.js", "docs/readme.md"],
-            )
-            self.assertTrue(
-                any("matrix member" in v.message for v in run_check(root)),
-                msg=messages(run_check(root)),
-            )
-
     def test_miswired_output_flagged(self):
         # The paths job maps a category output to the wrong detector key; routing
         # would silently break, so the wiring check must catch it.
@@ -712,51 +643,6 @@ class QualityOwnershipCheckTests(unittest.TestCase):
                 any("not wired to steps.detect.outputs.alpha" in v.message for v in run_check(root)),
                 msg=messages(run_check(root)),
             )
-
-    def test_matrix_wired_to_wrong_output_flagged(self):
-        data = json.loads(json.dumps(DEFAULT_CONTRACT))
-        data["quality_units"] = [
-            {
-                "id": "mcp_a",
-                "paths": ["mcp/a/**"],
-                "mcp": {"package": "a"},
-                "responsibilities": {
-                    "lint": [{"job": "mcp-lint", "matrix": {"package": "a"}}],
-                    "security": [],
-                    "test": [{"job": "mcp-tests", "matrix": {"package": "a"}}],
-                },
-            },
-        ]
-        data["exclusions"] = [
-            {"type": "docs", "reason": "d", "paths": ["docs/**"]},
-            {
-                "type": "config",
-                "reason": "scaffolding",
-                "paths": ["scripts/quality_ownership/**", "scripts/check_layer_imports/**"],
-            },
-        ]
-        cls = {"classification": {"support_contracts": []}}
-        wf = yaml.safe_load(synthetic_workflow(data))
-        # Drive the mcp-lint matrix from the WRONG output.
-        wf["jobs"]["mcp-lint"]["strategy"]["matrix"]["package"] = (
-            "${{ fromJSON(needs.paths.outputs.mcp_test_packages) }}"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            write_repo(
-                root,
-                contract=data,
-                classification=cls,
-                workflow=yaml.safe_dump(wf),
-                estate=["mcp/a/x.js", "docs/readme.md"],
-            )
-            self.assertTrue(
-                any(
-                    "must consume fromJSON(needs.paths.outputs.mcp_lint_packages)" in v.message for v in run_check(root)
-                ),
-                msg=messages(run_check(root)),
-            )
-
 
 # --------------------------------------------------------------------------- #
 # Real repository: the shipped contract is conformant once exceptions apply
@@ -808,10 +694,28 @@ class RealRepositoryTests(unittest.TestCase):
             str(jobs["container-images-lint-security"]),
         )
 
+    def test_mcp_workspace_root_files_select_the_mcp_lint_and_test_jobs(self):
+        contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
+        workflow = yaml.safe_load(
+            (_REPO_ROOT / ".github" / "workflows" / "_quality.yml").read_text(encoding="utf-8")
+        )
+        for path in ("mcp/package-lock.json", "mcp/eslint.config.js", "mcp/shared/aws-helpers.js"):
+            outputs = C.compute_outputs(contract, [path])
+            self.assertEqual(outputs.get("mcp"), "true", path)
+            self.assertEqual(outputs.get("run_sonar"), "true", path)
+            for job in ("mcp-lint", "mcp-tests"):
+                self.assertTrue(ADR_GUARD._quality_job_reachable(workflow["jobs"], job, outputs), f"{job} for {path}")
+
     def test_root_ruff_config_selects_the_full_matrix(self):
         contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
         outputs = C.compute_outputs(contract, ["ruff.toml"])
         self.assertEqual(outputs["run_all"], "true")
+
+    def test_root_uv_workspace_selects_the_full_matrix(self):
+        contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")
+        for path in ("pyproject.toml", "uv.lock"):
+            with self.subTest(path=path):
+                self.assertEqual(C.compute_outputs(contract, [path])["run_all"], "true")
 
     def test_real_contract_estate_is_complete(self):
         contract = C.load_contract(_REPO_ROOT / ".github" / "quality-path-filters.yaml")

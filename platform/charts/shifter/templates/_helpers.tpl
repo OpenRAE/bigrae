@@ -209,6 +209,8 @@ initContainers:
   value: /run/secrets/openfga/token
 - name: OPENFGA_CA_CERT_PATH
   value: /run/secrets/openfga-ca/ca.crt
+- name: OPENFGA_LIST_OBJECTS_DEADLINE_MS
+  value: {{ .root.Values.openfga.listObjectsDeadlineMs | int | toString | quote }}
 {{- end }}
 {{- end }}
 

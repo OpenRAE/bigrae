@@ -316,7 +316,7 @@ def test_platform_drf_convention_defaults(monkeypatch) -> None:
     # envelope into the contract (#1329).
     assert settings_module.REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] == "shared.api.schema.PlatformAutoSchema"
     assert settings_module.REST_FRAMEWORK["DEFAULT_VERSIONING_CLASS"] == "rest_framework.versioning.NamespaceVersioning"
-    assert settings_module.REST_FRAMEWORK["ALLOWED_VERSIONS"] == ["v1"]
+    assert settings_module.REST_FRAMEWORK["ALLOWED_VERSIONS"] == ["v1", "v2"]
     assert settings_module.REST_FRAMEWORK["DEFAULT_VERSION"] == "v1"
     assert settings_module.REST_FRAMEWORK["DEFAULT_FILTER_BACKENDS"] == [
         "rest_framework.filters.SearchFilter",
@@ -325,7 +325,7 @@ def test_platform_drf_convention_defaults(monkeypatch) -> None:
 
     spectacular = settings_module.SPECTACULAR_SETTINGS
     assert spectacular["TITLE"] == "BigRAE Platform API"
-    assert spectacular["VERSION"] == "v1"
+    assert spectacular["VERSION"] is None
     assert spectacular["SCHEMA_PATH_PREFIX"] == r"/api/v[0-9]+"
     assert spectacular["SERVE_INCLUDE_SCHEMA"] is False
     assert spectacular["SERVE_PERMISSIONS"] == ["shared.api.permissions.IsAuthenticatedSessionOrApiToken"]

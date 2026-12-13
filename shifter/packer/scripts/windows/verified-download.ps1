@@ -1,8 +1,8 @@
 # Download a pinned build input and refuse it unless its SHA-256 matches.
 #
 # A Packer file provisioner uploads this file to
-# C:\Windows\Temp\shifter-verified-download.ps1 before any script that
-# downloads an installer, archive, or driver image. Each script dot-sources it.
+# C:\Windows\Temp\verified-download.ps1 before each script that downloads an
+# installer, archive, or driver image. That script dot-sources it and deletes it.
 # The expected hash is committed next to the pinned version in the calling
 # script, so a changed upstream file stops the build before it runs.
 

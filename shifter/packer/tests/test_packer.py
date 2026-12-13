@@ -21,6 +21,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from powershell_harness import run_script
 
 PACKER_DIR = Path(__file__).parent.parent
 SCRIPTS_DIR = PACKER_DIR / "scripts"
@@ -362,16 +363,37 @@ class TestBaseImageVerify:
         assert unmarked.returncode == 1
         assert "gave no success marker" in unmarked.stderr
 
-    def test_windows_candidate_checks_each_native_exit_before_the_marker(self, run_verify):
+    @pytest.mark.parametrize(
+        ("php_exit", "apache_exit", "version", "modules", "accepted"),
+        [
+            (0, 0, "8.2.35", "php_module (shared)", True),
+            (3, 0, "8.2.35", "php_module (shared)", False),
+            (0, 3, "8.2.35", "php_module (shared)", False),
+            (0, 0, "8.2.12", "php_module (shared)", False),
+            (0, 0, "8.2.35", "rewrite_module (shared)", False),
+        ],
+        ids=["safe", "php-failure", "apache-failure", "old-php", "missing-module"],
+    )
+    def test_windows_candidate_executes_the_floor_check(
+        self, run_verify, pwsh_bin, tmp_path, php_exit, apache_exit, version, modules, accepted
+    ):
         result, params, _ = run_verify("windows")
         assert result.returncode == 0, result.stderr
-        lines = params["commands"]
-        marker = lines.index("Write-Output PHP_FLOOR_OK")
-        checks = [i for i, line in enumerate(lines) if line.startswith("if ($LASTEXITCODE -ne 0)")]
-        natives = [i for i, line in enumerate(lines) if "php.exe" in line and line.startswith("$phpOut")]
-        natives += [i for i, line in enumerate(lines) if "httpd.exe" in line and line.startswith("$m =")]
-        assert len(natives) == 2
-        assert all(any(n < c < marker and c == n + 1 for c in checks) for n in natives)
+        script = tmp_path / "delivered-floor.ps1"
+        script.write_text("\n".join(params["commands"]))
+        doubles = f"""
+function global:C:\\xampp\\php\\php.exe {{
+    $global:LASTEXITCODE = {php_exit}
+    '{version}'
+}}
+function global:C:\\xampp\\apache\\bin\\httpd.exe {{
+    $global:LASTEXITCODE = {apache_exit}
+    '{modules}'
+}}
+"""
+        run = run_script(pwsh_bin, script, tmp_path / "guest", doubles)
+        assert (run.returncode == 0) is accepted, run.output
+        assert ("PHP_FLOOR_OK" in run.output) is accepted
 
     def test_kali_candidate_has_no_php_floor(self, run_verify):
         result, params, _ = run_verify("kali")

@@ -123,7 +123,7 @@ def test_finalize_fails_when_the_seed_fails(pwsh_bin, tmp_path, provider):
 
 WINDOWS_SCRIPTS = PACKER_DIR / "scripts" / "windows"
 HELPER = WINDOWS_SCRIPTS / "verified-download.ps1"
-HELPER_ON_GUEST = Path("Windows/Temp/shifter-verified-download.ps1")
+HELPER_ON_GUEST = Path("Windows/Temp/verified-download.ps1")
 
 
 def _run_helper(pwsh_bin, tmp_path, served: bytes, sha256: str, mirrors: int = 1, serving: int | None = None):
@@ -246,6 +246,7 @@ def test_victim_services_replace_the_bundled_php_with_the_verified_release(pwsh_
     installer = next(args[0] for args in run.called("Start-Process") if "xampp-windows" in args[0])
     assert installer in _verified(run)
     assert any(path.endswith("php-8.2.35-Win32-vs16-x64.zip") for path in _verified(run))
+    assert not (drive / HELPER_ON_GUEST).exists()
 
 
 def test_victim_services_stop_before_extraction_when_the_php_archive_is_rejected(pwsh_bin, tmp_path):
@@ -279,9 +280,10 @@ def test_victim_services_fail_when_the_replaced_php_is_not_safe_and_working(pwsh
 
 
 def test_tools_run_only_verified_installers(pwsh_bin, tmp_path):
-    _stage_guest(tmp_path)
+    drive = _stage_guest(tmp_path)
     run = run_script(pwsh_bin, WINDOWS_SCRIPTS / "tools.ps1", tmp_path, INSTALL_DOUBLES)
     assert run.returncode == 0, run.output
+    assert not (drive / HELPER_ON_GUEST).exists()
     verified = _verified(run)
     assert len(verified) == 3
     executed = [args[0] if args[0] != "msiexec.exe" else args[1].split('"')[1] for args in run.called("Start-Process")]
@@ -447,6 +449,7 @@ def test_virtio_drivers_come_from_the_verified_iso(pwsh_bin, tmp_path):
         ("/add-driver", f"{driver.lower()}.inf", "/install") for driver in VIRTIO_DRIVERS
     ]
     assert not (drive / "virtio-win.iso").exists()
+    assert not (drive / HELPER_ON_GUEST).exists()
 
 
 def test_a_rejected_virtio_iso_is_never_mounted(pwsh_bin, tmp_path):
