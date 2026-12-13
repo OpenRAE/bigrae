@@ -34,6 +34,7 @@ VERIFIED_DOWNLOADERS = frozenset({"scripts/common/verified-fetch.sh", "scripts/b
 SHA256 = re.compile(r"[0-9a-f]{64}")
 FINGERPRINT = re.compile(r"[0-9A-F]{40}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
+type GitCommand = tuple[Node, list[Node], list[str]]
 
 
 @dataclass(frozen=True)
@@ -181,7 +182,7 @@ def _unpinned_verified_download(path: str, root: Node) -> list[Finding]:
     return findings
 
 
-def _git_commands(root: Node) -> list[tuple[Node, list[Node], list[str]]]:
+def _git_commands(root: Node) -> list[GitCommand]:
     """Collect Git commands with their argument nodes and source words."""
     git = []
     for command in _commands(root):
@@ -191,7 +192,9 @@ def _git_commands(root: Node) -> list[tuple[Node, list[Node], list[str]]]:
     return git
 
 
-def _pinned_checkout_offset(git: list, destination: str | None, assignments: dict) -> int | None:
+def _pinned_checkout_offset(
+    git: list[GitCommand], destination: str | None, assignments: dict[str, list[str | None]]
+) -> int | None:
     """Locate a detached checkout of a pinned commit in the clone's directory."""
     return next(
         (
@@ -205,7 +208,7 @@ def _pinned_checkout_offset(git: list, destination: str | None, assignments: dic
     )
 
 
-def _clone_is_pinned(git: list, destination: str | None, assignments: dict) -> bool:
+def _clone_is_pinned(git: list[GitCommand], destination: str | None, assignments: dict[str, list[str | None]]) -> bool:
     """Require the clone's checkout and HEAD check before any submodule operation."""
     checkout = _pinned_checkout_offset(git, destination, assignments)
     head_check = next(
