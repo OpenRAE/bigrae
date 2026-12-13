@@ -34,9 +34,9 @@ User = get_user_model()
 
 
 class _NullPublisher:
-    """A put_metric_data-compatible sink so metrics emit runs real logic off the cloud."""
+    """A metric publisher sink so metrics emit runs real logic off the cloud."""
 
-    def put_metric_data(self, **kwargs: object) -> None:
+    def publish(self, **kwargs: object) -> None:
         return None
 
 

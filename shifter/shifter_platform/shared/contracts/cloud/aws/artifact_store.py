@@ -14,12 +14,14 @@ import boto3
 
 _OCTET_STREAM = "application/octet-stream"
 
+__all__ = ["S3ArtifactStore"]
+
 
 class _S3Uploader(Protocol):
     """The S3 client operation that the writer calls."""
 
-    def upload_fileobj(self, fileobj: BinaryIO, bucket: str, key: str, ExtraArgs: dict[str, str]) -> None:
-        """Upload ``fileobj`` to ``bucket``/``key``."""
+    def upload_fileobj(self, fileobj: BinaryIO, bucket: str, key: str, extra_args: dict[str, str], /) -> None:
+        """Upload ``fileobj`` to ``bucket``/``key`` with the ``extra_args`` object settings."""
         ...
 
 
@@ -33,4 +35,4 @@ class S3ArtifactStore:
     def put(self, path: Path, key: str) -> None:
         """Store the file at ``path`` under ``key``."""
         with path.open("rb") as handle:
-            self._client.upload_fileobj(handle, self._bucket, key, ExtraArgs={"ContentType": _OCTET_STREAM})
+            self._client.upload_fileobj(handle, self._bucket, key, {"ContentType": _OCTET_STREAM})

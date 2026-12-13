@@ -14,6 +14,8 @@ from shared.contracts.cloud.gcp.base import import_google_module
 
 _OCTET_STREAM = "application/octet-stream"
 
+__all__ = ["GcsArtifactStore"]
+
 
 class _GcsBlob(Protocol):
     """The GCS blob operation that the writer calls."""

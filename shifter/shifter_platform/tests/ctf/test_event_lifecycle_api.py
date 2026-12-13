@@ -133,7 +133,7 @@ class TestLifecycleActions:
 
 
 class _NullPublisher:
-    def put_metric_data(self, **kwargs: object) -> None:
+    def publish(self, **kwargs: object) -> None:
         return None
 
 

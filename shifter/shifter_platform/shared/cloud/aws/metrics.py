@@ -14,6 +14,6 @@ class CloudWatchMetricPublisher:
     def __init__(self, client: BaseClient | None = None) -> None:
         self._client = client or boto3.client("cloudwatch")
 
-    def put_metric_data(self, *, Namespace: str, MetricData: list[dict[str, Any]]) -> None:
+    def publish(self, *, namespace: str, metric_data: list[dict[str, Any]]) -> None:
         """Send one ``PutMetricData`` request."""
-        self._client.put_metric_data(Namespace=Namespace, MetricData=MetricData)
+        self._client.put_metric_data(Namespace=namespace, MetricData=metric_data)

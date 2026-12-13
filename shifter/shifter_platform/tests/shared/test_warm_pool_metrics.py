@@ -26,7 +26,7 @@ class _FakeClient:
         self.calls: list[dict] = []
         self._boom = boom
 
-    def put_metric_data(self, **kwargs):
+    def publish(self, **kwargs):
         if self._boom:
             raise RuntimeError("cloud blip")
         self.calls.append(kwargs)
@@ -52,7 +52,7 @@ class TestGauges:
     def test_emit_gauges_uses_warm_pool_namespace(self):
         client = _FakeClient()
         assert emit_gauges([_SNAP], client=client) is True
-        assert client.calls[0]["Namespace"] == "Shifter/WarmPool"
+        assert client.calls[0]["namespace"] == "Shifter/WarmPool"
 
     def test_empty_snapshots_is_noop(self):
         client = _FakeClient()
@@ -68,7 +68,7 @@ class TestClaimOutcome:
     def test_closed_outcomes_emit(self, outcome):
         client = _FakeClient()
         assert emit_claim_outcome(bucket_id="b", backend="gce", outcome=outcome, client=client) is True
-        entry = client.calls[0]["MetricData"][0]
+        entry = client.calls[0]["metric_data"][0]
         assert entry["MetricName"] == "WarmPoolClaimOutcome"
         assert {d["Name"] for d in entry["Dimensions"]} <= _ALLOWED_DIMENSIONS
 

@@ -17,6 +17,7 @@ from botocore.stub import Stubber
 
 from shared.cloud.s3_audit_archive import ArchiveWrite, S3AuditArchive
 from shared.contracts.cloud.aws.artifact_store import S3ArtifactStore
+from shared.contracts.cloud.aws_session import bounded_aws_session
 from shared.contracts.cloud.types import attachment_disposition
 
 _KEY = "audit-archive/v1/scope/00000000000000000001-00000000000000000001-digest.jsonl.gz"
@@ -96,9 +97,9 @@ def test_s3_artifact_store_puts_the_file_with_a_binary_content_type(tmp_path: Pa
 
     S3ArtifactStore("assets", "us-east-2", client=client).put(artifact, "prefix/ab/abc")
 
-    (handle, bucket, key), kwargs = client.upload_fileobj.call_args
-    assert (bucket, key) == ("assets", "prefix/ab/abc")
-    assert kwargs == {"ExtraArgs": {"ContentType": "application/octet-stream"}}
+    (handle, bucket, key, extra_args), kwargs = client.upload_fileobj.call_args
+    assert (bucket, key, kwargs) == ("assets", "prefix/ab/abc", {})
+    assert extra_args == {"ContentType": "application/octet-stream"}
     assert handle.closed
 
 
@@ -120,3 +121,30 @@ def test_firebase_user_state_copies_only_the_lifecycle_fields(monkeypatch, tenan
 def test_attachment_disposition_refuses_an_unsafe_header_value(filename):
     with pytest.raises(ValueError):
         attachment_disposition(filename)
+
+
+@pytest.mark.parametrize(("proxy", "proxies"), [(None, {}), ("http://proxy.example.invalid:3128", None)])
+def test_bounded_aws_session_bounds_credential_and_client_transport(proxy, proxies):
+    session = bounded_aws_session("eu-north-1", proxy=proxy)
+    client = session.client("sts", aws_access_key_id="x", aws_secret_access_key="y")
+
+    assert client.meta.region_name == "eu-north-1"
+    assert client.meta.endpoint_url == "https://sts.eu-north-1.amazonaws.com"
+    assert (client.meta.config.connect_timeout, client.meta.config.read_timeout) == (2, 2)
+    assert client.meta.config.retries["total_max_attempts"] == 1
+    assert client.meta.config.proxies == (proxies if proxy is None else {"https": proxy})
+    botocore_session = session._session
+    assert botocore_session.get_config_variable("metadata_service_timeout") == 2
+    assert botocore_session.get_config_variable("metadata_service_num_attempts") == 1
+
+
+def test_gcp_metric_publisher_requires_a_project(settings):
+    from shared.cloud import get_metric_publisher
+
+    settings.CLOUD_PROVIDER = "gcp"
+    settings.GCP_PROJECT_ID = ""
+    settings.GOOGLE_CLOUD_PROJECT = ""
+    settings.CLOUD_PROJECT_ID = ""
+
+    with pytest.raises(ValueError, match="project ID is required"):
+        get_metric_publisher()

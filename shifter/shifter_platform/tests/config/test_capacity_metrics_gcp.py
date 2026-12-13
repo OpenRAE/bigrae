@@ -91,7 +91,7 @@ def test_build_time_series_omits_descriptor_fields_unsettable_on_write():
 
 
 # ---------------------------------------------------------------------------
-# GCPMetricPublisher.put_metric_data — write path
+# GCPMetricPublisher.publish — write path
 # ---------------------------------------------------------------------------
 
 
@@ -108,11 +108,11 @@ class _FakeMonitoringClient:
         self.calls.append({"name": name, "time_series": time_series})
 
 
-def test_put_metric_data_writes_translated_series_to_project():
+def test_publish_writes_translated_series_to_project():
     fake = _FakeMonitoringClient()
     client = _gcp_client(fake)
 
-    client.put_metric_data(Namespace=capacity_metrics.NAMESPACE, MetricData=_metric_data())
+    client.publish(namespace=capacity_metrics.NAMESPACE, metric_data=_metric_data())
 
     assert len(fake.calls) == 1
     assert fake.calls[0]["name"] == f"projects/{PROJECT}"
@@ -180,7 +180,7 @@ def test_resolve_default_client_factory_selects_by_provider(monkeypatch):
     monkeypatch.setattr(monitoring_v3, "MetricServiceClient", lambda: fake)
     publisher = capacity_metrics._resolve_default_client_factory()()
     assert isinstance(publisher, GCPMetricPublisher)
-    publisher.put_metric_data(Namespace=capacity_metrics.NAMESPACE, MetricData=_metric_data())
+    publisher.publish(namespace=capacity_metrics.NAMESPACE, metric_data=_metric_data())
     types = {series.metric.type for series in fake.calls[0]["time_series"]}
     assert "custom.googleapis.com/shifter/portal_capacity/WorkerBusyRatio" in types
 

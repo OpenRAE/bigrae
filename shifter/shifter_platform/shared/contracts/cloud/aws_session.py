@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import boto3
 
+__all__ = ["bounded_aws_session"]
+
 
 def bounded_aws_session(region: str, *, proxy: str | None = None) -> boto3.Session:
     """Apply transport bounds to implicit web-identity refresh as well as STS.

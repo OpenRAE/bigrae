@@ -22,9 +22,9 @@ pytestmark = pytest.mark.django_db
 
 
 class _NullPublisher:
-    """A put_metric_data-compatible sink so denial metrics run real logic off the cloud."""
+    """A metric publisher sink so denial metrics run real logic off the cloud."""
 
-    def put_metric_data(self, **kwargs: object) -> None:
+    def publish(self, **kwargs: object) -> None:
         return None
 
 

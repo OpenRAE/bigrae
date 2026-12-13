@@ -65,7 +65,7 @@ def _dimensions(bucket_id: str, backend: str, region: str) -> list[dict[str, str
 
 
 def build_gauge_metric_data(snapshots: list[WarmPoolBucketSnapshot]) -> list[dict[str, Any]]:
-    """Translate per-bucket snapshots into ``put_metric_data`` gauge entries."""
+    """Translate per-bucket snapshots into metric publisher gauge entries."""
     data: list[dict[str, Any]] = []
     for snap in snapshots:
         dims = _dimensions(snap.bucket_id, snap.backend, snap.region)
@@ -85,7 +85,7 @@ def emit_gauges(snapshots: list[WarmPoolBucketSnapshot], *, client: MetricPublis
         return True
     try:
         publisher = client or get_metric_publisher()
-        publisher.put_metric_data(Namespace=_namespace(), MetricData=build_gauge_metric_data(snapshots))
+        publisher.publish(namespace=_namespace(), metric_data=build_gauge_metric_data(snapshots))
         return True
     except Exception as exc:  # noqa: BLE001  # best-effort telemetry; provider SDK text is not logged (class only)
         logger.warning("warm-pool gauge emit failed: exc_type=%s", type(exc).__name__)
@@ -103,9 +103,9 @@ def emit_claim_outcome(*, bucket_id: str, backend: str, outcome: str, client: Me
         return False
     try:
         publisher = client or get_metric_publisher()
-        publisher.put_metric_data(
-            Namespace=_namespace(),
-            MetricData=[
+        publisher.publish(
+            namespace=_namespace(),
+            metric_data=[
                 {
                     "MetricName": _CLAIM_OUTCOME,
                     "Dimensions": [

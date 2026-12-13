@@ -82,11 +82,11 @@ class GCPMetricPublisher:
         self._client = client or monitoring_v3.MetricServiceClient()
         self._now = now
 
-    def put_metric_data(self, *, Namespace: str, MetricData: list[dict[str, Any]]) -> None:
+    def publish(self, *, namespace: str, metric_data: list[dict[str, Any]]) -> None:
         """Write one gauge point for each metric entry."""
         mappings = build_time_series(
-            MetricData,
-            namespace=Namespace,
+            metric_data,
+            namespace=namespace,
             naming=self._naming,
             project_id=self._project_id,
             timestamp_seconds=int(self._now()),

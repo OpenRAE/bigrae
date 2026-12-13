@@ -37,7 +37,7 @@ Design contract (see
   selected by ``CLOUD_PROVIDER``. ``GCP_SERIES_NAMING`` keeps the GCP series
   ``custom.googleapis.com/shifter/portal_capacity/<MetricName>`` with
   snake-case label keys. The emitter itself is provider-agnostic — it always
-  builds the same MetricData and calls ``put_metric_data`` on the publisher.
+  builds the same MetricData and calls ``publish`` on the publisher.
 """
 
 from __future__ import annotations
@@ -194,7 +194,7 @@ class PortalCapacityEmitter:
 
     Runs as a daemon thread, one per worker process, started from
     ``config.asgi``. The thread is decoupled from the event loop so the
-    (synchronous) provider ``put_metric_data`` call never blocks request handling.
+    (synchronous) provider publish call never blocks request handling.
     """
 
     def __init__(
@@ -220,9 +220,9 @@ class PortalCapacityEmitter:
         """Publish one sample. Returns False (never raises) on any failure."""
         try:
             snapshot = self._collector(self._soft_concurrency, self._terminal_max_sessions)
-            self._client.put_metric_data(
-                Namespace=NAMESPACE,
-                MetricData=build_metric_data(snapshot, self._name_prefix),
+            self._client.publish(
+                namespace=NAMESPACE,
+                metric_data=build_metric_data(snapshot, self._name_prefix),
             )
             return True
         # fail-soft telemetry; provider SDK errors carry provider payloads, so log the type only

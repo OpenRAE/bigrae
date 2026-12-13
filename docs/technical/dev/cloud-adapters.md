@@ -44,7 +44,7 @@ Factories: `shifter/shifter_platform/shared/cloud/__init__.py`.
 | `QueueConsumer` | `receive_messages`, `delete_message` | SQS | Pub/Sub |
 | `QueuePublisher` | `send_message` | SQS | Pub/Sub |
 | `CapacityInventory` | `observe` | AWS capacity observations | GCP capacity observations |
-| `MetricPublisher` | `put_metric_data` | CloudWatch | Cloud Monitoring |
+| `MetricPublisher` | `publish` | CloudWatch | Cloud Monitoring |
 
 Factories include `get_object_storage`, `get_task_runner`, `get_queue_consumer`, `get_queue_publisher`, and `get_secrets_store`.
 `get_event_bus` and `get_capacity_inventory` expose the additional platform protocols.

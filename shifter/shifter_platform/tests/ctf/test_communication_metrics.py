@@ -14,7 +14,7 @@ from ctf.services.communication.delivery import DeliveryRunStats
 
 
 class _RaisingClient:
-    def put_metric_data(self, **kwargs: object) -> object:
+    def publish(self, **kwargs: object) -> object:
         raise RuntimeError("cloudwatch unavailable")
 
 
@@ -22,7 +22,7 @@ class _CapturingClient:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    def put_metric_data(self, **kwargs: object) -> object:
+    def publish(self, **kwargs: object) -> object:
         self.calls.append(kwargs)
         return None
 
@@ -38,7 +38,7 @@ def test_admission_denied_drops_an_unknown_scope_class():
 def test_admission_denied_emits_a_closed_scope(scope):
     client = _CapturingClient()
     assert metrics.emit_admission_denied(scope_class=scope, client=client) is True
-    dims = client.calls[0]["MetricData"][0]["Dimensions"]
+    dims = client.calls[0]["metric_data"][0]["Dimensions"]
     assert {"Name": "ScopeClass", "Value": scope} in dims
 
 
@@ -51,7 +51,7 @@ def test_worker_metrics_are_fail_soft(db):
 def test_backlog_gauges_emit_oldest_due_age(db):
     client = _CapturingClient()
     assert metrics.emit_backlog_gauges(now_func=timezone.now, client=client) is True
-    names = {entry["MetricName"] for call in client.calls for entry in call["MetricData"]}
+    names = {entry["MetricName"] for call in client.calls for entry in call["metric_data"]}
     assert "OldestDueAgeSeconds" in names
 
 
@@ -86,7 +86,7 @@ def test_backlog_gauges_report_per_channel_depth(organizer_user, ctf_event):
 
     client = _CapturingClient()
     assert metrics.emit_backlog_gauges(now_func=timezone.now, client=client) is True
-    backlog = [entry for call in client.calls for entry in call["MetricData"] if entry["MetricName"] == "BacklogDepth"]
+    backlog = [entry for call in client.calls for entry in call["metric_data"] if entry["MetricName"] == "BacklogDepth"]
     assert any(
         {"Name": "Channel", "Value": "in_app"} in entry["Dimensions"] and entry["Value"] >= 1.0 for entry in backlog
     )
@@ -105,7 +105,7 @@ def test_worker_outcomes_carry_outcome_and_channel_dimensions(db):
     outcomes = {
         tuple((d["Name"], d["Value"]) for d in entry["Dimensions"]): entry["Value"]
         for call in client.calls
-        for entry in call["MetricData"]
+        for entry in call["metric_data"]
         if entry["MetricName"] == "WorkerOutcome"
     }
     assert outcomes == {
@@ -124,7 +124,7 @@ def test_drained_channels_report_zero_backlog(db):
     depth = {
         entry["Dimensions"][0]["Value"]: entry["Value"]
         for call in client.calls
-        for entry in call["MetricData"]
+        for entry in call["metric_data"]
         if entry["MetricName"] == "BacklogDepth"
     }
     assert depth == {"email": 0.0, "in_app": 0.0}

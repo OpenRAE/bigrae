@@ -65,7 +65,7 @@ def _publish(metric_data: list[dict[str, object]], *, client: MetricPublisher | 
         return True
     try:
         publisher = client or get_metric_publisher()
-        publisher.put_metric_data(Namespace=_namespace(), MetricData=metric_data)
+        publisher.publish(namespace=_namespace(), metric_data=metric_data)
         return True
     # Observability is best-effort; a metrics outage never breaks delivery.
     except Exception as exc:  # noqa: BLE001  # metrics provider SDK errors may carry provider payloads

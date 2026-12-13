@@ -195,12 +195,22 @@ def test_cognito_directory_reads_exact_pool_and_maps_missing_user(monkeypatch):
                 "UserAttributes": [{"Name": "sub", "Value": "present"}, {"Name": "email_verified", "Value": "true"}],
             }
 
-    monkeypatch.setattr(cognito_directory, "_client", lambda region: _Client())
+    created = []
+
+    def _boto3_client(service, **kwargs):
+        created.append((service, kwargs))
+        return _Client()
+
+    monkeypatch.setattr(cognito_directory, "_clients", {})
+    monkeypatch.setattr("boto3.client", _boto3_client)
     present = cognito_directory.provider_user_state(COGNITO_ISSUER, "present")
     assert present == cognito_directory.CognitoUserState(True, "CONFIRMED", True, "present")
     assert calls == [{"UserPoolId": "us-east-2_Synthetic1", "Username": "present"}]
     missing = cognito_directory.provider_user_state(COGNITO_ISSUER, "missing")
     assert not missing.enabled
+    assert [(service, kwargs["region_name"]) for service, kwargs in created] == [("cognito-idp", "us-east-2")]
+    config = created[0][1]["config"]
+    assert (config.connect_timeout, config.read_timeout, config.retries) == (3, 5, {"max_attempts": 2})
     with pytest.raises(ValueError):
         cognito_directory.provider_user_state("https://attacker.example.test/us-east-2_Synthetic1", "present")
 

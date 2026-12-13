@@ -105,8 +105,8 @@ class MetricPublisher(Protocol):
     ``MetricData`` entries carry ``MetricName``, ``Dimensions``, ``Value``, and ``Unit``.
     """
 
-    def put_metric_data(self, *, Namespace: str, MetricData: list[dict[str, Any]]) -> object:
-        """Publish ``MetricData`` under ``Namespace``."""
+    def publish(self, *, namespace: str, metric_data: list[dict[str, Any]]) -> object:
+        """Publish ``metric_data`` under ``namespace``."""
         ...
 
 

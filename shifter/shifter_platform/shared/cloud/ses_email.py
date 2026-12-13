@@ -8,7 +8,7 @@ through the attempt's deadline session, and reads the SES error code.
 from __future__ import annotations
 
 from functools import partial
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import requests
 from botocore.awsrequest import AWSResponse
@@ -17,12 +17,13 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 if TYPE_CHECKING:
     from botocore.awsrequest import AWSPreparedRequest
+    from botocore.client import BaseClient
 
 
 class SESConnection(Protocol):
     """An open django-ses backend; ``connection`` is its SES SDK client."""
 
-    connection: Any
+    connection: BaseClient
 
 
 def ses_client_config(timeout: float) -> Config:
