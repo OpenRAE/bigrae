@@ -121,11 +121,12 @@ build {
     environment_vars = [
       "DC_DOMAIN_NAME=${var.dc_domain_name}",
       "DC_NETBIOS_NAME=${var.dc_netbios_name}",
+      "DC_DNS_FORWARDER=8.8.8.8",
       // Build-only DSRM secret, generated per build and injected as a sensitive
       // var (never committed). promote-bake.ps1 refuses to promote without it.
       "DC_DSRM_PASSWORD=${var.dc_dsrm_password}",
     ]
-    script = "scripts/dc-prebaked/promote-bake.ps1"
+    script = "../scripts/dc-prebaked/promote-bake.ps1"
   }
 
   // Apply the deferred promotion reboot; packer reconnects over WinRM as the

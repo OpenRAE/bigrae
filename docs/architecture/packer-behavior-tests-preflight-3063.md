@@ -205,3 +205,8 @@ These rules replace the base branch's raw-text download tests.
 Synthetic accepted and rejected scripts verify each rule.
 Comments and package names cannot satisfy the rules.
 The [Tree-sitter Python reference](https://tree-sitter.github.io/py-tree-sitter/) describes the parser API.
+
+Both cloud templates use the shared DC promotion script in `scripts/dc-prebaked/promote-bake.ps1`.
+AWS keeps its VPC-local DNS forwarder default.
+GCP sets `DC_DNS_FORWARDER` to preserve its existing resolver.
+The behavior tests run each template's selected script with its literal environment settings.

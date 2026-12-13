@@ -1,6 +1,6 @@
-# dc-prebaked bake-time promotion (AWS).
+# Shared dc-prebaked bake-time promotion (AWS and GCP).
 #
-# Runs on the amazon-ebs packer builder over WinRM. Installs AD DS + DNS,
+# Runs on the Packer builder over WinRM. Installs AD DS + DNS,
 # disables the firewall (the CTF DC serves LDAP/Kerberos/SMB/GC to the range),
 # and promotes a fresh forest for the profile's domain with
 # -NoRebootOnCompletion so packer controls the reboot (a `windows-restart`
@@ -19,11 +19,15 @@
 # domain controller. The default DNS forwarder is the VPC-local
 # AmazonProvidedDNS (169.254.169.253) so external names resolve deterministically
 # on AWS (the DC-role equivalent of the Linux guest FallbackDNS).
+# GCP selects its forwarder through DC_DNS_FORWARDER.
 [CmdletBinding()]
 param(
-    [string]$DnsForwarder = "169.254.169.253"
+    [string]$DnsForwarder = $env:DC_DNS_FORWARDER
 )
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($DnsForwarder)) {
+    $DnsForwarder = "169.254.169.253"
+}
 Start-Transcript -Path "C:\dc-prebaked-promote-bake.log" -Append -Force
 
 # The DSRM (Directory Services Restore Mode) secret is baked into the forest, so

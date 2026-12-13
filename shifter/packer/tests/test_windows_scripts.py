@@ -20,10 +20,7 @@ import pytest
 from powershell_harness import run_script
 
 PACKER_DIR = Path(__file__).parent.parent
-PROMOTE_SCRIPTS = {
-    "aws": PACKER_DIR / "scripts" / "dc-prebaked" / "promote-bake.ps1",
-    "gcp": PACKER_DIR / "gcp" / "scripts" / "dc-prebaked" / "promote-bake.ps1",
-}
+PROMOTE_TEMPLATES = {"aws": PACKER_DIR, "gcp": PACKER_DIR / "gcp"}
 FINALIZE_SCRIPTS = {
     "aws": PACKER_DIR / "scripts" / "dc-prebaked" / "finalize.ps1",
     "gcp": PACKER_DIR / "gcp" / "scripts" / "dc-prebaked" / "finalize.ps1",
@@ -44,21 +41,42 @@ function Install-ADDSForest {
 DC_ENV = {"DC_DOMAIN_NAME": "example.test", "DC_NETBIOS_NAME": "EXAMPLE"}
 
 
-@pytest.mark.parametrize("provider", PROMOTE_SCRIPTS)
+def _promotion(provider: str) -> tuple[Path, dict[str, str]]:
+    """Use each template's actual promotion script and literal environment settings."""
+    directory = PROMOTE_TEMPLATES[provider]
+    template = hcl2.loads((directory / "dc-prebaked.pkr.hcl").read_text())
+    settings = next(
+        settings
+        for build in template["build"]
+        for provisioner in build["provisioner"]
+        for kind, settings in provisioner.items()
+        if kind.strip('"') == "powershell" and settings.get("script", "").strip('"').endswith("/promote-bake.ps1")
+    )
+    environment = dict(entry.strip('"').split("=", 1) for entry in settings["environment_vars"] if "${" not in entry)
+    return directory / settings["script"].strip('"'), environment
+
+
+@pytest.mark.parametrize("provider", PROMOTE_TEMPLATES)
 def test_promotion_bakes_the_per_build_dsrm_value(pwsh_bin, tmp_path, provider):
+    script, environment = _promotion(provider)
     run = run_script(
-        pwsh_bin, PROMOTE_SCRIPTS[provider], tmp_path, PROMOTE_DOUBLES, {**DC_ENV, "DC_DSRM_PASSWORD": "per-build-7f3a"}
+        pwsh_bin, script, tmp_path, PROMOTE_DOUBLES, {**environment, **DC_ENV, "DC_DSRM_PASSWORD": "per-build-7f3a"}
     )
     assert run.returncode == 0, run.output
     assert run.called("Install-ADDSForest") == [["example.test", "EXAMPLE"]]
     assert (tmp_path / "dsrm.txt").read_text() == "per-build-7f3a"
+    forwarder = "169.254.169.253" if provider == "aws" else "8.8.8.8"
+    assert (run.drive / "dc-prebaked-dns-forwarder.txt").read_text().strip() == forwarder
 
 
-@pytest.mark.parametrize("provider", PROMOTE_SCRIPTS)
+@pytest.mark.parametrize("provider", PROMOTE_TEMPLATES)
 @pytest.mark.parametrize("value", [None, "", "   "])
 def test_promotion_without_a_dsrm_value_fails_before_promotion(pwsh_bin, tmp_path, provider, value):
-    env = dict(DC_ENV) if value is None else {**DC_ENV, "DC_DSRM_PASSWORD": value}
-    run = run_script(pwsh_bin, PROMOTE_SCRIPTS[provider], tmp_path, PROMOTE_DOUBLES, env)
+    script, environment = _promotion(provider)
+    env = {**environment, **DC_ENV}
+    if value is not None:
+        env["DC_DSRM_PASSWORD"] = value
+    run = run_script(pwsh_bin, script, tmp_path, PROMOTE_DOUBLES, env)
     assert run.returncode != 0
     assert "DC_DSRM_PASSWORD is required" in run.output
     assert run.called("Install-ADDSForest") == []
