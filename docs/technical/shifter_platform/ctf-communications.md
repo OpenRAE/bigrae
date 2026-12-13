@@ -184,10 +184,12 @@ same discovery helper. Authorization precedes offsets in both surfaces.
 Both majors first ask OpenFGA ListObjects for the events that the caller's principal can act on (#3076).
 An incomplete list, or one with more than 10,000 events, fails closed with HTTP 503.
 The v1 routes then admit all permitted candidates before they page by offset.
+
 The `/api/v2/ctf/communications/` routes of the same names bound the admissions for each request.
 SQL narrows candidates to permitted events, by the exact parent, and by the credential ceiling.
 Each v2 request then admits at most 200 candidates in `(event_start, id)` order.
 `next_cursor` continues the scan, and `null` means that the scan is complete.
+
 A v2 page can contain fewer than `limit` events, or none, before the scan ends.
 Its `parents` or `workspaces` name only the parents of the events on that page.
 `shared/api/continuation.py` encrypts the cursor, because live admission can

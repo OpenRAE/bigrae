@@ -26,6 +26,7 @@ An unmounted controller is not a supported endpoint.
 These routes require a current native session or admitted bearer credential.
 The committed contracts are `openapi/v1.json` and `openapi/v2.json`.
 Their consumers are `frontend/src/api/schema.d.ts` and `frontend/src/api/schema-v2.d.ts`.
+
 `openapi/v2.migration.json` names the v1 operation that each v2 operation replaces.
 Views, serializers, schema extensions, and their docstrings supply its maintained text.
 No separate hand-written field schema exists here.

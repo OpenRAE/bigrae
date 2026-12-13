@@ -19,7 +19,7 @@ Use a deployment-admin identity, separate from the portal runtime workload, to:
 4. create the runtime preshared key and TLS certificate/CA material in the provider secret store; and
 5. set `openfga.storeId`, `openfga.modelId`, database CIDRs, hostname and out-of-band secret/config-map names.
 
-Do not place database URIs, preshared keys or private keys in Helm values. Do not give the portal datastore or model-administration credentials. The application runtime uses only check, batch-check, list-objects, transactional write, exact read and bounded read-changes methods even though OpenFGA preshared authentication does not provide method-level authorization.
+Do not place database URIs, preshared keys or private keys in Helm values. Do not give the portal datastore or model-administration credentials. The application runtime uses only check, batch-check, list-objects, transactional write, exact read and bounded read-changes methods. OpenFGA preshared authentication does not provide method-level authorization.
 
 ## Server posture
 

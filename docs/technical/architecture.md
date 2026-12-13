@@ -133,6 +133,7 @@ independent Principals and explicit ResourceScope. Issue #2321 implements S8 as
 one coordinated hard cut. Referenced credentials and the pinned OpenFGA model become mandatory.
 Owning-domain service facades convert retained SQL state.
 Runtime admission stays closed until the cutover journal reaches its verified terminal state. There is no legacy authorization fallback or mixed runtime mode.
+
 Communication target discovery asks OpenFGA ListObjects for the caller's permitted events before it orders candidates (#3076).
 The provider accepts only a provably complete list, as the [OpenFGA operations guide](../ops/openfga.md) describes.
 
