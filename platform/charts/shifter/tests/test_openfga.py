@@ -70,9 +70,10 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
     assert environment["OPENFGA_GRPC_ADDR"]["value"] == "127.0.0.1:8081"
     assert environment["OPENFGA_PLAYGROUND_ENABLED"]["value"] == "false"
     assert environment["OPENFGA_PROFILER_ENABLED"]["value"] == "false"
-    # The platform proves ListObjects completeness from these two server settings.
+    # The platform proves ListObjects completeness from these server settings.
     assert environment["OPENFGA_LIST_OBJECTS_MAX_RESULTS"]["value"] == "0"
     assert environment["OPENFGA_LIST_OBJECTS_DEADLINE"]["value"] == "3000ms"
+    assert environment["OPENFGA_REQUEST_TIMEOUT"]["value"] == "3000ms"
     assert environment["OPENFGA_DATASTORE_URI"]["valueFrom"]["secretKeyRef"]["key"] == "datastore-uri"
     assert by_identity["Service", "openfga"]["spec"]["type"] == "ClusterIP"
     assert ("Ingress", "openfga") not in by_identity
@@ -127,6 +128,18 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
         assert {"openfga-token", "openfga-ca"} <= volumes
     assert ("NetworkPolicy", "allow-portal-to-openfga") in by_identity
     assert ("NetworkPolicy", "allow-openfga-postgres-egress") in by_identity
+
+
+@pytest.mark.parametrize(("deadline", "request_timeout"), [(1000, "3000ms"), (8000, "8000ms")])
+def test_request_timeout_is_never_shorter_than_the_list_objects_deadline(tmp_path, deadline, request_timeout) -> None:
+    result = _render(tmp_path, "values-aws-dev.yaml", {"listObjectsDeadlineMs": deadline})
+    assert result.returncode == 0, result.stderr
+    documents = [item for item in yaml.safe_load_all(result.stdout) if item]
+    by_identity = {(item["kind"], item["metadata"]["name"]): item for item in documents}
+    deployment = by_identity["Deployment", "openfga"]
+    environment = {item["name"]: item for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert environment["OPENFGA_LIST_OBJECTS_DEADLINE"]["value"] == f"{deadline}ms"
+    assert environment["OPENFGA_REQUEST_TIMEOUT"]["value"] == request_timeout
 
 
 @pytest.mark.parametrize(

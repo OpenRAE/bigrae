@@ -409,6 +409,10 @@ spec:
               value: "0"
             - name: OPENFGA_LIST_OBJECTS_DEADLINE
               value: {{ printf "%dms" (int .Values.openfga.listObjectsDeadlineMs) | quote }}
+            # The request timeout ends every request, so it must not be shorter
+            # than the ListObjects deadline. 3000 ms is the server default.
+            - name: OPENFGA_REQUEST_TIMEOUT
+              value: {{ printf "%dms" (max 3000 (int .Values.openfga.listObjectsDeadlineMs)) | quote }}
             - name: OPENFGA_LOG_FORMAT
               value: json
             - name: OPENFGA_LOG_LEVEL

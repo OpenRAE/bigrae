@@ -29,7 +29,9 @@ OpenFGA 1.20.0 truncates a ListObjects result without an error at its result lim
 The chart sets `OPENFGA_LIST_OBJECTS_MAX_RESULTS=0`, which removes the result limit.
 `openfga.listObjectsDeadlineMs` (default 3000, range 1000 to 10000) sets the server's `OPENFGA_LIST_OBJECTS_DEADLINE` and the platform's `OPENFGA_LIST_OBJECTS_DEADLINE_MS`.
 The platform uses this value as the ListObjects request timeout.
-The platform rejects a list that arrives at or after that deadline as incomplete, so discovery fails closed with HTTP 503.
+The chart sets the server's `OPENFGA_REQUEST_TIMEOUT` to the larger of 3000 ms and this value, because the server ends each request at that timeout.
+
+The platform rejects a list that arrives at or after the ListObjects deadline as incomplete, so discovery fails closed with HTTP 503.
 Do not set these server values outside the chart (#3076).
 
 The `openfga-admin` service account and its database/DNS egress policy are earlier pre-install/pre-upgrade hook prerequisites for the `openfga-datastore-migrate` hook. They remain available for the job's lifetime and are replaced before the next hook run; the completed job is cleaned up. This also permits first-time enablement on an existing namespace with default-deny policies. The migration must finish before rollout. Store/model publication remains an explicit deployment-admin step because the runtime adapter intentionally has no administration API.

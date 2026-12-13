@@ -56,6 +56,10 @@ Thus a response received before the deadline is complete.
 The chart sets the server's `OPENFGA_LIST_OBJECTS_DEADLINE` and the platform's `OPENFGA_LIST_OBJECTS_DEADLINE_MS` from `openfga.listObjectsDeadlineMs`.
 The ListObjects client uses this deadline as its request timeout, not the shorter check timeout `OPENFGA_TIMEOUT_MS`.
 The deadline is 1000 to 10000 ms, because the SDK reads a timeout of 100 or less as seconds.
+The server ends each request at `OPENFGA_REQUEST_TIMEOUT` with an error.
+The server does not start when the deadline is more than that timeout plus 3 seconds.
+So the chart sets that timeout to the larger of 3000 ms and the deadline.
+
 Datastore and resolution-depth errors fail the whole request.
 The model declares no conditions, so a dropped condition error cannot shorten the list.
 
@@ -185,7 +189,7 @@ No ADR guard, Import Linter contract, or OpenFGA model changes.
 | `openapi/v2.migration.json` | New. Maps each v2 operation to the v1 operation that it replaces. |
 | `.github/workflows/_quality.yml` | Runs the drift, type, and breaking-change gates for v2, and the migration note check. |
 | `REST_FRAMEWORK.ALLOWED_VERSIONS`, `SPECTACULAR_SETTINGS.VERSION` | Allow `v2`. Each artifact's `info.version` is its major. |
-| `platform/charts/shifter` values, schema, and templates | Add `openfga.listObjectsDeadlineMs` and the two server settings. Chart tests pin them. |
+| `platform/charts/shifter` values, schema, and templates | Add `openfga.listObjectsDeadlineMs` and the three server settings. Chart tests pin them. |
 | `scripts/run_openfga_integration.sh`, `scripts/stack-smoke/openfga_fixture.sh` | Run the server and the platform with the same two settings. |
 | `tests/contracts/identity_authorization_surfaces.json` | Classifies the two v2 operations with the same authority as their v1 routes. The inventory test reads every allowed major. |
 
