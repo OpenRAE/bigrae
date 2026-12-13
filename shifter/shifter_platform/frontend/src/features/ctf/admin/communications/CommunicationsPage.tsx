@@ -111,34 +111,13 @@ export function CommunicationsPage() {
       {discoveryComplete && parents.length === 0 ? (
         <p className="text-sm text-muted-foreground">You cannot send communications to any event.</p>
       ) : null}
-      {parents.length > 1 || (parents.length > 0 && all.hasNextPage) ? (
-        <div className="max-w-sm space-y-2">
-          <Label htmlFor="comm-parent">Account, organization or workspace</Label>
-          <select
-            id="comm-parent"
-            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
-            value={active ? keyFor(active) : ""}
-            onChange={(change) => setParentKey(change.target.value)}
-          >
-            <option value="">Select an account, organization or workspace</option>
-            {parents.map((parent) => (
-              <option key={keyFor(parent)} value={keyFor(parent)}>
-                {parent.name || parent.id} ({parent.kind})
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
-      {all.hasNextPage ? (
-        <div className="flex items-center gap-3">
-          <p className="text-sm text-muted-foreground">
-            {parents.length === 0 ? "No events found yet." : "More of your events may exist."}
-          </p>
-          <Button size="sm" variant="outline" disabled={all.isFetchingNextPage} onClick={() => void all.fetchNextPage()}>
-            Search more events
-          </Button>
-        </div>
-      ) : null}
+      <ParentPicker parents={parents} active={active} more={all.hasNextPage} onSelect={setParentKey} />
+      <SearchMoreEvents
+        more={all.hasNextPage}
+        found={parents.length > 0}
+        fetching={all.isFetchingNextPage}
+        onSearch={() => void all.fetchNextPage()}
+      />
       {active && all.isSuccess && targets.isSuccess ? (
         <>
           <ComposeCommunication
@@ -173,6 +152,52 @@ export function CommunicationsPage() {
   );
 }
 
+type NamedParent = CommunicationParent & { name: string };
+
+function ParentPicker({
+  parents,
+  active,
+  more,
+  onSelect,
+}: Readonly<{ parents: NamedParent[]; active?: CommunicationParent; more: boolean; onSelect: (key: string) => void }>) {
+  // A later discovery page can add a parent, so offer the choice while more pages exist.
+  if (parents.length === 0 || (parents.length === 1 && !more)) return null;
+  return (
+    <div className="max-w-sm space-y-2">
+      <Label htmlFor="comm-parent">Account, organization or workspace</Label>
+      <select
+        id="comm-parent"
+        className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+        value={active ? keyFor(active) : ""}
+        onChange={(change) => onSelect(change.target.value)}
+      >
+        <option value="">Select an account, organization or workspace</option>
+        {parents.map((parent) => (
+          <option key={keyFor(parent)} value={keyFor(parent)}>
+            {parent.name || parent.id} ({parent.kind})
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function SearchMoreEvents({
+  more,
+  found,
+  fetching,
+  onSearch,
+}: Readonly<{ more: boolean; found: boolean; fetching: boolean; onSearch: () => void }>) {
+  if (!more) return null;
+  return (
+    <div className="flex items-center gap-3">
+      <p className="text-sm text-muted-foreground">{found ? "More of your events may exist." : "No events found yet."}</p>
+      <Button size="sm" variant="outline" disabled={fetching} onClick={onSearch}>
+        Search more events
+      </Button>
+    </div>
+  );
+}
 
 function keyFor(parent: CommunicationParent): string {
   return `${parent.kind}:${parent.id}`;

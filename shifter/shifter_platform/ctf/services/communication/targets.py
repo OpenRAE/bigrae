@@ -26,7 +26,7 @@ from ctf.exceptions import CTFCommunicationError, CTFError, CTFPermissionError
 from ctf.models import CTFEvent
 from ctf.services.authorization import admit_event_actions, assert_event_action
 from ctf.services.communication.admission import AdmissionActor, prepare_collection_actor
-from shared.api.continuation import InvalidContinuation, open_continuation, seal_continuation
+from shared.api.continuation import open_continuation, seal_continuation
 from shared.api_tokens.scopes import CTF_COMMUNICATION_READ
 from shared.authorization import (
     AuthorizationContractError,
@@ -174,6 +174,7 @@ def _collection_actor(
 
 
 def _ceiling(actor: AdmissionActor) -> CredentialCeiling:
+    """Return the credential ceiling, or deny an actor without a credential."""
     if actor.credential is None:
         raise CTFCommunicationError("Unavailable", code="CTF_COMMUNICATION_ACTOR_DENIED")
     return actor.credential.ceiling
@@ -207,6 +208,7 @@ def _recheck(actor: AdmissionActor) -> None:
 
 
 def _sorted_parents(parents: _Parents) -> list[dict[str, Any]]:
+    """Order parents by name, kind, and id."""
     return sorted(parents.values(), key=lambda row: (row["name"], row["kind"], str(row["id"])))
 
 
@@ -314,5 +316,5 @@ def _open_cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
     try:
         position = open_continuation(_CURSOR_PURPOSE, cursor)
         return datetime.fromisoformat(position["start"]), UUID(position["id"])
-    except (InvalidContinuation, KeyError, ValueError):
+    except (KeyError, ValueError):
         raise CTFCommunicationError("Invalid target cursor", code="CTF_COMMUNICATION_CURSOR_INVALID") from None

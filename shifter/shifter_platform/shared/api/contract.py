@@ -55,6 +55,7 @@ def migration_path(major: str) -> Path:
 
 
 def _operation_ids(document: dict[str, Any]) -> list[str]:
+    """List the operation ids of an OpenAPI document."""
     return [
         operation["operationId"]
         for item in document.get("paths", {}).values()
@@ -92,16 +93,20 @@ def _migration_note_problems(
         return [f"{name} must be an object with an operations list."]
     if note.get("api_major") != major or note.get("replaces") != previous:
         return [f"{name} must name api_major {major!r} and replaces {previous!r}."]
-    problems = []
-    for entry in operations:
-        if not isinstance(entry, dict) or not isinstance(entry.get("change"), str) or not entry["change"].strip():
-            problems.append(f"Entry without a change summary: {entry!r}")
-        elif entry.get("replaces") not in replaced:
-            problems.append(f"{entry.get('operation_id')!r} replaces an unknown {previous} operation")
+    problems = [problem for entry in operations if (problem := _entry_problem(entry, previous, replaced))]
     noted = [str(entry.get("operation_id")) for entry in operations if isinstance(entry, dict)]
     if sorted(noted) != sorted(current):
         problems.append(f"Noted operations {sorted(noted)} differ from {major} operations {sorted(current)}")
     return problems
+
+
+def _entry_problem(entry: object, previous: str, replaced: set[str]) -> str | None:
+    """Return why one migration entry is invalid, or None."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("change"), str) or not entry["change"].strip():
+        return f"Entry without a change summary: {entry!r}"
+    if entry.get("replaces") not in replaced:
+        return f"{entry.get('operation_id')!r} replaces an unknown {previous} operation"
+    return None
 
 
 def retirement_path(major: str = API_MAJOR) -> Path:

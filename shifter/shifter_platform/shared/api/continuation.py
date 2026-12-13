@@ -24,6 +24,7 @@ class InvalidContinuation(ValueError):
 
 
 def _fernet(secret: str, purpose: str) -> Fernet:
+    """Derive the Fernet key for one secret and one purpose."""
     key = HKDF(
         algorithm=hashes.SHA256(),
         length=32,
@@ -34,11 +35,13 @@ def _fernet(secret: str, purpose: str) -> Fernet:
 
 
 def _keys(purpose: str) -> MultiFernet:
+    """Return the purpose keys for the current secret and each fallback secret."""
     secrets = [settings.SECRET_KEY, *getattr(settings, "SECRET_KEY_FALLBACKS", ())]
     return MultiFernet([_fernet(secret, purpose) for secret in secrets])
 
 
 def _flat_strings(payload: object) -> bool:
+    """Return whether the payload is a non-empty map of strings to strings."""
     return (
         isinstance(payload, dict)
         and bool(payload)
@@ -58,7 +61,7 @@ def open_continuation(purpose: str, token: str) -> dict[str, str]:
     """Decrypt a token sealed for ``purpose`` or raise ``InvalidContinuation``."""
     try:
         payload = json.loads(_keys(purpose).decrypt(token.encode("ascii")))
-    except (InvalidToken, UnicodeError, ValueError):
+    except (InvalidToken, ValueError):
         raise InvalidContinuation("Invalid continuation") from None
     if not _flat_strings(payload):
         raise InvalidContinuation("Invalid continuation")
