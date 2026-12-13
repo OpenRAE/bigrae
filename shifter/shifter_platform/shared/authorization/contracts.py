@@ -145,3 +145,43 @@ class AuthorizationDecision:
     @property
     def allowed(self) -> bool:
         return self.kind == DecisionKind.ALLOWED
+
+
+@dataclass(frozen=True, slots=True)
+class PermittedObjectsRequest:
+    """Ask for every object of the action's target type that a principal may act on."""
+
+    principal: PrincipalRef
+    action: str
+    limit: int
+
+    def __post_init__(self) -> None:
+        definition = action_definition(self.action)
+        if definition.target_type == "installation":
+            raise AuthorizationContractError("Installation actions have no object list")
+        if not isinstance(self.limit, int) or isinstance(self.limit, bool) or not 1 <= self.limit <= 10_000:
+            raise AuthorizationContractError("Object list limit must be between 1 and 10000")
+
+    @property
+    def target_type(self) -> TargetType:
+        """Return the object type that the action targets."""
+        return action_definition(self.action).target_type
+
+
+@dataclass(frozen=True, slots=True)
+class PermittedObjects:
+    """A provably complete object list, or a fail-closed result that lists nothing.
+
+    ``complete`` is false when the evaluator failed, when the list exceeds the
+    request limit, or when the provider cannot prove that it did not truncate.
+    The list is a shortlist only; each object still needs its live decision.
+    """
+
+    complete: bool
+    uuids: frozenset[UUID] = frozenset()
+
+    def __post_init__(self) -> None:
+        if not self.complete and self.uuids:
+            raise AuthorizationContractError("An incomplete object list must be empty")
+        if not all(_valid_uuid(value) for value in self.uuids):
+            raise AuthorizationContractError("Object lists contain only object identities")

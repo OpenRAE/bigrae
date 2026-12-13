@@ -70,6 +70,9 @@ The [MCP npm workspace boundary (#3062)](mcp-workspace-boundary-3062.md) records
 The [legacy CTF notification removal preflight (#3059)](legacy-ctf-notification-removal-preflight-3059.md)
 records data-retirement conditions, scheduler fences, and the retained communication ledger boundaries.
 
+The [communication target discovery design (#3076)](communication-target-discovery-design-3076.md)
+records the bounded scan window, the encrypted continuation cursor, and live admission.
+
 The [unused Terraform boundary (#3055)](terraform-unused-boundary-3055.md) records output readers, credential retirement, and provider/state safety before cleanup.
 
 The [image dependency preflight (#3060)](uv-image-dependencies-preflight-3060.md) records lock ownership, build integrity, and cross-cutting boundaries before dependency consolidation.

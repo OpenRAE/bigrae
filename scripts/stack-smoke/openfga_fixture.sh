@@ -48,7 +48,8 @@ SQL
       -e OPENFGA_AUTHN_METHOD=preshared -e "OPENFGA_AUTHN_PRESHARED_KEYS=${token}" \
       -e OPENFGA_HTTP_TLS_ENABLED=true -e OPENFGA_HTTP_TLS_CERT=/smoke-tls/tls.crt \
       -e OPENFGA_HTTP_TLS_KEY=/smoke-tls/tls.key -e OPENFGA_GRPC_ADDR=127.0.0.1:8081 \
-      -e OPENFGA_PLAYGROUND_ENABLED=false -e OPENFGA_PROFILER_ENABLED=false "$image" run >/dev/null
+      -e OPENFGA_PLAYGROUND_ENABLED=false -e OPENFGA_PROFILER_ENABLED=false \
+      -e OPENFGA_LIST_OBJECTS_MAX_RESULTS=0 -e OPENFGA_LIST_OBJECTS_DEADLINE=3000ms "$image" run >/dev/null
     admin_port="$(docker port "$name" 8080/tcp | sed -n 's/.*://p')"
     wait_for 60 "$name TLS readiness" curl --fail --silent --max-time 5 --cacert "$FIXTURE_DIR/tls.crt" "https://localhost:${admin_port}/healthz"
   done
@@ -71,5 +72,6 @@ SQL
     -e "OPENFGA_API_URL=https://${FGA_RUNTIME}:8080"
     -e "OPENFGA_STORE_ID=${OPENFGA_STORE_ID}" -e "OPENFGA_MODEL_ID=${OPENFGA_MODEL_ID}"
     -e OPENFGA_API_TOKEN_FILE=/run/secrets/openfga-token -e OPENFGA_CA_CERT_PATH=/smoke-tls/tls.crt
+    -e OPENFGA_LIST_OBJECTS_DEADLINE_MS=3000
   )
 }

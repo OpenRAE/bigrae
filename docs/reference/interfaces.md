@@ -7,6 +7,7 @@ The installed release determines the applicable dependency versions.
 ## HTTP API
 
 The authenticated API uses `/api/v1/`.
+`/api/v2/` holds only the operations whose v1 contract changed; `config/api_v2_urls.py` defines them.
 `config/urls.py` and `config/api_urls.py` define mounted paths and include order.
 `config.account_admin_urls` mounts native administration before other domain routes.
 An unmounted controller is not a supported endpoint.
@@ -21,8 +22,12 @@ An unmounted controller is not a supported endpoint.
 | Bootstrap, dashboard, schema, and Swagger UI | `config/api_urls.py` | [API development](../technical/dev/api.md) |
 
 `/api/v1/schema/` serves OpenAPI; `/api/v1/docs/` serves the local Swagger UI.
-Both require a current native session or admitted bearer credential.
-The committed contract is `openapi/v1.json`; its consumer is `frontend/src/api/schema.d.ts`.
+`/api/v2/schema/` and `/api/v2/docs/` do the same for v2.
+These routes require a current native session or admitted bearer credential.
+The committed contracts are `openapi/v1.json` and `openapi/v2.json`.
+Their consumers are `frontend/src/api/schema.d.ts` and `frontend/src/api/schema-v2.d.ts`.
+
+`openapi/v2.migration.json` names the v1 operation that each v2 operation replaces.
 Views, serializers, schema extensions, and their docstrings supply its maintained text.
 No separate hand-written field schema exists here.
 
@@ -30,6 +35,7 @@ Regenerate or check the existing contract from the platform directory:
 
 ```shell
 TESTING=1 TEST_DB_BACKEND=sqlite uv run python manage.py api_contract --check
+TESTING=1 TEST_DB_BACKEND=sqlite uv run python manage.py api_contract --check --major v2
 ```
 
 Use `npm --prefix frontend run gen:api` when an intended source change requires regeneration.

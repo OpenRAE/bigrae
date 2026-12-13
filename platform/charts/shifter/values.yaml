@@ -120,6 +120,9 @@ openfga:
   hostname: openfga.shifter-platform.svc.cluster.local
   storeId: ""
   modelId: ""
+  # One value sets the server ListObjects deadline and the platform's copy of it.
+  # The platform treats a list returned at or after this time as partial.
+  listObjectsDeadlineMs: 3000
   runtimeSecretName: openfga-runtime
   adminSecretName: openfga-admin
   migrationSecretName: openfga-migrator

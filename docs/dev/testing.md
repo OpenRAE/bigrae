@@ -87,6 +87,8 @@ TESTING=1 TEST_DB_BACKEND=sqlite DJANGO_DEBUG=true \
   uv run python manage.py api_contract --check
 ```
 
+Add `--major v2` to check the v2 contract and its migration note.
+
 The two browser targets build the SPA and use SQLite. CI uses PostgreSQL. Each
 target deletes `shifter/shifter_platform/db.sqlite3`. Do not run them at the same
 time or against an active development server. Both lanes fail on a Content

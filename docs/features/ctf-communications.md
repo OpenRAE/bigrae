@@ -211,6 +211,12 @@ trigger variants. Unknown fields and duplicate JSON keys are rejected.
 | Read recipient state for one event | `GET communications/<campaign_id>/recipients/?intent_id=<uuid>&event_id=<uuid>` |
 | Read the activity history | `GET communications/<campaign_id>/activity/` |
 
+The v1 target routes admit every event that you can message before they page.
+To limit the work for each request, use `/api/v2/ctf/communications/target-options/` or `/api/v2/ctf/communications/targets/`.
+Each v2 response returns `next_cursor`. Send it as `cursor` until `next_cursor` is `null`.
+A v2 page can be empty before the scan ends.
+If you can message more than 10,000 events, both versions return HTTP 503.
+
 Each route requires current native authority and a live credential.
 Browser sessions send the CSRF token on every POST.
 GET routes change no state.

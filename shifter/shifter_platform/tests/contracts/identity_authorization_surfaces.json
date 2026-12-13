@@ -3079,6 +3079,26 @@
       "method": "POST",
       "operation_id": "api_v1_workspace_restore",
       "path": "/api/v1/workspaces/{workspace_uuid}/restore/"
+    },
+    {
+      "authority": {
+        "decision": "event.manage_communications",
+        "scope": "sql:campaign_collection",
+        "target": "event"
+      },
+      "method": "GET",
+      "operation_id": "ctf_communications_target_options_scan",
+      "path": "/api/v2/ctf/communications/target-options/"
+    },
+    {
+      "authority": {
+        "decision": "event.manage_communications",
+        "scope": "sql:campaign_collection",
+        "target": "event"
+      },
+      "method": "GET",
+      "operation_id": "ctf_communications_targets_scan",
+      "path": "/api/v2/ctf/communications/targets/"
     }
   ],
   "non_http": [

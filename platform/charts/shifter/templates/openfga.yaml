@@ -402,6 +402,17 @@ spec:
               value: "false"
             - name: OPENFGA_PROFILER_ENABLED
               value: "false"
+            # OpenFGA 1.20 truncates ListObjects without an error at its result
+            # limit or deadline. No limit, and one shared deadline, let the
+            # platform prove that a list is complete.
+            - name: OPENFGA_LIST_OBJECTS_MAX_RESULTS
+              value: "0"
+            - name: OPENFGA_LIST_OBJECTS_DEADLINE
+              value: {{ printf "%dms" (int .Values.openfga.listObjectsDeadlineMs) | quote }}
+            # The request timeout ends every request, so it must not be shorter
+            # than the ListObjects deadline. 3000 ms is the server default.
+            - name: OPENFGA_REQUEST_TIMEOUT
+              value: {{ printf "%dms" (max 3000 (int .Values.openfga.listObjectsDeadlineMs)) | quote }}
             - name: OPENFGA_LOG_FORMAT
               value: json
             - name: OPENFGA_LOG_LEVEL

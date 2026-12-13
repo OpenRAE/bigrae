@@ -83,8 +83,10 @@ function CampaignList({ parent }: Readonly<{ parent: CommunicationParent }>) {
 export function CommunicationsPage() {
   const [parentKey, setParentKey] = useState("");
   const all = useCommunicationTargets();
-  const parents = all.data?.pages[0]?.parents ?? [];
-  const active = selectedParent(parents, parentKey);
+  // Each discovery page names only its own events' parents, so merge every loaded page.
+  const parents = uniqueParents(all.data?.pages.flatMap((page) => page.parents) ?? []);
+  const discoveryComplete = all.isSuccess && !all.hasNextPage;
+  const active = selectedParent(parents, parentKey, discoveryComplete);
   const targets = useCommunicationTargets(active);
   const events = targets.data?.pages.flatMap((page) => page.events) ?? [];
 
@@ -106,27 +108,16 @@ export function CommunicationsPage() {
           </AlertDescription>
         </Alert>
       ) : null}
-      {all.isSuccess && parents.length === 0 ? (
+      {discoveryComplete && parents.length === 0 ? (
         <p className="text-sm text-muted-foreground">You cannot send communications to any event.</p>
       ) : null}
-      {parents.length > 1 ? (
-        <div className="max-w-sm space-y-2">
-          <Label htmlFor="comm-parent">Account, organization or workspace</Label>
-          <select
-            id="comm-parent"
-            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
-            value={active ? keyFor(active) : ""}
-            onChange={(change) => setParentKey(change.target.value)}
-          >
-            <option value="">Select an account, organization or workspace</option>
-            {parents.map((parent) => (
-              <option key={keyFor(parent)} value={keyFor(parent)}>
-                {parent.name || parent.id} ({parent.kind})
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
+      <ParentPicker parents={parents} active={active} more={all.hasNextPage} onSelect={setParentKey} />
+      <SearchMoreEvents
+        more={all.hasNextPage}
+        found={parents.length > 0}
+        fetching={all.isFetchingNextPage}
+        onSearch={() => void all.fetchNextPage()}
+      />
       {active && all.isSuccess && targets.isSuccess ? (
         <>
           <ComposeCommunication
@@ -161,12 +152,70 @@ export function CommunicationsPage() {
   );
 }
 
+type NamedParent = CommunicationParent & { name: string };
+
+function ParentPicker({
+  parents,
+  active,
+  more,
+  onSelect,
+}: Readonly<{ parents: NamedParent[]; active?: CommunicationParent; more: boolean; onSelect: (key: string) => void }>) {
+  // A later discovery page can add a parent, so offer the choice while more pages exist.
+  if (parents.length === 0 || (parents.length === 1 && !more)) return null;
+  return (
+    <div className="max-w-sm space-y-2">
+      <Label htmlFor="comm-parent">Account, organization or workspace</Label>
+      <select
+        id="comm-parent"
+        className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+        value={active ? keyFor(active) : ""}
+        onChange={(change) => onSelect(change.target.value)}
+      >
+        <option value="">Select an account, organization or workspace</option>
+        {parents.map((parent) => (
+          <option key={keyFor(parent)} value={keyFor(parent)}>
+            {parent.name || parent.id} ({parent.kind})
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function SearchMoreEvents({
+  more,
+  found,
+  fetching,
+  onSearch,
+}: Readonly<{ more: boolean; found: boolean; fetching: boolean; onSearch: () => void }>) {
+  if (!more) return null;
+  return (
+    <div className="flex items-center gap-3">
+      <p className="text-sm text-muted-foreground">{found ? "More of your events may exist." : "No events found yet."}</p>
+      <Button size="sm" variant="outline" disabled={fetching} onClick={onSearch}>
+        Search more events
+      </Button>
+    </div>
+  );
+}
 
 function keyFor(parent: CommunicationParent): string {
   return `${parent.kind}:${parent.id}`;
 }
 
-function selectedParent(parents: CommunicationParent[], selectedKey: string): CommunicationParent | undefined {
+function uniqueParents<T extends CommunicationParent & { name: string }>(rows: T[]): T[] {
+  const byKey = new Map(rows.map((parent) => [keyFor(parent), parent]));
+  return [...byKey.values()].sort(
+    (left, right) => left.name.localeCompare(right.name) || keyFor(left).localeCompare(keyFor(right)),
+  );
+}
+
+function selectedParent(
+  parents: CommunicationParent[],
+  selectedKey: string,
+  discoveryComplete: boolean,
+): CommunicationParent | undefined {
   const selected = parents.find((parent) => keyFor(parent) === selectedKey);
-  return selected ?? (selectedKey === "" && parents.length === 1 ? parents[0] : undefined);
+  // Choose the only parent automatically only when no later page can add another.
+  return selected ?? (selectedKey === "" && discoveryComplete && parents.length === 1 ? parents[0] : undefined);
 }

@@ -29,6 +29,7 @@ from shared.authorization import (
     CredentialCeiling,
     DecisionKind,
     GroupMembershipChange,
+    PermittedObjectsRequest,
     PolicyEffect,
     PolicyRelationshipChange,
     RelationshipSubject,
@@ -68,6 +69,7 @@ def provider() -> OpenFgaAuthorizationProvider:
             api_token=_required("OPENFGA_INTEGRATION_TOKEN"),
             ca_cert_path=_required("OPENFGA_INTEGRATION_CA_CERT"),
             timeout_ms=2_000,
+            list_objects_deadline_ms=int(_required("OPENFGA_INTEGRATION_LIST_OBJECTS_DEADLINE_MS")),
         )
     )
 
@@ -455,6 +457,37 @@ def test_released_model_allows_human_and_service_admin_on_account_event_and_reje
         ).allowed
     _write_fixture_tuple(provider, ClientTuple(f"workspace:{uuid4()}", "workspace", f"event:{event}"))
     assert all(not provider.check(request).allowed for request in requests)
+
+
+def test_released_server_lists_every_permitted_event_beyond_its_default_result_limit(provider) -> None:
+    """The deployment's unlimited ListObjects result count keeps a large list complete."""
+    account, foreign_account, principal = uuid4(), uuid4(), uuid4()
+    events = [uuid4() for _ in range(1_005)]
+    foreign = uuid4()
+    tuples = [
+        ClientTuple("installation:root", "installation", f"account:{account}"),
+        ClientTuple("installation:root", "installation", f"account:{foreign_account}"),
+        ClientTuple(f"principal:{principal}", "direct_administrator", f"account:{account}"),
+        ClientTuple(f"account:{foreign_account}", "account", f"event:{foreign}"),
+        *(ClientTuple(f"account:{account}", "account", f"event:{event}") for event in events),
+    ]
+    for start in range(0, len(tuples), 100):
+        provider._client.write(
+            ClientWriteRequest(writes=tuples[start : start + 100]),
+            {"authorization_model_id": provider._settings.model_id},
+        )
+
+    result = provider.list_permitted_objects(
+        PermittedObjectsRequest(PrincipalRef(principal, "human"), "event.manage_communications", 10_000)
+    )
+
+    assert result.complete is True
+    assert result.uuids == frozenset(events)
+    assert foreign not in result.uuids
+    bounded = provider.list_permitted_objects(
+        PermittedObjectsRequest(PrincipalRef(principal, "human"), "event.manage_communications", 1_000)
+    )
+    assert bounded.complete is False
 
 
 def test_released_model_content_and_account_range_administration_is_customer_scoped(provider) -> None:
