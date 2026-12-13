@@ -59,11 +59,11 @@ class TestSecretsClientConfig:
 
 class TestSecretsStoreUsesConfig:
     def test_get_client_passes_bounded_config(self, settings):
-        from shared.cloud.aws.secrets import AWSSecretsStore
+        from shared.cloud import get_secrets_store
 
         settings.CLOUD_PROVIDER = "aws"
         with patch("boto3.client", return_value=MagicMock()) as mock_client:
-            AWSSecretsStore._get_client()
+            get_secrets_store()._get_client()
 
         config = mock_client.call_args.kwargs["config"]
         assert isinstance(config, Config)

@@ -8,6 +8,7 @@ from shared.contracts.guest_probe import GuestProbeRequest, run_guest_probe
 from shared.contracts.worker_observations import validate_worker_observations
 from shifter_adapter_sdk.runtime import canonical_digest, decode_message
 
+from cloud.gcp.base import get_project_id
 from cloud.gcp.secrets import GCPSecretsStore
 from gcp.range_cell.clients import _build_clients
 from realization.gcp import observe_gce_worker_identity
@@ -62,7 +63,7 @@ def worker_observations_fragment(result: dict[str, object], targets: tuple[str, 
                 host=host,
                 username=binding["username"],
                 port=binding["port"],
-                private_key=GCPSecretsStore.get_secret(str(binding["ssh_key_secret_ref"])),
+                private_key=GCPSecretsStore(project_id=get_project_id()).get_secret(str(binding["ssh_key_secret_ref"])),
                 host_public_key=binding["host_public_key"],
                 command="sudo -n python3 -",
                 stdin=_PROBE,

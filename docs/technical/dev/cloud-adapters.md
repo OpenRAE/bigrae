@@ -15,21 +15,30 @@ An unsupported capability raises `CloudProviderNotImplementedError`.
 The provisioner resolves its backend through `cloud.provider.resolve_cloud_provider` and the same installation registry.
 Resolution rejects registered bundles that have no runtime capabilities.
 It has no Django dependency.
-Keep platform and provisioner protocols separate because their process responsibilities differ.
+Shared cloud services (`EventBus`, `SecretsStore`, `ObjectStorage`) and shared exceptions live once under `shifter/shifter_platform/shared/contracts/cloud/` without Django imports; each caller's composition layer passes resolved configuration values in.
+Platform-only and provisioner-only ports remain in their owning packages.
+
+## Shared Contracts Adapters
+
+Source: `shifter/shifter_platform/shared/contracts/cloud/types.py`.
+Exceptions: `shifter/shifter_platform/shared/contracts/cloud/exceptions.py`.
+
+| Protocol | Methods | AWS | GCP |
+| --- | --- | --- | --- |
+| `ObjectStorage` | `upload_file`, `upload_new_object`, `delete_object`, `copy_object`, `copy_object_conditional`, `object_exists`, `head_object`, `read_object_header`, `download_object`, `generate_presigned_upload_url`, `generate_presigned_download_url`, `tag_object` | S3 | GCS |
+| `SecretsStore[SecretContext]` | `get_secret`, `read_or_create`, `delete_all` | Secrets Manager | Secret Manager |
+| `EventBus` | `publish` | SNS | Pub/Sub |
 
 ## Platform Adapters
 
-Source: `shifter/shifter_platform/shared/cloud/types.py`.
+Source: `shifter/shifter_platform/shared/cloud/types.py` (re-exports `EventBus`, `SecretsStore`, `ObjectStorage`).
 Factories: `shifter/shifter_platform/shared/cloud/__init__.py`.
 
 | Protocol | Methods | AWS | GCP |
 | --- | --- | --- | --- |
-| `ObjectStorage` | `upload_file`, `delete_object`, `copy_object`, `copy_object_conditional`, `object_exists`, `head_object`, `read_object_header`, `download_object`, `generate_presigned_upload_url`, `generate_presigned_download_url`, `tag_object` | S3 | GCS |
 | `TaskRunner` | `run_task`, `get_task_status`, `delete_completed_task`, `interrupt_task` | EKS Kubernetes Job | GKE Kubernetes Job |
 | `QueueConsumer` | `receive_messages`, `delete_message` | SQS | Pub/Sub |
 | `QueuePublisher` | `send_message` | SQS | Pub/Sub |
-| `SecretsStore` | `get_secret` | Secrets Manager | Secret Manager |
-| `EventBus` | `publish` | SNS | Pub/Sub |
 | `CapacityInventory` | `observe` | AWS capacity observations | GCP capacity observations |
 
 Factories include `get_object_storage`, `get_task_runner`, `get_queue_consumer`, `get_queue_publisher`, and `get_secrets_store`.
@@ -44,16 +53,13 @@ Use the source protocol signatures for exact arguments and failure contracts.
 
 ## Provisioner Adapters
 
-Source: `shifter/engine/provisioner/cloud/types.py`.
+Source: `shifter/engine/provisioner/cloud/types.py` (re-exports `EventBus`, `SecretsStore`, `ObjectStorage`).
 Factories: `shifter/engine/provisioner/cloud/__init__.py`.
 
 | Protocol | Methods | AWS | GCP |
 | --- | --- | --- | --- |
-| `EventBus` | `publish` | SNS | Pub/Sub |
 | `ConfigStore` | `get_parameter` | SSM Parameter Store | Secret Manager |
 | `DBAuth` | `generate_auth_token` | RDS IAM authentication | Cloud SQL IAM authentication |
-| `SecretsStore[SecretContext]` | `get_secret`, `read_or_create`, `delete_all` | Secrets Manager | Secret Manager |
-| `ObjectStorage` | `generate_presigned_download_url`, `object_exists`, `upload_new_object`, `delete_object`, `head_object`, `download_object` | S3 | GCS |
 | `NetworkInventory` | `list_subnet_cidrs`, `publish_subnet_exhaustion_alarm` | EC2 VPC API | GCE Compute or GDC Kubernetes API |
 
 Factories are `get_event_bus`, `get_config_store`, `get_db_auth`, `get_secrets_store`, `get_object_storage`, and `get_network_inventory`.
@@ -99,10 +105,11 @@ Do not report deployment qualification from protocol conformance alone.
 
 | Owner | Location |
 | --- | --- |
+| Canonical shared adapters and protocols | `shifter/shifter_platform/shared/contracts/cloud/` |
 | Platform protocols and factories | `shifter/shifter_platform/shared/cloud/` |
-| Platform implementations | `shared/cloud/aws/`, `shared/cloud/gcp/` within the platform package |
+| Platform-only implementations | `shared/cloud/aws/`, `shared/cloud/gcp/` within the platform package |
 | Provisioner protocols and factories | `shifter/engine/provisioner/cloud/` |
-| Provisioner implementations | `cloud/aws/`, `cloud/gcp/` within the provisioner package |
+| Provisioner-only implementations | `cloud/aws/`, `cloud/gcp/` within the provisioner package |
 | Backend registry and capability contract | The `installation.registry` and `installation.contract` modules under `shifter/installation/` |
 
 The [API conventions](api.md) and [installation configuration](installation-config.md) describe adjacent interfaces.

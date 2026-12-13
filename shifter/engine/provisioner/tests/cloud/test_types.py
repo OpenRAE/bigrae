@@ -29,22 +29,40 @@ class TestProtocolStructuralTyping:
 
     def test_object_storage_satisfied_by_conforming_class(self):
         class FakeStorage:
-            def generate_presigned_download_url(self, bucket, key, expires_in=3600):
-                return ""
+            def upload_file(self, file_obj, bucket, key, content_type=""):
+                pass
 
-            def object_exists(self, bucket, key):
-                return True
+            def upload_new_object(self, bucket, key, source_path):
+                pass
 
             def delete_object(self, bucket, key):
                 pass
 
+            def copy_object(self, bucket, src_key, dst_key):
+                pass
+
+            def copy_object_conditional(self, bucket, src_key, dst_key, *, expected_identity):
+                pass
+
+            def object_exists(self, bucket, key):
+                return True
+
             def head_object(self, bucket, key):
                 return {"content_length": 0, "etag": ""}
+
+            def read_object_header(self, bucket, key, max_bytes, *, expected_identity=None):
+                return b""
 
             def download_object(self, bucket, key, dest_path, *, max_bytes, expected_identity=None):
                 return {"content_length": 0, "etag": ""}
 
-            def upload_new_object(self, bucket, key, source_path):
+            def generate_presigned_upload_url(self, bucket, key, content_type, expires_in, content_length=None):
+                return ""
+
+            def generate_presigned_download_url(self, bucket, key, expires_in=3600, *, object_version=None):
+                return ""
+
+            def tag_object(self, bucket, key, tags):
                 pass
 
         assert isinstance(FakeStorage(), ObjectStorage)

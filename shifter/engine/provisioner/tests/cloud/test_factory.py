@@ -38,10 +38,20 @@ class TestFactoryWithAWS:
         auth = get_db_auth()
         assert isinstance(auth, DBAuth)
 
-    @patch.dict("os.environ", {"CLOUD_PROVIDER": "aws"})
+    @patch.dict("os.environ", {"CLOUD_PROVIDER": "aws", "AWS_ACCOUNT_ID": "123456789012"})
     def test_get_object_storage_returns_aws(self):
         storage = get_object_storage()
         assert isinstance(storage, ObjectStorage)
+
+    def test_get_object_storage_aws_fails_closed_without_account_id(self, monkeypatch):
+        from cloud.exceptions import CloudStorageError
+
+        monkeypatch.setenv("CLOUD_PROVIDER", "aws")
+        monkeypatch.delenv("AWS_ACCOUNT_ID", raising=False)
+        monkeypatch.delenv("AWS_S3_EXPECTED_BUCKET_OWNER", raising=False)
+        monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
+        with pytest.raises(CloudStorageError, match="AWS_ACCOUNT_ID"):
+            get_object_storage()
 
     @patch.dict("os.environ", {"CLOUD_PROVIDER": "aws"})
     def test_get_secrets_store_returns_aws(self):
