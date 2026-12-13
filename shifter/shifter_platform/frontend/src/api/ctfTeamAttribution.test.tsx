@@ -1,14 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-vi.mock("./client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "./client";
 import { ctfKeys, useJoinTeam, useLeaveTeam, useUpdateCtfProfile } from "./ctf";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 // Team membership and display names change the team solve attribution on the
 // challenge list and detail, so these mutations must refresh both reads.
@@ -45,7 +44,7 @@ describe("team solve attribution freshness", () => {
   it("refreshes the challenge list and detail after leaving a team", async () => {
     const { client, wrapper } = setup();
     const { result } = renderHook(() => useLeaveTeam(), { wrapper });
-    await act(() => result.current.mutateAsync({}));
+    await act(() => result.current.mutateAsync());
     expect(invalidated(client)).toEqual({ list: true, detail: true });
   });
 

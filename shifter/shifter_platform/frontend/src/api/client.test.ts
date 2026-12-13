@@ -1,19 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { apiDownload, apiFetch } from "./client";
+import { api, apiDownload, formDataBody } from "./client";
 import { ApiError } from "./errors";
 
-function mockFetch(status: number, body?: unknown) {
-  return vi.fn().mockResolvedValue({
-    status,
-    ok: status >= 200 && status < 300,
-    text: async () => (body === undefined ? "" : JSON.stringify(body)),
-  } as Response);
+const WORKSPACE = "11111111-1111-4111-8111-111111111111";
+const PRINCIPAL = "22222222-2222-4222-8222-222222222222";
+const VPN = { expectedMediaType: "application/x-openvpn-profile", maxBytes: 64 * 1024 };
+
+/** Serve one response for every request and record each `Request` the client sends. */
+function serve(response: () => Response) {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (request: Request) => {
+    requests.push(request);
+    return response();
+  }));
+  return requests;
 }
 
-function lastInit(fetchMock: ReturnType<typeof vi.fn>): RequestInit & { headers: Record<string, string> } {
-  return fetchMock.mock.calls[0][1] as RequestInit & { headers: Record<string, string> };
-}
+const json = (body: unknown, status = 200) => () => Response.json(body, { status });
 
 beforeEach(() => {
   document.cookie = "csrftoken=tok123";
@@ -23,235 +27,192 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("apiFetch", () => {
-  it.each([
-    "/ctf/events/../participants/7/ban/",
-    "/ctf/events/%2e%2e/participants/7/ban/",
-    "/ctf/events/.%2E/challenges/",
-    "/ctf/events/x/./challenges/",
-    "/ctf/events/..?/challenges/",
-    "/ctf/events/x\\..\\participants/",
-    "/ctf/events/x#/challenges/",
-  ])("refuses a path a route param could redirect: %s", async (path) => {
-    const fetchMock = mockFetch(201, {});
-    vi.stubGlobal("fetch", fetchMock);
+describe("api", () => {
+  it("sends a schema path to the same origin with its path and query parameters", async () => {
+    const requests = serve(json({ results: [], next: null }));
 
-    await expect(apiFetch(path, { method: "POST", body: {} })).rejects.toMatchObject({ status: 400 });
-    expect(fetchMock).not.toHaveBeenCalled();
+    await api.get("/api/v1/audit/", { params: { query: { action: "login_failed", page: 2, entity_id: undefined } } });
+
+    const url = new URL(requests[0].url);
+    expect(url.origin).toBe(globalThis.location.origin);
+    expect(url.pathname).toBe("/api/v1/audit/");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ action: "login_failed", page: "2" });
+    expect(requests[0].credentials).toBe("same-origin");
   });
 
-  it("still allows a query string and dotted names inside a segment", async () => {
-    const fetchMock = mockFetch(200, {});
-    vi.stubGlobal("fetch", fetchMock);
+  it("sends X-CSRFToken, X-Request-ID, and a JSON body on unsafe methods", async () => {
+    const requests = serve(json({ uuid: WORKSPACE }));
 
-    await apiFetch("/ctf/events/e1/challenges/export/?fmt=shifter");
-    await apiFetch("/model-sources/v1.2..beta/");
+    await api.post("/api/v1/workspaces/{workspace_uuid}/rename/", { params: { path: { workspace_uuid: WORKSPACE } }, body: { name: "Blue" } });
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/ctf/events/e1/challenges/export/?fmt=shifter");
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/model-sources/v1.2..beta/");
+    const [request] = requests;
+    expect(new URL(request.url).pathname).toBe(`/api/v1/workspaces/${WORKSPACE}/rename/`);
+    expect(request.method).toBe("POST");
+    expect(request.headers.get("X-CSRFToken")).toBe("tok123");
+    expect(request.headers.get("X-Request-ID")).toBeTruthy();
+    expect(request.headers.get("Content-Type")).toBe("application/json");
+    await expect(request.json()).resolves.toEqual({ name: "Blue" });
   });
 
-  it("sends X-CSRFToken and same-origin credentials on unsafe methods", async () => {
-    const fetchMock = mockFetch(201, { id: 1 });
-    vi.stubGlobal("fetch", fetchMock);
+  it("does not send CSRF on GET", async () => {
+    const requests = serve(json({}));
 
-    await apiFetch("/risks/", { method: "POST", body: { title: "x" } });
+    await api.get("/api/v1/bootstrap/");
 
-    const init = lastInit(fetchMock);
-    expect(init.headers["X-CSRFToken"]).toBe("tok123");
-    expect(init.credentials).toBe("same-origin");
-    expect(init.headers["X-Request-ID"]).toBeTruthy();
-    expect(init.headers["Content-Type"]).toBe("application/json");
+    expect(requests[0].headers.get("X-CSRFToken")).toBeNull();
+    expect(requests[0].headers.get("X-Request-ID")).toBeTruthy();
   });
 
   it("still sends X-Request-ID when crypto.randomUUID is unavailable (insecure HTTP context)", async () => {
-    const fetchMock = mockFetch(200, {});
-    vi.stubGlobal("fetch", fetchMock);
+    const requests = serve(json({}));
     const original = crypto.randomUUID;
-    // Simulate a plain-HTTP (non-secure) origin where randomUUID is undefined.
     Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
     try {
-      await apiFetch("/risks/");
-      expect(lastInit(fetchMock).headers["X-Request-ID"]).toBeTruthy();
+      await api.get("/api/v1/bootstrap/");
+      expect(requests[0].headers.get("X-Request-ID")).toBeTruthy();
     } finally {
       Object.defineProperty(crypto, "randomUUID", { value: original, configurable: true });
     }
   });
 
-  it("does not send CSRF on GET", async () => {
-    const fetchMock = mockFetch(200, { results: [] });
-    vi.stubGlobal("fetch", fetchMock);
+  it.each([".", ".."])("refuses a path parameter that is a dot segment: %s", async (segment) => {
+    const requests = serve(json({}));
 
-    await apiFetch("/risks/");
-
-    expect(lastInit(fetchMock).headers["X-CSRFToken"]).toBeUndefined();
+    await expect(
+      api.post("/api/v1/workspaces/{workspace_uuid}/rename/", { params: { path: { workspace_uuid: segment } }, body: { name: "x" } }),
+    ).rejects.toMatchObject({ status: 400, code: "invalid_path" });
+    expect(requests).toHaveLength(0);
   });
 
-  it("parses the shared error envelope into an ApiError", async () => {
-    const fetchMock = mockFetch(400, {
-      error: { code: "validation_error", message: "Invalid", details: { title: ["Required"] }, request_id: "r-1" },
-    });
-    vi.stubGlobal("fetch", fetchMock);
+  it.each([
+    ["%2e%2e", "%252e%252e"],
+    ["a/../b", "a%2F..%2Fb"],
+    ["x\\..", "x%5C.."],
+    ["x#", "x%23"],
+  ])("encodes a path parameter so it stays one segment: %s", async (value, encoded) => {
+    const requests = serve(json({}));
 
-    const error = await apiFetch("/risks/", { method: "POST", body: {} }).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ApiError);
-    const apiError = error as ApiError;
-    expect(apiError.status).toBe(400);
-    expect(apiError.code).toBe("validation_error");
-    expect(apiError.requestId).toBe("r-1");
-    expect(apiError.fieldErrors()).toEqual({ title: ["Required"] });
-  });
+    await api.post("/api/v1/workspaces/{workspace_uuid}/rename/", { params: { path: { workspace_uuid: value } }, body: { name: "x" } });
 
-  it("maps a non-JSON error body to an ApiError without exposing the body", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      status: 502,
-      ok: false,
-      text: async () => "<html><body>Bad Gateway</body></html>",
-    } as Response);
-    vi.stubGlobal("fetch", fetchMock);
-
-    const error = await apiFetch("/risks/").catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ApiError);
-    const apiError = error as ApiError;
-    expect(apiError.status).toBe(502);
-    expect(apiError.code).toBe("error");
-    expect(apiError.message).toBe("Request failed (502)");
+    expect(new URL(requests[0].url).pathname).toBe(`/api/v1/workspaces/${encoded}/rename/`);
   });
 
   it("returns undefined on 204 No Content", async () => {
-    const fetchMock = mockFetch(204);
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(apiFetch("/risks/1/", { method: "DELETE" })).resolves.toBeUndefined();
+    serve(() => new Response(null, { status: 204 }));
+
+    await expect(
+      api.delete("/api/v1/workspaces/{workspace_uuid}/owners/{principal_uuid}/", { params: { path: { workspace_uuid: WORKSPACE, principal_uuid: PRINCIPAL } } }),
+    ).resolves.toBeUndefined();
   });
 
-  it("builds a query string and drops undefined params", async () => {
-    const fetchMock = mockFetch(200, {});
-    vi.stubGlobal("fetch", fetchMock);
+  it("parses the shared error envelope into an ApiError", async () => {
+    serve(json({ error: { code: "validation_error", message: "Invalid", details: { name: ["Required"] }, request_id: "r-1" } }, 400));
 
-    await apiFetch("/risks/", { query: { severity: "high", page: 2, include_deleted: undefined } });
+    const error = await api
+      .post("/api/v1/workspaces/{workspace_uuid}/rename/", { params: { path: { workspace_uuid: WORKSPACE } }, body: { name: "" } })
+      .catch((caught: unknown) => caught);
 
-    const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toContain("/api/v1/risks/?");
-    expect(url).toContain("severity=high");
-    expect(url).toContain("page=2");
-    expect(url).not.toContain("include_deleted");
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 400, code: "validation_error", requestId: "r-1" });
+    expect((error as ApiError).fieldErrors()).toEqual({ name: ["Required"] });
+  });
+
+  it.each([
+    ["an HTML page", () => new Response("<html><body>Bad Gateway</body></html>", { status: 502, headers: { "Content-Type": "text/html" } })],
+    ["an empty body", () => new Response(null, { status: 502 })],
+    ["JSON without the envelope", json({ detail: "upstream" }, 502)],
+  ])("maps %s to an ApiError without exposing the body", async (_label, response) => {
+    serve(response);
+
+    const error = await api.get("/api/v1/bootstrap/").catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 502, code: "error", message: "Request failed (502)" });
   });
 });
 
-it("keeps asynchronous profile preparation separate from a binary credential download", async () => {
-  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-    error: { code: "vpn_preparing", message: "Preparing your VPN profile." },
-  }), { status: 202, headers: { "Content-Type": "application/json" } }));
-  vi.stubGlobal("fetch", fetchMock);
-  await expect(apiDownload("/mission-control/range/vpn-profile/", {
-    method: "POST", expectedMediaType: "application/x-openvpn-profile", maxBytes: 65536,
-  })).rejects.toMatchObject({ status: 202, code: "vpn_preparing" });
+describe("formDataBody", () => {
+  it("sends a multipart body with the file and drops absent fields", async () => {
+    const requests = serve(json({ id: "f1" }, 201));
+    const file = new File(["flag{x}"], "notes.txt", { type: "text/plain" });
+
+    await api.post("/api/v2/ctf/challenges/{challenge_id}/files/", {
+      params: { path: { challenge_id: WORKSPACE } },
+      body: { file, display_name: undefined },
+      bodySerializer: formDataBody,
+    });
+
+    const [request] = requests;
+    expect(new URL(request.url).pathname).toBe(`/api/v2/ctf/challenges/${WORKSPACE}/files/`);
+    expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+    expect(request.headers.get("X-CSRFToken")).toBe("tok123");
+    const form = await request.formData();
+    expect([...form.keys()]).toEqual(["file"]);
+    await expect((form.get("file") as Blob).text()).resolves.toBe("flag{x}");
+  });
+
+  it("keeps the file name and converts scalar fields to text", () => {
+    const file = new File(["data"], "pack.tar", { type: "application/x-tar" });
+
+    const form = formDataBody({ name: "pack", archive: file, order: 2, expected_digest: null });
+
+    expect([...form.keys()]).toEqual(["name", "archive", "order"]);
+    expect((form.get("archive") as File).name).toBe("pack.tar");
+    expect(form.get("order")).toBe("2");
+  });
 });
 
 describe("apiDownload", () => {
+  const download = () => apiDownload("post", "/api/v1/ctf/range/vpn-profile/", VPN);
+
   it("preserves unsafe-request protections and returns only a bounded OpenVPN blob", async () => {
     const profile = new TextEncoder().encode("client\nremote vpn.example.test 1194 udp\n");
-    const fetchMock = vi.fn().mockResolvedValue({
-      status: 200,
-      ok: true,
-      headers: new Headers({ "Content-Type": "application/x-openvpn-profile" }),
-      arrayBuffer: async () => profile.buffer,
-      text: async () => "",
-    } as Response);
-    vi.stubGlobal("fetch", fetchMock);
+    const requests = serve(() => new Response(profile, { status: 200, headers: { "Content-Type": "application/x-openvpn-profile" } }));
 
-    const blob = await apiDownload("/ctf/range/vpn-profile/", {
-      method: "POST",
-      expectedMediaType: "application/x-openvpn-profile",
-      maxBytes: 64 * 1024,
-    });
+    const blob = await download();
 
     expect(blob.type).toBe("application/x-openvpn-profile");
     expect(blob.size).toBe(profile.byteLength);
-    const init = lastInit(fetchMock);
-    expect(init.headers["X-CSRFToken"]).toBe("tok123");
-    expect(init.credentials).toBe("same-origin");
-    expect(init.headers["X-Request-ID"]).toBeTruthy();
+    expect(requests[0].method).toBe("POST");
+    expect(requests[0].headers.get("X-CSRFToken")).toBe("tok123");
+    expect(requests[0].credentials).toBe("same-origin");
+  });
+
+  it("keeps asynchronous profile preparation separate from a binary download", async () => {
+    serve(json({ error: { code: "vpn_preparing", message: "Preparing your VPN profile." } }, 202));
+
+    await expect(download()).rejects.toMatchObject({ status: 202, code: "vpn_preparing" });
   });
 
   it("parses JSON error envelopes instead of treating them as profile bytes", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      status: 409,
-      ok: false,
-      headers: new Headers({ "Content-Type": "application/json" }),
-      text: async () => JSON.stringify({ error: { code: "vpn_not_ready", message: "VPN profile is not ready." } }),
-    } as Response);
-    vi.stubGlobal("fetch", fetchMock);
+    serve(json({ error: { code: "vpn_not_ready", message: "VPN profile is not ready." } }, 409));
 
-    const error = await apiDownload("/ctf/range/vpn-profile/", {
-      method: "POST",
-      expectedMediaType: "application/x-openvpn-profile",
-      maxBytes: 64 * 1024,
-    }).catch((caught: unknown) => caught);
-
-    expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).code).toBe("vpn_not_ready");
+    await expect(download()).rejects.toMatchObject({ status: 409, code: "vpn_not_ready" });
   });
 
   it("rejects unexpected media types before exposing response bytes", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      status: 200,
-      ok: true,
-      headers: new Headers({ "Content-Type": "text/html" }),
-      arrayBuffer: async () => new TextEncoder().encode("not a profile").buffer,
-      text: async () => "",
-    } as Response);
-    vi.stubGlobal("fetch", fetchMock);
+    serve(() => new Response("not a profile", { status: 200, headers: { "Content-Type": "text/html" } }));
 
-    await expect(
-      apiDownload("/ctf/range/vpn-profile/", {
-        method: "POST",
-        expectedMediaType: "application/x-openvpn-profile",
-        maxBytes: 64 * 1024,
-      }),
-    ).rejects.toMatchObject({ code: "unexpected_response" });
+    await expect(download()).rejects.toMatchObject({ code: "unexpected_response" });
   });
 
   it("rejects an oversized declared content length before reading bytes", async () => {
-    const arrayBuffer = vi.fn();
-    const fetchMock = vi.fn().mockResolvedValue({
+    const response = new Response("12345", {
       status: 200,
-      ok: true,
-      headers: new Headers({
-        "Content-Type": "application/x-openvpn-profile",
-        "Content-Length": "5",
-      }),
-      arrayBuffer,
-      text: async () => "",
-    } as unknown as Response);
-    vi.stubGlobal("fetch", fetchMock);
+      headers: { "Content-Type": "application/x-openvpn-profile", "Content-Length": "5" },
+    });
+    const arrayBuffer = vi.spyOn(response, "arrayBuffer");
+    serve(() => response);
 
-    await expect(
-      apiDownload("/ctf/range/vpn-profile/", {
-        method: "POST",
-        expectedMediaType: "application/x-openvpn-profile",
-        maxBytes: 4,
-      }),
-    ).rejects.toMatchObject({ code: "unexpected_response", message: "The download exceeded the allowed size." });
+    await expect(apiDownload("post", "/api/v1/ctf/range/vpn-profile/", { ...VPN, maxBytes: 4 }))
+      .rejects.toMatchObject({ code: "unexpected_response", message: "The download exceeded the allowed size." });
     expect(arrayBuffer).not.toHaveBeenCalled();
   });
 
   it("rejects oversized response bytes when content length is absent", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      status: 200,
-      ok: true,
-      headers: new Headers({ "Content-Type": "application/x-openvpn-profile" }),
-      arrayBuffer: async () => new Uint8Array(5).buffer,
-      text: async () => "",
-    } as Response);
-    vi.stubGlobal("fetch", fetchMock);
+    serve(() => new Response(new Uint8Array(5), { status: 200, headers: { "Content-Type": "application/x-openvpn-profile" } }));
 
-    await expect(
-      apiDownload("/ctf/range/vpn-profile/", {
-        method: "POST",
-        expectedMediaType: "application/x-openvpn-profile",
-        maxBytes: 4,
-      }),
-    ).rejects.toMatchObject({ code: "unexpected_response", message: "The download exceeded the allowed size." });
+    await expect(apiDownload("post", "/api/v1/ctf/range/vpn-profile/", { ...VPN, maxBytes: 4 }))
+      .rejects.toMatchObject({ code: "unexpected_response", message: "The download exceeded the allowed size." });
   });
 });

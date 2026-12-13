@@ -11,15 +11,14 @@ let currentBootstrap: Bootstrap = STAFF_BOOTSTRAP;
 vi.mock("@/app/bootstrap-context", () => ({
   useBootstrapContext: () => currentBootstrap,
 }));
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
 import { ModeProvider } from "@/app/mode";
-import { apiFetch } from "@/api/client";
 import { ApiError } from "@/api/errors";
 
 import { HomePage } from "./HomePage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const SUMMARY: DashboardSummary = {
   active_range: { present: true, status: "running" },

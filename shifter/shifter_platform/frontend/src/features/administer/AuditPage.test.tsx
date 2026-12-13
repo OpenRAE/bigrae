@@ -1,18 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
 import { ApiError } from "@/api/errors";
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { auditEvent, pageOf } from "./test-fixtures";
 import { AuditPage } from "./AuditPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const AUDIT_PATH = "/administer/audit";
 
@@ -20,9 +19,9 @@ function renderAudit(initialEntry = AUDIT_PATH) {
   return renderRoute(<AuditPage />, { path: AUDIT_PATH, initialEntries: [initialEntry] });
 }
 
-/** The query object apiFetch received on its Nth call (default: first). */
-function queryOf(call = 0): Record<string, unknown> {
-  return (mockApi.mock.calls[call][1] as { query: Record<string, unknown> }).query;
+/** The query the API received on its Nth call (default: first). */
+function queryOf(call = 0): Record<string, string> {
+  return mockApi.mock.calls[call][1].query ?? {};
 }
 
 beforeEach(() => {
@@ -69,21 +68,24 @@ describe("AuditPage", () => {
     expect(query.action).toBe("role_sync");
     expect(query.entity_type).toBe("workspace_membership");
     expect(query.actor_id).toBe("5");
-    expect(query.page).toBe(2);
+    expect(query.page).toBe("2");
   });
 
-  it.each([
-    ["actor_id", "actor_id"],
-    ["entity_id", "entity_id"],
-    ["actor_principal_uuid", "actor_principal_uuid"],
-  ])("sends a malformed %s to the server instead of dropping the filter", async (_label, param) => {
-    // A malformed id must not silently broaden the result; it reaches the server,
-    // which validates it and returns 400 that the page surfaces as invalid.
-    mockApi.mockRejectedValue(new ApiError(400, { code: "invalid", message: "bad" }));
+  it.each(["actor_id", "entity_id"])("refuses a malformed %s instead of dropping the filter", async (param) => {
+    // The schema types the id as an integer. A malformed id must not silently
+    // broaden the result: the query fails as invalid and sends no request.
     renderAudit(`${AUDIT_PATH}?${param}=not-an-int`);
 
     expect(await screen.findByText("Those filters are not valid")).toBeInTheDocument();
-    expect(queryOf()[param]).toBe("not-an-int");
+    expect(mockApi).not.toHaveBeenCalled();
+  });
+
+  it("sends a malformed actor_principal_uuid to the server instead of dropping the filter", async () => {
+    mockApi.mockRejectedValue(new ApiError(400, { code: "invalid", message: "bad" }));
+    renderAudit(`${AUDIT_PATH}?actor_principal_uuid=not-a-uuid`);
+
+    expect(await screen.findByText("Those filters are not valid")).toBeInTheDocument();
+    expect(queryOf().actor_principal_uuid).toBe("not-a-uuid");
   });
 
   it("applies filters through the form and reflects them in the URL and refetch", async () => {
@@ -96,7 +98,7 @@ describe("AuditPage", () => {
     await user.click(screen.getByRole("button", { name: "Apply filters" }));
 
     await waitFor(() => {
-      expect(mockApi.mock.calls.some((call) => (call[1] as { query: { action?: string } }).query.action === "login_failed")).toBe(true);
+      expect(mockApi.mock.calls.some((call) => call[1].query?.action === "login_failed")).toBe(true);
     });
   });
 

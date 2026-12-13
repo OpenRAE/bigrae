@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "./client";
-import type { DashboardSummary } from "./types";
+import { api } from "./client";
 
 export const dashboardSummaryKey = ["dashboard", "summary"] as const;
 
@@ -15,7 +14,7 @@ export const dashboardSummaryKey = ["dashboard", "summary"] as const;
 export function useDashboardSummary() {
   return useQuery({
     queryKey: dashboardSummaryKey,
-    queryFn: ({ signal }) => apiFetch<DashboardSummary>("/dashboard/summary/", { signal }),
+    queryFn: ({ signal }) => api.get("/api/v1/dashboard/summary/", { signal }),
     staleTime: 30_000,
     retry: 1,
   });

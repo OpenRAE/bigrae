@@ -6,28 +6,15 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { apiFetch } from "./client";
+import { api } from "./client";
 import { ctfKeys } from "./ctf";
 import type {
-  CtfEventAnalytics,
-  CtfEventPage,
-  CtfEventPagesResponse,
   CtfEventPageWrite,
-  CtfChallengeImportResult,
   CtfCleanupControlRequest,
   CtfEventLifecycleAction,
-  CtfEventMutationResult,
   CtfEventStaffAssignRequest,
-  CtfEventStaffListResponse,
-  CtfEventStaffMember,
-  CtfScheduledTask,
-  CtfScheduledTaskListResponse,
-  CtfWebhook,
-  CtfWebhookListResponse,
   CtfWebhookWrite,
 } from "./types";
-
-const BASE = "/ctf";
 
 // --- Event lifecycle + scheduler controls (CTF-007, #526, CTF-1003) -------
 
@@ -35,7 +22,7 @@ export function useCtfEventLifecycle(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (action: CtfEventLifecycleAction) =>
-      apiFetch<CtfEventMutationResult>(`${BASE}/events/${eventId}/lifecycle/`, { method: "POST", body: { action } }),
+      api.post("/api/v1/ctf/events/{event_id}/lifecycle/", { params: { path: { event_id: eventId } }, body: { action } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ctfKeys.event(eventId) });
       queryClient.invalidateQueries({ queryKey: ctfKeys.events() });
@@ -48,7 +35,7 @@ export function useCtfEventTasks(eventId: string, enabled = true) {
   return useQuery({
     queryKey: ctfKeys.eventTasks(eventId),
     enabled: enabled && Boolean(eventId),
-    queryFn: ({ signal }) => apiFetch<CtfScheduledTaskListResponse>(`${BASE}/events/${eventId}/tasks/`, { signal }),
+    queryFn: ({ signal }) => api.get("/api/v1/ctf/events/{event_id}/tasks/", { params: { path: { event_id: eventId } }, signal }),
   });
 }
 
@@ -56,7 +43,7 @@ export function useRunCtfTaskNow(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (taskId: string) =>
-      apiFetch<CtfScheduledTask>(`${BASE}/events/${eventId}/tasks/${taskId}/run/`, { method: "POST" }),
+      api.post("/api/v1/ctf/events/{event_id}/tasks/{task_id}/run/", { params: { path: { event_id: eventId, task_id: taskId } } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.eventTasks(eventId) }),
   });
 }
@@ -65,7 +52,7 @@ export function useCtfCleanupControl(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CtfCleanupControlRequest) =>
-      apiFetch<CtfScheduledTaskListResponse>(`${BASE}/events/${eventId}/cleanup/`, { method: "POST", body }),
+      api.post("/api/v1/ctf/events/{event_id}/cleanup/", { params: { path: { event_id: eventId } }, body }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.eventTasks(eventId) }),
   });
 }
@@ -76,7 +63,8 @@ export function useCtfEventStaff(eventId: string, enabled = true) {
   return useQuery({
     queryKey: ctfKeys.eventStaff(eventId),
     enabled: enabled && Boolean(eventId),
-    queryFn: ({ signal }) => apiFetch<CtfEventStaffListResponse>(`${BASE}/events/${eventId}/staff-members/`, { signal }),
+    queryFn: ({ signal }) =>
+      api.get("/api/v1/ctf/events/{event_id}/staff-members/", { params: { path: { event_id: eventId } }, signal }),
   });
 }
 
@@ -84,7 +72,7 @@ export function useAssignCtfEventStaff(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CtfEventStaffAssignRequest) =>
-      apiFetch<CtfEventStaffMember>(`${BASE}/events/${eventId}/staff-members/`, { method: "POST", body }),
+      api.post("/api/v1/ctf/events/{event_id}/staff-members/", { params: { path: { event_id: eventId } }, body }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ctfKeys.eventStaff(eventId) }),
   });
 }
@@ -93,7 +81,9 @@ export function useRevokeCtfEventStaff(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (principalUuid: string) =>
-      apiFetch<unknown>(`${BASE}/events/${eventId}/staff-members/${principalUuid}/`, { method: "DELETE" }),
+      api.delete("/api/v1/ctf/events/{event_id}/staff-members/{principal_uuid}/", {
+        params: { path: { event_id: eventId, principal_uuid: principalUuid } },
+      }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ctfKeys.eventStaff(eventId) }),
   });
 }
@@ -103,8 +93,8 @@ export function useTransferCtfEventOwnership(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (principalUuid: string) =>
-      apiFetch<CtfEventMutationResult>(`${BASE}/events/${eventId}/ownership/transfer/`, {
-        method: "POST",
+      api.post("/api/v1/ctf/events/{event_id}/ownership/transfer/", {
+        params: { path: { event_id: eventId } },
         body: { principal_uuid: principalUuid },
       }),
     onSuccess: () => {
@@ -126,7 +116,7 @@ export function useCtfEventAnalytics(eventId: string, enabled = true) {
     queryKey: ctfKeys.analytics(eventId),
     enabled: enabled && Boolean(eventId),
     queryFn: ({ signal }) =>
-      apiFetch<CtfEventAnalytics>(`${BASE}/events/${eventId}/analytics/`, { signal }),
+      api.get("/api/v1/ctf/events/{event_id}/analytics/", { params: { path: { event_id: eventId } }, signal }),
   });
 }
 
@@ -134,7 +124,7 @@ export function useCtfEventPages(eventId: string, enabled = true) {
   return useQuery({
     queryKey: ctfKeys.eventPages(eventId),
     enabled: enabled && Boolean(eventId),
-    queryFn: ({ signal }) => apiFetch<CtfEventPagesResponse>(`${BASE}/events/${eventId}/pages/`, { signal }),
+    queryFn: ({ signal }) => api.get("/api/v1/ctf/events/{event_id}/pages/", { params: { path: { event_id: eventId } }, signal }),
   });
 }
 
@@ -142,7 +132,7 @@ export function useCreateCtfEventPage(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CtfEventPageWrite) =>
-      apiFetch<CtfEventPage>(`${BASE}/events/${eventId}/pages/`, { method: "POST", body }),
+      api.post("/api/v1/ctf/events/{event_id}/pages/", { params: { path: { event_id: eventId } }, body }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.eventPages(eventId) }),
   });
 }
@@ -151,7 +141,7 @@ export function useUpdateCtfEventPage(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ pageId, ...body }: Partial<CtfEventPageWrite> & { pageId: string }) =>
-      apiFetch<CtfEventPage>(`${BASE}/pages/${pageId}/`, { method: "PUT", body }),
+      api.put("/api/v1/ctf/pages/{page_id}/", { params: { path: { page_id: pageId } }, body }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.eventPages(eventId) }),
   });
 }
@@ -159,7 +149,7 @@ export function useUpdateCtfEventPage(eventId: string) {
 export function useDeleteCtfEventPage(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (pageId: string) => apiFetch<unknown>(`${BASE}/pages/${pageId}/`, { method: "DELETE" }),
+    mutationFn: (pageId: string) => api.delete("/api/v1/ctf/pages/{page_id}/", { params: { path: { page_id: pageId } } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.eventPages(eventId) }),
   });
 }
@@ -167,15 +157,17 @@ export function useDeleteCtfEventPage(eventId: string) {
 // --- Import/export + webhooks (CTF-1101..1104, CTF-1203) -------------------
 
 export function exportCtfChallenges(eventId: string, fmt: "bigrae" | "shifter" | "ctfd") {
-  return apiFetch<Record<string, unknown>>(`${BASE}/events/${eventId}/challenges/export/?fmt=${fmt}`);
+  return api.get("/api/v1/ctf/events/{event_id}/challenges/export/", {
+    params: { path: { event_id: eventId }, query: { fmt } },
+  });
 }
 
 export function useImportCtfChallenges(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
-      apiFetch<CtfChallengeImportResult>(`${BASE}/events/${eventId}/challenges/import-pack/`, {
-        method: "POST",
+      api.post("/api/v1/ctf/events/{event_id}/challenges/import-pack/", {
+        params: { path: { event_id: eventId } },
         body: { payload },
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.adminChallenges(eventId) }),
@@ -183,14 +175,14 @@ export function useImportCtfChallenges(eventId: string) {
 }
 
 export function exportCtfResults(eventId: string) {
-  return apiFetch<Record<string, unknown>>(`${BASE}/events/${eventId}/results/export/`);
+  return api.get("/api/v1/ctf/events/{event_id}/results/export/", { params: { path: { event_id: eventId } } });
 }
 
 export function useCtfWebhooks(eventId: string, enabled = true) {
   return useQuery({
     queryKey: ctfKeys.webhooks(eventId),
     enabled: enabled && Boolean(eventId),
-    queryFn: ({ signal }) => apiFetch<CtfWebhookListResponse>(`${BASE}/events/${eventId}/webhooks/`, { signal }),
+    queryFn: ({ signal }) => api.get("/api/v1/ctf/events/{event_id}/webhooks/", { params: { path: { event_id: eventId } }, signal }),
   });
 }
 
@@ -198,7 +190,7 @@ export function useCreateCtfWebhook(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CtfWebhookWrite) =>
-      apiFetch<CtfWebhook>(`${BASE}/events/${eventId}/webhooks/`, { method: "POST", body }),
+      api.post("/api/v1/ctf/events/{event_id}/webhooks/", { params: { path: { event_id: eventId } }, body }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.webhooks(eventId) }),
   });
 }
@@ -206,7 +198,7 @@ export function useCreateCtfWebhook(eventId: string) {
 export function useDeleteCtfWebhook(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (webhookId: string) => apiFetch<unknown>(`${BASE}/webhooks/${webhookId}/`, { method: "DELETE" }),
+    mutationFn: (webhookId: string) => api.delete("/api/v1/ctf/webhooks/{webhook_id}/", { params: { path: { webhook_id: webhookId } } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.webhooks(eventId) }),
   });
 }

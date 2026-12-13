@@ -11688,8 +11688,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {}
+                  "$ref": "#/components/schemas/EventAnalytics"
                 }
               }
             },
@@ -11878,6 +11877,21 @@
               "format": "uuid"
             },
             "required": true
+          },
+          {
+            "in": "query",
+            "name": "fmt",
+            "schema": {
+              "enum": [
+                "bigrae",
+                "shifter",
+                "ctfd"
+              ],
+              "type": "string",
+              "default": "shifter",
+              "minLength": 1
+            },
+            "description": "* `bigrae` - bigrae\n* `shifter` - shifter\n* `ctfd` - ctfd"
           }
         ],
         "tags": [
@@ -12921,6 +12935,15 @@
         "description": "Return the full scoreboard for an owned event, ignoring freeze/visibility.",
         "parameters": [
           {
+            "in": "query",
+            "name": "bracket",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Bracket UUID. An unknown value selects no bracket."
+          },
+          {
             "in": "path",
             "name": "event_id",
             "schema": {
@@ -13759,6 +13782,15 @@
         "operationId": "ctf_events_scoreboard_retrieve",
         "description": "Return the public scoreboard payload for an event.",
         "parameters": [
+          {
+            "in": "query",
+            "name": "bracket",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Bracket UUID. An unknown value selects no bracket."
+          },
           {
             "in": "path",
             "name": "event_id",
@@ -16567,21 +16599,20 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EventPageWrite"
+                "$ref": "#/components/schemas/PatchedEventPageWrite"
               }
             },
             "application/x-www-form-urlencoded": {
               "schema": {
-                "$ref": "#/components/schemas/EventPageWrite"
+                "$ref": "#/components/schemas/PatchedEventPageWrite"
               }
             },
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/EventPageWrite"
+                "$ref": "#/components/schemas/PatchedEventPageWrite"
               }
             }
-          },
-          "required": true
+          }
         },
         "security": [
           {
@@ -23774,6 +23805,102 @@
         "type": "string",
         "description": "* `xdr` - xdr\n* `xdr_collector` - xdr_collector\n* `cloud_identity_engine` - cloud_identity_engine"
       },
+      "AnalyticsChallenge": {
+        "type": "object",
+        "description": "Solve rate against point value for one challenge.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "points": {
+            "type": "integer"
+          },
+          "solves": {
+            "type": "integer"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "solve_rate": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "required": [
+          "attempts",
+          "name",
+          "points",
+          "solve_rate",
+          "solves"
+        ]
+      },
+      "AnalyticsEngagement": {
+        "type": "object",
+        "description": "Cohort activity, attempt breadth, and hint use.",
+        "properties": {
+          "registered": {
+            "type": "integer"
+          },
+          "active": {
+            "type": "integer"
+          },
+          "with_submissions": {
+            "type": "integer"
+          },
+          "avg_challenges_attempted": {
+            "type": "number",
+            "format": "double"
+          },
+          "hints_used": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "avg_challenges_attempted",
+          "hints_used",
+          "registered",
+          "with_submissions"
+        ]
+      },
+      "AnalyticsScoreBucket": {
+        "type": "object",
+        "description": "One fixed-width score histogram bucket.",
+        "properties": {
+          "to": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "from": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "from",
+          "to"
+        ]
+      },
+      "AnalyticsSolvePoint": {
+        "type": "object",
+        "description": "Correct solves in one hour of the event.",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "solves": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hour",
+          "solves"
+        ]
+      },
       "ApiError": {
         "type": "object",
         "description": "Schema-only component for the canonical platform API error envelope.\n\nMirrors :func:`shared.api.errors.api_exception_handler` /\n:func:`shared.api.errors.api_error_response` output. It describes the wire\ncontract; it never runs at request time.",
@@ -27189,6 +27316,44 @@
         ],
         "type": "string",
         "description": "* `status-quo` - Inherit deployment baseline\n* `none` - Zero egress (no outbound NAT path)"
+      },
+      "EventAnalytics": {
+        "type": "object",
+        "description": "Organizer analytics response for one event (CTF-1302).",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "score_distribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsScoreBucket"
+            }
+          },
+          "solve_timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsSolvePoint"
+            }
+          },
+          "challenges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsChallenge"
+            }
+          },
+          "engagement": {
+            "$ref": "#/components/schemas/AnalyticsEngagement"
+          }
+        },
+        "required": [
+          "challenges",
+          "engagement",
+          "event_id",
+          "score_distribution",
+          "solve_timeline"
+        ]
       },
       "EventAuthorityPending": {
         "type": "object",
@@ -31201,6 +31366,37 @@
         "required": [
           "username"
         ]
+      },
+      "PatchedEventPageWrite": {
+        "type": "object",
+        "description": "Create/update body for a custom page.",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "slug": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 140,
+                "pattern": "^[-a-zA-Z0-9_]+$"
+              },
+              {
+                "type": "string",
+                "maxLength": 0
+              }
+            ]
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       },
       "PatchedOrganizationProfileUpdate": {
         "type": "object",

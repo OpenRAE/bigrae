@@ -975,8 +975,7 @@ jobs:
       - name: SPA types match the committed contract
         working-directory: shifter/shifter_platform/frontend
         run: |
-          npx openapi-typescript ../openapi/v1.json -o src/api/schema.d.ts
-          npx openapi-typescript ../openapi/v2.json -o src/api/schema-v2.d.ts
+          npm run gen:types
           git diff --exit-code -- src/api/schema.d.ts src/api/schema-v2.d.ts
 
       - name: Install oasdiff (pinned, checksum-verified)

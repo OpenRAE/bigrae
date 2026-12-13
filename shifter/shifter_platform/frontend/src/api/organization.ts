@@ -1,7 +1,7 @@
 /** Policy-filtered organization chooser for organization-owned admin surfaces. */
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "./client";
+import { api } from "./client";
 import type { Organization } from "./account-administration";
 
 export const organizationKeys = {
@@ -20,9 +20,9 @@ export function useAdministrableOrganizations(page = 1, integration: "adapters" 
   return useQuery({
     queryKey: [...organizationKeys.administrable, integration, page],
     queryFn: async ({ signal }): Promise<OrganizationPage> => {
-      const result = await apiFetch<Pick<OrganizationPage, "count" | "results">>("/administer/organizations/", {
+      const result = await api.get("/api/v1/administer/organizations/", {
         signal,
-        query: { integration, offset: (page - 1) * pageSize, limit: pageSize },
+        params: { query: { integration, offset: (page - 1) * pageSize, limit: pageSize } },
       });
       return {
         ...result,

@@ -245,11 +245,11 @@ function DangerActions({ team }: Readonly<{ team: CtfTeam }>) {
       ) : null}
       <div className="flex gap-2">
         {team.is_captain ? (
-          <Button type="button" variant="destructive" disabled={disband.isPending} onClick={() => disband.mutate({})}>
+          <Button type="button" variant="destructive" disabled={disband.isPending} onClick={() => disband.mutate()}>
             Disband team
           </Button>
         ) : (
-          <Button type="button" variant="outline" disabled={leave.isPending} onClick={() => leave.mutate({})}>
+          <Button type="button" variant="outline" disabled={leave.isPending} onClick={() => leave.mutate()}>
             Leave team
           </Button>
         )}

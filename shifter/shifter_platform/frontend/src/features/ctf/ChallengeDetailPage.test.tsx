@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -6,14 +6,13 @@ import { axe } from "vitest-axe";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 import { ctfKeys } from "@/api/ctf";
 
 import { ChallengeDetailPage } from "./ChallengeDetailPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const LIST_PATH = "/ctf/me/challenges/";
 type Handler = (path: string, options?: { method?: string }) => unknown;
@@ -23,7 +22,7 @@ type Handler = (path: string, options?: { method?: string }) => unknown;
  * empty page, and send every other request to `handle`.
  */
 function mockApiRoutes(handle: Handler, list: unknown = []) {
-  mockApi.mockImplementation(async (path: string, options?: { method?: string }) => {
+  mockApi.mockImplementation(async (path, options) => {
     if (path === LIST_PATH) {
       if (list instanceof Error) throw list;
       return list;
@@ -196,7 +195,7 @@ describe("ChallengeDetailPage", () => {
       return detail({ id, name: NAMES[id] ?? id });
     }, CHAIN);
     const routed = mockApi.getMockImplementation();
-    mockApi.mockImplementation(async (path: string, options?: { method?: string }) => {
+    mockApi.mockImplementation(async (path, options) => {
       if (path === LIST_PATH && listFails) throw new TypeError("Failed to fetch");
       return routed?.(path, options);
     });
@@ -392,7 +391,7 @@ describe("ChallengeDetailPage", () => {
     expect(await within(section).findByText("No attempts yet.")).toBeInTheDocument();
     expect(mockApi).toHaveBeenCalledWith(
       "/ctf/challenges/c1/submissions/",
-      expect.objectContaining({ query: { page: 1 } }),
+      { method: "GET", query: { page: "1" } },
     );
   });
 

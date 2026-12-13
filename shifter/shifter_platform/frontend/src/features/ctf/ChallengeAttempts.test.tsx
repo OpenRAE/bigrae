@@ -1,15 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
 
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { ChallengeAttempts } from "./ChallengeAttempts";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const ATTEMPTS_PATH = "/ctf/challenges/c1/submissions/";
 
 function attempt(overrides: Record<string, unknown>) {
@@ -51,14 +50,14 @@ describe("ChallengeAttempts (CTF-1305)", () => {
     expect(within(rows[1]).getByText("Incorrect")).toBeInTheDocument();
     expect(within(rows[1]).getByText("flag{guess}")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Older" })).not.toBeInTheDocument();
-    expect(mockApi).toHaveBeenCalledWith(ATTEMPTS_PATH, expect.objectContaining({ query: { page: 1 } }));
+    expect(mockApi).toHaveBeenCalledWith(ATTEMPTS_PATH, { method: "GET", query: { page: "1" } });
   });
 
   it("pages to older attempts and back", async () => {
     const user = setupUser();
-    mockApi.mockImplementation((_path: string, options?: { query?: { page?: number } }) =>
+    mockApi.mockImplementation((_path, options) =>
       Promise.resolve(
-        options?.query?.page === 2
+        options.query?.page === "2"
           ? attemptPage([attempt({ id: "old", submitted_flag: "flag{oldest}" })], { total: 101, page: 2 })
           : attemptPage([attempt({})], { total: 101, next_page: 2 }),
       ),

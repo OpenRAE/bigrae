@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from django.utils import timezone
 
+from ctf.api.serializers import EventAnalyticsSerializer
 from ctf.models import CTFEventPage, CTFParticipant
 from tests.ctf._api_flow_helpers import call_json
 
@@ -48,6 +49,11 @@ class TestAnalytics:
         assert challenge_row["solve_rate"] == 1.0
         assert body["engagement"]["registered"] == 1
         assert body["engagement"]["avg_challenges_attempted"] == 1.0
+        # The published response schema describes the payload the service returns.
+        declared = EventAnalyticsSerializer(data=body)
+        assert declared.is_valid(), declared.errors
+        assert set(body) == set(declared.fields)
+        assert set(body["score_distribution"][0]) == {"from", "to", "count"}
 
 
 class TestCustomPages:

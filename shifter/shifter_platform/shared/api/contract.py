@@ -44,6 +44,11 @@ _RANGE_SCOPE_OWNER_CORRECTION = (
 )
 
 
+# Schema settings for each later major, by import path. The /api/v2/ schema view
+# uses the same settings, so the served and committed documents agree.
+_MAJOR_SCHEMA_SETTINGS = {"v2": "config._drf_settings.SPECTACULAR_V2_SETTINGS"}
+
+
 def artifact_path(major: str = API_MAJOR) -> Path:
     """Return the committed artifact path for an API major."""
     return ARTIFACT_DIR / f"{major}.json"
@@ -304,6 +309,7 @@ def generate_openapi_document(major: str = API_MAJOR) -> str:
         validate=True,
         fail_on_warn=True,
         api_version=major,
+        custom_settings=_MAJOR_SCHEMA_SETTINGS.get(major),
         stdout=buffer,
     )
     document: dict[str, Any] = json.loads(buffer.getvalue())

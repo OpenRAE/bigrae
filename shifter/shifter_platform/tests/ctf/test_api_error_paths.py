@@ -398,7 +398,10 @@ class TestApiParticipantErrorPaths:
             resp = _json(authenticated_organizer_client, "post", "api_challenge_file_delete", kwargs={"file_id": cf.id})
         assert resp.status_code == 200
 
-    def test_challenge_file_upload_success(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge):
+    @pytest.mark.parametrize("route", ["v1:ctf:api_challenge_files", "v2:ctf:api_challenge_file_upload"])
+    def test_challenge_file_upload_success(
+        self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge, route: str
+    ):
         from django.core.files.uploadedfile import SimpleUploadedFile
 
         cfile = MagicMock()
@@ -409,9 +412,15 @@ class TestApiParticipantErrorPaths:
         cfile.file_size_display = "4 B"
         upload = SimpleUploadedFile("c.txt", b"data", content_type="text/plain")
         with patch("ctf.services.attachment.add_challenge_file", return_value=cfile):
-            url = reverse("v1:ctf:api_challenge_files", kwargs={"challenge_id": ctf_challenge.id})
+            url = reverse(route, kwargs={"challenge_id": ctf_challenge.id})
             resp = authenticated_organizer_client.post(url, data={"file": upload, "display_name": "c"})
         assert resp.status_code == 201
+
+    def test_v2_challenge_files_route_only_uploads(
+        self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge
+    ):
+        url = reverse("v2:ctf:api_challenge_file_upload", kwargs={"challenge_id": ctf_challenge.id})
+        assert authenticated_organizer_client.get(url).status_code == 405
 
     def test_file_download_owner(self, authenticated_organizer_client: Client, ctf_challenge: CTFChallenge):
         from ctf.models import CTFChallengeFile

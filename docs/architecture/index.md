@@ -73,6 +73,9 @@ records data-retirement conditions, scheduler fences, and the retained communica
 The [communication target discovery design (#3076)](communication-target-discovery-design-3076.md)
 records the bounded scan window, the encrypted continuation cursor, and live admission.
 
+The [schema-bound browser API preflight (#2875)](typed-openapi-client-preflight-2875.md)
+records generated path typing, shared security controls, multipart encoding, and bounded download behavior.
+
 The [unused Terraform boundary (#3055)](terraform-unused-boundary-3055.md) records output readers, credential retirement, and provider/state safety before cleanup.
 
 The [image dependency preflight (#3060)](uv-image-dependencies-preflight-3060.md) records lock ownership, build integrity, and cross-cutting boundaries before dependency consolidation.

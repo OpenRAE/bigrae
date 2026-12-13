@@ -3,14 +3,13 @@ import { QueryClientProvider, focusManager, onlineManager, type QueryClient } fr
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "./client";
 import { useCtfOrganizerScoreboard, useCtfScoreboard } from "./ctf";
 import { ApiError } from "./errors";
 import { createQueryClient } from "./queryClient";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 // CTF-401: a scoring event shows within 30 seconds. The poll must leave
 // headroom for the request and the render inside that budget.

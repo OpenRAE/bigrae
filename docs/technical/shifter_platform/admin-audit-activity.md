@@ -62,8 +62,9 @@ the audit store carries no per-row workspace scope (ADR-046-R7).
   navigation never implies that the workspace switcher scopes or authorizes the
   feed.
 - **Data access.** The `useAuditEvents` hook (`frontend/src/api/audit.ts`) calls
-  the endpoint through the shared `apiFetch` client with TanStack Query and the
-  generated types. The normalized filter and page object is the query key. Filter state lives in the page address. A refresh or shared link reproduces the query without local storage.
+  the endpoint through the schema-checked `api` client with TanStack Query.
+  The schema types `entity_id` and `actor_id` as integers. A malformed id fails
+  the query with a 400 `ApiError` and sends no request. The normalized filter and page object is the query key. Filter state lives in the page address. A refresh or shared link reproduces the query without local storage.
 - **Evidence handling.** The row detail disclosure renders `previous_state`,
   `new_state`, `context`, source address, and user agent as escaped data only,
   and only when the row is expanded. It never renders them as HTML, treats them
