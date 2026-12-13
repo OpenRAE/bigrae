@@ -50,12 +50,14 @@ class Finding:
 
 
 def _walk(node: Node) -> Iterator[Node]:
+    """Visit a syntax node and each descendant in source order."""
     yield node
     for child in node.children:
         yield from _walk(child)
 
 
 def _text(node: Node) -> str:
+    """Decode the Bash source represented by one syntax node."""
     return node.text.decode()
 
 
@@ -82,6 +84,7 @@ def _expanded_variable(node: Node) -> str | None:
 
 
 def _arguments(command: Node) -> list[Node]:
+    """Return the argument nodes of one Bash command."""
     return command.children_by_field_name("argument")
 
 
@@ -122,10 +125,12 @@ def _is_pinned(argument: Node, pattern: re.Pattern[str], assignments: dict[str, 
 
 
 def _commands(root: Node) -> list[Node]:
+    """Return executable commands below a syntax node in source order."""
     return [node for node in _walk(root) if node.type == "command"]
 
 
 def _pipe_to_shell(path: str, root: Node) -> list[Finding]:
+    """Reject downloaded content passed directly to a shell."""
     findings = []
     for node in _walk(root):
         if node.type == "pipeline":
@@ -141,6 +146,7 @@ def _pipe_to_shell(path: str, root: Node) -> list[Finding]:
 
 
 def _download_outside_helper(path: str, root: Node) -> list[Finding]:
+    """Restrict network download commands to the verified download helpers."""
     if path in VERIFIED_DOWNLOADERS:
         return []
     return [
@@ -156,6 +162,7 @@ def _download_outside_helper(path: str, root: Node) -> list[Finding]:
 
 
 def _unpinned_verified_download(path: str, root: Node) -> list[Finding]:
+    """Require literal digest or signing-key pins at each download-helper call."""
     assignments = _assignments(root)
     findings = []
     for command in _commands(root):
@@ -174,13 +181,50 @@ def _unpinned_verified_download(path: str, root: Node) -> list[Finding]:
     return findings
 
 
-def _unpinned_git_clone(path: str, root: Node) -> list[Finding]:
-    assignments = _assignments(root)
+def _git_commands(root: Node) -> list[tuple[Node, list[Node], list[str]]]:
+    """Collect Git commands with their argument nodes and source words."""
     git = []
     for command in _commands(root):
         name, arguments = _program(command)
         if name == "git":
             git.append((command, arguments, [_text(argument) for argument in arguments]))
+    return git
+
+
+def _pinned_checkout_offset(git: list, destination: str | None, assignments: dict) -> int | None:
+    """Locate a detached checkout of a pinned commit in the clone's directory."""
+    return next(
+        (
+            offset
+            for offset, (_, args, parts) in enumerate(git)
+            if parts[:4] == ["-C", destination, "checkout", "--detach"]
+            and len(args) == 5
+            and _is_pinned(args[4], COMMIT, assignments)
+        ),
+        None,
+    )
+
+
+def _clone_is_pinned(git: list, destination: str | None, assignments: dict) -> bool:
+    """Require the clone's checkout and HEAD check before any submodule operation."""
+    checkout = _pinned_checkout_offset(git, destination, assignments)
+    head_check = next(
+        (offset for offset, (_, _, parts) in enumerate(git) if parts == ["-C", destination, "rev-parse", "HEAD"]),
+        None,
+    )
+    submodules = [offset for offset, (_, _, parts) in enumerate(git) if parts[:3] == ["-C", destination, "submodule"]]
+    return (
+        checkout is not None
+        and head_check is not None
+        and checkout < head_check
+        and all(offset > head_check for offset in submodules)
+    )
+
+
+def _unpinned_git_clone(path: str, root: Node) -> list[Finding]:
+    """Reject clones without an ordered, repository-specific commit check."""
+    assignments = _assignments(root)
+    git = _git_commands(root)
     findings = []
     for index, (command, _, words) in enumerate(git):
         if "clone" not in words:
@@ -191,30 +235,7 @@ def _unpinned_git_clone(path: str, root: Node) -> list[Finding]:
         # Only the explicit destination form is supported. A checkout or HEAD
         # check for another repository cannot establish this clone's identity.
         destination = words[-1] if len(words) == 3 and words[0] == "clone" else None
-        after = git[index + 1 :]
-        checkout = next(
-            (
-                offset
-                for offset, (_, args, parts) in enumerate(after)
-                if parts[:4] == ["-C", destination, "checkout", "--detach"]
-                and len(args) == 5
-                and _is_pinned(args[4], COMMIT, assignments)
-            ),
-            None,
-        )
-        head_check = next(
-            (offset for offset, (_, _, parts) in enumerate(after) if parts == ["-C", destination, "rev-parse", "HEAD"]),
-            None,
-        )
-        submodules = [
-            offset for offset, (_, _, parts) in enumerate(after) if parts[:3] == ["-C", destination, "submodule"]
-        ]
-        if (
-            checkout is None
-            or head_check is None
-            or checkout >= head_check
-            or any(offset <= head_check for offset in submodules)
-        ):
+        if not _clone_is_pinned(git[index + 1 :], destination, assignments):
             findings.append(
                 Finding(path, line, "unpinned-git-clone", "check out a pinned commit and check HEAD after the clone")
             )

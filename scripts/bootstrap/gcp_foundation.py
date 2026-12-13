@@ -516,39 +516,44 @@ def _terraform_outputs(tf: list[str]) -> dict[str, object]:
     return {name: item.get("value") for name, item in document.items() if isinstance(item, dict)}
 
 
+def _image_output(outputs: dict[str, object], name: str) -> str:
+    """Return an image output as text, with an empty value for an unset output."""
+    return str(outputs.get(name) or "")
+
+
 def image_environment_values(
     inputs: dict[str, object], outputs: dict[str, object]
 ) -> dict[str, tuple[dict[str, str], dict[str, str]]]:
     """Return the secrets and variables of each image Environment (#2668)."""
     common_secrets = {
-        "GCP_WORKLOAD_IDENTITY_PROVIDER": str(outputs.get("workload_identity_provider") or ""),
+        "GCP_WORKLOAD_IDENTITY_PROVIDER": _image_output(outputs, "workload_identity_provider"),
         "GCP_PROJECT_ID": str(inputs["project_id"]),
     }
     network = {
         "GCP_REGION": str(inputs.get("region", "us-central1")),
-        "GCP_PACKER_NETWORK": str(outputs.get("image_build_network_name") or ""),
-        "GCP_PACKER_NETWORK_ID": str(outputs.get("image_build_network_id") or ""),
-        "GCP_PACKER_SUBNETWORK": str(outputs.get("image_build_subnetwork_name") or ""),
+        "GCP_PACKER_NETWORK": _image_output(outputs, "image_build_network_name"),
+        "GCP_PACKER_NETWORK_ID": _image_output(outputs, "image_build_network_id"),
+        "GCP_PACKER_SUBNETWORK": _image_output(outputs, "image_build_subnetwork_name"),
     }
     by_purpose = {
         "build": (
             {
                 **common_secrets,
-                "GCP_PACKER_BUILD_SERVICE_ACCOUNT": str(outputs.get("packer_build_service_account_email") or ""),
-                "GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT": str(
-                    outputs.get("packer_builder_vm_service_account_email") or ""
+                "GCP_PACKER_BUILD_SERVICE_ACCOUNT": _image_output(outputs, "packer_build_service_account_email"),
+                "GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT": _image_output(
+                    outputs, "packer_builder_vm_service_account_email"
                 ),
             },
             {
                 **network,
                 "GCP_PACKER_USE_INTERNAL_IP": "true",
-                "GCP_GCE_BASE_IMAGE_BUCKET": str(outputs.get("image_export_bucket_name") or ""),
+                "GCP_GCE_BASE_IMAGE_BUCKET": _image_output(outputs, "image_export_bucket_name"),
             },
         ),
         "validate": (
             {
                 **common_secrets,
-                "GCP_PACKER_VALIDATE_SERVICE_ACCOUNT": str(outputs.get("packer_validate_service_account_email") or ""),
+                "GCP_PACKER_VALIDATE_SERVICE_ACCOUNT": _image_output(outputs, "packer_validate_service_account_email"),
             },
             dict(network),
         ),

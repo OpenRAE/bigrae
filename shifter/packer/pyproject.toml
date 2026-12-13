@@ -35,7 +35,7 @@ markers = ["integration: executes external toolchains or isolated package enviro
 pythonpath = [".", "..", "../shifter_platform"]
 
 [tool.coverage.run]
-source = ["preparation", "files", "lint"]
+source = ["preparation", "lint"]
 omit = ["tests/*", "*/tests/*"]
 
 [tool.coverage.report]

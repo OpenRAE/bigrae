@@ -24,7 +24,7 @@ function Invoke-VerifiedDownload {
             $downloaded = $true
             break
         } catch {
-            Write-Host "Download of $name failed from $candidate"
+            Write-Information "Download of $name failed from $candidate" -InformationAction Continue
         }
     }
     if (-not $downloaded) {
@@ -35,5 +35,5 @@ function Invoke-VerifiedDownload {
         Remove-Item -Path $OutFile -Force -ErrorAction SilentlyContinue
         throw "FATAL: $name SHA-256 is $actual, expected $($Sha256.ToUpperInvariant())"
     }
-    Write-Host "$name SHA-256 verified"
+    Write-Information "$name SHA-256 verified" -InformationAction Continue
 }
