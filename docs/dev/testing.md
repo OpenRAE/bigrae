@@ -31,7 +31,7 @@ The prerequisites column lists additional tools or services.
 | Platform (SQLite, local only) | `make test-platform` | None | None; CI runs the PostgreSQL lane | yes |
 | Adapter SDK and packaging | `make test-adapter-sdk` | None | Tests (adapter SDK) | yes |
 | Engine provisioner | `make test-provisioner` | None | Tests (provisioner) | yes |
-| Packer helpers | `make test-packer` | None; Packer cases skip without Packer | Tests (packer) | yes |
+| Packer helpers | `make test-packer` | Packer for validation cases; they skip locally without it and fail in CI | Tests (packer) | yes |
 | Installation CLI | `make test-installation` | None | Tests (installation) | yes |
 | Bootstrap scripts | `make test-bootstrap` | None (unit selection) | Tests (bootstrap) | yes |
 | Layer-import checker | `make test-check-layer-imports` | None | Tests (check_layer_imports) | yes |
@@ -334,7 +334,21 @@ OpenSSL prerequisite. SDK wheel conformance requires uv and the runtime extra's
 cached dependencies; guest TLS integration requires OpenSSL. Packer validation
 requires Packer and its plugins. These checks do not deploy cloud resources.
 
-`shifter/packer/tests/test_scripts.sh` and the `TestScriptStructureLint` and
-`TestScriptContentLint` classes are lint-only checks. Their success does not prove
-provisioning behavior or qualify an image. The script execution suites use
-controlled command shims; built-image behavior still requires image qualification.
+### Packer checks
+
+No Packer test asserts on the text of a template, script, or workflow file.
+Each tool owns one file type:
+
+| File type | Check | CI job |
+| --- | --- | --- |
+| Packer template | `packer validate` for the AWS and GCP directories, with the plugin versions in `packer-plugins.lock` | Tests (packer) |
+| Packer template | Security and composition rules on the parsed templates, in `test_template_policy.py` | Tests (packer) |
+| Shell script | ShellCheck | Lint (packer) |
+| PowerShell script | PSScriptAnalyzer with `shifter/packer/PSScriptAnalyzerSettings.psd1` | Lint (packer) |
+| Script and workflow step behavior | The script or the workflow `run:` step runs against command shims | Tests (packer) |
+| PowerShell script behavior | The script runs in `pwsh` against PowerShell function doubles and fake drives, in `test_windows_scripts.py` | Tests (packer) |
+
+The PowerShell behavior tests need `pwsh`. They skip locally without it and fail in CI.
+Before the tests, CI installs the plugins with `shifter/packer/scripts/bake/install-packer-plugins.sh`.
+Lint and command-shim tests do not prove provisioning behavior or qualify an image.
+Built-image behavior still requires image qualification.

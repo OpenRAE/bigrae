@@ -27,8 +27,18 @@ Core image workflows build the base images listed above.
 ## Quick Start
 
 ```bash
-# Initialize Packer plugins
-packer init .
+# Install the plugin versions in ../packer-plugins.lock from hash-checked
+# archives (Linux x86_64). Do not run `packer init`: it skips the hash check.
+bash scripts/bake/install-packer-plugins.sh
+
+# Windows and DC builds: make a one-build WinRM CA and certificate for the EC2
+# public DNS names of the build region (us-east-1 uses *.compute-1.amazonaws.com).
+export PKR_VAR_winrm_bootstrap_password="$(openssl rand -base64 24)"
+WINRM_TLS_PFX_PASSWORD="${PKR_VAR_winrm_bootstrap_password}" \
+  bash scripts/bake/winrm-tls.sh "${HOME}/.cache/winrm-tls" '*.us-east-2.compute.amazonaws.com'
+export PKR_VAR_winrm_tls_pfx="$(cat "${HOME}/.cache/winrm-tls/winrm.pfx.b64")"
+# Packer verifies the guest's WinRM certificate against this bundle.
+export SSL_CERT_FILE="${HOME}/.cache/winrm-tls/trust.pem"
 
 # Validate template (requires var-file - no defaults)
 packer validate -var-file=dev.pkrvars.hcl .
@@ -189,8 +199,10 @@ The Ubuntu image intentionally installs minimal XFCE components with
 ### Windows WinRM connection timeout
 
 Ensure:
-- Security group allows WinRM (port 5985) from your IP
-- Instance has public IP
+- Security group allows WinRM over HTTPS (port 5986) from your IP
+- Instance has public IP and a public DNS name
+- `SSL_CERT_FILE` names the `trust.pem` of the same `winrm-tls.sh` run as `PKR_VAR_winrm_tls_pfx`
+- The certificate names the public DNS names of the build region
 - User data script ran successfully (check EC2 console logs)
 
 ### Windows sysprep fails

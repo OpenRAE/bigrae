@@ -15,12 +15,13 @@ variable "image_build_subnet_cidr" {
 module "image_build_network" {
   source = "../../modules/image-build-network"
 
-  project_id                         = var.project_id
-  region                             = var.region
-  name_prefix                        = var.name_prefix
-  packer_build_service_account_email = module.cicd_oidc_identity.packer_build_service_account_email
-  enable_image_build_network         = var.enable_image_build_network
-  image_build_subnet_cidr            = var.image_build_subnet_cidr
+  project_id                              = var.project_id
+  region                                  = var.region
+  name_prefix                             = var.name_prefix
+  packer_build_service_account_email      = module.cicd_oidc_identity.packer_build_service_account_email
+  packer_builder_vm_service_account_email = module.cicd_oidc_identity.packer_builder_vm_service_account_email
+  enable_image_build_network              = var.enable_image_build_network
+  image_build_subnet_cidr                 = var.image_build_subnet_cidr
 }
 
 # These address-only moves keep every existing foundation object in the same

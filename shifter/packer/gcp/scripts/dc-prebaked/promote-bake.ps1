@@ -32,10 +32,22 @@ Start-Transcript -Path "C:\dc-prebaked-promote-bake.log" -Append -Force
 # would ship in every promoted DC image. It is generated per build and injected
 # as a sensitive Packer env var (DC_DSRM_PASSWORD); cleanup.ps1 strips the build
 # transcript before capture. Refuse to promote without it.
-$DsrmPassword = $env:DC_DSRM_PASSWORD
-if ([string]::IsNullOrWhiteSpace($DsrmPassword)) {
-    throw "DC_DSRM_PASSWORD is required (generated per build, injected as a sensitive Packer var); refusing to bake a DC with a default DSRM secret."
+function Get-DsrmSecureString {
+    # The only plaintext-to-SecureString conversion in this script. Its input is
+    # the per-build environment value; Install-ADDSForest requires a SecureString.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+        'PSAvoidUsingConvertToSecureStringWithPlainText', '',
+        Justification = 'The value is the per-build DC_DSRM_PASSWORD environment value, not source text; an unattended build has no interactive prompt.'
+    )]
+    [OutputType([securestring])]
+    param()
+    $value = $env:DC_DSRM_PASSWORD
+    if ([string]::IsNullOrWhiteSpace($value)) {
+        throw "DC_DSRM_PASSWORD is required (generated per build, injected as a sensitive Packer var); refusing to bake a DC with a default DSRM secret."
+    }
+    ConvertTo-SecureString $value -AsPlainText -Force
 }
+$secureDsrm = Get-DsrmSecureString
 
 $DomainName = $env:DC_DOMAIN_NAME
 $NetbiosName = $env:DC_NETBIOS_NAME
@@ -62,7 +74,6 @@ foreach ($feat in @("AD-Domain-Services", "DNS")) {
 # regardless of the DC's Windows computer name, and Kerberos/LDAP key off the
 # domain, not the host name.
 Import-Module ADDSDeployment
-$secureDsrm = ConvertTo-SecureString $DsrmPassword -AsPlainText -Force
 Write-Host "  Install-ADDSForest $DomainName (reboot deferred to packer)..."
 Install-ADDSForest `
     -DomainName $DomainName `

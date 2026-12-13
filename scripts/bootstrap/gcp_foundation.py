@@ -50,6 +50,7 @@ IMAGE_PROTECTED_REFS = ("refs/heads/dev", "refs/heads/main")
 # Service-account ID suffix of each purpose identity (modules/cicd-oidc-identity).
 _SERVICE_ACCOUNT_SUFFIXES = {
     "build": "packer",
+    "builder_vm": "builder",
     "validate": "validate",
     "release_scan": "scan",
     "deploy": "deploy",
@@ -464,6 +465,9 @@ def expected_trust(inputs: dict[str, object]) -> dict[str, object]:
     # The builder identity exists for a build purpose or a foundation image-build network (#2679).
     builder = {"build"} if inputs.get("enable_image_build_network") else set()
     purposes = {*builder, *contexts, *impersonation}
+    # The role-less builder VM identity exists with the builder identity (#3063).
+    if "build" in purposes:
+        purposes.add("builder_vm")
     federated = bool(contexts)
     return {
         "attribute_condition": _trust_condition(inputs) if federated else "",
@@ -531,6 +535,9 @@ def image_environment_values(
             {
                 **common_secrets,
                 "GCP_PACKER_BUILD_SERVICE_ACCOUNT": str(outputs.get("packer_build_service_account_email") or ""),
+                "GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT": str(
+                    outputs.get("packer_builder_vm_service_account_email") or ""
+                ),
             },
             {
                 **network,

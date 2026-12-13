@@ -67,9 +67,10 @@ def _verify_live_network(
             or firewall.get("direction") != "INGRESS"
         ):
             raise ValueError("Foundation image-build firewall is on the wrong network")
-    expected_builder = f"{('shifter-' + environment).replace('-', '')}-packer@{project_id}.iam.gserviceaccount.com"
+    # Builder VMs run as the role-less builder VM identity (#3063).
+    expected_builder = f"{('shifter-' + environment).replace('-', '')}-builder@{project_id}.iam.gserviceaccount.com"
     if builder_firewall.get("targetServiceAccounts") != [expected_builder]:
-        raise ValueError("Foundation image-build firewall targets the wrong build identity")
+        raise ValueError("Foundation image-build firewall targets the wrong builder VM identity")
     if validator_firewall.get("targetTags") != ["shifter-validation"] or validator_firewall.get("allowed") != [
         {"IPProtocol": "tcp", "ports": ["22", "389", "2222"]}
     ]:

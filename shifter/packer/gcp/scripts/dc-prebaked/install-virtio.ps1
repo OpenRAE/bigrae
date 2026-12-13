@@ -14,12 +14,16 @@ $ErrorActionPreference = "Stop"
 Start-Transcript -Path "C:\install-virtio.log" -Append -Force
 Write-Host "=== install-virtio $(Get-Date -Format o) ==="
 
-$isoUrl = "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso"
+. "C:\Windows\Temp\shifter-verified-download.ps1"
+
+# virtio-win 0.1.302. The publisher posts no checksum for the ISO, so the
+# SHA-256 pins the file that was downloaded and checked for this change.
+$isoUrl = "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso"
+$isoSha256 = "303F7AE40DAD495D6AE474FDC571DF58958A4DBC5C37A522D80F9A203867949D"
 $isoPath = "C:\virtio-win.iso"
 
-Write-Host "Downloading virtio-win.iso..."
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-Invoke-WebRequest -Uri $isoUrl -OutFile $isoPath -UseBasicParsing
+Write-Host "Downloading virtio-win 0.1.302..."
+Invoke-VerifiedDownload -Uri $isoUrl -Sha256 $isoSha256 -OutFile $isoPath
 
 Write-Host "Mounting ISO..."
 $mount = Mount-DiskImage -ImagePath $isoPath -PassThru

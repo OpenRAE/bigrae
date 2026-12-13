@@ -8,6 +8,11 @@ output "packer_build_service_account_email" {
   value       = try(google_service_account.packer_build[0].email, null)
 }
 
+output "packer_builder_vm_service_account_email" {
+  description = "Role-less identity of the builder VMs (GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT); null when no build purpose or image-build network exists."
+  value       = try(google_service_account.packer_builder_vm[0].email, null)
+}
+
 output "packer_validate_service_account_email" {
   description = "Packer validation identity (GCP_PACKER_VALIDATE_SERVICE_ACCOUNT); null when validation is disabled."
   value       = try(google_service_account.validate[0].email, null)

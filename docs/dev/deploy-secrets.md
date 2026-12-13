@@ -134,7 +134,8 @@ environment values, never `-var` CLI flags.
 |------|------|-------------|---------|
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | secret | `gcp-image-build`, `gcp-image-validate` | Foundation output `workload_identity_provider`. |
 | `GCP_PROJECT_ID` | secret | `gcp-image-build`, `gcp-image-validate` | The build project. |
-| `GCP_PACKER_BUILD_SERVICE_ACCOUNT` | secret | `gcp-image-build` | WIF caller and the only identity of the Packer VM, the Cloud Build export, and the export worker. It alone creates the immutable `packer-builds/<numeric-image-id>/build-evidence.json` records. |
+| `GCP_PACKER_BUILD_SERVICE_ACCOUNT` | secret | `gcp-image-build` | WIF caller and the identity of the Cloud Build export and the export worker. It alone creates the immutable `packer-builds/<numeric-image-id>/build-evidence.json` records. |
+| `GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT` | secret | `gcp-image-build` | Foundation output `packer_builder_vm_service_account_email`. The Packer builder VM runs as this identity. It has no IAM role, and only the build identity can attach it. The image-build firewall rules select builder VMs by it. |
 | `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT` | secret | `gcp-image-validate` | WIF caller for the no-SA validation VM, the credentialless SBOM scanner, the read-only candidate disk, and the evidence labels. It reads only build records and creates only validation records. |
 | `GCP_REGION` | variable | both | Build region. Default `us-central1`. |
 | `GCP_PACKER_NETWORK` | variable | both | Foundation output `image_build_network_name`. |

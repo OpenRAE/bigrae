@@ -30,11 +30,12 @@ apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl gnupg
 
 echo "=== Adding Kali official apt repository + keyring ==="
-# --proto =https restricts the transfer to HTTPS; no -L (the keyring is served
-# directly, so following redirects -- and risking an HTTPS->HTTP downgrade -- is
-# neither needed nor wanted).
-curl -fsS --proto =https https://archive.kali.org/archive-keyring.gpg \
-  -o /usr/share/keyrings/kali-archive-keyring.gpg
+# apt trusts only the Kali archive signing key pinned here.
+# shellcheck source=SCRIPTDIR/../common/verified-fetch.sh
+source /tmp/shifter-verified-fetch.sh
+install_apt_key https://archive.kali.org/archive-keyring.gpg \
+  /usr/share/keyrings/kali-archive-keyring.gpg \
+  827C8569F2518CC677FECA1AED65462EC8D5E4C5
 echo "deb [signed-by=/usr/share/keyrings/kali-archive-keyring.gpg] https://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" \
   > /etc/apt/sources.list.d/kali.list
 # Track Kali Rolling as the system distro: drop the Debian suite lists (and the
@@ -124,6 +125,8 @@ fi
 usermod -aG sudo kali
 
 echo "=== Verifying the converted base ==="
+# The guest OS identity file exists only on the build guest.
+# shellcheck source=/dev/null
 . /etc/os-release
 if [[ "${ID:-}" != "kali" ]]; then
   echo "FATAL: /etc/os-release reports ID=${ID:-unset}, not kali" >&2

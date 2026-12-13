@@ -40,29 +40,14 @@ source "amazon-ebs" "dc-prebaked" {
   // keeps Packer from calling ec2:GetPasswordData; a missing value fails
   // validation rather than falling back to that call.
   winrm_password = var.winrm_bootstrap_password != "" ? var.winrm_bootstrap_password : file("winrm_bootstrap_password is required for Windows builds")
-  // HTTPS with a self-signed listener (created by user_data); Basic auth never
-  // crosses the network in clear.
-  winrm_use_ssl  = true
-  winrm_insecure = true
-  winrm_timeout  = "30m"
+  // HTTPS to the instance public DNS name. Packer verifies the per-build
+  // certificate (scripts/bake/winrm-tls.sh), so Basic auth reaches only this builder.
+  ssh_interface = "public_dns"
+  winrm_use_ssl = true
+  winrm_timeout = "30m"
 
-  user_data = <<-EOF
-    <powershell>
-    Set-ExecutionPolicy Unrestricted -Force
-    # Set the per-build Administrator password before WinRM accepts connections.
-    Set-LocalUser -Name Administrator -Password (ConvertTo-SecureString '${var.winrm_bootstrap_password}' -AsPlainText -Force)
-    winrm quickconfig -quiet
-    $cert = New-SelfSignedCertificate -DnsName "packer-builder" -CertStoreLocation Cert:\LocalMachine\My
-    New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * -CertificateThumbPrint $cert.Thumbprint -Force
-    # Encrypted transport only: drop the plaintext listener quickconfig created.
-    Remove-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTP"} -ErrorAction SilentlyContinue
-    winrm set winrm/config/service '@{AllowUnencrypted="false"}'
-    winrm set winrm/config/service/auth '@{Basic="true"}'
-    winrm set winrm/config/winrs '@{MaxMemoryPerShellMB="1024"}'
-    netsh advfirewall firewall add rule name="WinRM HTTPS" dir=in action=allow protocol=TCP localport=5986
-    Restart-Service WinRM
-    </powershell>
-  EOF
+  // First-boot WinRM bootstrap (locals.pkr.hcl); it needs the per-build certificate.
+  user_data = var.winrm_tls_pfx != "" ? local.winrm_bootstrap_user_data : file("winrm_tls_pfx is required for Windows builds")
 
   vpc_id    = var.vpc_id != "" ? var.vpc_id : null
   subnet_id = var.subnet_id != "" ? var.subnet_id : null
@@ -93,6 +78,13 @@ build {
   provisioner "powershell" {
     environment_vars = ["PACKER_ROLE=dc"]
     script           = "scripts/windows/base.ps1"
+  }
+
+  // The download helper that services.ps1, tools.ps1, and install-virtio.ps1
+  // dot-source: each installer runs only when its pinned SHA-256 matches.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\shifter-verified-download.ps1"
   }
 
   // OpenSSH (harmless; useful for operator access to the DC).

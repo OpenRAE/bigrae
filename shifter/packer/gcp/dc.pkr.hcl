@@ -10,13 +10,12 @@ source "googlecompute" "dc" {
   disk_size               = 100
 
   // WinRM over TLS only (see windows.pkr.hcl / locals.pkr.hcl): encrypted
-  // transport on 5986, no plaintext 5985, no Basic-over-HTTP. winrm_insecure
-  // skips validation of the ephemeral builder's self-signed cert only.
+  // transport on 5986, no plaintext 5985, no Basic-over-HTTP.
   communicator   = "winrm"
   winrm_username = "packer_user"
   winrm_password = var.winrm_bootstrap_password
-  winrm_insecure = true
-  winrm_use_ssl  = true
+  // Packer verifies the per-build certificate (scripts/bake/winrm-tls.sh).
+  winrm_use_ssl = true
   // NTLM (via Negotiate) instead of packer's default Basic auth: the bootstrap
   // disables Basic on the WinRM service (and GCE's built-in listener defaults to
   // Basic=false too), so Basic auth is rejected and packer otherwise hangs until
@@ -24,23 +23,24 @@ source "googlecompute" "dc" {
   winrm_use_ntlm = true
   winrm_timeout  = "30m"
 
-  network               = var.network
-  subnetwork            = var.subnetwork
-  service_account_email = var.service_account_email
-  scopes                = ["https://www.googleapis.com/auth/cloud-platform"]
+  network    = var.network
+  subnetwork = var.subnetwork
+  // The builder VM runs as a service account with no IAM role (#3063), so a
+  // metadata-server token reaches no Google Cloud resource. The image-build
+  // firewall rules select builder VMs by this identity.
+  service_account_email = var.builder_service_account_email
+  scopes                = ["https://www.googleapis.com/auth/userinfo.email"]
 
-  use_internal_ip  = var.use_internal_ip
-  omit_external_ip = var.use_internal_ip
-  // Tunnel WinRM (5986) through IAP when building without an external IP, so the
-  // CI runner reaches the builder's internal IP the same way the Linux builds
-  // tunnel SSH. Without this packer connects straight to the unroutable
-  // internal IP and hangs until winrm_timeout.
-  use_iap = var.use_internal_ip
+  // WinRM always goes through IAP: Packer dials "localhost", the name in the
+  // per-build certificate. The builder has no external IP.
+  use_internal_ip  = true
+  omit_external_ip = true
+  use_iap          = true
 
   // Shared HTTPS WinRM bootstrap (single source of truth in locals.pkr.hcl):
-  // self-signed listener on 5986, Basic/unencrypted disabled, only 5986 open.
+  // per-build certificate on 5986, Basic/unencrypted disabled, only 5986 open.
   metadata = {
-    windows-startup-script-ps1 = local.winrm_https_bootstrap_ps1
+    windows-startup-script-ps1 = var.winrm_tls_pfx != "" ? local.winrm_https_bootstrap_ps1 : file("winrm_tls_pfx is required for Windows builds")
   }
 
   // A run that does not publish deletes this VM, its disk (Packer names the disk
@@ -66,6 +66,13 @@ build {
   provisioner "powershell" {
     environment_vars = ["PACKER_ROLE=dc"]
     script           = "../scripts/windows/base.ps1"
+  }
+
+  // The download helper that services.ps1, tools.ps1, and install-virtio.ps1
+  // dot-source: each installer runs only when its pinned SHA-256 matches.
+  provisioner "file" {
+    source      = "../scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\shifter-verified-download.ps1"
   }
 
   // Install services (OpenSSH only for DC)
