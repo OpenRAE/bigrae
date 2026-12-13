@@ -85,3 +85,22 @@ class TestVerifiedIdentityRejectsNonLiteralTrueEmailVerified:
 
     def test_verified_identity_error_is_a_value_error(self):
         assert issubclass(VerifiedIdentityError, ValueError)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"issuer": " "}, "VerifiedIdentity issuer must be a non-empty string"),
+        ({"subject": 7}, "VerifiedIdentity subject must be a string"),
+        ({"email_verified": "true"}, "VerifiedIdentity email_verified must be the literal boolean True"),
+        ({"email_verified": 1}, "VerifiedIdentity email_verified must be the literal boolean True"),
+    ],
+)
+def test_constructor_reports_the_failed_field(overrides, message):
+    fields = {"issuer": "https://issuer.example", "subject": "sub-1", "email": "a@example.test", "email_verified": True}
+
+    with pytest.raises(VerifiedIdentityError) as caught:
+        VerifiedIdentity(**(fields | overrides))
+
+    assert str(caught.value) == message
+    assert caught.value.__cause__ is None

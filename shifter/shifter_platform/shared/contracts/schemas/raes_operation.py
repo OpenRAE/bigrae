@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Annotated, Any
 from uuid import UUID
 
+from pydantic import AwareDatetime, BaseModel, ConfigDict, TypeAdapter
+
+from shared.contracts.model_validation import CLOSED_STRICT, STRICT, NotNull, UuidValue, validate_contract
 from shared.contracts.raes.contracts import (
     OPERATION_RECORD_KIND_TO_CONTRACT_VERSIONS,
     SHIFTER_BACKEND_PROFILE,
@@ -13,15 +17,14 @@ from shared.contracts.raes.contracts import (
 from shared.contracts.schemas._raes_validation import (
     DIAGNOSTIC_REF_KEYS,
     JsonObject,
+    OptionalUuid,
     RaesRecordError,
+    RequiredRef,
+    Sha256Digest,
     _reject_secret_key,
-    _require_aware_datetime,
-    _require_digest,
-    _require_json_size,
-    _require_single_line_ref,
-    _require_uuid,
     _validate_json_value,
     canonical_raes_payload_digest,
+    json_size_limit,
     validate_diagnostic_refs,
 )
 
@@ -94,7 +97,6 @@ REQUIRED_PAYLOAD_KEYS_BY_RECORD_KIND = {
 OWNER_VALUES = frozenset({"shared", "engine", "provisioner", "cms"})
 
 _MAX_JSON_BYTES = 65536
-_RUNTIME_RESOURCE_KEYS = frozenset({"address", "resource_type", "status"})
 _TOPOLOGY_RESOURCE_TYPES = frozenset({"network", "node"})
 _COMPOSITION_RESOURCE_TYPES = frozenset(
     {"content-placement", "account-placement", "feature-binding", "domain-controller-placement"}
@@ -105,22 +107,44 @@ class RaesOperationRecordError(RaesRecordError):
     """Raised when an RAES operation sidecar record violates the storage contract."""
 
 
-def _validated_runtime_resource(index: int, resource: object) -> tuple[str, object, object]:
-    """Validate one resource entry's exact shape and return its typed fields."""
-    if not isinstance(resource, dict) or set(resource) != _RUNTIME_RESOURCE_KEYS:
-        raise RaesOperationRecordError(
-            "runtime_snapshot resource must contain exactly address, resource_type, and status"
-        )
-    address = resource.get("address")
-    if not isinstance(address, str):
-        raise RaesOperationRecordError("runtime_snapshot resource address must be a string")
-    _require_single_line_ref(
-        f"payload.resources[{index}].address",
-        address,
-        required=True,
-        error_cls=RaesOperationRecordError,
-    )
-    return address, resource.get("resource_type"), resource.get("status")
+class _RuntimeResource(BaseModel):
+    """One topology or composition evidence entry: exactly an address, a type, and a status."""
+
+    model_config = CLOSED_STRICT
+
+    address: RequiredRef
+    resource_type: Any
+    status: Any
+
+
+_RUNTIME_RESOURCES: TypeAdapter[list[_RuntimeResource]] = TypeAdapter(list[_RuntimeResource], config=STRICT)
+
+
+class _ExecutionPlanRef(BaseModel):
+    """The reference fields of an ``execution_plan_ref`` payload; its key set is checked separately."""
+
+    model_config = ConfigDict(extra="allow", frozen=True, strict=True)
+
+    execution_plan_ref: RequiredRef
+    execution_plan_digest: Annotated[Sha256Digest | None, NotNull] = None
+
+
+class _RecordIdentity(BaseModel):
+    """The identity, timing, and digest fields of one sidecar record."""
+
+    model_config = CLOSED_STRICT
+
+    request_id: UuidValue
+    range_id: OptionalUuid = None
+    operation_id: RequiredRef
+    idempotency_key: RequiredRef
+    source_timestamp: AwareDatetime
+    payload_digest: Sha256Digest
+
+
+_PAYLOAD: TypeAdapter[dict[Any, Any]] = TypeAdapter(
+    Annotated[dict[Any, Any], json_size_limit(_MAX_JSON_BYTES)], config=STRICT
+)
 
 
 def _runtime_resource_state_is_valid(resource_type: object, status: object) -> bool:
@@ -134,16 +158,15 @@ def _runtime_resource_state_is_valid(resource_type: object, status: object) -> b
 
 def _validate_runtime_snapshot_resources(payload: JsonObject) -> None:
     """Require the bounded topology/composition evidence entry contract."""
-    resources = payload.get("resources")
-    if not isinstance(resources, list):
-        raise RaesOperationRecordError("runtime_snapshot resources must be a list")
+    resources = validate_contract(
+        _RUNTIME_RESOURCES, payload.get("resources"), error=RaesOperationRecordError, label="runtime_snapshot resources"
+    )
     seen: set[str] = set()
-    for index, resource in enumerate(resources):
-        address, resource_type, status = _validated_runtime_resource(index, resource)
-        if address in seen:
+    for resource in resources:
+        if resource.address in seen:
             raise RaesOperationRecordError("runtime_snapshot contains a duplicate resource address")
-        seen.add(address)
-        if not _runtime_resource_state_is_valid(resource_type, status):
+        seen.add(resource.address)
+        if not _runtime_resource_state_is_valid(resource.resource_type, resource.status):
             raise RaesOperationRecordError("runtime_snapshot resource has an invalid resource_type/status pair")
 
 
@@ -202,21 +225,12 @@ def _validate_payload(record_kind: str, payload: object) -> JsonObject:
     if not isinstance(payload, dict):
         raise RaesOperationRecordError("payload must be a JSON object")
     _validate_payload_keys(record_kind, payload)
-    _require_json_size("payload", payload, max_bytes=_MAX_JSON_BYTES, error_cls=RaesOperationRecordError)
+    validate_contract(_PAYLOAD, payload, error=RaesOperationRecordError, label="payload")
     validated = _validate_json_value("payload", payload, error_cls=RaesOperationRecordError)
     if not isinstance(validated, dict):
         raise RaesOperationRecordError("payload must be a JSON object")
     if record_kind == "execution_plan_ref":
-        _require_single_line_ref(
-            "payload.execution_plan_ref",
-            validated.get("execution_plan_ref"),
-            required=True,
-            error_cls=RaesOperationRecordError,
-        )
-        if "execution_plan_digest" in validated:
-            _require_digest(
-                "payload.execution_plan_digest", validated["execution_plan_digest"], error_cls=RaesOperationRecordError
-            )
+        validate_contract(_ExecutionPlanRef, validated, error=RaesOperationRecordError, label="payload")
     elif record_kind == "runtime_snapshot":
         _validate_runtime_snapshot_resources(validated)
     return validated
@@ -238,11 +252,18 @@ def _validate_record_kind_contract(record_kind: str, contract_version: str) -> N
 def validate_raes_operation_record(record: RaesOperationRecordData) -> ValidatedRaesOperationRecord:
     """Validate an RAES operation sidecar record before persistence."""
 
-    _require_uuid("request_id", record.request_id, required=True, error_cls=RaesOperationRecordError)
-    _require_uuid("range_id", record.range_id, required=False, error_cls=RaesOperationRecordError)
-    _require_single_line_ref("operation_id", record.operation_id, required=True, error_cls=RaesOperationRecordError)
-    _require_single_line_ref(
-        "idempotency_key", record.idempotency_key, required=True, error_cls=RaesOperationRecordError
+    validate_contract(
+        _RecordIdentity,
+        {
+            "request_id": record.request_id,
+            "range_id": record.range_id,
+            "operation_id": record.operation_id,
+            "idempotency_key": record.idempotency_key,
+            "source_timestamp": record.source_timestamp,
+            "payload_digest": record.payload_digest,
+        },
+        error=RaesOperationRecordError,
+        label="raes operation record",
     )
     if record.contract_kind != "raes":
         raise RaesOperationRecordError("contract_kind must be 'raes'")
@@ -251,8 +272,6 @@ def validate_raes_operation_record(record: RaesOperationRecordData) -> Validated
     _validate_record_kind_contract(record.record_kind, record.contract_version)
     if record.owner not in OWNER_VALUES:
         raise RaesOperationRecordError(f"owner must be one of {sorted(OWNER_VALUES)}")
-    _require_aware_datetime("source_timestamp", record.source_timestamp, error_cls=RaesOperationRecordError)
-    _require_digest("payload_digest", record.payload_digest, error_cls=RaesOperationRecordError)
     payload = _validate_payload(record.record_kind, record.payload)
     expected_digest = canonical_raes_payload_digest(payload, error_cls=RaesOperationRecordError)
     if record.payload_digest != expected_digest:

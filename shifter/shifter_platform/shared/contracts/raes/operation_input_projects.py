@@ -4,10 +4,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import TypeAdapter
-from shifter_adapter_sdk.runtime import canonical_digest
 
 from shared.contracts.gcp_cloud_content import CloudContentEnvelope
 from shared.contracts.gcp_range_projects import MAX_PROJECTS_PER_RANGE, GcpProjectLease
+from shared.contracts.operation_envelope import canonical_payload_digest
 from shared.contracts.raes.operation_input_identity import RaesOperationInputError
 from shared.contracts.runtime_plugin_preparation import RuntimePreparation
 
@@ -18,7 +18,7 @@ def cloud_content_binding(obj: Mapping[str, Any]) -> CloudContentEnvelope | None
         return None
     try:
         content = CloudContentEnvelope.model_validate(obj["cloud_content"])
-        if content.plan_digest != canonical_digest(obj["plan"]):
+        if content.plan_digest != canonical_payload_digest(obj["plan"], allow_nan=False):
             raise ValueError()
         return content
     except (ValueError, KeyError):
@@ -53,6 +53,6 @@ def _validate_lease_identity(leases: tuple[GcpProjectLease, ...], obj: Mapping[s
     }
     if len(identities) > 1:
         raise ValueError("Project custody identity changed")
-    digest = canonical_digest(obj["plan"])
+    digest = canonical_payload_digest(obj["plan"], allow_nan=False)
     if any(lease.range_id != obj["legacy_range_id"] or lease.plan_digest != digest for lease in leases):
         raise ValueError("Project reference identity changed")

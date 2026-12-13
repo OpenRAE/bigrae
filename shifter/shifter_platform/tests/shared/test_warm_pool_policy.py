@@ -212,3 +212,33 @@ class TestResolveNarrowing:
         override = WarmPoolOverride(cost_ceiling=999.0)
         with pytest.raises(WarmPoolPolicyError):
             resolve_effective_policy(dep, override)
+
+
+def test_policy_json_keeps_its_lenient_text_and_ignores_unknown_keys():
+    policy = load_policy_json(
+        '{"enabled": 1, "future": true, "cost_ceiling": 3, "buckets": [{"id": 7, "target": 1, "maximum": 2}]}'
+    )
+
+    assert policy.enabled is True
+    assert policy.cost_ceiling == 3.0
+    assert isinstance(policy.cost_ceiling, float)
+    assert policy.buckets[0].id == "7"
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        ('{"max_total_ready": true}', "warm-pool policy max_total_ready must be an integer"),
+        ('{"replenish_concurrency": 0}', "warm-pool policy replenish_concurrency must be at least 1"),
+        ('{"cost_ceiling": -1}', "warm-pool policy cost_ceiling"),
+        ('{"scale_down": "random"}', "warm-pool policy scale_down must be one of: newest-first, oldest-first"),
+        ('{"buckets": ["b"]}', "warm-pool policy buckets[0] must be an object"),
+        ('{"buckets": [{"image_set": [1]}]}', "warm-pool policy buckets[0].image_set[0] must be a string"),
+        ("[]", "warm-pool policy must be an object"),
+    ],
+)
+def test_policy_json_fields_are_strict_and_located(raw, message):
+    with pytest.raises(WarmPoolPolicyError) as caught:
+        load_policy_json(raw)
+
+    assert str(caught.value).startswith(message)

@@ -477,6 +477,13 @@ See [retry-safe operations](shifter_platform/retry-safe-range-operations.md).
 is an implementation record. The current input/result definitions are
 [Engine operation models](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/engine/models/_operation_io.py),
 with shared [wire envelopes](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/shared/operation_envelope.py).
+
+Pydantic models in `shared.contracts` validate the envelope and each step result
+payload. A rejected value gives the contract's own exception with the field
+location and without the input value. `canonical_payload_digest` is the one
+canonical JSON digest function in `shared`. It calls the adapter SDK
+`canonical_digest`.
+
 Reconciliation, bounded retries and dead-letter handling repair delivery;
 WebSocket notifications are projections and can be recovered by an authorized read.
 

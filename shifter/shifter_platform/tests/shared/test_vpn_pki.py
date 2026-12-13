@@ -39,3 +39,10 @@ def test_operation_and_receipt_reject_out_of_range_certificate_serial(contract):
         )
     with pytest.raises(ValidationError):
         contract.model_validate(fields)
+
+
+@pytest.mark.parametrize("serial", [str(2**159), "0", "", "01"])
+def test_revoked_serial_is_positive_and_within_the_x509_limit(serial):
+    with pytest.raises(ValidationError):
+        RevokedCertificate(serial=serial, revoked_at=datetime(2026, 10, 14, tzinfo=UTC))
+    assert RevokedCertificate(serial=str(2**159 - 1), revoked_at=datetime(2026, 10, 14, tzinfo=UTC))

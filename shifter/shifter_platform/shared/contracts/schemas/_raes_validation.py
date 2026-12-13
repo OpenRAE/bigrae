@@ -16,9 +16,13 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
-from hashlib import sha256
-from uuid import UUID
+from functools import partial
+from typing import Annotated, Any
+
+from pydantic import AfterValidator, BeforeValidator, Field, TypeAdapter
+
+from shared.contracts.model_validation import STRICT, UuidValue, validate_contract
+from shared.contracts.operation_envelope import canonical_payload_digest
 
 Scalar = str | int | float | bool | None
 JsonValue = Scalar | list["JsonValue"] | dict[str, "JsonValue"]
@@ -71,10 +75,9 @@ class RaesRecordError(ValueError):
 def canonical_raes_payload_digest(payload: object, *, error_cls: type[Exception] = RaesRecordError) -> str:
     """Return the deterministic digest used for stored sidecar payloads."""
     try:
-        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return canonical_payload_digest(payload)
     except (TypeError, ValueError) as exc:
         raise error_cls("payload must be JSON-serializable") from exc
-    return "sha256:" + sha256(encoded).hexdigest()
 
 
 def _reject_secret_key(path: str, key: str, *, error_cls: type[Exception] = RaesRecordError) -> None:
@@ -84,85 +87,80 @@ def _reject_secret_key(path: str, key: str, *, error_cls: type[Exception] = Raes
         raise error_cls(f"secret-bearing payload field rejected at {path}.{key}")
 
 
+def _has_secret_value(value: str) -> bool:
+    """Return whether ``value`` matches a high-confidence secret pattern."""
+    return any(match.group(0).upper() not in _DOCUMENTED_EXAMPLE_KEYS for match in _SECRET_VALUE_RE.finditer(value))
+
+
 def _reject_secret_value(path: str, value: str, *, error_cls: type[Exception] = RaesRecordError) -> None:
     """Reject string values that match high-confidence secret patterns."""
-    if any(match.group(0).upper() not in _DOCUMENTED_EXAMPLE_KEYS for match in _SECRET_VALUE_RE.finditer(value)):
+    if _has_secret_value(value):
         raise error_cls(f"secret-bearing payload value rejected at {path}")
 
 
-def _require_single_line_ref(
-    name: str,
-    value: object,
-    *,
-    required: bool,
-    max_len: int = _MAX_REF_LEN,
-    error_cls: type[Exception] = RaesRecordError,
-) -> str:
-    """Normalize bounded reference strings and reject embedded content.
+def _none_as_empty(value: object) -> object:
+    """Treat an absent reference as the empty reference."""
+    return "" if value is None else value
 
-    ``max_len`` defaults to the generic sidecar reference cap but callers pass a
-    tighter bound when the persisted column is narrower (for example a 128-char
-    ``idempotency_key``), so validation and the storage contract agree instead
-    of deferring an over-length value to a database error.
-    """
-    if value is None:
-        value = ""
-    if not isinstance(value, str):
-        raise error_cls(f"{name} must be a string")
+
+def _single_line_reference(value: str, *, required: bool, scan_secrets: bool) -> str:
+    """Return a bounded single-line reference, or ``""`` for a blank optional one."""
     if not value.strip():
         if required:
-            raise error_cls(f"{name} is required")
+            raise ValueError("is required")
         return ""
-    if len(value) > max_len:
-        raise error_cls(f"{name} exceeds {max_len} characters")
+    if len(value) > _MAX_REF_LEN:
+        raise ValueError(f"exceeds {_MAX_REF_LEN} characters")
     if any(ch in value for ch in _FORBIDDEN_CHARS):
-        raise error_cls(f"{name} must be single-line, not embedded content")
-    _reject_secret_value(name, value, error_cls=error_cls)
+        raise ValueError("must be single-line, not embedded content")
+    if scan_secrets and _has_secret_value(value):
+        raise ValueError("contains a secret-bearing value")
     return value
 
 
-def _require_digest(name: str, value: object, *, error_cls: type[Exception] = RaesRecordError) -> str:
-    """Validate a canonical sha256 digest string."""
-    if not isinstance(value, str) or not _DIGEST_RE.fullmatch(value):
-        raise error_cls(f"{name} must be a 'sha256:<64 hex>' digest")
+def _sha256_digest(value: str, *, required: bool) -> str:
+    """Return a canonical sha256 digest, or ``""`` for an empty optional one."""
+    if not value and not required:
+        return ""
+    if not _DIGEST_RE.fullmatch(value):
+        raise ValueError("must be a 'sha256:<64 hex>' digest")
     return value
 
 
-def _require_uuid(
-    name: str, value: object, *, required: bool, error_cls: type[Exception] = RaesRecordError
-) -> UUID | None:
-    """Validate or coerce UUID fields while preserving optional projections."""
-    if value in (None, ""):
-        if required:
-            raise error_cls(f"{name} is required")
-        return None
-    if isinstance(value, UUID):
+def json_size_limit(max_bytes: int) -> AfterValidator:
+    """Return a validator that enforces a canonical JSON byte budget."""
+
+    def _within_budget(value: object) -> object:
+        try:
+            encoded = json.dumps(value, sort_keys=True)
+        except (TypeError, ValueError):
+            raise ValueError("must be JSON-serializable") from None
+        if len(encoded.encode("utf-8")) > max_bytes:
+            raise ValueError(f"exceeds {max_bytes} bytes")
         return value
-    try:
-        return UUID(str(value))
-    except (TypeError, ValueError) as exc:
-        raise error_cls(f"{name} must be a UUID") from exc
+
+    return AfterValidator(_within_budget)
 
 
-def _require_aware_datetime(name: str, value: object, *, error_cls: type[Exception] = RaesRecordError) -> datetime:
-    """Require timezone-aware timestamps for replay comparison."""
-    if not isinstance(value, datetime):
-        raise error_cls(f"{name} must be a datetime")
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise error_cls(f"{name} must be timezone-aware")
-    return value
-
-
-def _require_json_size(
-    name: str, value: object, *, max_bytes: int, error_cls: type[Exception] = RaesRecordError
-) -> None:
-    """Enforce a canonical byte budget before recursive JSON validation."""
-    try:
-        encoded = json.dumps(value, sort_keys=True)
-    except (TypeError, ValueError) as exc:
-        raise error_cls(f"{name} must be JSON-serializable") from exc
-    if len(encoded.encode("utf-8")) > max_bytes:
-        raise error_cls(f"{name} exceeds {max_bytes} bytes")
+_Reference = Annotated[str, BeforeValidator(_none_as_empty), Field(strict=True)]
+#: A required bounded, single-line reference that carries no secret-shaped value.
+RequiredRef = Annotated[_Reference, AfterValidator(partial(_single_line_reference, required=True, scan_secrets=True))]
+#: An optional bounded, single-line reference; blank becomes ``""``.
+OptionalRef = Annotated[_Reference, AfterValidator(partial(_single_line_reference, required=False, scan_secrets=True))]
+#: A required bounded, single-line reference, without the secret-value scan.
+RequiredPlainRef = Annotated[
+    _Reference, AfterValidator(partial(_single_line_reference, required=True, scan_secrets=False))
+]
+#: An optional bounded, single-line reference, without the secret-value scan.
+OptionalPlainRef = Annotated[
+    _Reference, AfterValidator(partial(_single_line_reference, required=False, scan_secrets=False))
+]
+#: A required canonical ``sha256:<64 hex>`` digest.
+Sha256Digest = Annotated[_Reference, AfterValidator(partial(_sha256_digest, required=True))]
+#: A canonical digest, or ``""`` when none is recorded.
+OptionalSha256Digest = Annotated[_Reference, AfterValidator(partial(_sha256_digest, required=False))]
+#: A UUID, or ``None`` when the projection carries none.
+OptionalUuid = Annotated[UuidValue | None, BeforeValidator(lambda value: None if value == "" else value)]
 
 
 def _validate_json_value(path: str, value: object, *, error_cls: type[Exception] = RaesRecordError) -> JsonValue:
@@ -243,22 +241,28 @@ def validate_diagnostic_refs(
     """
     if diagnostic_refs is None:
         return {}
-    if not isinstance(diagnostic_refs, dict):
-        raise error_cls("diagnostic_refs must be a JSON object")
-    _require_json_size("diagnostic_refs", diagnostic_refs, max_bytes=max_bytes, error_cls=error_cls)
+    budget: TypeAdapter[dict[Any, Any]] = TypeAdapter(
+        Annotated[dict[Any, Any], json_size_limit(max_bytes)], config=STRICT
+    )
+    refs = validate_contract(budget, diagnostic_refs, error=error_cls, label="diagnostic_refs")
+    ref_list: TypeAdapter[list[str]] = TypeAdapter(
+        Annotated[list[OptionalRef], Field(max_length=max_list_len)], config=STRICT
+    )
     validated: JsonObject = {}
-    for key, value in diagnostic_refs.items():
+    for key, value in refs.items():
         if not isinstance(key, str):
             raise error_cls("diagnostic_refs keys must be strings")
         if key not in allowed_keys:
             raise error_cls(f"diagnostic_refs key '{key}' is not an allowed reference key")
+        label = f"diagnostic_refs.{key}"
         if isinstance(value, list):
-            if len(value) > max_list_len:
-                raise error_cls(f"diagnostic_refs '{key}' list exceeds {max_list_len} items")
-            validated[key] = [
-                _require_single_line_ref(f"diagnostic_refs.{key}", item, required=False, error_cls=error_cls)
-                for item in value
-            ]
-            continue
-        validated[key] = _require_single_line_ref(f"diagnostic_refs.{key}", value, required=False, error_cls=error_cls)
+            items = validate_contract(ref_list, value, error=error_cls, label=label)
+            refs_list: list[JsonValue] = []
+            refs_list.extend(items)
+            validated[key] = refs_list
+        else:
+            validated[key] = validate_contract(_OPTIONAL_REF, value, error=error_cls, label=label)
     return validated
+
+
+_OPTIONAL_REF: TypeAdapter[str] = TypeAdapter(OptionalRef, config=STRICT)

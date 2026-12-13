@@ -10,8 +10,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Protocol, cast
+from typing import Annotated, Protocol, cast
 from uuid import UUID
+
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, TypeAdapter
+
+from shared.contracts.model_validation import CLOSED_STRICT, STRICT, Port, PositiveInt, UuidValue, validate_contract
 
 OPENVPN_CAPABILITY_VERSION = "openvpn-capability-v1"
 OPENVPN_MULTI_CAPABILITY_VERSION = "openvpn-capability-v2"
@@ -37,24 +41,14 @@ class PrincipalCredentialRequired(PermissionError):
     """Historical human attribution cannot authorize a principal-owned guest."""
 
 
-_BINDING_KEYS = {
-    "version",
-    "channel",
-    "generation",
-    "owner_user_id",
-    "target_ref",
-    "endpoint",
-    "port",
-    "profile_version",
-    "secret_ref",
-    "ready",
-}
-_CAPABILITY_KEYS = {"version", "channel", "target_ref", "teardown_at"}
-_MULTI_CAPABILITY_KEYS = {"version", "channel", "target_refs", "teardown_at"}
-# What the provisioner realized for one generation. Ownership is deliberately
-# absent: the Engine binds the owner from its locked range row (ADR-043).
-_REALIZATION_KEYS = {"generation", "target_ref", "endpoint", "port", "secret_ref"}
-_MULTI_REALIZATION_KEYS = {"generation", "target_refs", "endpoint", "port", "secret_ref"}
+_BINDING_VERSIONS = frozenset(
+    {
+        OPENVPN_BINDING_VERSION,
+        OPENVPN_PRINCIPAL_BINDING_VERSION,
+        OPENVPN_MULTI_BINDING_VERSION,
+        OPENVPN_MULTI_PRINCIPAL_BINDING_VERSION,
+    }
+)
 OPENVPN_CAPABILITY_MAX_WINDOW = timedelta(days=397)
 _HOST_RE = re.compile(
     r"(?=.{1,253}\Z)"
@@ -205,89 +199,183 @@ class OpenVpnProfile:
     profile_version: str
 
 
-def _require_uuid(value: object, field: str) -> UUID:
-    """Parse a UUID field or reject the payload."""
-    try:
-        return UUID(str(value))
-    except (TypeError, ValueError, AttributeError) as exc:
-        raise OpenVpnBindingError(f"{field} must be a UUID") from exc
-
-
-def _require_target_ref(value: object) -> str:
+def _target_ref(value: object) -> str:
     """Return a canonical legacy instance UUID or an exact RAES member key."""
     if isinstance(value, str) and _RAES_MEMBER_TARGET_RE.fullmatch(value):
         return value
     try:
         return str(UUID(str(value)))
-    except (TypeError, ValueError, AttributeError) as exc:
-        raise OpenVpnBindingError("target_ref must be an instance UUID or an RAES member key") from exc
+    except ValueError:
+        raise ValueError("must be an instance UUID or an RAES member key") from None
 
 
-def _require_target_refs(value: object) -> tuple[str, ...]:
-    """Return a bounded, canonical, duplicate-free target collection."""
-    if not isinstance(value, list) or not 2 <= len(value) <= 64:
-        raise OpenVpnBindingError("target_refs must contain 2 to 64 targets")
-    targets = tuple(_require_target_ref(item) for item in value)
-    if targets != tuple(sorted(set(targets))):
-        raise OpenVpnBindingError("target_refs must be sorted and unique")
-    return targets
-
-
-def _require_exact_keys(value: object, expected: set[str], label: str) -> dict[str, object]:
-    """Require a dict with exactly the expected keys; reject extensions."""
-    if not isinstance(value, dict):
-        raise OpenVpnBindingError(f"{label} must be an object")
-    keys = set(value)
-    if keys != expected:
-        unknown = sorted(keys - expected)
-        missing = sorted(expected - keys)
-        detail = f"unknown fields {unknown}" if unknown else f"missing fields {missing}"
-        raise OpenVpnBindingError(f"{label} has {detail}")
+def _canonical_targets(value: list[str]) -> list[str]:
+    """Require a sorted, duplicate-free target collection."""
+    if value != sorted(set(value)):
+        raise ValueError("must be sorted and unique")
     return value
 
 
-def _require_utc_datetime(value: object, field: str) -> datetime:
-    """Parse one canonical timezone-aware RFC 3339 timestamp."""
+def _utc_timestamp(value: object) -> datetime:
+    """Parse one canonical timezone-aware RFC 3339 timestamp at UTC."""
+    message = "must be a UTC RFC 3339 timestamp"
     if not isinstance(value, str) or not value or value != value.strip():
-        raise OpenVpnBindingError(f"{field} must be a UTC RFC 3339 timestamp")
+        raise ValueError(message)
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise OpenVpnBindingError(f"{field} must be a UTC RFC 3339 timestamp") from exc
+    except ValueError:
+        raise ValueError(message) from None
     if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
-        raise OpenVpnBindingError(f"{field} must be a UTC RFC 3339 timestamp")
+        raise ValueError(message)
     return parsed.astimezone(UTC)
+
+
+def _openvpn_channel(value: str) -> str:
+    """Require the OpenVPN channel."""
+    if value != "openvpn":
+        raise ValueError("must be openvpn")
+    return value
+
+
+def _endpoint(value: str) -> str:
+    """Require a bounded hostname or address endpoint."""
+    if not _HOST_RE.fullmatch(value):
+        raise ValueError("must be a bounded hostname or address")
+    return value
+
+
+def _supported(versions: frozenset[str]) -> AfterValidator:
+    """Return a validator that admits only a supported contract version."""
+
+    def _version(value: str) -> str:
+        if value not in versions:
+            raise ValueError("is unsupported")
+        return value
+
+    return AfterValidator(_version)
+
+
+_TargetRef = Annotated[str, BeforeValidator(_target_ref)]
+_TargetRefs = Annotated[list[_TargetRef], Field(min_length=2, max_length=64), AfterValidator(_canonical_targets)]
+_UtcTimestamp = Annotated[datetime, BeforeValidator(_utc_timestamp)]
+_Channel = Annotated[str, AfterValidator(_openvpn_channel)]
+_Endpoint = Annotated[str, AfterValidator(_endpoint)]
+_SecretRef = Annotated[str, Field(min_length=1, max_length=500, pattern=r"^\S(?:[^\r\n]*\S)?$")]
+_TARGET_REF: TypeAdapter[str] = TypeAdapter(_TargetRef, config=STRICT)
+_TARGET_SET: TypeAdapter[list[str]] = TypeAdapter(
+    Annotated[list[_TargetRef], Field(min_length=1, max_length=64)], config=STRICT
+)
+
+
+class _Capability(BaseModel):
+    model_config = CLOSED_STRICT
+
+    version: Annotated[str, _supported(frozenset({OPENVPN_CAPABILITY_VERSION}))]
+    channel: _Channel
+    target_ref: _TargetRef
+    teardown_at: _UtcTimestamp
+
+
+class _MultiCapability(BaseModel):
+    model_config = CLOSED_STRICT
+
+    version: Annotated[str, _supported(frozenset({OPENVPN_MULTI_CAPABILITY_VERSION}))]
+    channel: _Channel
+    target_refs: _TargetRefs
+    teardown_at: _UtcTimestamp
+
+
+class _Realization(BaseModel):
+    """What the provisioner realized for one generation; ownership is deliberately absent."""
+
+    model_config = CLOSED_STRICT
+
+    generation: UuidValue
+    target_ref: _TargetRef
+    endpoint: _Endpoint
+    port: Port
+    secret_ref: _SecretRef
+
+
+class _MultiRealization(BaseModel):
+    model_config = CLOSED_STRICT
+
+    generation: UuidValue
+    target_refs: _TargetRefs
+    endpoint: _Endpoint
+    port: Port
+    secret_ref: _SecretRef
+
+
+class _BindingFields(BaseModel):
+    model_config = CLOSED_STRICT
+
+    version: Annotated[str, _supported(_BINDING_VERSIONS)]
+    channel: _Channel
+    generation: UuidValue
+    endpoint: _Endpoint
+    port: Port
+    profile_version: Annotated[str, _supported(frozenset({OPENVPN_PROFILE_VERSION}))]
+    secret_ref: _SecretRef
+    ready: bool
+
+
+class _Binding(_BindingFields):
+    owner_user_id: PositiveInt
+    target_ref: _TargetRef
+
+
+class _PrincipalBinding(_BindingFields):
+    owner_principal_uuid: UuidValue
+    target_ref: _TargetRef
+
+
+class _MultiBinding(_BindingFields):
+    owner_user_id: PositiveInt
+    target_refs: _TargetRefs
+
+
+class _MultiPrincipalBinding(_BindingFields):
+    owner_principal_uuid: UuidValue
+    target_refs: _TargetRefs
+
+
+_AnyBinding = _Binding | _PrincipalBinding | _MultiBinding | _MultiPrincipalBinding
+_BINDING_MODELS: dict[object, type[_AnyBinding]] = {
+    OPENVPN_PRINCIPAL_BINDING_VERSION: _PrincipalBinding,
+    OPENVPN_MULTI_BINDING_VERSION: _MultiBinding,
+    OPENVPN_MULTI_PRINCIPAL_BINDING_VERSION: _MultiPrincipalBinding,
+}
 
 
 def parse_openvpn_capability(value: object) -> OpenVpnCapability:
     """Parse the exact server-issued provisioning authorization shape."""
-    multi = isinstance(value, dict) and value.get("version") == OPENVPN_MULTI_CAPABILITY_VERSION
-    value = _require_exact_keys(value, _MULTI_CAPABILITY_KEYS if multi else _CAPABILITY_KEYS, "capability")
-    if value["version"] not in {OPENVPN_CAPABILITY_VERSION, OPENVPN_MULTI_CAPABILITY_VERSION}:
-        raise OpenVpnBindingError("unsupported capability version")
-    if value["channel"] != "openvpn":
-        raise OpenVpnBindingError("capability channel must be openvpn")
-    return OpenVpnCapability(
-        target_refs=_require_target_refs(value["target_refs"])
-        if multi
-        else (_require_target_ref(value["target_ref"]),),
-        teardown_at=_require_utc_datetime(value["teardown_at"], "teardown_at"),
-        version=OPENVPN_MULTI_CAPABILITY_VERSION if multi else OPENVPN_CAPABILITY_VERSION,
+    model: type[_Capability | _MultiCapability] = (
+        _MultiCapability
+        if isinstance(value, dict) and value.get("version") == OPENVPN_MULTI_CAPABILITY_VERSION
+        else _Capability
     )
+    parsed = validate_contract(model, value, error=OpenVpnBindingError, label="capability")
+    targets = tuple(parsed.target_refs) if isinstance(parsed, _MultiCapability) else (parsed.target_ref,)
+    return OpenVpnCapability(target_refs=targets, teardown_at=parsed.teardown_at, version=parsed.version)
 
 
 def build_openvpn_capability(target_ref: object, teardown_at: datetime) -> dict[str, object]:
     """Build a canonical capability from trusted server-owned lifecycle facts."""
     if not isinstance(teardown_at, datetime):
         raise OpenVpnBindingError("teardown_at must be a timezone-aware datetime")
-    normalized_teardown = _require_utc_datetime(teardown_at.isoformat(), "teardown_at")
+    try:
+        normalized_teardown = _utc_timestamp(teardown_at.isoformat())
+    except ValueError:
+        raise OpenVpnBindingError("teardown_at must be a UTC RFC 3339 timestamp") from None
     if normalized_teardown.microsecond:
         normalized_teardown = normalized_teardown.replace(microsecond=0) + timedelta(seconds=1)
     if isinstance(target_ref, (list, tuple, set, frozenset)):
         raw_targets = cast("list[object] | tuple[object, ...] | set[object] | frozenset[object]", target_ref)
-        targets = tuple(sorted({_require_target_ref(item) for item in raw_targets}))
+        canonical = validate_contract(_TARGET_SET, list(raw_targets), error=OpenVpnBindingError, label="target_ref")
+        targets = tuple(sorted(set(canonical)))
     else:
-        targets = (_require_target_ref(target_ref),)
+        targets = (validate_contract(_TARGET_REF, target_ref, error=OpenVpnBindingError, label="target_ref"),)
     if not targets or len(targets) > 64:
         raise OpenVpnBindingError("capability must authorize 1 to 64 targets")
     capability = OpenVpnCapability(
@@ -301,7 +389,7 @@ def build_openvpn_capability(target_ref: object, teardown_at: datetime) -> dict[
 
 def raes_member_target_ref(target_address: str) -> str:
     """Return the member key of the single instance a participant-access node realizes."""
-    return _require_target_ref(f"{target_address}#0")
+    return validate_contract(_TARGET_REF, f"{target_address}#0", error=OpenVpnBindingError, label="target_ref")
 
 
 def is_raes_member_target(target_ref: str) -> bool:
@@ -324,104 +412,40 @@ def validate_openvpn_capability_window(
         )
 
 
-def _require_owner_user_id(value: object) -> int:
-    """Require a positive integer owner id."""
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise OpenVpnBindingError("owner_user_id must be a positive integer")
-    return value
-
-
-def _require_port(value: object) -> int:
-    """Require a valid TCP/UDP port number."""
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
-        raise OpenVpnBindingError("port must be between 1 and 65535")
-    return value
-
-
-def _require_ready(value: object) -> bool:
-    """Require a boolean readiness flag."""
-    if not isinstance(value, bool):
-        raise OpenVpnBindingError("ready must be a boolean")
-    return value
-
-
-def _require_endpoint(value: object) -> str:
-    """Require a bounded hostname or address endpoint."""
-    if not isinstance(value, str) or not _HOST_RE.fullmatch(value):
-        raise OpenVpnBindingError("endpoint must be a bounded hostname or address")
-    return value
-
-
-def _require_secret_ref(value: object) -> str:
-    """Require a bounded single-line provider secret reference."""
-    if (
-        not isinstance(value, str)
-        or not value
-        or len(value) > 500
-        or value != value.strip()
-        or "\n" in value
-        or "\r" in value
-    ):
-        raise OpenVpnBindingError("secret_ref must be a bounded single-line provider reference")
-    return value
-
-
-def _require_binding_versions(value: dict[str, object]) -> None:
-    """Reject bindings whose version, channel, or profile version differ."""
-    if value["version"] not in {
-        OPENVPN_BINDING_VERSION,
-        OPENVPN_PRINCIPAL_BINDING_VERSION,
-        OPENVPN_MULTI_BINDING_VERSION,
-        OPENVPN_MULTI_PRINCIPAL_BINDING_VERSION,
-    }:
-        raise OpenVpnBindingError("unsupported binding version")
-    if value["channel"] != "openvpn":
-        raise OpenVpnBindingError("channel must be openvpn")
-    if value["profile_version"] != OPENVPN_PROFILE_VERSION:
-        raise OpenVpnBindingError("unsupported profile_version")
-
-
 def parse_openvpn_binding(value: object) -> OpenVpnBinding:
     """Parse the exact non-secret OpenVPN binding shape; reject extensions."""
     version = value.get("version") if isinstance(value, dict) else None
-    source = version in {OPENVPN_PRINCIPAL_BINDING_VERSION, OPENVPN_MULTI_PRINCIPAL_BINDING_VERSION}
-    multi = version in {OPENVPN_MULTI_BINDING_VERSION, OPENVPN_MULTI_PRINCIPAL_BINDING_VERSION}
-    keys = (_BINDING_KEYS - {"target_ref"}) | {"target_refs"} if multi else _BINDING_KEYS
-    if source:
-        keys = (keys - {"owner_user_id"}) | {"owner_principal_uuid"}
-    value = _require_exact_keys(value, keys, "binding")
-    _require_binding_versions(value)
+    model = _BINDING_MODELS.get(version, _Binding)
+    parsed = validate_contract(model, value, error=OpenVpnBindingError, label="binding")
+    owner_user_id = parsed.owner_user_id if isinstance(parsed, _Binding | _MultiBinding) else None
+    owner_principal = (
+        parsed.owner_principal_uuid if isinstance(parsed, _PrincipalBinding | _MultiPrincipalBinding) else None
+    )
+    targets = (
+        tuple(parsed.target_refs)
+        if isinstance(parsed, _MultiBinding | _MultiPrincipalBinding)
+        else (parsed.target_ref,)
+    )
     return OpenVpnBinding(
-        generation=_require_uuid(value["generation"], "generation"),
-        owner_user_id=None if source else _require_owner_user_id(value["owner_user_id"]),
-        owner_principal_uuid=_require_uuid(value["owner_principal_uuid"], "owner_principal_uuid") if source else None,
-        version=str(version),
-        target_refs=_require_target_refs(value["target_refs"])
-        if multi
-        else (_require_target_ref(value["target_ref"]),),
-        endpoint=_require_endpoint(value["endpoint"]),
-        port=_require_port(value["port"]),
-        secret_ref=_require_secret_ref(value["secret_ref"]),
-        ready=_require_ready(value["ready"]),
+        generation=parsed.generation,
+        owner_user_id=owner_user_id,
+        owner_principal_uuid=owner_principal,
+        version=parsed.version,
+        target_refs=targets,
+        endpoint=parsed.endpoint,
+        port=parsed.port,
+        secret_ref=parsed.secret_ref,
+        ready=parsed.ready,
     )
 
 
 def parse_openvpn_realization(value: object) -> dict[str, object]:
     """Parse the exact owner-free gateway realization a provisioner reports."""
-    multi = isinstance(value, dict) and "target_refs" in value
-    value = _require_exact_keys(value, _MULTI_REALIZATION_KEYS if multi else _REALIZATION_KEYS, "realization")
-    targets = (
-        {"target_refs": list(_require_target_refs(value["target_refs"]))}
-        if multi
-        else {"target_ref": _require_target_ref(value["target_ref"])}
+    model: type[_Realization | _MultiRealization] = (
+        _MultiRealization if isinstance(value, dict) and "target_refs" in value else _Realization
     )
-    return {
-        "generation": str(_require_uuid(value["generation"], "generation")),
-        **targets,
-        "endpoint": _require_endpoint(value["endpoint"]),
-        "port": _require_port(value["port"]),
-        "secret_ref": _require_secret_ref(value["secret_ref"]),
-    }
+    parsed = validate_contract(model, value, error=OpenVpnBindingError, label="realization")
+    return {"generation": str(parsed.generation), **parsed.model_dump(exclude={"generation"})}
 
 
 def bind_openvpn_realization(

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -14,25 +14,27 @@ if TYPE_CHECKING:
     from uuid import UUID
 
 
-def _bounded_certificate_serial(value: str) -> str:
-    """Require a positive serial within the native X.509 certificate limit."""
+def _within_x509_serial_limit(value: str) -> str:
+    """Require a serial below the native X.509 certificate limit of 2**159."""
     if value and int(value) >= 2**159:
         raise ValueError("Invalid certificate serial")
     return value
+
+
+#: A positive decimal certificate serial within the native X.509 limit.
+CertificateSerial = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,48}$"), AfterValidator(_within_x509_serial_limit)]
+#: A certificate serial, or the empty string before one is issued.
+OptionalCertificateSerial = Annotated[
+    str, Field(pattern=r"^(?:[1-9][0-9]{0,48})?$"), AfterValidator(_within_x509_serial_limit)
+]
 
 
 class RevokedCertificate(BaseModel):
     """Public serial and revocation time included in the signed CRL input."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    serial: str = Field(pattern=r"^[1-9][0-9]{0,48}$")
+    serial: CertificateSerial
     revoked_at: datetime
-
-    @field_validator("serial")
-    @classmethod
-    def bounded_serial(cls, value: str) -> str:
-        """Require a positive bounded certificate serial number."""
-        return _bounded_certificate_serial(value)
 
     @field_validator("revoked_at")
     @classmethod
@@ -54,17 +56,11 @@ class VpnPkiInput(BaseModel):
     crl_revision: int = Field(strict=True, ge=1, lt=2**63)
     revocations: list[RevokedCertificate] = Field(max_length=4096)
     issuer_fingerprint: str = Field(pattern=r"^(?:[0-9a-f]{64})?$")
-    certificate_serial: str = Field(pattern=r"^(?:[1-9][0-9]{0,48})?$")
+    certificate_serial: OptionalCertificateSerial
     secret_ref: str = Field(max_length=512)
     storage_project_id: str = Field(default="", pattern=r"^[a-z0-9-]{0,128}$")
     storage_environment: str = Field(default="", pattern=r"^[a-z0-9-]{0,64}$")
     issuer_secret_ref: str = Field(default="", max_length=512)
-
-    @field_validator("certificate_serial")
-    @classmethod
-    def bounded_serial(cls, value: str) -> str:
-        """Require a positive bounded certificate serial when present."""
-        return _bounded_certificate_serial(value)
 
     @field_validator("expires_at", "crl_issued_at")
     @classmethod
@@ -82,17 +78,11 @@ class VpnPkiReceipt(BaseModel):
     profile_id: UUID
     issuer_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     issuer_certificate: str = Field(max_length=16384)
-    certificate_serial: str = Field(pattern=r"^(?:[1-9][0-9]{0,48})?$")
+    certificate_serial: OptionalCertificateSerial
     certificate_fingerprint: str = Field(pattern=r"^(?:[0-9a-f]{64})?$")
     secret_ref: str = Field(max_length=512)
     crl_revision: int = Field(strict=True, ge=1, lt=2**63)
     crl: str = Field(max_length=262144)
-
-    @field_validator("certificate_serial")
-    @classmethod
-    def bounded_serial(cls, value: str) -> str:
-        """Require a positive bounded receipt certificate serial when present."""
-        return _bounded_certificate_serial(value)
 
     @field_validator("issuer_certificate", "crl")
     @classmethod

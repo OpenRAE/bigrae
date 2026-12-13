@@ -270,3 +270,60 @@ class TestReservationShapeFingerprint:
         )
 
         assert request.shape_fingerprint == self._fingerprint()
+
+
+def test_tuple_inputs_and_absent_observations_are_admitted():
+    req = build_reservation_request(**_request(subnets=("0:attack", "1:victim"), observed_cidrs=None))
+
+    assert req.subnets == ("0:attack", "1:victim")
+    assert req.observed_cidrs == ()
+
+
+def test_observations_are_canonically_sorted_and_deduplicated():
+    req = build_reservation_request(**_request(observed_cidrs=("10.1.3.0/28", "10.1.2.0/28", "10.1.3.0/28")))
+
+    assert req.observed_cidrs == ("10.1.2.0/28", "10.1.3.0/28")
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"prefix_length": True}, "prefix_length must be an integer"),
+        ({"prefix_length": 16}, "prefix_length must be one of: 24, 28"),
+        ({"network_cidr": "10.1.0.0/28", "prefix_length": 24}, "must not be shorter than the network"),
+        ({"network_cidr": "10.1.0.1/16"}, "network_cidr must be a valid IPv4 CIDR"),
+        ({"network_cidr": "fd00::/64"}, "network_cidr must be IPv4"),
+        ({"observed_cidrs": "10.1.2.0/28"}, "observed_cidrs must be a list"),
+        ({"subnets": ["a\nb"]}, "subnets[0] must not contain control characters"),
+        ({"subnets": ["a", "a"]}, "subnets must be unique within a reservation"),
+        ({"network_id": ""}, "network_id"),
+    ],
+)
+def test_reservation_fields_are_strict(overrides, message):
+    with pytest.raises(SubnetCoordinationError) as caught:
+        build_reservation_request(**_request(**overrides))
+
+    assert message in str(caught.value)
+
+
+def test_result_rows_accept_lists_and_tuples_in_ordinal_order():
+    assert parse_reservation_result([[2, "10.1.0.16/28"], (1, "10.1.0.0/28")], expected_count=2) == (
+        "10.1.0.0/28",
+        "10.1.0.16/28",
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "message"),
+    [
+        ([(True, "10.1.0.0/28")], "reservation result[0][0] must be an integer"),
+        ([(1, "10.1.0.0/28", "x")], "reservation result[0]"),
+        ([(2, "10.1.0.0/28")], "ordinal must be between 1 and 1"),
+        ("10.1.0.0/28", "reservation result must be a list"),
+    ],
+)
+def test_result_rows_are_strict(rows, message):
+    with pytest.raises(SubnetCoordinationError) as caught:
+        parse_reservation_result(rows, expected_count=1)
+
+    assert message in str(caught.value)

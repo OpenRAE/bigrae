@@ -23,7 +23,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field, replace
-from typing import cast
+from typing import Annotated, Any, cast
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+
+from shared.contracts.model_validation import one_of, validate_contract
 
 __all__ = [
     "WarmPoolBucketPolicy",
@@ -46,22 +50,6 @@ def _require(condition: bool, message: str) -> None:
     """Raise :class:`WarmPoolPolicyError` with ``message`` unless ``condition`` holds."""
     if not condition:
         raise WarmPoolPolicyError(message)
-
-
-def _require_int(value: object, field_name: str, *, minimum: int = 0) -> int:
-    """Return ``value`` as an int, failing closed unless it is an int ``>= minimum``."""
-    if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
-        raise WarmPoolPolicyError(f"{field_name} must be an int >= {minimum}")
-    return value
-
-
-def _optional_float(value: object, field_name: str) -> float | None:
-    """Return ``value`` as a non-negative float, or None; fail closed otherwise."""
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        raise WarmPoolPolicyError(f"{field_name} must be a non-negative number or null")
-    return float(value)
 
 
 @dataclass(frozen=True)
@@ -112,27 +100,47 @@ class WarmPoolRuntimePolicy:
         return None
 
 
-def _parse_bucket(raw: object) -> WarmPoolBucketPolicy:
-    """Parse one raw bucket object into a validated :class:`WarmPoolBucketPolicy`."""
-    if not isinstance(raw, dict):
-        raise WarmPoolPolicyError("each bucket must be an object")
-    image_set = raw.get("image_set", [])
-    if not isinstance(image_set, list) or not all(isinstance(x, str) for x in image_set):
-        raise WarmPoolPolicyError("bucket image_set must be a list of strings")
-    return WarmPoolBucketPolicy(
-        id=str(raw.get("id", "")),
-        backend=str(raw.get("backend", "")),
-        scenario=str(raw.get("scenario", "")),
-        capacity_partition=str(raw.get("capacity_partition", "")),
-        target=_require_int(raw.get("target", 0), "bucket target"),
-        minimum=_require_int(raw.get("minimum", 0), "bucket minimum"),
-        maximum=_require_int(raw.get("maximum", 0), "bucket maximum"),
-        idle_ttl_seconds=_require_int(raw.get("idle_ttl_seconds", 3600), "bucket idle_ttl_seconds", minimum=1),
-        region=raw.get("region"),
-        access_mode=raw.get("access_mode"),
-        image_set=tuple(image_set),
-        cost_ceiling=_optional_float(raw.get("cost_ceiling"), "bucket cost_ceiling"),
-    )
+#: The projected policy JSON. Unknown keys are ignored, as before; text fields are
+#: read as text; counts and limits are strict integers and non-negative numbers.
+_POLICY_JSON = ConfigDict(extra="ignore", frozen=True, strict=True)
+_Text = Annotated[str, BeforeValidator(str)]
+_Count = Annotated[int, Field(ge=0)]
+_Positive = Annotated[int, Field(ge=1)]
+_Ceiling = Annotated[float, Field(ge=0)] | None
+
+
+class _BucketJson(BaseModel):
+    """One raw bucket object of the projected policy JSON."""
+
+    model_config = _POLICY_JSON
+
+    id: _Text = ""
+    backend: _Text = ""
+    scenario: _Text = ""
+    capacity_partition: _Text = ""
+    target: _Count = 0
+    minimum: _Count = 0
+    maximum: _Count = 0
+    idle_ttl_seconds: _Positive = 3600
+    region: Any = None
+    access_mode: Any = None
+    image_set: list[str] = []
+    cost_ceiling: _Ceiling = None
+
+
+class _PolicyJson(BaseModel):
+    """The projected warm-pool policy JSON object."""
+
+    model_config = _POLICY_JSON
+
+    enabled: Annotated[bool, BeforeValidator(bool)] = False
+    replenish_interval_seconds: _Positive = 300
+    replenish_concurrency: _Positive = 1
+    max_total_ready: _Count = 0
+    cost_ceiling: _Ceiling = None
+    scale_down: Annotated[_Text, one_of(_SCALE_DOWN)] = "oldest-first"
+    replacement: Annotated[_Text, one_of(_REPLACEMENT)] = "destroy-and-replace"
+    buckets: list[_BucketJson] = []
 
 
 def load_policy_json(raw: str | None) -> WarmPoolRuntimePolicy:
@@ -147,27 +155,14 @@ def load_policy_json(raw: str | None) -> WarmPoolRuntimePolicy:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise WarmPoolPolicyError(f"warm-pool policy is not valid JSON: {exc}") from exc
-    if not isinstance(data, dict):
-        raise WarmPoolPolicyError("warm-pool policy must be a JSON object")
-    scale_down = str(data.get("scale_down", "oldest-first"))
-    replacement = str(data.get("replacement", "destroy-and-replace"))
-    _require(scale_down in _SCALE_DOWN, f"scale_down must be one of {sorted(_SCALE_DOWN)}")
-    _require(replacement in _REPLACEMENT, f"replacement must be one of {sorted(_REPLACEMENT)}")
-    buckets = tuple(_parse_bucket(b) for b in data.get("buckets", []))
+    policy = validate_contract(_PolicyJson, data, error=WarmPoolPolicyError, label="warm-pool policy")
+    buckets = tuple(
+        WarmPoolBucketPolicy(**bucket.model_dump(exclude={"image_set"}), image_set=tuple(bucket.image_set))
+        for bucket in policy.buckets
+    )
     ids = [b.id for b in buckets]
     _require(len(set(ids)) == len(ids), "duplicate bucket id(s) in warm-pool policy")
-    return WarmPoolRuntimePolicy(
-        enabled=bool(data.get("enabled", False)),
-        replenish_interval_seconds=_require_int(
-            data.get("replenish_interval_seconds", 300), "replenish_interval_seconds", minimum=1
-        ),
-        replenish_concurrency=_require_int(data.get("replenish_concurrency", 1), "replenish_concurrency", minimum=1),
-        max_total_ready=_require_int(data.get("max_total_ready", 0), "max_total_ready"),
-        cost_ceiling=_optional_float(data.get("cost_ceiling"), "cost_ceiling"),
-        scale_down=scale_down,
-        replacement=replacement,
-        buckets=buckets,
-    )
+    return WarmPoolRuntimePolicy(**policy.model_dump(exclude={"buckets"}), buckets=buckets)
 
 
 @dataclass(frozen=True)

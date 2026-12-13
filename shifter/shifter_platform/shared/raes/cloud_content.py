@@ -8,8 +8,8 @@ from typing import Any
 
 from raes.content import Content
 from raes.scenario import InstantiatedScenario
-from shifter_adapter_sdk.runtime import canonical_digest
 
+from shared.contracts.operation_envelope import canonical_payload_digest
 from shared.gcp_cloud_content import CloudContentEnvelope, encode_cloud_content
 from shared.raes.content_delivery import DeliveryProjection
 from shared.raes.pack_delivery_inputs import InventoryEntry
@@ -51,8 +51,8 @@ def prepare_cloud_content(
         contents[ref] = material
     encoded = encode_cloud_content(contents)
     return CloudContentEnvelope(
-        plan_digest=canonical_digest(plan),
-        content_digest=canonical_digest(encoded),
+        plan_digest=canonical_payload_digest(plan, allow_nan=False),
+        content_digest=canonical_payload_digest(encoded, allow_nan=False),
         ciphertext=encrypt_value(json.dumps(encoded, sort_keys=True)),
     )
 

@@ -210,3 +210,41 @@ def test_runtime_snapshot_rejects_duplicate_resource_addresses():
     record = _record(record_kind="runtime_snapshot", contract_version="runtime-snapshot-v1", payload=payload)
     with pytest.raises(RaesOperationRecordError, match="duplicate"):
         validate_raes_operation_record(record)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"request_id": "not-a-uuid"}, "raes operation record request_id must be a UUID"),
+        ({"range_id": "not-a-uuid"}, "raes operation record range_id must be a UUID"),
+        ({"operation_id": " "}, "raes operation record operation_id is required"),
+        ({"idempotency_key": "a\nb"}, "raes operation record idempotency_key must be single-line"),
+        ({"operation_id": "x" * 513}, "raes operation record operation_id exceeds 512 characters"),
+        ({"source_timestamp": datetime(2026, 7, 5)}, "raes operation record source_timestamp must be timezone-aware"),
+        ({"source_timestamp": "2026-07-05T03:00:00Z"}, "raes operation record source_timestamp must be a datetime"),
+        ({"payload_digest": "sha256:abc"}, "raes operation record payload_digest must be a 'sha256:<64 hex>' digest"),
+        ({"diagnostic_refs": {"trace_ref": ["a"] * 33}}, "diagnostic_refs.trace_ref has more than 32 items"),
+        ({"diagnostic_refs": []}, "diagnostic_refs must be an object"),
+    ],
+)
+def test_record_fields_are_model_validated_with_located_messages(overrides, message):
+    with pytest.raises(RaesOperationRecordError) as caught:
+        validate_raes_operation_record(_record(**overrides))
+
+    assert str(caught.value).startswith(message)
+
+
+def test_secret_shaped_reference_is_rejected_without_echoing_it():
+    secret = "AKIA" + "Q" * 16
+
+    with pytest.raises(RaesOperationRecordError) as caught:
+        validate_raes_operation_record(_record(diagnostic_refs={"trace_ref": f"traces/{secret}"}))
+
+    assert str(caught.value) == "diagnostic_refs.trace_ref contains a secret-bearing value"
+    assert secret not in str(caught.value)
+
+
+def test_optional_range_id_accepts_blank_as_absent():
+    validated = validate_raes_operation_record(_record(range_id=""))
+
+    assert validated.diagnostic_refs == {"trace_ref": "traces/request-12345678"}

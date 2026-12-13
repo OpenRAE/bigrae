@@ -71,9 +71,15 @@ def decode_message(raw: str | bytes, *, limit: int) -> object:
         raise ValueError("invalid plugin message encoding or nesting") from exc
 
 
-def canonical_digest(value: object) -> str:
-    """Bind JSON bytes independently of object-key ordering."""
-    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+def canonical_digest(value: object, *, ensure_ascii: bool = True, allow_nan: bool = False) -> str:
+    """Bind JSON bytes independently of object-key ordering.
+
+    The options select the existing serialization of a retained digest; the
+    defaults are the plugin protocol profile.
+    """
+    encoded = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=ensure_ascii, allow_nan=allow_nan
+    ).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 

@@ -112,7 +112,9 @@ Runtime preparation accepts content plugin pins and installed worker apparatus
 pins through the shared parser. Both retain the original plan, executable digest
 and operation identity. A worker apparatus with no native cloud resources
 allocates no project lease. Completion validates both pin forms against the
-same accepted preparation.
+same accepted preparation. The project state digest, the cloud configuration
+digest, and the cloud content plan and content digests use the shared canonical
+JSON digest, `canonical_payload_digest`.
 
 Each lease records its original provisioning operation. Cleanup recovers that
 operation's immutable input, retaining its project and image references even after

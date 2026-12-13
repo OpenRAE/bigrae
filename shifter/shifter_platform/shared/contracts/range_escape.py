@@ -5,8 +5,8 @@ GCP range-cell escape-validation suite. It proves, from participant-controlled
 context inside a live range cell, that the outer boundary fails closed before the
 range is trusted for live fire (ADR-030-R5, ADR-039-R6).
 
-The module is deliberately dependency-light: it uses only the standard library
-plus :mod:`shared.log_sanitize`, so the standalone provisioner image can import
+The module is deliberately dependency-light: it uses only the standard library,
+Pydantic, and :mod:`shared.contracts`, so the standalone provisioner image can import
 :class:`BoundaryCode` for the static plan-leak checker without loading Django or
 the platform schema graph, exactly like :mod:`shared.range_cells`.
 
@@ -29,9 +29,12 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import BaseModel, Field
 
 from shared.contracts.log_sanitize import safe_log_value
+from shared.contracts.model_validation import CLOSED_STRICT, validate_contract
 
 CONTRACT = "shifter.gcp-range-escape"
 VERSION = "1"
@@ -207,19 +210,7 @@ class CheckResult:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> CheckResult:
         """Validate and construct a check result from a dictionary."""
-        observed_raw = data.get("observed")
-        return cls(
-            check_id=_require_str(data, "check_id"),
-            boundary_code=_parse_enum(BoundaryCode, data.get("boundary_code"), "boundary_code"),
-            scope=_parse_enum(CheckScope, data.get("scope"), "scope"),
-            source_context=_require_str(data, "source_context"),
-            destination_class=_parse_enum(DestinationClass, data.get("destination_class"), "destination_class"),
-            expected=_parse_enum(Outcome, data.get("expected"), "expected"),
-            observed=None if observed_raw is None else _parse_enum(Outcome, observed_raw, "observed"),
-            status=_parse_enum(CheckStatus, data.get("status"), "status"),
-            elapsed_ms=int(data.get("elapsed_ms", 0)),
-            diagnostic=str(data.get("diagnostic", "")),
-        )
+        return _check_result(validate_contract(_Check, data, error=EscapeContractError, label="check"))
 
 
 @dataclass
@@ -269,24 +260,20 @@ class EscapeReport:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> EscapeReport:
         """Validate and construct an escape report from a dictionary."""
-        if not isinstance(data, dict):
-            raise EscapeContractError("report must be an object")
-        checks_raw = data.get("checks")
-        if not isinstance(checks_raw, list):
-            raise EscapeContractError("report.checks must be a list")
+        report = validate_contract(_Report, data, error=EscapeContractError, label="report")
         return cls(
-            suite_id=_require_str(data, "suite_id"),
-            mode=_parse_enum(SuiteMode, data.get("mode"), "mode"),
-            request_id=_require_str(data, "request_id"),
-            range_id=data.get("range_id"),
-            started_at=_require_str(data, "started_at"),
-            ended_at=_require_str(data, "ended_at"),
-            checks=[CheckResult.from_dict(_require_check_dict(item)) for item in checks_raw],
-            policy_inputs=dict(data.get("policy_inputs") or {}),
-            peer_request_ids=list(data.get("peer_request_ids") or []),
-            peer_range_ids=list(data.get("peer_range_ids") or []),
-            contract=str(data.get("contract", CONTRACT)),
-            version=str(data.get("version", VERSION)),
+            suite_id=report.suite_id,
+            mode=report.mode,
+            request_id=report.request_id,
+            range_id=report.range_id,
+            started_at=report.started_at,
+            ended_at=report.ended_at,
+            checks=[_check_result(check) for check in report.checks],
+            policy_inputs=dict(report.policy_inputs or {}),
+            peer_request_ids=list(report.peer_request_ids or []),
+            peer_range_ids=list(report.peer_range_ids or []),
+            contract=report.contract,
+            version=report.version,
         )
 
     @classmethod
@@ -372,29 +359,49 @@ def _passed_core_boundaries(checks: Iterable[CheckResult]) -> set[BoundaryCode]:
     return {c.boundary_code for c in checks if c.scope == CheckScope.CORE and c.status == CheckStatus.PASS}
 
 
-def _parse_enum[EnumT: StrEnum](enum_cls: type[EnumT], value: object, field_name: str) -> EnumT:
-    """Parse ``value`` into a member of ``enum_cls`` or raise a contract error."""
-    if not isinstance(value, str):
-        raise EscapeContractError(f"{field_name} must be a string")
-    try:
-        return enum_cls(value)
-    except ValueError as exc:
-        raise EscapeContractError(f"{field_name} has invalid value {value!r}") from exc
+_Text = Annotated[str, Field(min_length=1)]
 
 
-def _require_str(data: dict[str, Any], field_name: str) -> str:
-    """Return a required non-empty string field or raise a contract error."""
-    value = data.get(field_name)
-    if not isinstance(value, str) or not value:
-        raise EscapeContractError(f"{field_name} must be a non-empty string")
-    return value
+class _Check(BaseModel):
+    """The closed wire shape of one check; enum fields take their string values."""
+
+    model_config = CLOSED_STRICT
+
+    check_id: _Text
+    boundary_code: Annotated[BoundaryCode, Field(strict=False)]
+    scope: Annotated[CheckScope, Field(strict=False)]
+    source_context: _Text
+    destination_class: Annotated[DestinationClass, Field(strict=False)]
+    expected: Annotated[Outcome, Field(strict=False)]
+    observed: Annotated[Outcome | None, Field(strict=False)] = None
+    status: Annotated[CheckStatus, Field(strict=False)]
+    elapsed_ms: int = 0
+    diagnostic: str = ""
 
 
-def _require_check_dict(value: object) -> dict[str, Any]:
-    """Return ``value`` as a check object or raise a contract error."""
-    if not isinstance(value, dict):
-        raise EscapeContractError("each check must be an object")
-    return value
+class _Report(BaseModel):
+    """The closed wire shape of a report; ``verdict`` is derived, so its value is not trusted."""
+
+    model_config = CLOSED_STRICT
+
+    contract: str = CONTRACT
+    version: str = VERSION
+    suite_id: _Text
+    mode: Annotated[SuiteMode, Field(strict=False)]
+    request_id: _Text
+    range_id: int | None = None
+    started_at: _Text
+    ended_at: _Text
+    peer_request_ids: list[str] | None = None
+    peer_range_ids: list[int] | None = None
+    policy_inputs: dict[str, str] | None = None
+    checks: list[_Check]
+    verdict: Annotated[Verdict | None, Field(strict=False)] = None
+
+
+def _check_result(check: _Check) -> CheckResult:
+    """Return the domain check result for one validated wire check."""
+    return CheckResult(**check.model_dump())
 
 
 __all__ = [

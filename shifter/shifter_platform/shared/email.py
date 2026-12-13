@@ -208,7 +208,7 @@ def _send_once(message: EmailMessage, timeout: float, deadline: Deadline) -> int
     """Hand ``message`` to a deadline-bound connection exactly once."""
     from django.conf import settings
 
-    with _bounded_connection(settings.EMAIL_BACKEND, timeout, deadline) as connection:
+    with _deadline_connection(settings.EMAIL_BACKEND, timeout, deadline) as connection:
         message.connection = connection
         return message.send()
 
@@ -221,7 +221,7 @@ def _observed(message: EmailMessage, sent: int) -> EmailAttempt:
 
 
 @contextmanager
-def _bounded_connection(backend: str, timeout: float, deadline: Deadline) -> Iterator[BaseEmailBackend]:
+def _deadline_connection(backend: str, timeout: float, deadline: Deadline) -> Iterator[BaseEmailBackend]:
     """Yield a backend connection whose network I/O stops at ``deadline``.
 
     SMTP, the requests-based Anymail ESPs (SendGrid, Mailgun), and SES get the

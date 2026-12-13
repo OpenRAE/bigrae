@@ -74,7 +74,17 @@ def test_residual_categories_must_be_a_bounded_list():
         "raes_status": "succeeded",
         "cleanup_inventory": {"outcome": "RESIDUALS_FOUND", "residual_categories": "not-a-list", "scope": {}},
     }
-    with pytest.raises(OperationResultError, match="residual_categories must be a bounded list"):
+    with pytest.raises(OperationResultError, match="residual_categories must be a list"):
+        parse_result_payload("raes-range", "destroy", step=_STEP, payload=payload)
+
+
+def test_residual_categories_are_bounded():
+    entries = [{"category": "disk", "count": 1}] * 33
+    payload = {
+        "raes_status": "succeeded",
+        "cleanup_inventory": {"outcome": "RESIDUALS_FOUND", "residual_categories": entries, "scope": {}},
+    }
+    with pytest.raises(OperationResultError, match="residual_categories has more than 32 items"):
         parse_result_payload("raes-range", "destroy", step=_STEP, payload=payload)
 
 
@@ -92,5 +102,11 @@ def test_cleanup_inventory_scope_must_be_an_object():
         "raes_status": "succeeded",
         "cleanup_inventory": {"outcome": "VERIFIED_ABSENT", "residual_categories": [], "scope": "not-an-object"},
     }
-    with pytest.raises(OperationResultError, match="cleanup_inventory scope must be an object"):
+    with pytest.raises(OperationResultError, match=r"cleanup_inventory\.scope must be an object"):
         parse_result_payload("raes-range", "destroy", step=_STEP, payload=payload)
+
+
+@pytest.mark.parametrize("field", ["status_reason", "cleanup_inventory"])
+def test_optional_fields_may_be_absent_but_never_null(field):
+    with pytest.raises(OperationResultError, match=f"{field} must not be null"):
+        parse_result_payload("raes-range", "destroy", step=_STEP, payload={"raes_status": "succeeded", field: None})
