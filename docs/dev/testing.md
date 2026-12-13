@@ -21,7 +21,7 @@ That configuration does not require running the complete suite locally during or
 
 Package targets synchronize dependencies with `uv sync` or `npm ci`.
 Helper targets supply their own tool options. `make help` lists the targets.
-Base prerequisites are `uv` and Node 20.19 or later with npm.
+Base prerequisites are `uv` and Node 24 or later with npm.
 The prerequisites column lists additional tools or services.
 
 ### Unit and package lanes
@@ -98,10 +98,12 @@ Security Policy violation. See [browser security policy](#browser-security-polic
 
 | Lane | Lane command | Prerequisites | CI job | `make test` |
 | --- | --- | --- | --- | --- |
-| MCP server packages | `make test-mcp` | None | Lint JavaScript (mcp/`<package>`), Tests JavaScript (mcp/`<package>`) | yes |
+| MCP server packages | `make test-mcp` | None | Lint JavaScript (mcp), Tests JavaScript (mcp) | yes |
 
-`make test-mcp` runs `npm ci`, `npm run lint` and `npm test` in each package
-under `mcp/`. Lint allows zero warnings.
+The MCP packages are one npm workspace in `mcp/`.
+`make test-mcp` runs `npm ci`, `npm run lint`, and `npm test` from that directory.
+The root lint covers all packages and allows zero warnings.
+The root test runs the test script of each package.
 
 ### Policy and static checks
 

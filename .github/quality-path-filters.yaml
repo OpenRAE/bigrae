@@ -25,10 +25,9 @@
 #                           reconciled against
 #                           scripts/check_layer_imports/layer_imports.yaml.
 #     sonar               : whether a change participates in SonarCloud scope.
-#     mcp                 : {package, fanout_all_on_change} for MCP matrix jobs.
-#     responsibilities    : lint / security / test -> the blocking jobs (or
-#                           {job, matrix} selectors) that enforce each. A unit
-#                           may leave a responsibility empty when NO blocking
+#     responsibilities    : lint / security / test -> the blocking job ids
+#                           that enforce each. A unit may leave a
+#                           responsibility empty when NO blocking
 #                           job covers its paths (a genuine gap); the gap is
 #                           recorded as a time-bounded docs/adr/exceptions.yaml
 #                           entry, never a silent pass.
@@ -49,6 +48,9 @@ force_full_matrix:
   - .github/quality-path-filters.yaml
   # The Python packages extend this shared Ruff policy (ADR-012).
   - ruff.toml
+  # The root uv workspace and its lock resolve every member package (#3061).
+  - pyproject.toml
+  - uv.lock
 
 quality_units:
   - id: guacamole_authority
@@ -225,50 +227,16 @@ quality_units:
       security: [security-iac]
       test: [terraform-validate]
 
-  - id: mcp_ngfw
+  # One npm workspace (#3062): any member, root manifest, lock, or ESLint
+  # configuration change lints and tests every member.
+  - id: mcp
     paths:
-      - mcp/ngfw/**
+      - mcp/**
     sonar: true
-    mcp:
-      package: ngfw
     responsibilities:
-      lint: [{job: mcp-lint, matrix: {package: ngfw}}]
-      security: [{job: mcp-lint, matrix: {package: ngfw}}]
-      test: [{job: mcp-tests, matrix: {package: ngfw}}]
-
-  - id: mcp_ops
-    paths:
-      - mcp/ops/**
-    sonar: true
-    mcp:
-      package: ops
-    responsibilities:
-      lint: [{job: mcp-lint, matrix: {package: ops}}]
-      security: [{job: mcp-lint, matrix: {package: ops}}]
-      test: [{job: mcp-tests, matrix: {package: ops}}]
-
-  - id: mcp_planner
-    paths:
-      - mcp/planner/**
-    sonar: true
-    mcp:
-      package: planner
-    responsibilities:
-      lint: [{job: mcp-lint, matrix: {package: planner}}]
-      security: [{job: mcp-lint, matrix: {package: planner}}]
-      test: [{job: mcp-tests, matrix: {package: planner}}]
-
-  - id: mcp_shared
-    paths:
-      - mcp/shared/**
-    sonar: true
-    mcp:
-      package: shared
-      fanout_all_on_change: true
-    responsibilities:
-      lint: [{job: mcp-lint, matrix: {package: shared}}]
-      security: [{job: mcp-lint, matrix: {package: shared}}]
-      test: [{job: mcp-tests, matrix: {package: shared}}]
+      lint: [mcp-lint]
+      security: [mcp-lint]
+      test: [mcp-tests]
 
   - id: adr_guard
     paths:
@@ -445,7 +413,6 @@ exclusions:
       - scripts/check_tf_gcp_runner_network/**
       - scripts/check_tf_gcp_iam_resource_scope/**
       - scripts/check_tf_gcp_wif_trust/**
-      - scripts/check_provisioner_locks/**
       - scripts/check_gcp_tf_modules/**
       - scripts/check_checkov_invocation_parity/**
       - scripts/post_deploy_smoke/**

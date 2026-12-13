@@ -564,9 +564,10 @@ class TestUbuntuTools:
         assert "python3-venv" in tools_content
 
     def test_nodejs_included(self, tools_content):
-        """Node.js 20.x should be installed."""
+        """Node.js 24.x should be installed."""
         assert "nodejs" in tools_content
-        assert "setup_20" in tools_content
+        assert "https://deb.nodesource.com/node_24.x" in tools_content
+        assert "signed-by=/etc/apt/keyrings/nodesource.gpg" in tools_content
 
     def test_git_included(self, tools_content):
         """Git should be installed."""
@@ -643,7 +644,7 @@ class TestWindowsPhpSecurityOverlay:
         assert re.search(r'\$phpVersion = "8\.2\.(3[5-9]|[4-9]\d)"', services_content)
         sha = re.search(r'\$phpSha256 = "([0-9A-F]{64})"', services_content)
         assert sha, "the PHP archive SHA-256 must be pinned"
-        assert "Get-FileHash -Path $phpZipPath -Algorithm SHA256" in services_content
+        assert "Save-VerifiedFile -Uri $phpUrls -Path $phpZipPath -Sha256 $phpSha256" in services_content
         assert "-Win32-vs16-x64.zip" in services_content  # Thread Safe build for mod_php
 
     def test_build_fails_below_floor_or_on_unclean_start(self, services_content):
@@ -1004,3 +1005,97 @@ class TestClaudeBinaryNeverBaked:
             text = (PACKER_DIR / template).read_text()
             assert "claude-code-binary" not in text, template
         assert not (SCRIPTS_DIR / "common" / "claude-code-binary.sh").exists()
+
+
+class TestVerifiedDownloads:
+    """Privileged provisioning runs only network content bound to repository data (#3062)."""
+
+    SHA256 = re.compile(r"\b[0-9a-fA-F]{64}\b")
+    SHELL_DOWNLOAD = re.compile(r"^\s*(?:curl|wget)\b[^\n]*https://[^\n]*", re.MULTILINE)
+    SHELL_OUTPUT = re.compile(r"\s(?:-o|-O|--output)\s+(\S+)")
+    PS_RAW_DOWNLOAD = re.compile(r"Invoke-WebRequest|DownloadFile|Start-BitsTransfer")
+    PS_VERIFIED_CALL = re.compile(r"^\s*Save-VerifiedFile\b(?P<args>[^\n]*)$", re.MULTILINE)
+
+    @staticmethod
+    def _scripts(suffix):
+        return sorted(SCRIPTS_DIR.rglob(f"*{suffix}"))
+
+    def test_no_shell_script_pipes_a_download_into_an_interpreter(self):
+        pipe = re.compile(r"\b(?:curl|wget)\b[^\n]*\|\s*(?:sudo\s+)?(?:ba|da|z)?sh\b")
+        for script in self._scripts(".sh"):
+            assert not pipe.search(script.read_text()), script
+
+    def test_every_shell_download_is_checked_against_a_pinned_sha256(self):
+        for script in self._scripts(".sh"):
+            text = script.read_text().replace("\\\n", " ")
+            for match in self.SHELL_DOWNLOAD.finditer(text):
+                line = match.group(0)
+                output = self.SHELL_OUTPUT.search(line)
+                assert output, f"{script}: download without an output file: {line.strip()}"
+                path = re.escape(output.group(1).strip("\"'"))
+                check = re.compile(rf'echo "[0-9a-f]{{64}}  {path}" \| sha256sum --check --strict')
+                assert check.search(text[match.end() :]), f"{script}: {output.group(1)} has no pinned SHA-256 check"
+
+    HELPER = SCRIPTS_DIR / "windows" / "verified-download.ps1"
+    HELPER_TARGET = "C:\\Windows\\Temp\\verified-download.ps1"
+
+    def _sha_is_pinned(self, script, text, args):
+        sha = re.search(r"-Sha256\s+(\S+)", args)
+        assert sha, f"{script}: Save-VerifiedFile call without -Sha256"
+        value = sha.group(1)
+        if value.startswith("$"):
+            assigned = re.search(rf'^\s*{re.escape(value)}\s*=\s*"([0-9A-Fa-f]{{64}})"', text, re.MULTILINE)
+            assert assigned, f"{script}: {value} is not a pinned SHA-256 literal"
+        else:
+            assert self.SHA256.fullmatch(value.strip("\"'")), f"{script}: {value}"
+
+    def test_the_verified_helper_is_the_only_powershell_downloader(self):
+        helper = self.HELPER.read_text()
+        body = re.search(r"^function Save-VerifiedFile \{\n(?P<body>.*?)^\}", helper, re.MULTILINE | re.DOTALL)
+        assert body, "verified-download.ps1 must define Save-VerifiedFile"
+        assert "Get-FileHash" in body.group("body")
+        assert len(self.PS_RAW_DOWNLOAD.findall(body.group("body"))) == len(self.PS_RAW_DOWNLOAD.findall(helper))
+        for script in self._scripts(".ps1"):
+            if script != self.HELPER:
+                assert not self.PS_RAW_DOWNLOAD.search(script.read_text()), f"{script} downloads outside the helper"
+
+    def test_every_verified_download_has_a_pinned_sha256(self):
+        callers = [s for s in self._scripts(".ps1") if s != self.HELPER and self.PS_VERIFIED_CALL.search(s.read_text())]
+        assert {s.name for s in callers} == {"services.ps1", "tools.ps1"}
+        for script in callers:
+            text = script.read_text()
+            load = (
+                f'$verifiedDownload = "{self.HELPER_TARGET}"\n'
+                ". $verifiedDownload\n"
+                "Remove-Item -Path $verifiedDownload -Force"
+            )
+            assert load in text, f"{script} must load and delete the uploaded helper"
+            assert text.index(load) < self.PS_VERIFIED_CALL.search(text).start(), script
+            for args in self.PS_VERIFIED_CALL.findall(text):
+                self._sha_is_pinned(script, text, args)
+
+    def test_each_template_uploads_the_helper_before_each_caller(self):
+        callers = ("windows/services.ps1", "windows/tools.ps1")
+        upload = re.compile(
+            r'provisioner "file" \{\n\s*source\s*= "(?:\.\./)?scripts/windows/verified-download\.ps1"\n'
+            r'\s*destination = "C:\\\\Windows\\\\Temp\\\\verified-download\.ps1"\n\s*\}\n'
+        )
+        provisioner = re.compile(r'(?m)^  provisioner "(?P<kind>\w+)" \{\n(?P<body>(?:(?!  \}\n).*\n)*?)  \}\n')
+        checked = 0
+        for template in sorted(PACKER_DIR.glob("*.pkr.hcl")) + sorted(PACKER_DIR.glob("gcp/*.pkr.hcl")):
+            blocks = list(provisioner.finditer(template.read_text()))
+            for index, block in enumerate(blocks):
+                if block["kind"] == "powershell" and any(f'scripts/{c}"' in block["body"] for c in callers):
+                    checked += 1
+                    previous = blocks[index - 1].group(0) if index else ""
+                    assert upload.search(previous), f"{template}: {block['body'].strip()}"
+        assert checked == 10
+
+    def test_git_clones_are_pinned_to_a_verified_commit(self):
+        for script in self._scripts(".sh"):
+            text = script.read_text()
+            if "git clone" not in text:
+                continue
+            assert re.search(r'^[A-Z_]+_COMMIT="[0-9a-f]{40}"$', text, re.MULTILINE), script
+            assert "rev-parse HEAD" in text, script
+            assert not re.search(r"git clone[^\n]*--recursive", text), f"{script}: check the commit before submodules"

@@ -92,6 +92,12 @@ build {
     script           = "scripts/windows/base.ps1"
   }
 
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
+  }
+
   // Install services (OpenSSH only for DC)
   // Note: elevated_user required for Add-WindowsCapability to work via WinRM
   provisioner "powershell" {
@@ -99,6 +105,12 @@ build {
     elevated_password = var.winrm_bootstrap_password
     environment_vars  = ["PACKER_ROLE=dc"]
     script            = "scripts/windows/services.ps1"
+  }
+
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
   }
 
   // Install development tools (Python, Node.js, Git - needed for Claude Code)

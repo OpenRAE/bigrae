@@ -95,6 +95,12 @@ build {
     script           = "scripts/windows/base.ps1"
   }
 
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
+  }
+
   // OpenSSH (harmless; useful for operator access to the DC).
   provisioner "powershell" {
     elevated_user     = "Administrator"

@@ -2,6 +2,11 @@
 # Python, Node.js, Git
 $ErrorActionPreference = "Stop"
 
+# Load Save-VerifiedFile. Packer uploads the helper before this script runs.
+$verifiedDownload = "C:\Windows\Temp\verified-download.ps1"
+. $verifiedDownload
+Remove-Item -Path $verifiedDownload -Force
+
 Write-Host "=== Installing development tools ==="
 
 # ------------------------------------------------------------------------------
@@ -16,11 +21,14 @@ if ($wingetPath) {
     winget install Python.Python.3.12 --silent --accept-package-agreements --accept-source-agreements
 } else {
     Write-Host "winget not available, downloading Python directly..."
-    $pythonVersion = "3.12.4"
+    # 3.12.10 is the last 3.12 release with a Windows installer. Its python.org
+    # Sigstore bundle verifies against the 3.12 release manager's identity.
+    $pythonVersion = "3.12.10"
     $pythonInstaller = "python-$pythonVersion-amd64.exe"
     $pythonUrl = "https://www.python.org/ftp/python/$pythonVersion/$pythonInstaller"
+    $pythonSha256 = "67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb"
 
-    Invoke-WebRequest -Uri $pythonUrl -OutFile "C:\Windows\Temp\$pythonInstaller" -UseBasicParsing
+    Save-VerifiedFile -Uri $pythonUrl -Path "C:\Windows\Temp\$pythonInstaller" -Sha256 $pythonSha256
     Start-Process -FilePath "C:\Windows\Temp\$pythonInstaller" -ArgumentList "/quiet InstallAllUsers=1 PrependPath=1 Include_pip=1" -Wait -NoNewWindow
     Remove-Item -Path "C:\Windows\Temp\$pythonInstaller" -Force -ErrorAction SilentlyContinue
 }
@@ -39,11 +47,13 @@ if ($wingetPath) {
     winget install OpenJS.NodeJS.LTS --silent --accept-package-agreements --accept-source-agreements
 } else {
     Write-Host "winget not available, downloading Node.js directly..."
-    $nodeVersion = "20.11.1"
+    $nodeVersion = "24.24.0"
     $nodeInstaller = "node-v$nodeVersion-x64.msi"
     $nodeUrl = "https://nodejs.org/dist/v$nodeVersion/$nodeInstaller"
+    # SHA-256 from https://nodejs.org/dist/v24.24.0/SHASUMS256.txt
+    $nodeSha256 = "50f26ad6f4edf20c2e85800d344addc9c8173b174c2920cb926d4514282622c6"
 
-    Invoke-WebRequest -Uri $nodeUrl -OutFile "C:\Windows\Temp\$nodeInstaller" -UseBasicParsing
+    Save-VerifiedFile -Uri $nodeUrl -Path "C:\Windows\Temp\$nodeInstaller" -Sha256 $nodeSha256
     Start-Process -FilePath "msiexec.exe" -ArgumentList "/i `"C:\Windows\Temp\$nodeInstaller`" /quiet /norestart" -Wait -NoNewWindow
     Remove-Item -Path "C:\Windows\Temp\$nodeInstaller" -Force -ErrorAction SilentlyContinue
 }
@@ -63,11 +73,13 @@ if ($wingetPath) {
     winget install Git.Git --silent --accept-package-agreements --accept-source-agreements
 } else {
     Write-Host "winget not available, downloading Git directly..."
-    $gitVersion = "2.44.0"
-    $gitInstaller = "Git-$gitVersion-64-bit.exe"
-    $gitUrl = "https://github.com/git-for-windows/git/releases/download/v$gitVersion.windows.1/$gitInstaller"
+    $gitVersion = "2.56.1"
+    $gitInstaller = "Git-$gitVersion.2-64-bit.exe"
+    $gitUrl = "https://github.com/git-for-windows/git/releases/download/v$gitVersion.windows.2/$gitInstaller"
+    # SHA-256 from the GitHub release asset digest
+    $gitSha256 = "4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f"
 
-    Invoke-WebRequest -Uri $gitUrl -OutFile "C:\Windows\Temp\$gitInstaller" -UseBasicParsing
+    Save-VerifiedFile -Uri $gitUrl -Path "C:\Windows\Temp\$gitInstaller" -Sha256 $gitSha256
     Start-Process -FilePath "C:\Windows\Temp\$gitInstaller" -ArgumentList "/VERYSILENT /NORESTART /NOCANCEL /SP- /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /COMPONENTS=`"icons,ext\reg\shellhere,assoc,assoc_sh`"" -Wait -NoNewWindow
     Remove-Item -Path "C:\Windows\Temp\$gitInstaller" -Force -ErrorAction SilentlyContinue
 }

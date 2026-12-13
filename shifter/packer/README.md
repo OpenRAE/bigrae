@@ -93,7 +93,7 @@ After a successful build:
 **Development:**
 - build-essential (gcc, g++, make)
 - Python 3, pip, venv
-- Node.js 20.x, npm
+- Node.js 24.x, npm
 - Git, curl, nano, netcat
 
 **Claude Code:**
@@ -115,7 +115,7 @@ After a successful build:
 
 **Development:**
 - Python 3.12
-- Node.js 20.x, npm
+- Node.js 24.x, npm
 - Git
 
 **Claude Code:**

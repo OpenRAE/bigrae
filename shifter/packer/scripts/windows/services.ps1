@@ -18,6 +18,11 @@ if (-not $Role) {
 
 $ErrorActionPreference = "Stop"
 
+# Load Save-VerifiedFile. Packer uploads the helper before this script runs.
+$verifiedDownload = "C:\Windows\Temp\verified-download.ps1"
+. $verifiedDownload
+Remove-Item -Path $verifiedDownload -Force
+
 Write-Host "=== Installing services (Role: $Role) ==="
 
 if ($Role -eq "victim") {
@@ -29,12 +34,13 @@ if ($Role -eq "victim") {
     $xamppVersion = "8.2.12"
     $xamppInstaller = "xampp-windows-x64-$xamppVersion-0-VS16-installer.exe"
     $xamppUrl = "https://sourceforge.net/projects/xampp/files/XAMPP%20Windows/$xamppVersion/$xamppInstaller/download"
+    # SHA-256 of the installer; its SHA-1 matches the SourceForge file listing.
+    $xamppSha256 = "12e818ce5aec79fe646606df3a80b35da865ec0213646ad7c92044dcfcec7535"
     $xamppPath = "C:\xampp"
 
     # Download XAMPP
     Write-Host "Downloading XAMPP $xamppVersion..."
-    $webClient = New-Object System.Net.WebClient
-    $webClient.DownloadFile($xamppUrl, "C:\Windows\Temp\$xamppInstaller")
+    Save-VerifiedFile -Uri $xamppUrl -Path "C:\Windows\Temp\$xamppInstaller" -Sha256 $xamppSha256
 
     # Install XAMPP silently
     Write-Host "Installing XAMPP..."
@@ -67,26 +73,7 @@ if ($Role -eq "victim") {
     $phpZipPath = "C:\Windows\Temp\$phpZip"
     $phpStage = "C:\Windows\Temp\php-$phpVersion"
 
-    $downloaded = $false
-    foreach ($url in $phpUrls) {
-        try {
-            (New-Object System.Net.WebClient).DownloadFile($url, $phpZipPath)
-            $downloaded = $true
-            break
-        } catch {
-            Write-Host "PHP download failed from $url"
-        }
-    }
-    if (-not $downloaded) {
-        Write-Error "FATAL: could not download $phpZip"
-        exit 1
-    }
-
-    $actualSha256 = (Get-FileHash -Path $phpZipPath -Algorithm SHA256).Hash
-    if ($actualSha256 -ne $phpSha256) {
-        Write-Error "FATAL: $phpZip SHA-256 is $actualSha256, expected $phpSha256"
-        exit 1
-    }
+    Save-VerifiedFile -Uri $phpUrls -Path $phpZipPath -Sha256 $phpSha256
 
     # Replace the whole PHP directory, so no XAMPP 8.2.12 file stays behind.
     # Keep XAMPP's php.ini: the official archive contains none.

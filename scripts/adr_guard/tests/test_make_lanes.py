@@ -7,13 +7,15 @@ form of the ``shifter-platform-spa``, ``mcp-lint`` and ``mcp-tests`` jobs in
 
 The recipes are read through ``make --dry-run`` and compared with the commands
 the workflow runs, so a CI step that the local lane omits fails here. The MCP
-lane must cover every package that has a ``package.json``, so a new package
-cannot drop out of the local lane. Nothing here installs packages or runs them.
+lane runs from the npm workspace root. Every package that has a
+``package.json`` must be a workspace member, so a new package cannot drop out.
+Nothing here installs packages or runs them.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -60,8 +62,11 @@ def _job_commands(job: str, working_directory: str | None = None) -> list[str]:
     return commands
 
 
+MCP_DIR = "mcp"
+
+
 def _mcp_packages() -> list[str]:
-    return sorted(path.parent.name for path in (REPO_ROOT / "mcp").glob("*/package.json"))
+    return sorted(path.parent.name for path in (REPO_ROOT / MCP_DIR).glob("*/package.json"))
 
 
 class SpaLaneTests(unittest.TestCase):
@@ -78,24 +83,22 @@ class SpaLaneTests(unittest.TestCase):
 
 
 class McpLaneTests(unittest.TestCase):
-    """``make test-mcp`` lints and tests every MCP package like CI does."""
+    """``make test-mcp`` lints and tests the MCP workspace like CI does."""
 
-    def test_covers_every_package(self) -> None:
-        recipe = _dry_run("test-mcp")
+    def test_every_package_is_a_workspace_member(self) -> None:
         packages = _mcp_packages()
         self.assertTrue(packages, "no MCP packages found")
-        for package in packages:
-            self.assertRegex(recipe, rf"for pkg in [^;]*\b{package}\b")
+        root = json.loads((REPO_ROOT / MCP_DIR / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(root["workspaces"]), packages)
 
-    def test_runs_the_lint_and_test_job_commands(self) -> None:
+    def test_runs_the_ci_commands_in_order_from_the_workspace_root(self) -> None:
         recipe = _dry_run("test-mcp")
-        for job in ("mcp-lint", "mcp-tests"):
-            for command in _job_commands(job):
-                self.assertIn(command, recipe, f"make test-mcp omits the {job} command {command!r}")
-
-    def test_a_failing_package_fails_the_lane(self) -> None:
-        recipe = _dry_run("test-mcp")
-        self.assertTrue(recipe.startswith("set -e;"), "a failing package must stop the loop")
+        self.assertIn(f"cd {MCP_DIR} && ", recipe)
+        ci_commands = _job_commands("mcp-lint", MCP_DIR) + _job_commands("mcp-tests", MCP_DIR)
+        self.assertEqual(ci_commands, ["npm ci", "npm run lint", "npm ci", "npm test"])
+        positions = [recipe.find(command) for command in ("npm ci", "npm run lint", "npm test")]
+        self.assertNotIn(-1, positions, f"make test-mcp omits a CI command: {ci_commands}")
+        self.assertEqual(positions, sorted(positions), "make test-mcp reorders the CI commands")
 
 
 class PackageLaneParityTests(unittest.TestCase):

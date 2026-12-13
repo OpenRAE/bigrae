@@ -302,10 +302,11 @@ Current mechanisms:
   `deploy.py aws-deploy` copies each release image into ECR by digest, and
   the chart consumes `repo@sha256` references (ADR-073).
 
-- `.github/dependabot.yml`: weekly dependency PRs across every uv (including
-  the standalone `shifter_client` transport),
-  npm, github-actions, and pre-commit package root in the repo; every
+- `.github/dependabot.yml`: weekly dependency PRs across every uv, npm,
+  github-actions, and pre-commit package root in the repo; every
   block targets the `dev` integration branch. Each package root needs one block whose directory holds a manifest.
+  The uv block at `/` owns the root workspace `uv.lock` and all its members.
+  Each Python package outside the workspace has its own block (#3061).
   Dependabot ignores a block whose directory does not exist, leaving that root unwatched. The SPA
   (`shifter/shifter_platform/frontend`) is a separate npm root from
   `shifter/shifter_platform` and carries its own block; the latter does

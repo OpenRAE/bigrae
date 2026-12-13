@@ -124,8 +124,9 @@ The blocking repository-wide owners include:
 - Stack smoke: Ruff, medium-and-higher Bandit findings, and ShellCheck.
 - Standalone deployment utilities: one blocking medium-and-higher Bandit lane
   in addition to their package-local Ruff and test jobs.
-- MCP packages: ESLint security rules promoted to errors, zero warning
-  tolerance, package tests (including `mcp/shared`), and dependency audits.
+- MCP packages: one npm workspace with one lock. ESLint security rules are
+  errors, with zero warning tolerance. The tests of every package run, including
+  `mcp/shared`. OSV scans the lock.
 - Container inputs: BuildKit Dockerfile checks, entrypoint ShellCheck, and
   high/critical Trivy configuration policy; the Guacamole authority test job
   builds both customized runtime images. The root `.dockerignore` is a separate
@@ -161,8 +162,8 @@ image when the top-level Quality job is legitimately skipped.
   Terraform soft-fail.
 - **Tests**: package-local Python, JavaScript, and harness suites, including
   `shifter_platform`, `shifter/engine/provisioner`, `packer`,
-  `installation`, `scripts/bootstrap`, `scripts/gcp`, `scripts/stack-smoke`, the Postgres migration proof, and MCP package
-  tests including `mcp/planner`.
+  `installation`, `scripts/bootstrap`, `scripts/gcp`, `scripts/stack-smoke`, the Postgres migration proof, and the tests
+  of every MCP workspace package.
 - **IaC scanning**: Checkov for Terraform is a **blocking gate** under
   ADR-004-R11. Pre-commit and CI share the same config at
   `platform/terraform/.checkov.yaml`; `--soft-fail` is off. Accepted-risk
