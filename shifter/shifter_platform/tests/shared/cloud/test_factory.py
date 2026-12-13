@@ -28,6 +28,17 @@ class TestFactoryWithAWS:
         storage = get_object_storage()
         assert isinstance(storage, ObjectStorage)
 
+    def test_get_object_storage_aws_fails_closed_without_account_id(self, settings, monkeypatch):
+        from shared.cloud.exceptions import CloudStorageError
+
+        settings.CLOUD_PROVIDER = "aws"
+        settings.AWS_ACCOUNT_ID = ""
+        monkeypatch.delenv("AWS_ACCOUNT_ID", raising=False)
+        monkeypatch.delenv("AWS_S3_EXPECTED_BUCKET_OWNER", raising=False)
+        monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
+        with pytest.raises(CloudStorageError, match="AWS_ACCOUNT_ID"):
+            get_object_storage()
+
     def test_get_task_runner_returns_aws(self, settings):
         settings.CLOUD_PROVIDER = "aws"
         runner = get_task_runner()

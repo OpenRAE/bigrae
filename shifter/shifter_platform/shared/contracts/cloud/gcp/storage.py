@@ -87,7 +87,9 @@ class GCPObjectStorage:
             blob = client.bucket(bucket).blob(key)
             blob.upload_from_file(file_obj, content_type=content_type or None, rewind=True)
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
-            logger.error("upload_file: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__)
+            logger.error(
+                "upload_file: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
+            )
             raise CloudStorageError(f"Failed to upload to GCS ({type(e).__name__})") from None
         logger.info("upload_file: success bucket=%s key=%s", bucket, safe_key)
 
@@ -102,7 +104,7 @@ class GCPObjectStorage:
         except google_exceptions.PreconditionFailed:
             raise ObjectPreconditionError("GCS object already exists") from None
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
-            logger.error("upload_new_object: failed bucket=%s exc_type=%s", bucket, type(e).__name__)
+            logger.error("upload_new_object: failed bucket=%s exc_type=%s", bucket, type(e).__name__, exc_info=False)
             raise CloudStorageError(f"Failed to upload GCS object ({type(e).__name__})") from None
 
     def delete_object(self, bucket: str, key: str) -> None:
@@ -117,7 +119,9 @@ class GCPObjectStorage:
             logger.info("delete_object: already absent bucket=%s key=%s", bucket, safe_key)
             return
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
-            logger.error("delete_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__)
+            logger.error(
+                "delete_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
+            )
             raise CloudStorageError(f"Failed to delete GCS object ({type(e).__name__})") from None
         logger.info("delete_object: success bucket=%s key=%s", bucket, safe_key)
 
@@ -138,6 +142,7 @@ class GCPObjectStorage:
                 safe_src,
                 safe_dst,
                 type(e).__name__,
+                exc_info=False,
             )
             raise CloudStorageError(f"Failed to copy GCS object ({type(e).__name__})") from None
         logger.info("copy_object: success bucket=%s src=%s dst=%s", bucket, safe_src, safe_dst)
@@ -186,6 +191,7 @@ class GCPObjectStorage:
                 safe_src,
                 safe_dst,
                 type(e).__name__,
+                exc_info=False,
             )
             raise CloudStorageError(f"Failed to conditionally copy GCS object ({type(e).__name__})") from None
         logger.info("copy_object_conditional: success bucket=%s src=%s dst=%s", bucket, safe_src, safe_dst)
@@ -225,7 +231,13 @@ class GCPObjectStorage:
         except CloudStorageError:
             raise
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
-            logger.error("download_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__)
+            logger.error(
+                "download_object: failed bucket=%s key=%s exc_type=%s",
+                bucket,
+                safe_key,
+                type(e).__name__,
+                exc_info=False,
+            )
             raise CloudStorageError(f"Failed to download GCS object ({type(e).__name__})") from None
         logger.info("download_object: success bucket=%s key=%s bytes=%d", bucket, safe_key, written)
         return {"content_length": written, "etag": str(blob.etag or ""), "generation": int(blob.generation or 0)}
@@ -239,7 +251,9 @@ class GCPObjectStorage:
             blob = client.bucket(bucket).get_blob(key)
             return blob is not None
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
-            logger.error("object_exists: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__)
+            logger.error(
+                "object_exists: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
+            )
             raise CloudStorageError(f"Failed to test GCS object existence ({type(e).__name__})") from None
 
     def head_object(self, bucket: str, key: str) -> dict[str, Any]:
@@ -259,7 +273,9 @@ class GCPObjectStorage:
         except CloudStorageError:
             raise
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
-            logger.error("head_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__)
+            logger.error(
+                "head_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
+            )
             raise CloudStorageError(f"Failed to head GCS object ({type(e).__name__})") from None
 
     def read_object_header(
@@ -287,7 +303,13 @@ class GCPObjectStorage:
             blob = client.bucket(bucket).blob(key)
             body = blob.download_as_bytes(start=0, end=max_bytes - 1, **precondition)
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
-            logger.error("read_object_header: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__)
+            logger.error(
+                "read_object_header: failed bucket=%s key=%s exc_type=%s",
+                bucket,
+                safe_key,
+                type(e).__name__,
+                exc_info=False,
+            )
             raise CloudStorageError(f"Failed to read GCS object header ({type(e).__name__})") from None
         return body[:max_bytes]
 
@@ -374,6 +396,8 @@ class GCPObjectStorage:
         except CloudStorageError:
             raise
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
-            logger.error("tag_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__)
+            logger.error(
+                "tag_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
+            )
             raise CloudStorageError(f"Failed to tag GCS object ({type(e).__name__})") from None
         logger.debug("tag_object: success bucket=%s key=%s", bucket, safe_key)

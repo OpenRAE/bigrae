@@ -117,7 +117,9 @@ class AWSObjectStorage:
             extra_args.update(self._owner_kwargs())
             client.upload_fileobj(file_obj, bucket, key, ExtraArgs=extra_args)
         except (ClientError, BotoCoreError) as e:
-            logger.error("upload_file: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e))
+            logger.error(
+                "upload_file: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e), exc_info=False
+            )
             raise CloudStorageError(f"Failed to upload to S3 ({_error_label(e)})") from None
         logger.info("upload_file: success bucket=%s key=%s", bucket, safe_key)
 
@@ -133,10 +135,10 @@ class AWSObjectStorage:
             code = (e.response.get("Error") or {}).get("Code")
             if code == "PreconditionFailed":
                 raise ObjectPreconditionError("S3 object already exists") from None
-            logger.error("upload_new_object: failed bucket=%s code=%s", bucket, _error_label(e))
+            logger.error("upload_new_object: failed bucket=%s code=%s", bucket, _error_label(e), exc_info=False)
             raise CloudStorageError(f"Failed to upload object ({_error_label(e)})") from None
         except BotoCoreError as e:
-            logger.error("upload_new_object: failed bucket=%s exc_type=%s", bucket, type(e).__name__)
+            logger.error("upload_new_object: failed bucket=%s exc_type=%s", bucket, type(e).__name__, exc_info=False)
             raise CloudStorageError(f"Failed to upload object ({type(e).__name__})") from None
 
     def delete_object(self, bucket: str, key: str) -> None:
@@ -147,7 +149,9 @@ class AWSObjectStorage:
             client = self._get_client()
             client.delete_object(Bucket=bucket, Key=key, **self._owner_kwargs())
         except (ClientError, BotoCoreError) as e:
-            logger.error("delete_object: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e))
+            logger.error(
+                "delete_object: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e), exc_info=False
+            )
             raise CloudStorageError(f"S3 delete failed ({_error_label(e)})") from None
         logger.info("delete_object: success bucket=%s key=%s", bucket, safe_key)
 
@@ -176,6 +180,7 @@ class AWSObjectStorage:
                 safe_src,
                 safe_dst,
                 _error_label(e),
+                exc_info=False,
             )
             raise CloudStorageError(f"Failed to copy S3 object ({_error_label(e)})") from None
         logger.info("copy_object: success bucket=%s src=%s dst=%s", bucket, safe_src, safe_dst)
@@ -229,6 +234,7 @@ class AWSObjectStorage:
                 safe_src,
                 safe_dst,
                 _error_label(e),
+                exc_info=False,
             )
             raise CloudStorageError(f"Failed to conditionally copy S3 object ({_error_label(e)})") from None
         except BotoCoreError as e:
@@ -238,6 +244,7 @@ class AWSObjectStorage:
                 safe_src,
                 safe_dst,
                 type(e).__name__,
+                exc_info=False,
             )
             raise CloudStorageError(f"Failed to conditionally copy S3 object ({type(e).__name__})") from None
         logger.info("copy_object_conditional: success bucket=%s src=%s dst=%s", bucket, safe_src, safe_dst)
@@ -291,7 +298,9 @@ class AWSObjectStorage:
             finally:
                 stream.close()
         except (ClientError, BotoCoreError) as e:
-            logger.error("read_object_header: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e))
+            logger.error(
+                "read_object_header: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e), exc_info=False
+            )
             raise CloudStorageError(f"Failed to read S3 object header ({_error_label(e)})") from None
         return body[:max_bytes]
 
@@ -323,10 +332,18 @@ class AWSObjectStorage:
             if code == "PreconditionFailed" or status == 412:
                 logger.warning("download_object: precondition failed bucket=%s key=%s", bucket, safe_key)
                 raise ObjectPreconditionError("S3 object changed since validation (IfMatch failed)") from None
-            logger.error("download_object: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e))
+            logger.error(
+                "download_object: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e), exc_info=False
+            )
             raise CloudStorageError(f"Failed to download S3 object ({_error_label(e)})") from None
         except BotoCoreError as e:
-            logger.error("download_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__)
+            logger.error(
+                "download_object: failed bucket=%s key=%s exc_type=%s",
+                bucket,
+                safe_key,
+                type(e).__name__,
+                exc_info=False,
+            )
             raise CloudStorageError(f"Failed to download S3 object ({type(e).__name__})") from None
         logger.info("download_object: success bucket=%s key=%s bytes=%d", bucket, safe_key, written)
         return {"content_length": written, "etag": response["ETag"].strip('"')}
@@ -348,6 +365,7 @@ class AWSObjectStorage:
                 bucket,
                 safe_key,
                 code,
+                exc_info=False,
             )
             raise CloudStorageError(f"Failed to test S3 object existence ({_error_label(e)})") from None
         except BotoCoreError as e:
@@ -356,6 +374,7 @@ class AWSObjectStorage:
                 bucket,
                 safe_key,
                 type(e).__name__,
+                exc_info=False,
             )
             raise CloudStorageError(f"Failed to test S3 object existence ({type(e).__name__})") from None
 
@@ -391,6 +410,7 @@ class AWSObjectStorage:
                 bucket,
                 safe_key,
                 _error_label(e),
+                exc_info=False,
             )
             raise CloudStorageError(f"Failed to generate presigned upload URL ({_error_label(e)})") from None
         return url
@@ -423,6 +443,7 @@ class AWSObjectStorage:
                 bucket,
                 safe_key,
                 _error_label(e),
+                exc_info=False,
             )
             raise CloudStorageError(f"Failed to generate presigned download URL ({_error_label(e)})") from None
         return url
@@ -440,6 +461,8 @@ class AWSObjectStorage:
                 **self._owner_kwargs(),
             )
         except (ClientError, BotoCoreError) as e:
-            logger.error("tag_object: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e))
+            logger.error(
+                "tag_object: failed bucket=%s key=%s code=%s", bucket, safe_key, _error_label(e), exc_info=False
+            )
             raise CloudStorageError(f"Failed to tag S3 object ({_error_label(e)})") from None
         logger.debug("tag_object: success bucket=%s key=%s", bucket, safe_key)

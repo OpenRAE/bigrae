@@ -9,16 +9,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from shared.contracts.cloud.types import (
-    EventBus as EventBus,
-)
-from shared.contracts.cloud.types import (
-    ObjectStorage as ObjectStorage,
-)
-from shared.contracts.cloud.types import (
-    SecretContext as SecretContext,
-)
-from shared.contracts.cloud.types import (
-    SecretsStore as SecretsStore,
+    EventBus,
+    ObjectStorage,
+    SecretContext,
+    SecretsStore,
 )
 
 if TYPE_CHECKING:
@@ -101,3 +95,16 @@ class CapacityInventory(Protocol):
     """Protocol for read-only capacity observation (Service Quotas, Cloud Monitoring, etc.)."""
 
     def observe(self, spec: CapacityMetricSpec, partition: PartitionRef) -> ObservationResult: ...
+
+
+__all__ = [
+    "CapacityInventory",
+    "EventBus",
+    "ObjectStorage",
+    "QueueConsumer",
+    "QueuePublisher",
+    "SecretContext",
+    "SecretsStore",
+    "TaskInterruptDisposition",
+    "TaskRunner",
+]

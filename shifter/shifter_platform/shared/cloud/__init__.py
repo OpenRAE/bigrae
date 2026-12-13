@@ -65,28 +65,34 @@ def _require_capability(capability: BackendCapability) -> str:
     return provider
 
 
+def _resolve_aws_bucket_owner(endpoint_url: str | None) -> str:
+    """Resolve and enforce the AWS account ID used for S3 ExpectedBucketOwner."""
+    from shared.cloud.exceptions import CloudStorageError
+
+    candidates = (
+        getattr(settings, "AWS_ACCOUNT_ID", ""),
+        os.environ.get("AWS_ACCOUNT_ID", ""),
+        os.environ.get("AWS_S3_EXPECTED_BUCKET_OWNER", ""),
+        getattr(settings, "AWS_S3_EXPECTED_BUCKET_OWNER", ""),
+    )
+    owner = next((str(val).strip() for val in candidates if val and str(val).strip()), "")
+    if not owner and not endpoint_url:
+        raise CloudStorageError("AWS_ACCOUNT_ID is required for S3 bucket ownership verification")
+    return owner
+
+
 def get_object_storage() -> ObjectStorage:
     """Return an ObjectStorage implementation for the configured provider."""
     provider = _require_capability(BackendCapability.STORAGE)
     if provider == "aws":
         from shared.cloud.aws.storage import AWSObjectStorage
-        from shared.cloud.exceptions import CloudStorageError
 
         region = str(getattr(settings, "CLOUD_REGION", None) or getattr(settings, "AWS_S3_REGION", "us-east-2"))
         endpoint_url = os.environ.get("AWS_ENDPOINT_URL") or None
-        expected_bucket_owner = str(
-            getattr(settings, "AWS_ACCOUNT_ID", "")
-            or os.environ.get("AWS_ACCOUNT_ID", "")
-            or os.environ.get("AWS_S3_EXPECTED_BUCKET_OWNER")
-            or getattr(settings, "AWS_S3_EXPECTED_BUCKET_OWNER", "")
-            or ""
-        ).strip()
-        if not expected_bucket_owner and not endpoint_url:
-            raise CloudStorageError("AWS_ACCOUNT_ID is required for S3 bucket ownership verification")
         return AWSObjectStorage(
             region=region,
             endpoint_url=endpoint_url,
-            expected_bucket_owner=expected_bucket_owner,
+            expected_bucket_owner=_resolve_aws_bucket_owner(endpoint_url),
         )
     if provider == "gcp":
         from shared.cloud.gcp.storage import GCPObjectStorage

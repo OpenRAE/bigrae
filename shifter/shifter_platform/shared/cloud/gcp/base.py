@@ -16,15 +16,28 @@ from shared.contracts.cloud.gcp.base import (
     build_topic_path as _build_topic_path,
 )
 from shared.contracts.cloud.gcp.base import (
-    import_google_module as import_google_module,
+    import_google_module,
 )
+
+__all__ = [
+    "build_secret_version_name",
+    "build_subscription_path",
+    "build_topic_path",
+    "get_project_id",
+    "get_region",
+    "import_google_module",
+]
 
 
 class _TopicPathClient(Protocol):
+    """Minimal Pub/Sub publisher surface used to resolve topic paths."""
+
     def topic_path(self, project: str, topic: str) -> str: ...
 
 
 class _SubscriptionPathClient(Protocol):
+    """Minimal Pub/Sub subscriber surface used to resolve subscription paths."""
+
     def subscription_path(self, project: str, subscription: str) -> str: ...
 
 

@@ -15,10 +15,14 @@ _PUBSUB_IMPORT_ERROR = "GCP event bus support requires google-cloud-pubsub"
 
 
 class _PublishFuture(Protocol):
+    """Minimal Pub/Sub publish future surface."""
+
     def result(self, timeout: float | None = None) -> object: ...
 
 
 class _PubSubPublisher(Protocol):
+    """Minimal Pub/Sub publisher client surface."""
+
     def topic_path(self, project: str, topic: str) -> str: ...
 
     def publish(self, topic: str, data: bytes, **attrs: str) -> _PublishFuture: ...
