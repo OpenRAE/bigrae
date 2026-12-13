@@ -53,6 +53,7 @@ def _server_files(out: Path, tmp_path: Path, password: str = PASSWORD) -> tuple[
 def _handshake(key: Path, cert: Path, trust: Path, server_name: str) -> None:
     """Serve `cert` on a local port; connect as a verifying client that dials `server_name`."""
     server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
     server_context.load_cert_chain(cert, key)
     listener = socket.create_server(("127.0.0.1", 0))
     port = listener.getsockname()[1]
@@ -68,6 +69,7 @@ def _handshake(key: Path, cert: Path, trust: Path, server_name: str) -> None:
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
     client_context = ssl.create_default_context(cafile=str(trust))
+    client_context.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
         with (
             socket.create_connection(("127.0.0.1", port), timeout=10) as raw,
