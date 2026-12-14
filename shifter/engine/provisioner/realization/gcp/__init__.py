@@ -10,7 +10,6 @@ from realization.gcp.image import registry_image_resolver
 from realization.gcp.inventory import VERIFIED_ABSENT, inventory_raes_range_cell
 from realization.gcp.network_allocation import (
     GceNetworkAllocation,
-    RaesRealizationError,
     allocated_networks_for_destroy,
     allocated_networks_for_provision,
 )
@@ -18,7 +17,6 @@ from realization.gcp.openvpn import (
     cleanup_failed_provision_openvpn,
     cleanup_raes_openvpn,
     prepare_raes_openvpn,
-    vpn_access_fragment,
     vpn_access_names,
 )
 from realization.gcp.plan import RaesGcePlanOptions, build_raes_range_cell_plan
@@ -30,7 +28,6 @@ __all__ = [
     "RaesGceApplyOptions",
     "RaesGceDestroyOptions",
     "RaesGcePlanOptions",
-    "RaesRealizationError",
     "allocated_networks_for_destroy",
     "allocated_networks_for_provision",
     "apply_raes_range_cell",
@@ -42,6 +39,5 @@ __all__ = [
     "observe_gce_worker_identity",
     "prepare_raes_openvpn",
     "registry_image_resolver",
-    "vpn_access_fragment",
     "vpn_access_names",
 ]

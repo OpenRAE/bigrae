@@ -11,7 +11,7 @@ from shifter_adapter_sdk.runtime import canonical_digest, decode_message
 from cloud.gcp.base import get_project_id
 from cloud.gcp.secrets import GCPSecretsStore
 from gcp.range_cell.clients import _build_clients
-from realization.gcp import observe_gce_worker_identity
+from realization.gcp.substrate_observation import observe_gce_worker_identity
 from realization.range.members import realized_management
 
 _PROBE = """import json, pathlib, subprocess

@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from shared.contracts.gcp_runtime_types import UNSUPPORTED, GcpProjectWork, TargetMap, records, supported, token
+from shared.contracts.gcp_runtime_types import GcpProjectWork, TargetMap
+from shared.contracts.native_cloud_plan import UNSUPPORTED, records, supported, token
 
 
 def compile_secret_application(

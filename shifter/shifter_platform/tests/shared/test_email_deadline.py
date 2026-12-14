@@ -22,6 +22,9 @@ pytestmark = pytest.mark.django_db
 BUDGET = 1.0
 # Generous slack for slow CI hosts; a per-operation timeout would run ~3x longer.
 UPPER_BOUND = BUDGET + 0.9
+# An accepted exchange proves delivery, not the deadline. It gets the production
+# interactive budget, because client setup on a slow host also uses the budget.
+ACCEPT_BUDGET = email.INTERACTIVE_TIMEOUT_SECONDS
 
 
 class _Handler(socketserver.StreamRequestHandler):
@@ -96,9 +99,9 @@ def _http(
     return behaviour
 
 
-def _timed_attempt() -> tuple[email.EmailAttempt, float]:
+def _timed_attempt(budget: float = BUDGET) -> tuple[email.EmailAttempt, float]:
     started = time.monotonic()
-    result = email.attempt_email("person@example.test", "Subject", "<p>Body</p>", "Body", timeout=BUDGET)
+    result = email.attempt_email("person@example.test", "Subject", "<p>Body</p>", "Body", timeout=budget)
     return result, time.monotonic() - started
 
 
@@ -116,7 +119,7 @@ def smtp_backend(settings):
 def test_smtp_exchange_is_accepted_through_the_deadline_socket(smtp_backend, serve):
     smtp_backend.EMAIL_PORT = serve(_smtp(delay=0.0))
 
-    result, _elapsed = _timed_attempt()
+    result, _elapsed = _timed_attempt(ACCEPT_BUDGET)
 
     assert result.outcome == email.EmailOutcome.ACCEPTED
 
@@ -143,7 +146,7 @@ def sendgrid_backend(settings):
 def test_sendgrid_response_is_accepted_with_its_receipt(sendgrid_backend, serve):
     sendgrid_backend(serve(_http(b"202 Accepted", b"", b"", 0.0)))
 
-    result, _elapsed = _timed_attempt()
+    result, _elapsed = _timed_attempt(ACCEPT_BUDGET)
 
     # Anymail assigns the SendGrid message id it sends; it becomes the receipt.
     assert result.outcome == email.EmailOutcome.ACCEPTED
@@ -183,7 +186,7 @@ def ses_backend(settings, monkeypatch):
 def test_ses_response_is_accepted_through_the_signed_deadline_session(ses_backend, serve):
     ses_backend(serve(_http(b"200 OK", b"Content-Type: text/xml\r\n", _SES_OK, 0.0)))
 
-    result, _elapsed = _timed_attempt()
+    result, _elapsed = _timed_attempt(ACCEPT_BUDGET)
 
     assert (result.outcome, result.receipt) == (email.EmailOutcome.ACCEPTED, "ses-receipt-1")
 

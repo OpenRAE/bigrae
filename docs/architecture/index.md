@@ -86,6 +86,9 @@ records provider resolution, secret lifecycle, and cross-cutting validation cons
 The [provisioner plan validation preflight (#2874)](raes-plan-pydantic-preflight-2874.md)
 records Pydantic validation ownership, wire compatibility, trusted execution context, and safe error boundaries before implementation.
 
+The [range backend interface preflight (#2870)](range-backend-interface-preflight-2870.md)
+records backend selection, shared verification, and cleanup constraints before implementation.
+
 The [unified cloud adapter preflight (#3058)](unified-cloud-adapters-preflight-3058.md)
 records shared adapter ownership, contract differences, configuration boundaries, and security constraints before consolidation.
 

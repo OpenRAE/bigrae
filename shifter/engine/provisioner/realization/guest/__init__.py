@@ -2,13 +2,11 @@
 
 from realization.guest.account_credentials import (
     RaesAccountCredentialOps,
-    default_account_credential_ops,
     delete_instance_account_credentials,
     install_instance_account_credentials,
 )
 from realization.guest.active_directory import (
     RaesDirectorySecretOps,
-    default_directory_secret_ops,
     delete_raes_directory_secrets,
     realize_raes_active_directory,
 )
@@ -23,8 +21,10 @@ from realization.guest.operating_system import observe_operating_systems, valida
 from realization.guest.participant_host_keys import observe_participant_host_keys
 from realization.guest.preconfigured_host_readiness import verify_preconfigured_hosts
 from realization.guest.targets import RaesGuestPlanError, assert_management_login_separate
+from realization.guest.verification import GuestVerificationOps, verify_realized_guests
 
 __all__ = [
+    "GuestVerificationOps",
     "RaesAccountCredentialOps",
     "RaesContentDeliveryError",
     "RaesContentDeliveryOps",
@@ -33,8 +33,6 @@ __all__ = [
     "assert_composition_is_verifiable",
     "assert_content_delivery_bindings_complete",
     "assert_management_login_separate",
-    "default_account_credential_ops",
-    "default_directory_secret_ops",
     "delete_instance_account_credentials",
     "delete_raes_directory_secrets",
     "install_instance_account_credentials",
@@ -46,4 +44,5 @@ __all__ = [
     "validate_operating_systems",
     "verify_bootstrap_composition",
     "verify_preconfigured_hosts",
+    "verify_realized_guests",
 ]

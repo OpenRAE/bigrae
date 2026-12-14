@@ -34,7 +34,7 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
-from shared.contracts.gcp_runtime_plan import cloud_only_node_addresses
+from shared.contracts.native_cloud_plan import cloud_only_node_addresses
 
 from realization.plan import contract, domain
 from realization.plan import resources as plan_resources

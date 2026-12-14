@@ -1,21 +1,24 @@
 """Closed backend admission and diagnostic classification for native lifecycle results."""
 
+from typing import NoReturn
+
 from shared.contracts.raes.operation_input import RaesOperationInput
 from shared.contracts.range_instantiation_policy import (
     POLICY_DENIAL_CODE,
     PREREQUISITE_DENIAL_CODE,
     InstantiationPurpose,
-    evaluate_gcp_backend_admission,
+    evaluate_range_backend_admission,
 )
 
 from cloud.exceptions import CloudError
 from executors.base import GuestReadinessTimeoutError
-from realization.gcp import RaesRealizationError
+from realization.errors import RaesRealizationError
 from realization.guest import RaesContentDeliveryError
 
 _FAILURE_REASON_CODE = "cloud_operation_failed"
 _INVALID_STATE_REASON_CODE = "invalid_state"
 _TIMEOUT_REASON_CODE = "cloud_timeout"
+_NOT_IMPLEMENTED = "RAES range backend does not implement this operation"
 
 
 def _binding_error(message: str, code: str) -> CloudError:
@@ -25,27 +28,39 @@ def _binding_error(message: str, code: str) -> CloudError:
     return error
 
 
-def _require_gce_live_fire_binding(operation_input: RaesOperationInput) -> str:
-    """Validate the projected ownership/purpose pair for a normal RAES range."""
+def require_live_fire_binding(operation_input: RaesOperationInput, implemented: frozenset[str]) -> str:
+    """Validate the projected ownership/purpose pair against the backends that implement the operation.
+
+    The binding, then the purpose, then the registered admission, then the
+    implementation set: each failure keeps its closed denial code.
+    """
+    backend = _admitted_live_fire_backend(operation_input)
+    if backend not in implemented:
+        raise _binding_error(_NOT_IMPLEMENTED, PREREQUISITE_DENIAL_CODE)
+    return backend
+
+
+def refuse_unimplemented(operation_input: RaesOperationInput) -> NoReturn:
+    """Raise the binding denial for an operation that the selected backend does not implement."""
+    _admitted_live_fire_backend(operation_input)
+    raise _binding_error(_NOT_IMPLEMENTED, PREREQUISITE_DENIAL_CODE)
+
+
+def _admitted_live_fire_backend(operation_input: RaesOperationInput) -> str:
+    """Return the registered backend of a live-fire binding, or raise its closed denial."""
     raw_backend = operation_input.range_backend
     if not raw_backend:
-        raise _binding_error(
-            "RAES GCP range ownership binding is missing",
-            PREREQUISITE_DENIAL_CODE,
-        )
+        raise _binding_error("RAES range ownership binding is missing", PREREQUISITE_DENIAL_CODE)
     try:
         purpose = InstantiationPurpose(operation_input.instantiation_purpose)
     except (TypeError, ValueError):
         raise _binding_error(
-            "RAES GCP range instantiation purpose is missing or invalid",
+            "RAES range instantiation purpose is missing or invalid",
             PREREQUISITE_DENIAL_CODE,
         ) from None
     if purpose is not InstantiationPurpose.LIVE_FIRE:
-        raise _binding_error(
-            "Normal RAES GCP ranges require the live_fire instantiation purpose",
-            POLICY_DENIAL_CODE,
-        )
-    admission = evaluate_gcp_backend_admission(raw_backend, None, purpose)
+        raise _binding_error("Normal RAES ranges require the live_fire instantiation purpose", POLICY_DENIAL_CODE)
+    admission = evaluate_range_backend_admission(raw_backend, purpose)
     if not admission.admitted:
         raise _binding_error(admission.reason, admission.code)
     return admission.backend
@@ -92,3 +107,8 @@ def verified_composition_addresses(value: object) -> set[str]:
     if not isinstance(value, list) or not all(isinstance(address, str) for address in value):
         raise RaesRealizationError("composition verification proof is invalid")
     return set(value)
+
+
+def vpn_access_fragment(vpn_access: object) -> dict[str, object]:
+    """Return the terminal-result ``vpn_access`` fragment when a realization exists."""
+    return {"vpn_access": vpn_access} if vpn_access is not None else {}
