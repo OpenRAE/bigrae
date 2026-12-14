@@ -82,6 +82,35 @@ class ResolvedPlanTests(unittest.TestCase):
             plan["resource_changes"][1]["change"]["after"][key] = value
             self.assertTrue(check_resolved_plan(plan, expected))
 
+    def test_build_alone_may_attach_the_builder_vm_identity(self):
+        """#3063: the build identity may act as the role-less builder VM identity, and nothing wider."""
+        prefix = "projects/example-foundation/serviceAccounts/"
+        build = prefix + "new-packer@example-foundation.iam.gserviceaccount.com"
+        builder_vm = prefix + "new-builder@example-foundation.iam.gserviceaccount.com"
+        build_member = "serviceAccount:new-packer@example-foundation.iam.gserviceaccount.com"
+
+        def check(after):
+            plan, expected = fixture()
+            expected["service_accounts"].update(build=build, builder_vm=builder_vm)
+            plan["resource_changes"].append({
+                "address": (
+                    "module.cicd_oidc_identity.google_service_account_iam_member.packer_build_act_as_builder_vm[0]"
+                ),
+                "type": "google_service_account_iam_member",
+                "change": {"actions": ["create"], "after": after, "after_unknown": {}},
+            })
+            return check_resolved_plan(plan, expected)
+
+        grant = {"service_account_id": builder_vm, "role": "roles/iam.serviceAccountUser", "member": build_member}
+        self.assertEqual(check(grant), [])
+        for key, value in [
+            ("role", "roles/iam.serviceAccountTokenCreator"),
+            ("member", "serviceAccount:new-validate@example-foundation.iam.gserviceaccount.com"),
+            ("service_account_id", prefix + "new-deploy@example-foundation.iam.gserviceaccount.com"),
+        ]:
+            with self.subTest(key=key):
+                self.assertIn("Unexpected cross-purpose service-account authority", check({**grant, key: value}))
+
     def test_missing_duplicate_unknown_and_destructive_plans_fail_closed(self):
         for mutation in ("missing", "duplicate", "unknown", "replace"):
             plan, expected = fixture()

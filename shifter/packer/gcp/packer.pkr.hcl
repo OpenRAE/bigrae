@@ -8,7 +8,7 @@
 packer {
   required_plugins {
     googlecompute = {
-      version = ">= 1.1.0"
+      version = "= 1.2.9"
       source  = "github.com/hashicorp/googlecompute"
     }
   }

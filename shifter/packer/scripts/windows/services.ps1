@@ -18,7 +18,8 @@ if (-not $Role) {
 
 $ErrorActionPreference = "Stop"
 
-# Load Save-VerifiedFile. Packer uploads the helper before this script runs.
+# Load Invoke-VerifiedDownload. Packer uploads the helper before this script
+# runs, and this script deletes it.
 $verifiedDownload = "C:\Windows\Temp\verified-download.ps1"
 . $verifiedDownload
 Remove-Item -Path $verifiedDownload -Force
@@ -30,17 +31,15 @@ if ($Role -eq "victim") {
     # XAMPP (Apache, MySQL, PHP)
     # ------------------------------------------------------------------------------
     Write-Host "=== Installing XAMPP ==="
-
     $xamppVersion = "8.2.12"
     $xamppInstaller = "xampp-windows-x64-$xamppVersion-0-VS16-installer.exe"
     $xamppUrl = "https://sourceforge.net/projects/xampp/files/XAMPP%20Windows/$xamppVersion/$xamppInstaller/download"
-    # SHA-256 of the installer; its SHA-1 matches the SourceForge file listing.
-    $xamppSha256 = "12e818ce5aec79fe646606df3a80b35da865ec0213646ad7c92044dcfcec7535"
+    # SHA-256 of the installer; its MD5 matches the SourceForge file listing.
+    $xamppSha256 = "12E818CE5AEC79FE646606DF3A80B35DA865EC0213646AD7C92044DCFCEC7535"
     $xamppPath = "C:\xampp"
 
-    # Download XAMPP
     Write-Host "Downloading XAMPP $xamppVersion..."
-    Save-VerifiedFile -Uri $xamppUrl -Path "C:\Windows\Temp\$xamppInstaller" -Sha256 $xamppSha256
+    Invoke-VerifiedDownload -Uri $xamppUrl -Sha256 $xamppSha256 -OutFile "C:\Windows\Temp\$xamppInstaller"
 
     # Install XAMPP silently
     Write-Host "Installing XAMPP..."
@@ -73,7 +72,7 @@ if ($Role -eq "victim") {
     $phpZipPath = "C:\Windows\Temp\$phpZip"
     $phpStage = "C:\Windows\Temp\php-$phpVersion"
 
-    Save-VerifiedFile -Uri $phpUrls -Path $phpZipPath -Sha256 $phpSha256
+    Invoke-VerifiedDownload -Uri $phpUrls -Sha256 $phpSha256 -OutFile $phpZipPath
 
     # Replace the whole PHP directory, so no XAMPP 8.2.12 file stays behind.
     # Keep XAMPP's php.ini: the official archive contains none.

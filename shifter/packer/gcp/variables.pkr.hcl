@@ -26,11 +26,6 @@ variable "subnetwork" {
   description = "Subnetwork self-link or name for the builder VM"
 }
 
-variable "service_account_email" {
-  type        = string
-  description = "Service account the builder VM runs as (cloud-platform scope)"
-}
-
 variable "image_prefix" {
   type        = string
   description = "Prefix for image names and image families (e.g. shifter)"
@@ -67,6 +62,23 @@ variable "use_internal_ip" {
     Build without an external IP. When true the builder uses the VM's internal
     IP and IAP tunnelling, so the build network must allow IAP (35.235.240.0/20)
     to the SSH/WinRM port. When false the builder gets an ephemeral external IP.
+  DESC
+}
+
+variable "builder_service_account_email" {
+  type        = string
+  description = "Service account with no IAM role that the builder VM runs as (#3063)"
+}
+
+variable "winrm_tls_pfx" {
+  type        = string
+  sensitive   = true
+  default     = ""
+  description = <<-DESC
+    Per-build WinRM server certificate and key for Windows builds: the base64
+    PKCS#12 file from scripts/bake/winrm-tls.sh for "localhost", encrypted with
+    winrm_bootstrap_password. Run Packer with SSL_CERT_FILE set to the trust
+    bundle from the same run, so Packer verifies the builder.
   DESC
 }
 

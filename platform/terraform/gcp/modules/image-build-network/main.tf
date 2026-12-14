@@ -16,7 +16,12 @@ variable "name_prefix" {
 }
 
 variable "packer_build_service_account_email" {
-  description = "Build identity permitted through the IAP management firewall."
+  description = "Build identity of the image export worker, which needs web egress."
+  type        = string
+}
+
+variable "packer_builder_vm_service_account_email" {
+  description = "Role-less identity of the builder VMs, which the IAP and egress rules select."
   type        = string
 }
 
@@ -47,6 +52,15 @@ resource "google_compute_network" "image_build" {
         false,
       )
       error_message = "The enabled image network requires a build service account in the owning project."
+    }
+    precondition {
+      condition = try(
+        can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@", var.packer_builder_vm_service_account_email)) &&
+        endswith(var.packer_builder_vm_service_account_email, "@${var.project_id}.iam.gserviceaccount.com") &&
+        var.packer_builder_vm_service_account_email != var.packer_build_service_account_email,
+        false,
+      )
+      error_message = "The enabled image network requires a separate builder VM service account in the owning project."
     }
   }
 }
@@ -99,7 +113,7 @@ resource "google_compute_firewall" "image_build_iap" {
   network                 = google_compute_network.image_build[0].id
   direction               = "INGRESS"
   source_ranges           = ["35.235.240.0/20"] # Google IAP TCP forwarding.
-  target_service_accounts = [var.packer_build_service_account_email]
+  target_service_accounts = [var.packer_builder_vm_service_account_email]
   allow {
     protocol = "tcp"
     # Linux bake hosts expose their dedicated management SSH endpoint on 2222.
@@ -130,10 +144,11 @@ resource "google_compute_firewall" "image_validate_iap" {
 }
 
 # Egress (#2563). A low-precedence deny replaces the implied allow-all egress
-# rule. Builders and the image export worker run as the Packer build identity.
-# They reach OS package sources and Google APIs on TCP 80 and 443, and Windows
-# activation on kms.windows.googlecloud.com. Validation and SBOM scanner VMs
-# have no service account, so they get no egress allow. Traffic to the metadata
+# rule. Builders run as the role-less builder VM identity, and the image export
+# worker runs as the Packer build identity. They reach OS package sources and
+# Google APIs on TCP 80 and 443. Builders also reach Windows activation on
+# kms.windows.googlecloud.com. Validation and SBOM scanner VMs have no service
+# account, so they get no egress allow. Traffic to the metadata
 # server bypasses VPC firewall rules. See ADR-004-R11 exception
 # gcp-image-build-internet-egress.
 #trivy:ignore:GCP-0035:exp:2027-05-29
@@ -145,7 +160,7 @@ resource "google_compute_firewall" "image_build_egress_web" {
   direction               = "EGRESS"
   priority                = 1000
   destination_ranges      = ["0.0.0.0/0"]
-  target_service_accounts = [var.packer_build_service_account_email]
+  target_service_accounts = [var.packer_builder_vm_service_account_email, var.packer_build_service_account_email]
   allow {
     protocol = "tcp"
     ports    = ["80", "443"]
@@ -160,7 +175,7 @@ resource "google_compute_firewall" "image_build_egress_windows_kms" {
   direction               = "EGRESS"
   priority                = 1000
   destination_ranges      = ["35.190.247.13/32"] # kms.windows.googlecloud.com
-  target_service_accounts = [var.packer_build_service_account_email]
+  target_service_accounts = [var.packer_builder_vm_service_account_email]
   allow {
     protocol = "tcp"
     ports    = ["1688"]

@@ -138,15 +138,23 @@ def check_resolved_plan(plan: dict[str, Any], expected: dict[str, Any]) -> list[
             elif role == "roles/iam.serviceAccountTokenCreator" and grant in authorized_grants:
                 grants.append(grant)
             else:
-                # Build may act as itself; no other purpose can impersonate an
-                # identity or change its key. The provider's exact subjects are
-                # the only federation grants in this root.
+                # Build may act as itself, and may attach the role-less builder
+                # VM identity to its builders (#3063). No other purpose can
+                # impersonate an identity or change its key. The provider's
+                # exact subjects are the only federation grants in this root.
                 build = expected["service_accounts"].get("build")
+                builder_vm = expected["service_accounts"].get("builder_vm")
                 self_member = "serviceAccount:" + build.rsplit("/", 1)[-1] if build else None
-                if not (
-                    build and value.get("service_account_id") == build and value.get("member") == self_member
+                account = value.get("service_account_id")
+                build_self = (
+                    build and account == build and value.get("member") == self_member
                     and role in {"roles/iam.serviceAccountUser", "roles/iam.serviceAccountTokenCreator"}
-                ):
+                )
+                attaches_builder_vm = (
+                    build and builder_vm and account == builder_vm and value.get("member") == self_member
+                    and role == "roles/iam.serviceAccountUser"
+                )
+                if not (build_self or attaches_builder_vm):
                     errors.append("Unexpected cross-purpose service-account authority")
     if not federated:
         if providers:

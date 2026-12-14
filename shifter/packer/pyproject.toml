@@ -15,7 +15,11 @@ dependencies = [
 dev = [
     "pytest-cov>=7.0.0",
     "pytest>=9.0.2",
+    "python-hcl2>=8.2.0",
+    "pyyaml>=6.0.3",
     "ruff>=0.15.13",
+    "tree-sitter>=0.27.0",
+    "tree-sitter-bash>=0.25.1",
 ]
 
 [tool.ruff]
@@ -31,7 +35,7 @@ markers = ["integration: executes external toolchains or isolated package enviro
 pythonpath = [".", "..", "../shifter_platform"]
 
 [tool.coverage.run]
-source = ["preparation", "files"]
+source = ["preparation", "lint"]
 omit = ["tests/*", "*/tests/*"]
 
 [tool.coverage.report]

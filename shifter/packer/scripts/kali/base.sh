@@ -8,11 +8,15 @@ echo "=== Updating package lists ==="
 apt-get update
 
 echo "=== Installing SSM Agent ==="
-# SSM agent not in Kali repos - install a pinned release from AWS.
+# SSM agent not in Kali repos - install from AWS. The SHA-256 is of the release
+# whose AWS signature (key 1C5B395CBE5E74E2F1CA21592784DBF388D19D46) is verified.
+# shellcheck source=SCRIPTDIR/../common/verified-fetch.sh
+source /tmp/shifter-verified-fetch.sh
 SSM_AGENT_VERSION="3.3.5828.0"
-curl -fsS --proto =https -o /tmp/amazon-ssm-agent.deb \
-  "https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/${SSM_AGENT_VERSION}/debian_amd64/amazon-ssm-agent.deb"
-echo "7894f86a1d19dda791394ebc651daaa51d3d2c36a9d53a20f98adaf1b386d92f  /tmp/amazon-ssm-agent.deb" | sha256sum --check --strict
+SSM_AGENT_SHA256="7894f86a1d19dda791394ebc651daaa51d3d2c36a9d53a20f98adaf1b386d92f"
+fetch_verified \
+  "https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/${SSM_AGENT_VERSION}/debian_amd64/amazon-ssm-agent.deb" \
+  "${SSM_AGENT_SHA256}" /tmp/amazon-ssm-agent.deb
 dpkg -i /tmp/amazon-ssm-agent.deb
 rm -f /tmp/amazon-ssm-agent.deb
 systemctl enable amazon-ssm-agent

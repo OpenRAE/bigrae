@@ -34,9 +34,11 @@ developer-supplied build project and made guest images part of the release.
 The published roles are `kali`, `ubuntu`, and `dc`. The `dc` role is the
 pre-promoted `dc-prebaked` image. Each release names `kali` and `ubuntu`. It
 names `dc` only when a `dc` publication exists. This repository has no DC
-profile, so a content pack supplies its own domain controller (#2730). The sysprepped `windows` and the
-first-boot-promotion `dc` images have no validator, so they are not published.
-A new role needs a validator, a guest feature contract, and one role mapping.
+profile, so a content pack supplies its own domain controller (#2730).
+
+The sysprepped `windows` and the first-boot-promotion `dc` images have no
+validator, so they are not published. A new role needs a validator, a guest
+feature contract, and one role mapping.
 
 ## Build project
 
@@ -51,7 +53,8 @@ that they supply. They run `deploy.py gcp-foundation` with build-only inputs
   job runs in a workflow that `packer-gcp.yml` calls, so its workflow ref is
   also `packer-gcp.yml`.
 - `enable_image_build_network` creates the private build network, Cloud NAT,
-  and the IAP firewalls.
+  and the IAP firewalls. The builder VM runs as a service account with no IAM
+  role. The builder IAP and egress rules select builder VMs by that identity.
 - `enable_image_export_storage` creates the export storage. The bootstrap
   needs it to write the build Environment.
 
@@ -63,7 +66,7 @@ never in argv:
 
 | Environment | Secrets | Variables |
 | --- | --- | --- |
-| `gcp-image-build` | `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_PACKER_BUILD_SERVICE_ACCOUNT`, `GCP_PROJECT_ID` | `GCP_REGION`, `GCP_PACKER_NETWORK`, `GCP_PACKER_SUBNETWORK`, `GCP_PACKER_USE_INTERNAL_IP`, `GCP_GCE_BASE_IMAGE_BUCKET` |
+| `gcp-image-build` | `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_PACKER_BUILD_SERVICE_ACCOUNT`, `GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT`, `GCP_PROJECT_ID` | `GCP_REGION`, `GCP_PACKER_NETWORK`, `GCP_PACKER_SUBNETWORK`, `GCP_PACKER_USE_INTERNAL_IP`, `GCP_GCE_BASE_IMAGE_BUCKET` |
 | `gcp-image-validate` | `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT`, `GCP_PROJECT_ID` | `GCP_REGION`, `GCP_PACKER_NETWORK`, `GCP_PACKER_SUBNETWORK` |
 
 A fork builds into its own project and publishes into its own registry
@@ -84,21 +87,21 @@ deploy.py gcp-deploy -> GCP_RANGE_<TYPE>_IMAGE
 
 1. **Build.** `packer-gcp.yml` builds one guest type on an internal-IP builder
    VM. It checks that the image carries the dispatched commit as its
-   `source-revision` label and stores immutable build evidence in the private
+   `source-revision` label. It stores immutable build evidence in the private
    evidence bucket.
 2. **Validate.** The build workflow calls `packer-gcp-validate.yml` with the
    exact image name. Validation binds the numeric image ID, the family, and the
    build evidence. It returns the validated numeric ID.
 3. **Publish.** The publish job needs the build and validation jobs. It runs as
    the build identity in `gcp-image-build`. It requires the validated ID to
-   equal the built ID and the image to carry the matching `validated` labels.
-   Then it exports the image as a GCE-native `disk.raw` tarball, pushes it with
-   ORAS, and signs the exact OCI manifest digest with
+   equal the built ID. It also requires the matching `validated` labels.
+   Then it exports the image as a GCE-native `disk.raw` tarball and pushes it
+   with ORAS. It signs the exact OCI manifest digest with
    `actions/attest-build-provenance` and `push-to-registry: true`. A failed,
    skipped, or cancelled validation stops the job before export.
 4. **Release.** Before it builds anything, `release-gcp.yml` takes the
    highest `run-<run number>.<attempt>` tag of each role. It verifies each
-   chosen artifact against the repository and owner IDs of the run, and it
+   chosen artifact against the repository and owner IDs of the run. Then it
    writes the exact digests to `base_images` in the manifest. A missing or
    unverified role stops the release. A role with no new publication keeps its
    digest, so a guest changes only when a developer builds it again. A release
@@ -146,17 +149,18 @@ trust anchor from `settings.release_trust` in the bundle, or from
 fetches `<prefix>/gce-<role>@<digest>` from a mirror. A mirror changes the
 transport only; the digest and the trust stay the same.
 
-Before it changes anything, the command checks every role: the OCI manifest
-digest, the artifact type, the single disk layer, the role annotation, and a
-Sigstore bundle that satisfies the trust anchor at the build revision of the
-artifact, from `refs/heads/dev` or `refs/heads/main`. Then it takes the
-deployment lock and imports each role. `gcp-deploy` runs the same checks and
-import under its own deployment lock. The GCE image name
-comes from the digest. An existing image that this command created for the same
-canonical reference, role, and digest, with status `READY` and the required
-guest features, is reused with no download. An all-reused set creates no
-transfer bucket. The command writes `range-images.json` only after every role is
-ready, then releases the lock.
+Before it changes anything, the command checks every role. It checks the OCI
+manifest digest, the artifact type, the single disk layer, and the role
+annotation. It also checks for a Sigstore bundle that satisfies the trust
+anchor at the build revision of the artifact, from `refs/heads/dev` or
+`refs/heads/main`. Then it takes the deployment lock and imports each role.
+`gcp-deploy` runs the same checks and import under its own deployment lock.
+
+The GCE image name comes from the digest. The command reuses an existing image
+with no download when the command created it for the same canonical reference,
+role, and digest. That image must have status `READY` and the required guest
+features. An all-reused set creates no transfer bucket. The command writes
+`range-images.json` only after every role is ready, then releases the lock.
 
 The conversion to `range-images.json` uses the same required-role set as release
 validation. Required Kali and Ubuntu imports are sufficient. A DC import is
@@ -251,13 +255,15 @@ GCE image family is a mutable channel, not evidence that an image was tested.
 `packer-gcp-validate.yml` boots the exact candidate in a disposable VM with the
 range-cell posture: **no external IP**, the IAP subnet, Shielded VM, and blocked
 project SSH keys. It reboots the VM once. The runner gathers the evidence over
-an IAP tunnel; the guest does not report it. For Linux, the runner runs the
-guest-agent health check over SSH and gates on its exit code. For a pre-promoted
-DC, the runner probes AD over LDAP (an anonymous rootDSE query proves that AD DS
-serves the **expected forest**, with **no first-boot promotion**). The candidate
-boots with **no service account and no OAuth scopes**, so guest code cannot read
-a cloud token and change its own labels. An isolated scanner VM collects the
-guest SBOM from a read-only copy of the disk with a pinned Syft.
+an IAP tunnel; the guest does not report it.
+
+For Linux, the runner runs the guest-agent health check over SSH and gates on
+its exit code. For a pre-promoted DC, the runner probes AD over LDAP (an
+anonymous rootDSE query proves that AD DS serves the **expected forest**, with
+**no first-boot promotion**). The candidate boots with **no service account and
+no OAuth scopes**, so guest code cannot read a cloud token and change its own
+labels. An isolated scanner VM collects the guest SBOM from a read-only copy of
+the disk with a pinned Syft.
 
 On success, the workflow stores the evidence and the SBOM in the private
 evidence bucket and uploads a redacted verdict. It labels the exact candidate
