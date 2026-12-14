@@ -60,15 +60,15 @@ class GCPObjectStorage:
     @staticmethod
     def _iam_signing_kwargs() -> dict[str, str]:
         """Return ``generate_signed_url`` kwargs for IAM-based V4 signing."""
-        credentials: Any
         credentials, _ = google_auth.default()
         if getattr(credentials, "signer", None) is not None and getattr(credentials, "signer_email", None):
             return {}
         credentials.refresh(auth_requests.Request())
-        return {
-            "service_account_email": credentials.service_account_email,
-            "access_token": credentials.token,
-        }
+        service_account_email = getattr(credentials, "service_account_email", None)
+        access_token = credentials.token
+        if not isinstance(service_account_email, str) or not isinstance(access_token, str):
+            raise CloudStorageError("GCP credentials cannot sign with IAM")
+        return {"service_account_email": service_account_email, "access_token": access_token}
 
     def upload_file(
         self,
