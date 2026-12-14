@@ -1,105 +1,86 @@
 """Provisioner-side extraction of RAES node ACLs (ADR-031, ADR-032).
 
-The fail-closed parser that turns a node's authored ``spec.infrastructure.acls`` into
-:class:`~realization.plan.types.RaesPlanAcl` value objects, normalizing action/protocol/
-direction to the reference-backend vocabulary. Pure stdlib (no ``raes_*``); any
-invalid field raises :class:`~realization.plan.types.RaesPlanError` so a malformed ACL is
-never silently widened into a broad allow.
+:class:`AclEntry` validates one authored ``spec.infrastructure.acls`` entry, and
+:func:`build_node_acls` normalizes action, protocol, and direction to the
+reference-backend vocabulary. Any invalid field fails closed, so a malformed
+ACL never becomes a broad allow.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+from typing import Self
 
-from realization.plan.types import RaesPlanAcl, RaesPlanError
+from pydantic import StrictStr, field_validator, model_validator
 
-__all__ = ["build_node_acls"]
+from realization.plan.types import RaesPlanAcl
+from realization.plan.wire import Port, WireModel, blank_as_none
+
+__all__ = ["AclEntry", "build_node_acls"]
 
 #: ACL vocabulary, mirrored from raes_backend_libvirt.acls (the reference backend).
 _ACL_ACTIONS = {"allow": "accept", "accept": "accept", "deny": "drop", "drop": "drop"}
-_ACL_WILDCARD_PROTOCOLS = frozenset({"", "all", "any"})
-_ACL_DIRECTIONS = frozenset({"in", "out", "inout"})
+_ACL_PROTOCOLS = {"": "all", "all": "all", "any": "all", "tcp": "tcp", "udp": "udp"}
+_ACL_DIRECTIONS = {"": "inout", "in": "in", "out": "out", "inout": "inout"}
 
 
-def _acl_str(value: object) -> str:
-    """Return ``value`` if it is a string, else an empty string."""
-    return value if isinstance(value, str) else ""
+def _normalized(value: str, vocabulary: dict[str, str], field: str) -> str:
+    """Map a case-insensitive authored token to its vocabulary term."""
+    term = vocabulary.get(value.lower())
+    if term is None:
+        raise ValueError(f"ACL unknown {field}")
+    return term
 
 
-def _acl_action(raw: Mapping[str, Any]) -> str:
-    """Normalize an ACL action to ``accept``/``drop`` (mirror the reference)."""
-    token = _acl_str(raw.get("action")).lower()
-    if not token:
-        raise RaesPlanError("ACL missing 'action'")
-    if token not in _ACL_ACTIONS:
-        raise RaesPlanError(f"ACL unknown action {token!r}")
-    return _ACL_ACTIONS[token]
+class AclEntry(WireModel):
+    """One authored node ACL."""
+
+    action: StrictStr
+    protocol: StrictStr = "all"
+    direction: StrictStr = "inout"
+    ports: tuple[Port, ...] = ()
+    name: StrictStr = ""
+    from_net: StrictStr = ""
+    to_net: StrictStr = ""
+
+    @field_validator("action")
+    @classmethod
+    def _action(cls, value: str) -> str:
+        """Normalize the action to ``accept`` or ``drop``."""
+        if not value:
+            raise ValueError("ACL missing 'action'")
+        return _normalized(value, _ACL_ACTIONS, "action")
+
+    @field_validator("protocol")
+    @classmethod
+    def _protocol(cls, value: str) -> str:
+        """Normalize the protocol to ``tcp``, ``udp``, or ``all``."""
+        return _normalized(value, _ACL_PROTOCOLS, "protocol")
+
+    @field_validator("direction")
+    @classmethod
+    def _direction(cls, value: str) -> str:
+        """Normalize the direction; an omitted direction is ``inout``."""
+        return _normalized(value, _ACL_DIRECTIONS, "direction")
+
+    @model_validator(mode="after")
+    def _ports_need_transport(self) -> Self:
+        """Reject ports on a wildcard protocol."""
+        if self.ports and self.protocol == "all":
+            raise ValueError("ACL ports require protocol 'tcp' or 'udp'")
+        return self
 
 
-def _acl_protocol(raw: Mapping[str, Any]) -> str:
-    """Normalize an ACL protocol to ``tcp``/``udp``/``all`` (mirror the reference)."""
-    token = _acl_str(raw.get("protocol")).lower()
-    if token in {"tcp", "udp"}:
-        return token
-    if token in _ACL_WILDCARD_PROTOCOLS:
-        return "all"
-    raise RaesPlanError(f"ACL unknown protocol {token!r}")
-
-
-def _acl_direction(raw: Mapping[str, Any]) -> str:
-    """Return the ACL direction (``in``/``out``/``inout``); default ``inout``."""
-    token = _acl_str(raw.get("direction")).lower()
-    if not token:
-        return "inout"
-    if token not in _ACL_DIRECTIONS:
-        raise RaesPlanError(f"ACL unknown direction {token!r}")
-    return token
-
-
-def _acl_ports(raw: Mapping[str, Any]) -> tuple[int, ...]:
-    """Return the ACL's validated integer ports (1-65535), rejecting bools/invalid."""
-    raw_ports = raw.get("ports", ())
-    if not isinstance(raw_ports, list | tuple):
-        raise RaesPlanError("ACL 'ports' is not a list")
-    ports: list[int] = []
-    for port in raw_ports:
-        if not isinstance(port, int) or isinstance(port, bool) or not 0 < port <= 65535:
-            raise RaesPlanError(f"ACL invalid port {port!r}")
-        ports.append(port)
-    return tuple(ports)
-
-
-def _acl_ref(raw: Mapping[str, Any], key: str) -> str | None:
-    """Return the raw endpoint network ref (``from_net``/``to_net``); None if omitted."""
-    ref = _acl_str(raw.get(key)).strip()
-    return ref or None
-
-
-def _acl(raw: object, index: int) -> RaesPlanAcl:
-    """Build one RaesPlanAcl, failing loud (fail-closed) on any invalid field."""
-    if not isinstance(raw, Mapping):
-        raise RaesPlanError(f"ACL #{index} is not an object")
-    protocol = _acl_protocol(raw)
-    ports = _acl_ports(raw)
-    if ports and protocol == "all":
-        raise RaesPlanError(f"ACL #{index} ports require protocol 'tcp' or 'udp'")
-    return RaesPlanAcl(
-        name=_acl_str(raw.get("name")).strip() or f"acl-{index}",
-        action=_acl_action(raw),
-        direction=_acl_direction(raw),
-        protocol=protocol,
-        ports=ports,
-        from_net=_acl_ref(raw, "from_net"),
-        to_net=_acl_ref(raw, "to_net"),
+def build_node_acls(entries: tuple[AclEntry, ...]) -> tuple[RaesPlanAcl, ...]:
+    """Project validated ACL entries; an unnamed entry is named by its index."""
+    return tuple(
+        RaesPlanAcl(
+            name=entry.name.strip() or f"acl-{index}",
+            action=entry.action,
+            direction=entry.direction,
+            protocol=entry.protocol,
+            ports=entry.ports,
+            from_net=blank_as_none(entry.from_net),
+            to_net=blank_as_none(entry.to_net),
+        )
+        for index, entry in enumerate(entries)
     )
-
-
-def build_node_acls(raw_acls: object) -> tuple[RaesPlanAcl, ...]:
-    """Build a node's authored ACLs from a raw ``spec.infrastructure.acls`` value.
-
-    A non-list value yields no ACLs; each entry is parsed fail-closed by :func:`_acl`.
-    """
-    if not isinstance(raw_acls, list | tuple):
-        return ()
-    return tuple(_acl(raw, index) for index, raw in enumerate(raw_acls))

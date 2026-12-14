@@ -1,16 +1,28 @@
-"""RAES-free validation of the versioned plan's semantic metadata."""
+"""RAES-free validation of the versioned plan envelope and its semantic metadata.
+
+The version header selects a reviewed transport/producer pair before any payload
+is read (ADR-032-R7). The envelope models then validate the carrier identities,
+authority ledger, substrate constraints, and operations, and check them against
+the resource map.
+"""
 
 from __future__ import annotations
 
-import re
-from collections.abc import Mapping
-from copy import deepcopy
-from typing import Any
+from typing import Annotated, Literal, Self
 
+from pydantic import Field, JsonValue, StrictStr, StringConstraints, field_validator, model_validator
+from shifter_adapter_sdk.runtime import canonical_digest
+
+from realization.plan.composition import AccountPayload, ContentPayload
+from realization.plan.resources import Resource
+from realization.plan.topology import TopologyCarrier
 from realization.plan.types import RaesPlanError
+from realization.plan.values import NamedPayload
+from realization.plan.wire import Bounded256, Bounded1024, ClosedWireModel, Sha256Digest, WireModel
 
 CONTRACT_VERSION = "raes-provisioning-plan-v2"
 PRODUCER_VERSION = "12.0.0"
+PLAN_KIND = "raes_provisioning_plan"
 _LEGACY_PAIR = ("raes-provisioning-plan-v1", "2.0.0")
 # Retained ranges keep their original producer and resource identities. These
 # reviewed v2 pairs are accepted only for cleanup, with the same wire checks.
@@ -21,347 +33,261 @@ _PREVIOUS_CLEANUP_PAIRS = (
     (CONTRACT_VERSION, "10.2.0"),
     (CONTRACT_VERSION, "3.5.0"),
 )
-
-
-def prepare_envelope(envelope: Mapping[str, Any], *, cleanup_only: bool) -> Mapping[str, Any]:
-    """Select a reviewed version before reading payloads; retain old cleanup."""
-    pair = (envelope.get("contract_version"), envelope.get("raes_version"))
-    if cleanup_only and pair == _LEGACY_PAIR:
-        return _legacy_cleanup(envelope)
-    if pair != (CONTRACT_VERSION, PRODUCER_VERSION) and not (cleanup_only and pair in _PREVIOUS_CLEANUP_PAIRS):
-        raise RaesPlanError("unsupported contract_version or raes_version")
-    _validate_collection_fields(envelope)
-    _validate_operation_id(envelope.get("operation_id"))
-    carrier = _validate_carrier_identity(envelope.get("realization_envelope"))
-    selected_carrier = envelope.get("backend_realization_envelope")
-    if selected_carrier is not None:
-        _validate_selected_carrier(selected_carrier, carrier)
-    _validate_authority(envelope)
-    _validate_constraints(envelope)
-    _validate_operations(envelope)
-    return envelope
-
-
-def _validate_collection_fields(envelope: Mapping[str, Any]) -> None:
-    """Handle validate collection fields."""
-    for field in ("operations", "realization_authority", "realization_constraints"):
-        value = envelope.get(field, [])
-        if not isinstance(value, list) or len(value) > 65536 or any(not isinstance(item, dict) for item in value):
-            raise RaesPlanError(f"{field} must be a list of objects")
-
-
-def _validate_operation_id(identity: object) -> None:
-    """Handle validate operation id."""
-    if identity is not None and (not isinstance(identity, str) or not identity.strip() or len(identity) > 128):
-        raise RaesPlanError("operation_id must be a bounded non-empty string")
-
-
-def _validate_carrier_identity(carrier: object) -> Mapping[str, Any] | None:
-    """Handle validate carrier identity."""
-    if carrier is None:
-        return None
-    required = {"contract_id", "envelope_id", "schema_version", "digest", "configuration_digest"}
-    if not isinstance(carrier, dict) or set(carrier) != required:
-        raise RaesPlanError("realization_envelope has an invalid identity")
-    _validate_carrier_values(carrier)
-    return carrier
-
-
-def _validate_carrier_values(carrier: Mapping[str, Any]) -> None:
-    """Validate bounded carrier values and the supported contract version."""
-    if any(not isinstance(value, str) or not value or len(value) > 256 for value in carrier.values()):
-        raise RaesPlanError("realization_envelope has an invalid identity")
-    supported_version = all(
-        (
-            carrier["contract_id"] == "realization-envelope-v1",
-            carrier["schema_version"] == "realization-envelope/v1",
-        )
-    )
-    if not supported_version:
-        raise RaesPlanError("realization_envelope has an unsupported version")
-    if any(re.fullmatch(r"sha256:[a-f0-9]{64}", carrier[key]) is None for key in ("digest", "configuration_digest")):
-        raise RaesPlanError("realization_envelope has an invalid digest")
-
-
-def _validate_selected_carrier(value: object, identity: object) -> None:
-    """Bound the runtime-selected carrier without interpreting RAES semantics."""
-    if not isinstance(value, Mapping) or not isinstance(identity, Mapping):
-        raise RaesPlanError("backend_realization_envelope requires a plan identity")
-    required = {"schema_version", "contract_id", "id", "expression", "configuration", "concerns", "digest"}
-    if set(value) != required:
-        raise RaesPlanError("backend_realization_envelope has invalid fields")
-    _validate_selected_carrier_identity(value, identity)
-    _validate_selected_carrier_shape(value, identity)
-
-
-def _validate_selected_carrier_identity(value: Mapping[str, Any], identity: Mapping[str, Any]) -> None:
-    """Validate the selected carrier's version and immutable identity."""
-    if any(
-        (
-            value.get("schema_version") != "realization-envelope/v1",
-            value.get("contract_id") != "realization-envelope-v1",
-        )
-    ):
-        raise RaesPlanError("backend_realization_envelope has an unsupported version")
-    matches_identity = all(
-        (
-            value.get("id") == identity.get("envelope_id"),
-            value.get("digest") == identity.get("digest"),
-        )
-    )
-    if not matches_identity:
-        raise RaesPlanError("backend_realization_envelope diverges from the plan identity")
-
-
-def _validate_selected_carrier_shape(value: Mapping[str, Any], identity: Mapping[str, Any]) -> None:
-    """Validate the selected carrier's configuration identity and shape."""
-    configuration = value.get("configuration")
-    if not isinstance(configuration, Mapping) or configuration.get("configuration_digest") != identity.get(
-        "configuration_digest"
-    ):
-        raise RaesPlanError("backend_realization_envelope has an invalid configuration identity")
-    if not isinstance(value.get("expression"), Mapping) or not isinstance(value.get("concerns"), list):
-        raise RaesPlanError("backend_realization_envelope has an invalid shape")
-
-
-def _validate_authority(envelope: Mapping[str, Any]) -> None:
-    """Read the supported authority ledger without accepting malformed presence."""
-    required = {"address", "field_path", "domain", "requirement_kind", "payload_pointer", "mode", "source"}
-    optional = {"provenance", "governing_scope", "bounds", "verification_scope", "required_observation_strength"}
-    optional |= _RECURSIVE_AUTHORITY_FIELDS
-    seen: set[tuple[str, str]] = set()
-    for row in envelope.get("realization_authority", []):
-        identity = _validate_authority_row(row, envelope.get("resources", {}), required, optional)
-        if identity in seen:
-            raise RaesPlanError("realization_authority has an invalid resource identity")
-        seen.add(identity)
-
-
-def _validate_authority_row(
-    row: Mapping[str, Any], resources: object, required: set[str], optional: set[str]
-) -> tuple[str, str]:
-    """Handle validate authority row."""
-    identity = _validate_authority_identity(row, resources, required, optional)
-    _validate_authority_metadata(row, optional)
-    return identity
-
-
-def _validate_authority_identity(
-    row: Mapping[str, Any], resources: object, required: set[str], optional: set[str]
-) -> tuple[str, str]:
-    """Validate the closed authority identity and supported posture."""
-    if not required <= set(row) or set(row) - required - optional:
-        raise RaesPlanError("realization_authority has invalid fields")
-    if any(not isinstance(row[key], str) or not row[key] or len(row[key]) > 1024 for key in required):
-        raise RaesPlanError("realization_authority has an invalid identity")
-    identity = (row["address"], row["field_path"])
-    if not isinstance(resources, Mapping) or row["address"] not in resources:
-        raise RaesPlanError("realization_authority has an invalid resource identity")
-    _validate_authority_posture(row)
-    return identity
-
-
-def _validate_authority_posture(row: Mapping[str, Any]) -> None:
-    """Validate supported authority modes, sources, and payload pointers."""
-    supported_mode = row["mode"] in {"closed", "open", "exact", "constrained"}
-    if not supported_mode:
-        raise RaesPlanError("realization_authority has an unsupported posture")
-    supported_source = row["source"] in {
-        "authored-leaf",
-        "authored-scope",
-        "apparatus-default",
-        "legacy-default",
-        "processor-derived",
-    }
-    if not supported_source:
-        raise RaesPlanError("realization_authority has an unsupported source")
-    if re.fullmatch(r"(?:/(?:[^~/]|~[01])*)+", row["payload_pointer"]) is None:
-        raise RaesPlanError("realization_authority has an invalid payload pointer")
-
-
-_RECURSIVE_AUTHORITY_FIELDS = frozenset({"structure", "constraint_document", "constraint_binding"})
+_MAX_ROWS = 65536
 _RECURSIVE_CONSTRAINT_CONTRACT = "recursive-realization-constraint-v1"
-_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+_JSON_POINTER = r"^(?:/(?:[^~/]|~[01])*)+$"
 
 
-def _validate_recursive_authority(row: Mapping[str, Any]) -> None:
-    """Accept the RAES 10 recursive constraint carriers by shape only.
+class PlanHeader(WireModel):
+    """The plan kind and version pair, read before any payload."""
 
-    The RAES planner admits these semantics against the backend manifest before
-    dispatch, and result admission checks them; this consumer keeps its
-    existing posture and bounds gates and reads realized values from payloads.
+    kind: Literal["raes_provisioning_plan"]
+    contract_version: StrictStr
+    raes_version: StrictStr
+
+
+def select_version(header: PlanHeader, *, cleanup_only: bool) -> bool:
+    """Accept only a reviewed version pair; return whether it is the legacy v1 pair.
+
+    Fresh realization accepts only the current pair. Cleanup also accepts the
+    previous reviewed pairs, so retained ranges can still be removed.
     """
-    document = row.get("constraint_document")
-    binding = row.get("constraint_binding")
-    structure = row.get("structure")
-    valid = (
-        (document is None) == (binding is None)
-        and (
-            document is None
-            or (isinstance(document, Mapping) and document.get("contract_id") == _RECURSIVE_CONSTRAINT_CONTRACT)
-        )
-        and (binding is None or (isinstance(binding, str) and _DIGEST_RE.fullmatch(binding) is not None))
-        and (structure is None or isinstance(structure, Mapping))
-    )
-    if not valid:
-        raise RaesPlanError("realization_authority has a malformed recursive constraint")
+    pair = (header.contract_version, header.raes_version)
+    if cleanup_only and pair == _LEGACY_PAIR:
+        return True
+    if cleanup_only and pair in _PREVIOUS_CLEANUP_PAIRS:
+        return False
+    if header.contract_version != CONTRACT_VERSION:
+        raise RaesPlanError("unsupported contract_version")
+    if header.raes_version != PRODUCER_VERSION:
+        raise RaesPlanError("unsupported raes_version")
+    return False
 
 
-def _validate_authority_metadata(row: Mapping[str, Any], optional: set[str]) -> None:
-    """Validate bounded optional authority metadata and unsupported bounds."""
-    if row.get("bounds", []) != []:
-        raise RaesPlanError("realization_authority bounds require unsupported constrained realization")
-    _validate_recursive_authority(row)
-    for field in optional - {"bounds"} - _RECURSIVE_AUTHORITY_FIELDS:
-        value = row.get(field)
-        if value is not None and (not isinstance(value, str) or not value or len(value) > 1024):
-            raise RaesPlanError("realization_authority has malformed optional metadata")
+class CarrierIdentity(ClosedWireModel):
+    """The plan's realization-envelope identity."""
+
+    contract_id: Literal["realization-envelope-v1"]
+    envelope_id: Bounded256
+    schema_version: Literal["realization-envelope/v1"]
+    digest: Sha256Digest
+    configuration_digest: Sha256Digest
 
 
-def _validate_constraints(envelope: Mapping[str, Any]) -> None:
-    """This VM backend cannot approximate an authored substrate constraint."""
-    seen: set[str] = set()
-    resources = envelope.get("resources", {})
-    for constraint in envelope.get("realization_constraints", []):
-        address = _validate_constraint_identity(constraint, resources, seen)
-        seen.add(address)
-        _validate_constraint_domain_shape(constraint)
-        if not _constraint_permits_virtual_machine(constraint):
-            raise RaesPlanError("realization_constraints do not permit the virtual-machine substrate")
+class CarrierConfiguration(WireModel):
+    """The selected carrier configuration; only its identity is read."""
+
+    configuration_digest: StrictStr
 
 
-def _validate_constraint_identity(constraint: Mapping[str, Any], resources: object, seen: set[str]) -> str:
-    """Validate a unique compute-substrate constraint identity."""
-    required = {"address", "field_path", "concern", "posture", "value_domain", "governing_scope", "provenance"}
-    if set(constraint) != required or constraint.get("concern") != "compute-substrate":
-        raise RaesPlanError("realization_constraints contain an unsupported constraint")
-    address = constraint["address"]
-    if not isinstance(address, str):
-        raise RaesPlanError("realization_constraints have an invalid resource identity")
-    invalid = any(
-        (
-            address in seen,
-            not isinstance(resources, Mapping),
-            isinstance(resources, Mapping) and address not in resources,
-        )
-    )
-    if invalid:
-        raise RaesPlanError("realization_constraints have an invalid resource identity")
-    return address
+class SelectedCarrier(ClosedWireModel):
+    """The runtime-selected realization envelope; RAES semantics stay opaque."""
+
+    schema_version: Literal["realization-envelope/v1"]
+    contract_id: Literal["realization-envelope-v1"]
+    id: StrictStr
+    expression: dict[str, JsonValue]
+    configuration: CarrierConfiguration
+    concerns: list[JsonValue]
+    digest: StrictStr
 
 
-def _validate_constraint_domain_shape(constraint: Mapping[str, Any]) -> None:
-    """Reject missing closed-domain structure before testing permitted values."""
-    if constraint["posture"] != "open" and not isinstance(constraint["value_domain"], dict):
-        raise RaesPlanError("realization_constraints require a supported substrate domain")
+class RecursiveConstraintDocument(WireModel):
+    """A RAES 10 recursive constraint document, checked by contract only."""
+
+    contract_id: Literal["recursive-realization-constraint-v1"]
 
 
-def _constraint_permits_virtual_machine(constraint: Mapping[str, Any]) -> bool:
-    """Return whether the authored domain permits a virtual-machine substrate."""
-    domain = constraint["value_domain"]
-    posture = constraint["posture"]
-    if posture == "open":
-        permitted = domain is None
-    elif not isinstance(domain, dict):
-        permitted = False
-    elif posture == "exact":
-        permitted = domain == {"kind": "exact", "value": "virtual-machine"}
-    else:
-        values = domain.get("values")
-        permitted = (
-            posture == "constrained"
-            and set(domain) == {"kind", "values"}
-            and domain.get("kind") == "enum"
-            and isinstance(values, list)
-            and all(isinstance(value, str) for value in values)
-            and "virtual-machine" in values
-        )
-    return permitted
+class AuthorityRow(ClosedWireModel):
+    """One realization-authority ledger row.
+
+    The RAES planner admits recursive constraint semantics against the backend
+    manifest before dispatch. This consumer checks their shape and pairing only.
+    """
+
+    address: Bounded1024
+    field_path: Bounded1024
+    domain: Bounded1024
+    requirement_kind: Bounded1024
+    payload_pointer: Annotated[Bounded1024, StringConstraints(pattern=_JSON_POINTER)]
+    mode: Literal["closed", "open", "exact", "constrained"]
+    source: Literal["authored-leaf", "authored-scope", "apparatus-default", "legacy-default", "processor-derived"]
+    provenance: Bounded1024 | None = None
+    governing_scope: Bounded1024 | None = None
+    verification_scope: Bounded1024 | None = None
+    required_observation_strength: Bounded1024 | None = None
+    bounds: Annotated[tuple[JsonValue, ...], Field(max_length=0)] = ()
+    structure: dict[str, JsonValue] | None = None
+    constraint_document: RecursiveConstraintDocument | None = None
+    constraint_binding: Sha256Digest | None = None
+
+    @model_validator(mode="after")
+    def _paired_recursive_constraint(self) -> Self:
+        """Require the recursive constraint document and its binding together."""
+        if (self.constraint_document is None) != (self.constraint_binding is None):
+            raise ValueError("realization_authority has a malformed recursive constraint")
+        return self
 
 
-def _validate_operations(envelope: Mapping[str, Any]) -> None:
-    """Handle validate operations."""
-    resources = envelope.get("resources", {})
-    seen: set[str] = set()
-    for operation in envelope.get("operations", []):
-        address = _validate_operation(operation, resources)
-        if address in seen:
-            raise RaesPlanError("operations contain duplicate resource identities")
-        seen.add(address)
+class _SubstrateConstraint(ClosedWireModel):
+    """A compute-substrate constraint; this VM backend reads only its domain."""
+
+    address: StrictStr
+    field_path: JsonValue
+    concern: Literal["compute-substrate"]
+    governing_scope: JsonValue
+    provenance: JsonValue
 
 
-def _validate_operation(operation: Mapping[str, Any], resources: object) -> str:
-    """Handle validate operation."""
-    address, resource = _operation_resource(operation, resources)
-    _validate_operation_dependencies(operation, resource, resources)
-    return address
+class OpenConstraint(_SubstrateConstraint):
+    """An open substrate constraint."""
+
+    posture: Literal["open"]
+    value_domain: None
 
 
-def _operation_resource(operation: Mapping[str, Any], resources: object) -> tuple[str, Mapping[str, Any]]:
-    """Return the operation's matching resource after identity checks."""
-    address = operation.get("address")
-    if not isinstance(address, str) or not isinstance(resources, Mapping) or address not in resources:
-        raise RaesPlanError("operations reference an unknown resource")
-    resource = resources[address]
-    if not isinstance(resource, Mapping) or operation.get("payload") != resource.get("payload"):
-        raise RaesPlanError("operations diverge from resource payloads")
-    if operation.get("resource_type") != resource.get("resource_type"):
-        raise RaesPlanError("operations diverge from resource types")
-    if operation.get("action") not in {"create", "unchanged"}:
-        raise RaesPlanError("operations require unsupported incremental realization")
-    return address, resource
+class ExactVirtualMachine(ClosedWireModel):
+    """An exact virtual-machine substrate domain."""
+
+    kind: Literal["exact"]
+    value: Literal["virtual-machine"]
 
 
-def _validate_operation_dependencies(
-    operation: Mapping[str, Any], resource: Mapping[str, Any], resources: object
-) -> None:
-    """Validate fresh-create ordering and refresh dependencies."""
-    refresh, ordering, resources = _operation_dependencies(operation, resources)
-    # On a fresh create, each dependent is realized after its prerequisites.
-    # No incremental reapply is supported by this reader.
-    if not set(refresh) <= set(ordering) or list(refresh) != resource.get("refresh_dependencies", []):
-        raise RaesPlanError("operations refresh_dependencies require fresh-create ordering")
-    if list(ordering) != resource.get("ordering_dependencies", []) or any(item not in resources for item in ordering):
-        raise RaesPlanError("operations ordering_dependencies diverge from the complete plan")
+class ExactConstraint(_SubstrateConstraint):
+    """An exact substrate constraint that names the virtual-machine substrate."""
+
+    posture: Literal["exact"]
+    value_domain: ExactVirtualMachine
 
 
-def _operation_dependencies(
-    operation: Mapping[str, Any], resources: object
-) -> tuple[tuple[str, ...], tuple[str, ...], Mapping[str, Any]]:
-    """Return bounded dependency addresses and the validated resource map."""
-    refresh = operation.get("refresh_dependencies", [])
-    ordering = operation.get("ordering_dependencies", [])
-    if not isinstance(resources, Mapping) or not isinstance(refresh, list) or not isinstance(ordering, list):
-        raise RaesPlanError("operations dependencies must be address lists")
-    if any(not isinstance(item, str) for item in (*refresh, *ordering)):
-        raise RaesPlanError("operations dependencies must be address lists")
-    return tuple(refresh), tuple(ordering), resources
+class EnumDomain(ClosedWireModel):
+    """An enumerated substrate domain that permits the virtual-machine substrate."""
+
+    kind: Literal["enum"]
+    values: tuple[StrictStr, ...]
+
+    @field_validator("values")
+    @classmethod
+    def _permits_virtual_machine(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        """Require the virtual-machine substrate in the enumeration."""
+        if "virtual-machine" not in value:
+            raise ValueError("realization_constraints do not permit the virtual-machine substrate")
+        return value
 
 
-def _legacy_cleanup(envelope: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Normalize only the old cleanup view; persisted bytes and IDs stay intact."""
-    result = deepcopy(dict(envelope))
-    resources = result.get("resources")
-    if not isinstance(resources, dict):
-        raise RaesPlanError("resources must be an object")
-    for resource in resources.values():
-        _normalize_legacy_resource(resource)
-    return result
+class ConstrainedConstraint(_SubstrateConstraint):
+    """A constrained substrate constraint."""
+
+    posture: Literal["constrained"]
+    value_domain: EnumDomain
 
 
-def _normalize_legacy_resource(resource: object) -> None:
-    """Normalize one legacy cleanup resource without changing its identity."""
-    if not isinstance(resource, dict) or not isinstance(resource.get("payload"), dict):
-        return
-    payload = resource["payload"]
-    address = resource.get("address")
-    if not payload.get("name") and not payload.get("node_name") and isinstance(address, str):
-        payload["name"] = address.rsplit(".", 1)[-1]
-    spec = payload.get("spec")
-    is_public_key_account = (
-        resource.get("resource_type") == "account-placement"
-        and isinstance(spec, dict)
-        and spec.get("auth_method") == "publickey"
-    )
-    if is_public_key_account:
-        spec["auth_method"] = "key"
+SubstrateConstraint = Annotated[
+    OpenConstraint | ExactConstraint | ConstrainedConstraint, Field(discriminator="posture")
+]
+
+
+class Operation(WireModel):
+    """One fresh-create operation; its payload stays raw for equality."""
+
+    address: StrictStr
+    resource_type: StrictStr
+    action: Literal["create", "unchanged"]
+    payload: JsonValue
+    refresh_dependencies: tuple[StrictStr, ...] = ()
+    ordering_dependencies: tuple[StrictStr, ...] = ()
+
+
+class LegacyEnvelope(PlanHeader):
+    """The v1 cleanup view: resources only."""
+
+    resources: dict[str, Resource]
+
+
+class PlanEnvelope(LegacyEnvelope):
+    """A reviewed v2 envelope with its semantic metadata."""
+
+    operation_id: Annotated[StrictStr, StringConstraints(pattern=r"\S", max_length=128)] | None = None
+    realization_envelope: CarrierIdentity | None = None
+    backend_realization_envelope: SelectedCarrier | None = None
+    realization_authority: Annotated[tuple[AuthorityRow, ...], Field(max_length=_MAX_ROWS, fail_fast=True)] = ()
+    realization_constraints: Annotated[
+        tuple[SubstrateConstraint, ...], Field(max_length=_MAX_ROWS, fail_fast=True)
+    ] = ()
+    operations: Annotated[tuple[Operation, ...], Field(max_length=_MAX_ROWS, fail_fast=True)] = ()
+
+    @model_validator(mode="after")
+    def _metadata_matches_resources(self) -> Self:
+        """Join the carrier, authority, constraint, and operation metadata to the plan."""
+        self._validate_selected_carrier()
+        authority = [(row.address, row.field_path) for row in self.realization_authority]
+        if len(authority) != len(set(authority)) or any(address not in self.resources for address, _ in authority):
+            raise ValueError("realization_authority has an invalid resource identity")
+        constrained = [row.address for row in self.realization_constraints]
+        if len(constrained) != len(set(constrained)) or any(address not in self.resources for address in constrained):
+            raise ValueError("realization_constraints have an invalid resource identity")
+        operated = [operation.address for operation in self.operations]
+        if len(operated) != len(set(operated)):
+            raise ValueError("operations contain duplicate resource identities")
+        for operation in self.operations:
+            self._validate_operation(operation)
+        return self
+
+    def _validate_selected_carrier(self) -> None:
+        """Require the selected carrier to match the plan identity."""
+        selected, identity = self.backend_realization_envelope, self.realization_envelope
+        if selected is None:
+            return
+        if identity is None:
+            raise ValueError("backend_realization_envelope requires a plan identity")
+        if (selected.id, selected.digest) != (identity.envelope_id, identity.digest):
+            raise ValueError("backend_realization_envelope diverges from the plan identity")
+        if selected.configuration.configuration_digest != identity.configuration_digest:
+            raise ValueError("backend_realization_envelope has an invalid configuration identity")
+
+    def _validate_operation(self, operation: Operation) -> None:
+        """Require a fresh-create operation that repeats its resource exactly."""
+        resource = self.resources.get(operation.address)
+        if resource is None:
+            raise ValueError("operations reference an unknown resource")
+        if not _same_wire_value(operation.payload, resource.payload):
+            raise ValueError("operations diverge from resource payloads")
+        if operation.resource_type != resource.resource_type:
+            raise ValueError("operations diverge from resource types")
+        refresh, ordering = operation.refresh_dependencies, operation.ordering_dependencies
+        # On a fresh create, each dependent is realized after its prerequisites.
+        # No incremental reapply is supported by this reader.
+        if not set(refresh) <= set(ordering) or refresh != resource.refresh_dependencies:
+            raise ValueError("operations refresh_dependencies require fresh-create ordering")
+        # An omitted resource list is empty; an explicit null never matches a list.
+        expected = resource.ordering_dependencies if "ordering_dependencies" in resource.model_fields_set else ()
+        if ordering != expected or any(item not in self.resources for item in ordering):
+            raise ValueError("operations ordering_dependencies diverge from the complete plan")
+
+
+def _same_wire_value(left: object, right: object) -> bool:
+    """Compare two JSON values exactly: ``true`` never equals ``1``, and ``1`` never equals ``1.0``."""
+    try:
+        return canonical_digest(left) == canonical_digest(right)
+    except (TypeError, ValueError):
+        return False
+
+
+def legacy_cleanup_view(payloads: dict[str, TopologyCarrier]) -> dict[str, TopologyCarrier]:
+    """Normalize the v1 cleanup view; persisted bytes and identities stay intact.
+
+    An unnamed resource takes its address leaf as its name, and a ``publickey``
+    account reads as the ``key`` credential strategy.
+    """
+    return {address: _legacy_payload(address, payload) for address, payload in payloads.items()}
+
+
+def _legacy_payload(address: str, payload: TopologyCarrier) -> TopologyCarrier:
+    """Return the legacy view of one validated payload."""
+    update: dict[str, object] = {}
+    unnamed_resource = isinstance(payload, NamedPayload) and not payload.name and not payload.node_name
+    if unnamed_resource or (isinstance(payload, ContentPayload) and not payload.name):
+        update["name"] = address.rsplit(".", 1)[-1]
+    if isinstance(payload, AccountPayload) and payload.spec.auth_method == "publickey":
+        update["spec"] = payload.spec.model_copy(update={"auth_method": "key"})
+    return payload.model_copy(update=update) if update else payload

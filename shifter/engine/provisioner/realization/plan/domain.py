@@ -1,15 +1,15 @@
 """Domain/account policy for the serialized RAES plan consumer (ADR-032-R7).
 
-This module is intentionally stdlib-only apart from provisioner-owned value
-objects. It keeps the separately deployed provisioner's fail-closed copy of the
-platform admission policy small enough to review and test independently.
+It reads the frozen projection after the wire models in ``realization.plan.topology``
+and ``realization.plan.composition`` validate the payloads. It keeps the separately
+deployed provisioner's fail-closed copy of the platform admission policy small
+enough to review and test independently.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Any
 
 from realization.plan.composition import RaesPlanAccount
 from realization.plan.types import RaesPlanDomain, RaesPlanError, RaesPlanNode
@@ -19,11 +19,6 @@ SUPPORTED_PASSWORD_STRENGTHS: frozenset[str] = frozenset({"weak", "medium", "str
 _NO_CREDENTIAL_STRENGTH = "none"
 _DOMAIN_ACCOUNT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9._-]{0,19}$")
 _SPN = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._:-]{0,254}$")
-_DNS_NAME = re.compile(
-    r"(?=^.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
-    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"
-)
-_NETBIOS_NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?$")
 
 
 def _unsupported_domain_account(account: RaesPlanAccount) -> bool:
@@ -76,73 +71,6 @@ def _validate_optional_account_fields(account: RaesPlanAccount) -> None:
         raise RaesPlanError("account spn is invalid for this provisioner")
 
 
-def topology_text(topology: Mapping[str, Any], field: str) -> str:
-    """Return a topology string field and normalize every other shape to empty."""
-    value = topology.get(field)
-    return value if isinstance(value, str) else ""
-
-
-def topology_addresses(topology: Mapping[str, Any], field: str) -> tuple[str, ...]:
-    """Return a required non-empty topology address list without duplicates."""
-    value = topology.get(field)
-    malformed_item = isinstance(value, list | tuple) and any(not isinstance(item, str) or not item for item in value)
-    if not isinstance(value, list | tuple) or malformed_item:
-        raise RaesPlanError("domain topology address list is malformed")
-    addresses = tuple(value)
-    if not addresses or len(addresses) != len(set(addresses)):
-        raise RaesPlanError("domain topology address list is malformed")
-    return addresses
-
-
-def topology(payload: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Validate and return one serialized domain-topology carrier."""
-    raw = payload.get("domain_topology")
-    if raw is None:
-        return {}
-    if not isinstance(raw, Mapping):
-        raise RaesPlanError("domain topology must be an object")
-    result = dict(raw)
-    required = ("domain_id", "profile", "dns_name", "netbios_name", "authority_account_address", "role")
-    malformed = any(
-        not topology_text(result, field) or topology_text(result, field).strip() != result[field] for field in required
-    )
-    if malformed:
-        raise RaesPlanError("domain topology identity is malformed")
-    if result["profile"] != "active_directory" or result["role"] not in {"controller", "member"}:
-        raise RaesPlanError("domain topology profile or role is unsupported")
-    names_valid = (
-        _DNS_NAME.fullmatch(result["dns_name"]) is not None
-        and _NETBIOS_NAME.fullmatch(result["netbios_name"]) is not None
-    )
-    if not names_valid:
-        raise RaesPlanError("domain topology naming is malformed")
-    topology_addresses(result, "controller_addresses")
-    return result
-
-
-def topology_signature(value: Mapping[str, Any]) -> tuple[object, ...]:
-    """Return the domain identity fields that must agree on every carrier."""
-    return (
-        value["profile"],
-        value["dns_name"],
-        value["netbios_name"],
-        value["authority_account_address"],
-        topology_addresses(value, "controller_addresses"),
-    )
-
-
-def _topology_for_node(node: RaesPlanNode) -> Mapping[str, Any]:
-    """Return the validated topology carrier retained on a parsed node."""
-    return {
-        "domain_id": node.domain_id or "",
-        "profile": node.domain_profile or "active_directory",
-        "dns_name": node.domain_dns_name or "",
-        "netbios_name": node.domain_netbios_name or "",
-        "authority_account_address": node.authority_account_address or "",
-        "controller_addresses": list(node.controller_addresses),
-    }
-
-
 def _validated_controller(domain_nodes: tuple[RaesPlanNode, ...]) -> RaesPlanNode:
     """Return the one supported Windows controller instance."""
     controllers = tuple(node for node in domain_nodes if node.domain_role == "controller")
@@ -171,13 +99,10 @@ def _validated_members(domain_nodes: tuple[RaesPlanNode, ...], controller: RaesP
     return members
 
 
-def _controller_binding(controller: RaesPlanNode) -> tuple[Mapping[str, Any], str, tuple[str, ...]]:
-    """Return the controller topology and its exact authority/address binding."""
-    value = _topology_for_node(controller)
-    controller_addresses = topology_addresses(value, "controller_addresses")
-    if topology_text(value, "profile") != "active_directory" or controller_addresses != (controller.address,):
-        raise RaesPlanError("domain topology profile or controller binding is unsupported")
-    return value, topology_text(value, "authority_account_address"), controller_addresses
+def _validate_controller_binding(controller: RaesPlanNode) -> None:
+    """Require the controller topology to name exactly this controller."""
+    if controller.controller_addresses != (controller.address,):
+        raise RaesPlanError("domain topology controller binding is unsupported")
 
 
 def _valid_authority(
@@ -288,7 +213,8 @@ def _build_domain(
     domain_nodes = tuple(node for node in nodes if node.domain_id == domain_id)
     controller = _validated_controller(domain_nodes)
     members = _validated_members(domain_nodes, controller)
-    value, authority_address, controller_addresses = _controller_binding(controller)
+    _validate_controller_binding(controller)
+    authority_address = controller.authority_account_address or ""
     authority = accounts_by_address.get(authority_address)
     if not _valid_authority(authority, domain_id, controller.address):
         raise RaesPlanError("domain authority account is unsupported")
@@ -296,11 +222,11 @@ def _build_domain(
     _validate_domain_accounts(domain_id, authority, authority_address, accounts, nodes_by_address)
     return RaesPlanDomain(
         domain_id=domain_id,
-        profile=topology_text(value, "profile"),
-        dns_name=topology_text(value, "dns_name"),
-        netbios_name=topology_text(value, "netbios_name"),
+        profile=controller.domain_profile or "",
+        dns_name=controller.domain_dns_name or "",
+        netbios_name=controller.domain_netbios_name or "",
         authority_account_address=authority_address,
-        controller_addresses=controller_addresses,
+        controller_addresses=controller.controller_addresses,
         member_addresses=tuple(member.address for member in members),
     )
 
