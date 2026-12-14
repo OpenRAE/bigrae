@@ -143,7 +143,8 @@ class PolicyAuditLogViewSet(viewsets.ReadOnlyModelViewSet):
             return authorized_audit_events(authenticated_credential(self.request), configured_authorization_provider())
         except AuthorizationProviderBindingError:
             raise _AuditUnavailable() from None
-        except ValueError:  # AuditReadDenied is a ValueError
+        # AuditReadDenied is a ValueError.
+        except ValueError:
             raise PermissionDenied("Audit read denied") from None
 
     def get_queryset(self) -> QuerySet[AuditLog]:
