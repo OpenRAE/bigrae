@@ -125,7 +125,8 @@ class AdrGuardTests(unittest.TestCase):
         text = (ADR_GUARD.REPO_ROOT / record).read_text(encoding="utf-8")
 
         self.assertIn(
-            "`docs/_deprecated/architecture/gcp-range-secret-project-boundary-preflight-1586.md`",
+            "/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/"
+            "gcp-range-secret-project-boundary-preflight-1586.md",
             text,
         )
 
@@ -4727,7 +4728,7 @@ class NoLiveCloudIdentifiersTests(unittest.TestCase):
         self.assertEqual(portal_entries[0]["paths"], [portal_path])
         reason = portal_entries[0]["reason"]
         self.assertIn("CKV_AWS_144", reason)
-        self.assertIn("s3-bucket-hardening-preflight.md", reason)
+        self.assertIn("#218 architecture preflight", reason)
 
         log_entries = [
             entry for entry in exceptions if any("log-aggregation" in path for path in (entry.get("paths") or []))
@@ -4831,22 +4832,39 @@ class DocumentationCoverageTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("technical", violations[0].message.lower())
 
-    def test_deprecated_doc_flagged(self) -> None:
+    def test_hidden_doc_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             docs = self._good_docs()
-            docs["_deprecated/old.md"] = "# Old\n"
-            docs["_deprecated/index.md"] = "# Deprecated\n\n- [Old](old)\n"
+            docs[".hidden/old.md"] = "# Old\n"
+            docs["technical/index.md"] += "- [Old](../.hidden/old)\n"
             self._write_repo(
                 repo_root,
-                self._manifest([self._feature(technical_docs=["_deprecated/old.md"])]),
+                self._manifest([self._feature(technical_docs=[".hidden/old.md"])]),
                 docs,
             )
 
             violations = ADR_GUARD.check_documentation_coverage(repo_root, None)
 
             self.assertEqual(len(violations), 1)
-            self.assertIn("_deprecated/old.md", violations[0].path)
+            self.assertIn(".hidden/old.md", violations[0].path)
+            self.assertIn("hidden doc that is not served", violations[0].message)
+
+    def test_directory_name_does_not_exclude_a_served_doc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            docs = self._good_docs()
+            docs["_deprecated/current.md"] = "# Current\n"
+            docs["_deprecated/index.md"] = "# Records\n\n- [Current](current)\n"
+            self._write_repo(
+                repo_root,
+                self._manifest([self._feature(technical_docs=["_deprecated/current.md"])]),
+                docs,
+            )
+
+            violations = ADR_GUARD.check_documentation_coverage(repo_root, None)
+
+            self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
 
     def test_orphaned_doc_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -5335,7 +5353,7 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].rule_id, "ADR-024-R6")
 
-    def test_identity_preflight_may_name_prohibited_relationships(self) -> None:
+    def test_removed_identity_preflight_path_is_not_exempt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             rel = "docs/_deprecated/architecture/aptl-lilrae-techvault-identity-preflight-2062.md"
@@ -5347,39 +5365,20 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
 
-            self.assertEqual(violations, [])
-
-    def test_retired_techvault_note_requires_historical_boundary(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "docs/_deprecated/architecture/techvault-encrypted-ami-preflight-1455.md"
-            self._write(repo_root, rel, "# TechVault Encrypted AMI Preflight\n")
-
-            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
-
             self.assertEqual(len(violations), 1)
-            self.assertIn("historical boundary", violations[0].message)
+            self.assertEqual(violations[0].rule_id, "ADR-024-R6")
 
-    def test_current_boundary_and_retired_notice_pass(self) -> None:
+    def test_current_boundary_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             current_rel = "docs/architecture/example.md"
-            retired_rel = "docs/_deprecated/architecture/techvault-encrypted-ami-preflight-1455.md"
             self._write(
                 repo_root,
                 current_rel,
                 "LilRAE (formerly APTL) is one continuous identity. TechVault is a scenario pack.\n",
             )
-            self._write(
-                repo_root,
-                retired_rel,
-                "# Historical record\n\n"
-                "> **Historical boundary (issue #2062, 2026-08-19):** "
-                "TechVault is a scenario pack. APTL is the former name of LilRAE. "
-                "The bespoke implementation was retired by the RAES hard cut.\n",
-            )
 
-            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [current_rel, retired_rel])
+            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [current_rel])
 
             self.assertEqual(violations, [])
 

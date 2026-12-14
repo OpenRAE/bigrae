@@ -104,7 +104,7 @@ guest metadata.
 - `platform/terraform/gcp/environments/platform/variables.tf`
 - `platform/terraform/gcp/environments/platform/main.tf`
 - `docs/architecture/range-egress-ip-allowlist.md`
-- `docs/_deprecated/architecture/range-egress-allowlist-render-preflight-958.md`
-- `docs/_deprecated/architecture/workspace-network-egress-policy-preflight-1945.md`
+- [Range Egress Allowlist Render Preflight (#958)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-egress-allowlist-render-preflight-958.md)
+- [Workspace Network Egress Policy Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/workspace-network-egress-policy-preflight-1945.md)
 - `docs/dev/deploy-secrets.md`
 - `.gitignore`

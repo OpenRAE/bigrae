@@ -179,6 +179,6 @@ A sink error is logged and caught. A failed or slow monitor cannot break validat
 
 ## Related
 
-- Design and boundary model: `docs/_deprecated/architecture/gcp-range-escape-validation-preflight-1347.md`
-- Boundary controls: `docs/_deprecated/architecture/gcp-range-cell-boundary-controls-preflight-1345.md`
+- Design and boundary model: [GCP Range Escape Validation Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-escape-validation-preflight-1347.md)
+- Boundary controls: [GCP Range-Cell Boundary Controls Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-cell-boundary-controls-preflight-1345.md)
 - Egress policy: ADR-017

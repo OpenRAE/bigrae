@@ -106,8 +106,8 @@ never select deadlines or increments. CTF event deadlines and warm-pool idle
 expiry retain their own owners. Existing CMS lease, workspace authorization,
 transactional extension, canonical system destruction, audit and API projection
 boundaries remain authoritative. Design and executable evidence are recorded in
-docs/\_deprecated/architecture/configurable-range-leases-preflight-27.md,
-docs/\_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md,
+[Configurable range leases preflight (#27)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/configurable-range-leases-preflight-27.md),
+[Runtime Mission Control lease policy preflight (#2169)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md),
 and the registered CMS/API/UI/test paths.
 
 ## Enforcement
@@ -119,10 +119,10 @@ and the registered CMS/API/UI/test paths.
 
 - `docs/architecture/root-configured-backend-bundles.md`
 - `docs/architecture/provider-neutral-range-substrate.md`
-- `docs/_deprecated/architecture/aws-deploy-tfvars-preflight-1249.md`
-- `docs/_deprecated/architecture/configurable-range-leases-preflight-27.md`
+- [AWS Deploy Tfvars Preflight (#1249 / PLAT-005)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aws-deploy-tfvars-preflight-1249.md)
+- [Configurable range leases preflight (#27)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/configurable-range-leases-preflight-27.md)
 - `https://github.com/Brad-Edwards/bigrae/issues/2169`
-- `docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md`
+- [Runtime Mission Control lease policy preflight (#2169)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md)
 - `docs/adr/index.yaml`
 - `shifter/shifter_platform/cms/models/lease_policy.py`
 - `shifter/shifter_platform/cms/services/_range_lease_policy.py`

@@ -79,7 +79,7 @@ non-JSON operations declare their actual media and statuses.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/1329`
-- `docs/_deprecated/architecture/openapi-contract-publication-preflight-1329.md`
+- [`/api/v1/` OpenAPI Contract Publication Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/openapi-contract-publication-preflight-1329.md)
 - `docs/architecture/spa-cutover-architecture-1300.md`
 - `shifter/shifter_platform/config/api_urls.py`
 - `shifter/shifter_platform/config/_drf_settings.py`

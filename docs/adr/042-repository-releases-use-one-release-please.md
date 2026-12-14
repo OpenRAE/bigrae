@@ -94,7 +94,7 @@ validator/rendering path.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/1776`
-- `docs/_deprecated/architecture/release-please-preflight-1776.md`
+- [Release Please Preflight (#1776)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/release-please-preflight-1776.md)
 - `docs/architecture/release-fragment-retirement-3048.md`
 - `docs/DEVELOPMENT_WORKFLOW.md`
 - `release-please-config.json`

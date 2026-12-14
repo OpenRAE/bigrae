@@ -23,8 +23,8 @@ if TYPE_CHECKING:
 
 # Paths that bypass ``ALLOWED_HOSTS`` enforcement so AWS ALB / GCP ingress
 # health probes (which arrive with the load balancer's internal IP as the
-# ``Host`` header) admit to the real ``CoarseHealthCheckView``. See issue
-# #477 and ``docs/_deprecated/architecture/portal-health-readiness-preflight-477.md``.
+# ``Host`` header) admit to the real ``CoarseHealthCheckView``. See the issue
+# #477 architecture preflight.
 _HEALTH_PATHS = frozenset({"/health", "/health/"})
 
 # Host substituted for the request's ``HTTP_HOST`` on health-probe paths.
@@ -156,8 +156,7 @@ class HealthCheckMiddleware:
     actual readiness state. The middleware never creates the response,
     status code, or body.
 
-    Per the issue #477 preflight at
-    ``docs/_deprecated/architecture/portal-health-readiness-preflight-477.md``, this
+    Per the issue #477 architecture preflight, this
     bypass stays path-scoped and admission-only. Non-health paths are
     unaffected.
     """

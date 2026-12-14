@@ -8,7 +8,7 @@ cannot see from outside the process: how busy each portal web worker is and how
 full its terminal-session budget is.
 
 Design contract (see
-``docs/_deprecated/architecture/portal-app-saturation-autoscaling-preflight-940.md``):
+the #940 architecture preflight):
 
 - Signals live in their own ``Shifter/PortalCapacity`` namespace, never
   ``Shifter/WorkerHealth`` (that namespace is worker-container liveness).

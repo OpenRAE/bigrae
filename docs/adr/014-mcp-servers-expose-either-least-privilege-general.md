@@ -107,7 +107,7 @@ tunnel creates.
 
 ## Evidence
 
-- `docs/_deprecated/architecture/mcp-ops-privileged-surface-preflight-777.md`
+- [MCP Ops Privileged Surface Preflight (revised)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/mcp-ops-privileged-surface-preflight-777.md)
 - `.shifter.yaml`
 - `mcp/ops/policy.js`
 - `mcp/ops/policy.test.js`

@@ -105,7 +105,7 @@ and CI invocation enforce the same policy file.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/1324`
-- `docs/_deprecated/architecture/aws-eks-helm-packaging-preflight-1324.md`
+- [AWS EKS And Backend-Neutral Helm Packaging Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aws-eks-helm-packaging-preflight-1324.md)
 - `docs/architecture/aws-retired-portal-ops-design-3051.md`
 - `docs/architecture/root-configured-backend-bundles.md`
 - `docs/architecture/branch-routing-provider-coupling-inventory.md`

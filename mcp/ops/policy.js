@@ -18,7 +18,7 @@
 // public API and runtime behavior are unchanged, and every name
 // previously importable from `./policy.js` is re-exported below.
 //
-// See docs/_deprecated/architecture/mcp-ops-privileged-surface-preflight-777.md
+// See the #777 architecture preflight
 // for the threat model and mcp/ops/SECURITY.md for the operational
 // rules.
 

@@ -30,7 +30,7 @@ at least annually, with reviewed commit-pinned evidence checked before Release
 Please can create a tag or GitHub Release. A waiver may authorize release but
 does not convert a known failure into conformance or permit an unqualified WCAG
 claim. Full rationale and boundaries are in
-docs/\_deprecated/architecture/continuous-accessibility-enforcement-preflight-713.md.
+[Continuous Accessibility Enforcement Preflight (#713)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/continuous-accessibility-enforcement-preflight-713.md).
 Governing issue: #713.
 
 ## Rules
@@ -223,7 +223,7 @@ tags, normalized target, and help URL.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/713`
-- `docs/_deprecated/architecture/continuous-accessibility-enforcement-preflight-713.md`
+- [Continuous Accessibility Enforcement Preflight (#713)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/continuous-accessibility-enforcement-preflight-713.md)
 - `docs/requirements/UX-010/requirement.md`
 - `docs/requirements/UX-050/requirement.md`
 - `https://www.w3.org/TR/WCAG22/`

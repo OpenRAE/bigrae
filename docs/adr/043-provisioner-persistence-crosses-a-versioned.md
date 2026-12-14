@@ -136,11 +136,11 @@ public range projections never carry the management credential reference.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/478`
-- `docs/_deprecated/architecture/provisioner-persistence-boundary-preflight-478.md`
-- `docs/_deprecated/architecture/provisioner-subnet-coordination-preflight-1838.md`
-- `docs/_deprecated/architecture/raes-gce-shared-vpc-subnet-allocation-preflight-2219.md`
-- `docs/_deprecated/architecture/gcp-provisioner-launch-boundary-preflight-1518.md`
-- `docs/_deprecated/architecture/range-event-delivery-preflight-476.md`
+- [Provisioner Persistence Boundary Preflight (#478)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/provisioner-persistence-boundary-preflight-478.md)
+- [Provisioner Subnet Coordination Preflight (#1838)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/provisioner-subnet-coordination-preflight-1838.md)
+- [RAES GCE shared-VPC subnet allocation: architecture preflight #2219](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-gce-shared-vpc-subnet-allocation-preflight-2219.md)
+- [GCP Provisioner Launch Boundary Preflight (#1518)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-provisioner-launch-boundary-preflight-1518.md)
+- [Range Event Delivery Preflight (#476)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-event-delivery-preflight-476.md)
 - `shifter/shifter_platform/engine/services/_launch/intents.py`
 - `shifter/shifter_platform/engine/models`
 - `shifter/shifter_platform/engine/services`

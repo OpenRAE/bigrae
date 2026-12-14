@@ -176,9 +176,9 @@ not these future runtime guarantees.
 - `https://github.com/OpenRAE/rae/blob/ebb70a34b8e7d1cc8964c443841ae57e12ed1014/docs/decisions/adrs/adr-108-modular-participant-control-and-governed-effects.md`
 - `https://github.com/OpenRAE/rae/blob/ebb70a34b8e7d1cc8964c443841ae57e12ed1014/docs/research/modular-participant-control/composition.md`
 - `docs/architecture/raes-participant-control-realization-envelope-1967.md`
-- `docs/_deprecated/architecture/ctf-communications-raes-inject-preflight-2047.md`
+- [CTF Communications And RAES Inject Realization Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-communications-raes-inject-preflight-2047.md)
 - `docs/architecture/provider-neutral-range-substrate.md`
-- `docs/_deprecated/architecture/raes-interactive-access-gcp-preflight-1710.md`
+- [RAES Interactive Access on GCP Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-interactive-access-gcp-preflight-1710.md)
 - `shifter/shifter_platform/shared/raes`
 - `shifter/shifter_platform/shared/range_lifecycle_capability.py`
 - `shifter/shifter_platform/ctf/services/authorization.py`

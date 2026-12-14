@@ -151,7 +151,7 @@ exact release image and ignores only a finished prune pod.
 - `https://github.com/Brad-Edwards/bigrae/issues/665`
 - `docs/adr/072-live-ctf-notifications-per-event.md`
 - `docs/architecture/ctf-live-notifications-design-665.md`
-- `docs/_deprecated/architecture/ctf-realtime-notifications-preflight-665.md`
+- [CTF real-time notifications preflight (#665 / CTF-802)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-realtime-notifications-preflight-665.md)
 - `shifter/shifter_platform/ctf/services/notification/realtime.py`
 - `shifter/shifter_platform/ctf/services/notification/live.py`
 - `shifter/shifter_platform/ctf/models/_live_notifications.py`

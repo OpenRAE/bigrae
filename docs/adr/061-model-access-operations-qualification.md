@@ -145,4 +145,4 @@ proof.
 
 - `https://github.com/Brad-Edwards/bigrae/issues/681`
 - `docs/adr/061-model-access-operations-qualification.md`
-- `docs/_deprecated/architecture/model-access/request-accounting-preflight-2121.md`
+- [Request accounting and dispatch lease preflight: #2121 / M04](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/request-accounting-preflight-2121.md)

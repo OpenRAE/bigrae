@@ -19,7 +19,7 @@ The shared cross-backend ``range_egress`` policy is intentionally *absent* here,
 :mod:`installation.range_egress` (verbatim, non-secret CIDR diagnostics, #775), and the
 loader (:mod:`installation.loader`) strips it out of ``settings`` before validating the
 backend model and validates it separately for every backend. See
-``docs/_deprecated/architecture/gcp-backend-bundle-migration-preflight-729.md``.
+the #729 architecture preflight.
 """
 
 from __future__ import annotations

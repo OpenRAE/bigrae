@@ -93,4 +93,4 @@ tests. Recorded by the architecture preflights for #1518, #1761, and #1826.
 - `shifter/shifter_platform/shared/cloud/gcp/task_runner.py`
 - `shifter/engine/provisioner/Dockerfile`
 - `shifter/engine/provisioner/terraform_base.py`
-- `docs/_deprecated/architecture/gcp-provisioner-launch-boundary-preflight-1518.md`
+- [GCP Provisioner Launch Boundary Preflight (#1518)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-provisioner-launch-boundary-preflight-1518.md)

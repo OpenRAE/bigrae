@@ -166,7 +166,7 @@ substitute for runtime or migration proof.
 - `https://github.com/Brad-Edwards/bigrae/issues/2081`
 - `https://github.com/Brad-Edwards/bigrae/issues/2080`
 - `docs/architecture/dedicated-customer-deployment-authority.md`
-- `docs/_deprecated/architecture/bigrae-dedicated-customer-authority-preflight-2081.md`
+- [BigRAE Dedicated-Customer Authority Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/bigrae-dedicated-customer-authority-preflight-2081.md)
 - `docs/adr/index.yaml`
 - `shifter/installation/schema.py`
 - `shifter/installation/loader.py`

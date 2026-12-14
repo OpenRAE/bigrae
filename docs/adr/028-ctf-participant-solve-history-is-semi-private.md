@@ -91,7 +91,7 @@ timeline and team attribution keep their existing disclosure rules.
 
 ## Evidence
 
-- `docs/_deprecated/architecture/ctf-scoreboard-contract-preflight-521.md`
+- [CTF Scoreboard Contract Preflight (#521 / CTF-406)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-scoreboard-contract-preflight-521.md)
 - `docs/design/ctf-correct-submissions-preflight-3002.md`
 - `docs/design/ctf-submission-history-preflight-539.md`
 - `docs/design/ctf-submission-history-537.md`

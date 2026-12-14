@@ -21,5 +21,5 @@ tracking requirements.
 
 ## Evidence
 
-- `docs/_deprecated/architecture/risk-register-removal-preflight-1374.md`
+- [Feature removal and audit rehome—issue 1374](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/risk-register-removal-preflight-1374.md)
 - `docs/adr/index.yaml`

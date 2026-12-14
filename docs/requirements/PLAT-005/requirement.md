@@ -36,7 +36,7 @@ Externalized, per-deployment configuration is what makes the same application co
 - IMPLEMENTS → CODE_FILE `scripts/bootstrap/deploy.py` (Bootstrap validation and generated deployment values)
 - CONSTRAINS → ADR `ADR-007` (GCP control-plane deployments are Helm-packaged and bootstrap-managed)
 - CONSTRAINS → ADR `ADR-008` (GCP bootstrap fails closed and uses private operator access)
-- DOCUMENTS → DOCUMENTATION `docs/_deprecated/architecture/aws-deploy-tfvars-preflight-1249.md` (Architecture preflight note for #1249, AWS deploy tfvars render design boundary and guardrails)
+- DOCUMENTS → GITHUB_ISSUE `1249` (Architecture preflight note for #1249, AWS deploy tfvars render design boundary and guardrails)
 - DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#674` (PLAT-005: Per-Deployment Configuration)
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#784` (ci: AWS platform deploy applies the example.com baseline instead of real per-deployment tfvars)
 - IMPLEMENTS → CODE_FILE `scripts/check_tf_gcp_wif_trust/_resolved_plan.py` (Resolved identity trust and impersonation verification)

@@ -120,5 +120,5 @@ provider's messaging module.
 - `shifter/shifter_platform/mission_control/handlers.py`
 - `platform/terraform/modules/portal/messaging/main.tf`
 - `platform/terraform/gcp/modules/portal/messaging/main.tf`
-- `docs/_deprecated/architecture/range-event-delivery-preflight-476.md`
+- [Range Event Delivery Preflight (#476)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-event-delivery-preflight-476.md)
 - `docs/technical/architecture.md`

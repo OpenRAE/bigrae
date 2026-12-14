@@ -22,5 +22,4 @@ The RAES contract is the scenario authoring authority. Shared expressiveness gap
 ## Traceability
 
 - DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#620` (Scenario expressiveness dependency)
-- DOCUMENTS → DOCUMENTATION `docs/_deprecated/architecture/scenario-expressiveness-gap-tracking-preflight-676.md` (Scenario expressiveness gap tracking architecture preflight (#676))
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#676` (PLAT-007: Scenario Expressiveness Gap Tracking)

@@ -122,9 +122,9 @@ docs/architecture/experiment-admission-boundary-2742.md.
 - `https://github.com/Brad-Edwards/bigrae/issues/1262`
 - `https://github.com/Brad-Edwards/bigrae/issues/1264`
 - `https://github.com/Brad-Edwards/bigrae/issues/1563`
-- `docs/_deprecated/architecture/aces-runtime-target-backend-manifest-preflight-1233.md`
-- `docs/_deprecated/architecture/aces-backend-manifest-realizability-preflight-1563.md`
-- `docs/_deprecated/architecture/aces-account-credentials-preflight-1560.md`
+- [ACES RuntimeTarget and Backend Manifest Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-runtime-target-backend-manifest-preflight-1233.md)
+- [ACES Backend Manifest Realizability Ledger Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-backend-manifest-realizability-preflight-1563.md)
+- [ACES Account Credential Realization Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-account-credentials-preflight-1560.md)
 - `docs/architecture/experiments-trial-archive-intake-boundary-2740.md`
 - `docs/architecture/experiment-admission-boundary-2742.md`
 - `docs/architecture/experiment-admission-design-2742.md`

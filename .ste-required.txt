@@ -1,8 +1,6 @@
 .claude/skills/gcp-release/SKILL.md
 .claude/skills/gcp-tenant-operate/SKILL.md
 CONTRIBUTING.md
-docs/_deprecated/README.md
-docs/_deprecated/v1/portal/api.md
 docs/architecture/api-versioning-policy.md
 docs/architecture/architecture-history-documentation-2808.md
 docs/architecture/contributor-documentation-design-2809.md
@@ -80,8 +78,6 @@ docs/technical/dev/setup.md
 docs/technical/dev/terraform.md
 docs/technical/handbook/gcp-github-less-deployment.md
 docs/technical/handbook/scenario-contract-transition.md
-docs/technical/notes/README.md
-docs/technical/plans/README.md
 docs/technical/platform_infrastructure/ami-management.md
 docs/technical/platform_infrastructure/aws-eks-bundle.md
 docs/technical/platform_infrastructure/aws-native-identity.md

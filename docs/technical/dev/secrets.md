@@ -149,7 +149,7 @@ manifests, or the guest's process argv**.
 The lifecycle aligns with the documented best practice for AWS Systems
 Manager Parameter Store + Run Command (and the GCP equivalent: control-
 plane-pushes-after-boot via the per-instance SSH identity-brokered
-channel). See `docs/_deprecated/architecture/vm-guest-credential-preflight-762.md`.
+channel). See [VM Guest Credential Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/vm-guest-credential-preflight-762.md).
 
 #### Lifecycle
 

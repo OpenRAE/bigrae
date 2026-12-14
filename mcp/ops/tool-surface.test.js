@@ -12,7 +12,7 @@
 // EXPECTED_<PROFILE> in this file (the same maintenance contract as
 // `mcp/ngfw/tool-surface.test.js`).
 //
-// See `docs/_deprecated/architecture/mcp-ops-privileged-surface-preflight-777.md`
+// See the #777 architecture preflight
 // § "Phase 6 Preflight (#1202)" for the architecture rationale.
 
 import { after, before, describe, it } from "node:test";

@@ -70,7 +70,7 @@ DNS, startup order, and bootstrap behavior. The substrate may enforce provider s
 membership, ownership, and access-binding invariants on the resulting resources, but it
 must not classify scenario internals into a universal placement taxonomy. The GCP
 specialization is fixed by
-[`../_deprecated/architecture/scenario-gcp-range-cell-contract-preflight-1344.md`](../_deprecated/architecture/scenario-gcp-range-cell-contract-preflight-1344.md).
+[Scenario-to-GCP Range-Cell Contract Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/scenario-gcp-range-cell-contract-preflight-1344.md).
 
 A successful operation returns one closed, versioned result containing the request and
 operation identifiers, `changed` or `already-converged`, achieved lifecycle state,
@@ -262,9 +262,9 @@ capability is advertised.
 
 The full HTTP, identity, secret-delivery, profile-shape, parity, and extensibility
 guardrails are recorded in
-[`../_deprecated/architecture/ctf-openvpn-participant-access-preflight-1695.md`](../_deprecated/architecture/ctf-openvpn-participant-access-preflight-1695.md)
+[CTF OpenVPN Participant Access Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-openvpn-participant-access-preflight-1695.md)
 and
-[`../_deprecated/architecture/non-ctf-openvpn-range-access-preflight-1696.md`](../_deprecated/architecture/non-ctf-openvpn-range-access-preflight-1696.md).
+[Non-CTF OpenVPN Range Access Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/non-ctf-openvpn-range-access-preflight-1696.md).
 
 ## Conformance obligations
 
@@ -367,7 +367,7 @@ must remain unsupported/cold-fallback rather than mutating or contradicting pers
 intent.
 
 The detailed cross-layer guardrails are recorded in
-[`../_deprecated/architecture/range-warm-pool-preflight-28.md`](../_deprecated/architecture/range-warm-pool-preflight-28.md).
+[Range warm-pool architecture preflight (#28)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-warm-pool-preflight-28.md).
 
 ## Program-reference traceability
 

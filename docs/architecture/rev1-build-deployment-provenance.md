@@ -8,7 +8,7 @@ ADR: [ADR-037](../adr/index.yaml)
 
 This is the operator reference for the supply chain provenance controls Shifter
 applies to its build and deployment pipelines. The trust-boundary rationale is in
-[`../_deprecated/architecture/rev1-build-deployment-provenance-preflight-1519.md`](../_deprecated/architecture/rev1-build-deployment-provenance-preflight-1519.md);
+[REV1 Build And Deployment Provenance Preflight (#1519)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/rev1-build-deployment-provenance-preflight-1519.md);
 the enforced rules are `ADR-037-R1..R6`.
 
 ## Controls at a glance

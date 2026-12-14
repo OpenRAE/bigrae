@@ -5,7 +5,7 @@ for the runtime, ownership and support model. It is published through the
 single MkDocs site and linked from the root README.
 
 This directory contains explanations of designs and references to implementation evidence.
-Historical issue records are in [`docs/_deprecated/architecture/`](../_deprecated/README.md).
+Git history and the owning issues keep removed historical issue records.
 Preflights record constraints at an issue's review baseline.
 Their status notes apply at direct links as well as through this index.
 They do not prove implementation, activation, support, or live qualification.
@@ -32,7 +32,6 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 | What did an audit find? | [Audit reference](../audit/README.md) and [REV1 review](rev1/README.md): dated findings with baseline limits |
 | What did the research suggest? | [Research reference](../research/README.md) and [CTF studies](../ctf/README.md): results, recommendations, and estimates |
 | Where are visual examples explained? | [Design explanations](../design/README.md), including maintained HTML/CSS artifact descriptions |
-| How should old instructions be read? | [Internal notes](../technical/notes/README.md), [plans](../technical/plans/README.md), and [deprecated documentation](../_deprecated/README.md) |
 
 ## Dedicated on-premises design
 
@@ -124,7 +123,7 @@ Use the issue number or subject to locate a record without treating it as
 installation guidance:
 
 ```shell
-rg --files docs/architecture docs/_deprecated/architecture | rg 'preflight|review'
+rg --files docs/architecture | rg 'preflight|review'
 ```
 
 REV1 and later adoption reviews are dated assessments. Their evidence limits and

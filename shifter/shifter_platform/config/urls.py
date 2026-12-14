@@ -95,8 +95,8 @@ urlpatterns = [
     # ``health_check_path = "/health"``) which does not follow 3xx redirects;
     # the trailing-slash variant is the canonical URL used by the GCP
     # readiness/liveness probes, the Docker HEALTHCHECK, and the
-    # ``shifter/installation`` backend bundle contract. See issue #477 and
-    # ``docs/_deprecated/architecture/portal-health-readiness-preflight-477.md``.
+    # ``shifter/installation`` backend bundle contract. See the issue #477
+    # architecture preflight.
     path("health/", CoarseHealthCheckView.as_view(), name="portal_health"),
     path("health", CoarseHealthCheckView.as_view(), name="portal_health_no_slash"),
 ]

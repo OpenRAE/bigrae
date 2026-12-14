@@ -10,22 +10,26 @@ Accepted.
 
 ## Decision
 
-GEN-001 is enforced by a repo-native documentation coverage manifest plus an
-adr_guard check. Each major platform feature is enumerated in
-docs/adr/documentation-coverage.yaml with at least one user doc and one
-technical doc; the documentation-coverage check validates that every referenced
-doc exists under the public docs tree, is not under a \_deprecated/hidden path,
-and is reachable from an index.md. 'Major platform feature' is an issue/PR
-classification recorded in the manifest, not a runtime model; the check enforces
-documentation existence and discoverability, not prose depth (that stays a
-review concern). Current architecture is maintained at
-docs/technical/architecture.md. Optional drift_sources associations in the
-existing coverage manifest bind architecture interfaces to their technical
-handbook pages; changed boundaries require a paired page review. The stable
-operations handoff catalog uses the existing ADR-guard unittest estate to
-enforce its fixed RB001-RB022 inventory, required section structure, index
-reachability, escalation boundary, and read-only shell-example policy without
-introducing a second documentation manifest or runtime check.
+A repository-native documentation coverage manifest and an adr_guard check
+enforce GEN-001. The docs/adr/documentation-coverage.yaml manifest lists each
+major platform feature with at least one user doc and one technical doc. The
+documentation-coverage check validates that each referenced doc exists under the
+public docs tree. It also validates that the doc is not under a hidden path and
+is reachable from an index.md.
+
+'Major platform feature' is an issue/PR classification that the manifest
+records, not a runtime model. The check enforces documentation existence and
+discoverability, not prose depth; prose depth stays a review concern. The
+docs/technical/architecture.md handbook holds the current architecture. Optional
+drift_sources associations in the existing coverage manifest bind architecture
+interfaces to their technical handbook pages. A changed boundary requires a
+paired page review.
+
+The stable operations handoff catalog uses the existing ADR-guard unittest
+estate for its enforcement. These tests enforce the fixed RB001-RB022 inventory,
+the required section structure, and index reachability. They also enforce the
+escalation boundary and the read-only shell-example policy. The catalog adds no
+second documentation manifest or runtime check.
 
 ## Rules
 
@@ -33,22 +37,23 @@ introducing a second documentation manifest or runtime check.
 
 Every feature in docs/adr/documentation-coverage.yaml must declare at least one
 user doc and at least one technical doc. Each referenced doc must exist under
-the manifest's docs_root, must not live under a \_deprecated or hidden path, and
-must be linked from an index.md so it is discoverable. The check validates the
-whole manifest on every run regardless of the changed-file set.
+the manifest's docs_root and must not live under a hidden path. Each referenced
+doc must be linked from an index.md so it is discoverable. The check validates
+the whole manifest on every run regardless of the changed-file set.
 
 ### ADR-022-R2
 
 Architecture features may declare nonempty repository-relative drift_sources
-globs. Changes to a mapped interface, or removal/narrowing of its association,
-require review/update of its corresponding published technical page in the same
-change. Full CI compares the complete PR diff including deletions against
-fetched base history and refuses an unverifiable comparison; the base mappings
-remain binding during mapping changes. Structure and pairing are automated;
-maintainers review accuracy. Quality path classification executes the same
-documentation check before emitting job-selection outputs, using the full
-changed set including deletions, so filtered ADR-conformance routing cannot
-bypass handbook review.
+globs. A change to a mapped interface requires review or update of its
+corresponding published technical page in the same change. Removal or narrowing
+of its association has the same requirement.
+
+Full CI compares the complete PR diff, including deletions, against fetched base
+history. It refuses an unverifiable comparison. The base mappings remain binding
+during mapping changes. Structure and pairing are automated; maintainers review
+accuracy. Quality path classification executes the same documentation check
+before it emits job-selection outputs. It uses the full changed set, including
+deletions, so filtered ADR-conformance routing cannot bypass handbook review.
 
 ## Enforcement
 

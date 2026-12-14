@@ -151,5 +151,5 @@ realization.
 
 - [GDC Provisioning](gdc-provisioning.md) - the retained non-user substrate
 - [GCP Infrastructure](gcp-infrastructure.md) - GKE, Helm, and GCP services
-- `docs/_deprecated/architecture/range-instantiation-policy-control-preflight-1354.md` - design rationale
+- [Range Instantiation Policy Control Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-instantiation-policy-control-preflight-1354.md) - design rationale
 - `docs/architecture/range-isolation-model.md` - containment model

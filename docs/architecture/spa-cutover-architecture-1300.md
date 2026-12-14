@@ -397,7 +397,7 @@ from this shell without changing these platform-wide rules:
 - **Module delivery.** Mission Control, Scenario Editor, CTF, and Admin
   implementations were delivered by #1370–#1373 and completed by #1311; this issue
   delivers the shell they mount into. See
-  `docs/_deprecated/architecture/spa-platform-shell-preflight-1369.md`.
+  [SPA Platform Shell Preflight (#1369)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/spa-platform-shell-preflight-1369.md).
 
 ## Constraints honored
 

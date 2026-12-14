@@ -118,7 +118,7 @@ deployment-global concerns are prohibited.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/1939`
-- `docs/_deprecated/architecture/organization-profile-settings-preflight-1939.md`
+- [Organization profile and settings preflight (#1939)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/organization-profile-settings-preflight-1939.md)
 - `shifter/shifter_platform/workspaces/roles.py`
 - `shifter/shifter_platform/workspaces/models/_organization.py`
 - `shifter/shifter_platform/workspaces/models/_organization_membership.py`

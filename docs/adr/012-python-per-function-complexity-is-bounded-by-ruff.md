@@ -46,7 +46,7 @@ repository-root ruff.toml.
 
 - `ruff.toml`
 - `docs/architecture/root-ruff-config-design-3054.md`
-- `docs/_deprecated/architecture/python-complexity-gate-preflight.md`
+- [Python Complexity Gate Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/python-complexity-gate-preflight.md)
 - `shifter/shifter_platform/pyproject.toml`
 - `shifter/engine/provisioner/pyproject.toml`
 - `shifter/packer/pyproject.toml`

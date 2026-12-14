@@ -81,9 +81,9 @@ runtime checker or exception.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/1906`
-- `docs/_deprecated/architecture/ctf-signed-receipt-binding-preflight-1906.md`
-- `docs/_deprecated/architecture/nested-ctf-participant-readiness-preflight-1910.md`
-- `docs/_deprecated/architecture/ctf-http-validator-dns-rebinding-preflight-1188.md`
+- [Signed-receipt participant/range binding (#1906)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-signed-receipt-binding-preflight-1906.md)
+- [Nested CTF Participant Readiness Preflight (#1910)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/nested-ctf-participant-readiness-preflight-1910.md)
+- [CTF HTTP Validator DNS Rebinding Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-http-validator-dns-rebinding-preflight-1188.md)
 - `docs/architecture/gcp-range-cell-containment-threat-model.md`
 - `shifter/shifter_platform/ctf/services/submission.py`
 - `shifter/shifter_platform/ctf/services/challenge/_flag_verify.py`

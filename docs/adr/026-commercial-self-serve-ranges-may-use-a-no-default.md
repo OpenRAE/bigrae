@@ -90,8 +90,8 @@ switch to `vpc-per-range` mode is prohibited.
 
 ## Evidence
 
-- `docs/_deprecated/architecture/range-zero-egress-preflight-1171.md`
-- `docs/_deprecated/architecture/workspace-network-egress-policy-preflight-1945.md`
+- [Range Zero-Egress Posture Preflight (#1171)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-zero-egress-preflight-1171.md)
+- [Workspace Network Egress Policy Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/workspace-network-egress-policy-preflight-1945.md)
 - `docs/architecture/range-isolation-model.md`
 - `docs/architecture/range-egress-ip-allowlist.md`
 - `shifter/installation/range_egress.py`

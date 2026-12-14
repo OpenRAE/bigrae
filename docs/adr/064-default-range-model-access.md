@@ -89,7 +89,7 @@ project storage, secret, or cross-tenant access.
 
 ## Audit telemetry clarification (#2535)
 
-The [GCP range telemetry preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/gcp-range-audit-telemetry-preflight-2535.md)
+The [GCP range telemetry preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-audit-telemetry-preflight-2535.md)
 records the intended default-on network and Vertex Data Access logging boundary.
 Provider audit configuration belongs to deployment Terraform in the model target
 project; guest subnet/NAT settings belong to their existing infrastructure owner.
@@ -149,7 +149,7 @@ metered or limited.
 
 - `https://github.com/Brad-Edwards/bigrae/issues/2275`
 - `docs/adr/064-default-range-model-access.md`
-- `docs/_deprecated/architecture/gcp-range-audit-telemetry-preflight-2535.md`
+- [GCP range audit telemetry preflight (#2535)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-audit-telemetry-preflight-2535.md)
 - `platform/terraform/gcp/modules/portal/iam/main.tf`
 - `platform/terraform/gcp/modules/platform-core/main.tf`
 - `shifter/engine/provisioner/realization/gcp/plan.py`

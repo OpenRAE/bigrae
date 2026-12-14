@@ -11,7 +11,6 @@ from .._common import (
     _load_json_yaml,
 )
 from ._documentation_drift import (
-    _DOCS_EXCLUDED_PART,
     DOCS_COVERAGE_MANIFEST,
     _check_drift_targets,
     _check_feature_drift,
@@ -122,13 +121,8 @@ def check_no_agent_attribution(repo_root: Path, files: list[str] | None) -> list
 
 
 LILRAE_IDENTITY_RULE_ID = "ADR-024-R6"
-_LILRAE_IDENTITY_PREFLIGHT = (
-    "docs/_deprecated/architecture/aptl-lilrae-techvault-identity-preflight-2062.md"
-)
 LILRAE_IDENTITY_ADR_ID = "ADR-024"
 _LILRAE_CURRENT_PROSE_FILES = {
-    "docs/_deprecated/architecture/aces-runtime-target-backend-manifest-preflight-1233.md",
-    "docs/_deprecated/architecture/raes-hard-cutover-preflight-1862.md",
     "docs/architecture/raes-migration-adr.md",
     "docs/requirements/PLAT-2010/requirement.md",
     "docs/requirements/PLAT-211/requirement.md",
@@ -138,15 +132,6 @@ _LILRAE_CURRENT_PROSE_FILES = {
     "docs/requirements/PLAT-215/requirement.md",
     "docs/requirements/PLAT-216/requirement.md",
 }
-_RETIRED_TECHVAULT_DOCS = {
-    "docs/_deprecated/architecture/gce-per-instance-image-resolution-preflight-1761.md",
-    "docs/_deprecated/architecture/gcp-normal-scenario-range-cell-migration-preflight-1350.md",
-    "docs/_deprecated/architecture/gcp-techvault-gce-image-preflight-1760.md",
-    "docs/_deprecated/architecture/packer-scenario-bake-standardization-preflight-1469.md",
-    "docs/_deprecated/architecture/rev1-build-deployment-provenance-preflight-1519.md",
-    "docs/_deprecated/architecture/techvault-encrypted-ami-preflight-1455.md",
-}
-_HISTORICAL_BOUNDARY_MARKER = "**Historical boundary (issue #2062, 2026-08-19):**"
 _FALSE_TECHVAULT_PAIR = re.compile(r"\bTechVault\s*/\s*(?:APTL|LilRAE)\b", re.IGNORECASE)
 _FALSE_IDENTITY_SPLIT = re.compile(
     r"\b(?:APTL\s+and\s+LilRAE|LilRAE\s+and\s+APTL)\s+"
@@ -205,7 +190,7 @@ def _collect_index_link_slugs(docs_root: Path) -> set[str]:
         return linked
     for index_file in docs_root.rglob("index.md"):
         rel_parts = index_file.relative_to(docs_root).parts
-        if any(part == _DOCS_EXCLUDED_PART or part.startswith(".") for part in rel_parts):
+        if any(part.startswith(".") for part in rel_parts):
             continue
         index_dir = "/".join(rel_parts[:-1])
         try:
@@ -249,7 +234,7 @@ def _check_feature_doc(
     doc_path = f"{docs_root_rel}/{slug}"
     doc_slug = slug[: -len(".md")] if slug.endswith(".md") else slug
     if _doc_path_is_excluded(slug):
-        message = f"feature {feature_id} references a deprecated or hidden doc that is not served"
+        message = f"feature {feature_id} references a hidden doc that is not served"
     elif not (docs_root / slug).is_file():
         message = f"feature {feature_id} references a missing doc"
     elif doc_slug not in linked_slugs:
@@ -303,7 +288,7 @@ def check_documentation_coverage(repo_root: Path, files: list[str] | None) -> li
     regardless of ``files`` (like ``check_adr_registry``). Each feature must
     declare at least one user doc and one technical doc; every referenced doc
     must exist as a serveable file under the public docs tree (not under a
-    ``_deprecated``/hidden path) and be reachable from an ``index.md``.
+    hidden path) and be reachable from an ``index.md``.
     """
     manifest, load_violations = _load_coverage_manifest(repo_root)
     if manifest is None:
@@ -352,7 +337,7 @@ def _read_lilrae_candidate(repo_root: Path, rel: str) -> str | None:
 
 def _identity_boundary_message(rel: str, text: str) -> str | None:
     """Return the first prohibited LilRAE/APTL/TechVault identity claim."""
-    if rel == "CHANGELOG.md" or rel == _LILRAE_IDENTITY_PREFLIGHT:
+    if rel == "CHANGELOG.md":
         return None
     checks = (
         (
@@ -382,29 +367,12 @@ def _rename_continuity_message(rel: str, text: str, current_prose: set[str]) -> 
     return None
 
 
-def _retired_techvault_message(rel: str, text: str) -> str | None:
-    """Return an error when retired TechVault evidence lacks its boundary note."""
-    if rel not in _RETIRED_TECHVAULT_DOCS:
-        return None
-    normalized = re.sub(r"\s+", " ", re.sub(r"(?m)^>\s?", "", text))
-    required = (
-        _HISTORICAL_BOUNDARY_MARKER,
-        "TechVault is a scenario pack",
-        "APTL is the former name of LilRAE",
-        "retired by the RAES hard cut",
-    )
-    if any(phrase not in normalized for phrase in required):
-        return "retired TechVault implementation evidence must carry the canonical historical boundary"
-    return None
-
-
 def check_lilrae_identity_boundary(repo_root: Path, files: list[str] | None) -> list[Violation]:
     """Keep the LilRAE rename and TechVault scenario-pack boundary unambiguous.
 
     Release history and literal external identifiers remain factual. Current
     prose cannot split APTL from LilRAE or promote TechVault into a product or
-    layer, while retired TechVault implementation notes carry an explicit
-    historical boundary before their preserved paths, symbols, and commands.
+    layer.
     """
     violations: list[Violation] = []
     current_prose = set(_LILRAE_CURRENT_PROSE_FILES)
@@ -418,8 +386,6 @@ def check_lilrae_identity_boundary(repo_root: Path, files: list[str] | None) -> 
         message = _identity_boundary_message(rel, text)
         if message is None:
             message = _rename_continuity_message(rel, text, current_prose)
-        if message is None:
-            message = _retired_techvault_message(rel, text)
         if message is not None:
             violations.append(_lilrae_violation(rel, message))
     return violations
