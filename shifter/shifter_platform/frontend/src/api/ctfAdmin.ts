@@ -27,6 +27,9 @@ import type {
   CtfPrerequisiteWrite,
 } from "./types";
 
+const EVENT_PATH = "/api/v1/ctf/events/{event_id}/";
+const CHALLENGE_PATH = "/api/v1/ctf/challenges/{challenge_id}/";
+
 // --- Events ---------------------------------------------------------------
 
 export function useCtfEvents(page = 1, search = "") {
@@ -41,7 +44,7 @@ export function useCtfEvent(eventId: string, enabled = true) {
   return useQuery({
     queryKey: ctfKeys.event(eventId),
     enabled: enabled && Boolean(eventId),
-    queryFn: ({ signal }) => api.get("/api/v1/ctf/events/{event_id}/", { params: { path: { event_id: eventId } }, signal }),
+    queryFn: ({ signal }) => api.get(EVENT_PATH, { params: { path: { event_id: eventId } }, signal }),
   });
 }
 
@@ -74,7 +77,7 @@ export function useUpdateCtfEvent(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CtfEventWrite) =>
-      api.put("/api/v1/ctf/events/{event_id}/", { params: { path: { event_id: eventId } }, body }),
+      api.put(EVENT_PATH, { params: { path: { event_id: eventId } }, body }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ctfKeys.event(eventId) });
       queryClient.invalidateQueries({ queryKey: ctfKeys.events() });
@@ -85,7 +88,7 @@ export function useUpdateCtfEvent(eventId: string) {
 export function useDeleteCtfEvent() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (eventId: string) => api.delete("/api/v1/ctf/events/{event_id}/", { params: { path: { event_id: eventId } } }),
+    mutationFn: (eventId: string) => api.delete(EVENT_PATH, { params: { path: { event_id: eventId } } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.events() }),
   });
 }
@@ -154,7 +157,7 @@ export function useCtfOrganizerChallenge(challengeId: string, enabled = true) {
     queryKey: ctfKeys.adminChallenge(challengeId),
     enabled: enabled && Boolean(challengeId),
     queryFn: ({ signal }) =>
-      api.get("/api/v1/ctf/challenges/{challenge_id}/", { params: { path: { challenge_id: challengeId } }, signal }),
+      api.get(CHALLENGE_PATH, { params: { path: { challenge_id: challengeId } }, signal }),
   });
 }
 
@@ -171,7 +174,7 @@ export function useUpdateCtfChallenge(challengeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CtfChallengeWrite) =>
-      api.put("/api/v1/ctf/challenges/{challenge_id}/", { params: { path: { challenge_id: challengeId } }, body }),
+      api.put(CHALLENGE_PATH, { params: { path: { challenge_id: challengeId } }, body }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ctfKeys.adminChallenge(challengeId) });
       queryClient.invalidateQueries({ queryKey: ctfKeys.adminChallengesAll() });
@@ -183,7 +186,7 @@ export function useDeleteCtfChallenge() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (challengeId: string) =>
-      api.delete("/api/v1/ctf/challenges/{challenge_id}/", { params: { path: { challenge_id: challengeId } } }),
+      api.delete(CHALLENGE_PATH, { params: { path: { challenge_id: challengeId } } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ctfKeys.adminChallengesAll() }),
   });
 }

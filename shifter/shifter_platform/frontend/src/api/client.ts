@@ -99,14 +99,16 @@ type ResponseData<M extends Method, P extends Path<M>> = SuccessData<
   FetchResponse<Operation<M, P>, object, `${string}/${string}`>
 >;
 
-type RawResult = { data?: unknown; error?: unknown; response: Response };
+// `data` is set when `response.ok`; the caller reads it only then.
+type RawResult<D> = { data: D; error?: unknown; response: Response };
 // The public methods below check every call against the schema; this
-// implementation signature only forwards the checked options.
-const send = client.request as unknown as (
+// implementation signature only forwards the checked options and names the
+// response type that the schema gives the checked call.
+const send = client.request as unknown as <D = unknown>(
   method: Method,
   path: string,
   init?: object & { parseAs?: "json" | "stream" },
-) => Promise<RawResult>;
+) => Promise<RawResult<D>>;
 
 function shapeCheckedEnvelope(payload: unknown): ApiErrorEnvelope | undefined {
   const error = (payload as { error?: unknown } | null | undefined)?.error;
@@ -126,11 +128,11 @@ function errorFromPayload(status: number, payload: unknown): ApiError {
 
 function method<M extends Method>(name: M) {
   return async <P extends Path<M>>(path: P, ...args: CallArgs<M, P>): Promise<ResponseData<M, P>> => {
-    const { data, error, response } = await send(name, path, args[0]);
+    const { data, error, response } = await send<ResponseData<M, P>>(name, path, args[0]);
     if (!response.ok) {
       throw errorFromPayload(response.status, error);
     }
-    return data as ResponseData<M, P>;
+    return data;
   };
 }
 

@@ -5,6 +5,8 @@ import { api } from "./client";
 import type { components } from "./schema";
 import type { components as componentsV2 } from "./schema-v2";
 
+const COMMUNICATIONS_PATH = "/api/v1/ctf/communications/";
+
 const COMMUNICATION_QUERY_KEY = "ctf-communications";
 
 export type Campaign = components["schemas"]["CommunicationCampaignSummary"];
@@ -68,7 +70,7 @@ export function draftBody(input: DraftInput) {
 }
 
 export function createDraft(input: DraftInput) {
-  return api.post("/api/v1/ctf/communications/", { body: draftBody(input) });
+  return api.post(COMMUNICATIONS_PATH, { body: draftBody(input) });
 }
 
 export function reviseDraft(campaignId: string, content: { subject: string; body: string }) {
@@ -123,7 +125,7 @@ export function useCtfCommunications(eventId: string) {
     getNextPageParam: (page: CampaignList) => page.next_offset ?? undefined,
     queryFn: async ({ pageParam }) => {
     const parent = await parentForEvent(eventId);
-    return api.get("/api/v1/ctf/communications/", {
+    return api.get(COMMUNICATIONS_PATH, {
       params: { query: { ...parentQuery(parent), event_id: eventId, limit: 25, offset: pageParam } },
     });
   } });
@@ -159,7 +161,7 @@ export function useParentCommunications(parent: CommunicationParent) {
     initialPageParam: 0,
     getNextPageParam: (page: CampaignList) => page.next_offset ?? undefined,
     queryFn: ({ pageParam, signal }) =>
-      api.get("/api/v1/ctf/communications/", {
+      api.get(COMMUNICATIONS_PATH, {
         params: { query: { ...parentQuery(parent), limit: 25, offset: pageParam } },
         signal,
       }),
