@@ -113,8 +113,8 @@ class _RuntimeResource(BaseModel):
     model_config = CLOSED_STRICT
 
     address: RequiredRef
-    resource_type: Any
-    status: Any
+    resource_type: object
+    status: object
 
 
 _RUNTIME_RESOURCES: TypeAdapter[list[_RuntimeResource]] = TypeAdapter(list[_RuntimeResource], config=STRICT)

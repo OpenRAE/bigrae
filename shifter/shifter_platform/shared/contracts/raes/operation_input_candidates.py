@@ -44,11 +44,11 @@ class _Candidate(BaseModel):
     model_config = CLOSED_MAPPING
 
     image_id: Annotated[Any, checked_by(validate_provider_image_id, "must be an immutable GCE numeric identity")] = ""
-    source_version: Any
+    source_version: object
     image_ref: Annotated[str, Field(strict=True), AfterValidator(_non_blank)]
-    machine_type: Any
-    disk_size_gb: Any
-    disk_type: Any
+    machine_type: object
+    disk_size_gb: object
+    disk_type: object
     management_ssh_port: Annotated[
         Any, checked_by(validate_management_ssh_port, "must be an integer between 1 and 65535")
     ] = None
@@ -61,9 +61,9 @@ class _Candidate(BaseModel):
     participant_username: Annotated[str, Field(strict=True)] = ""
     participant_readiness_contract: Annotated[str, Field(strict=True)] = ""
     participant_readiness_manifest_sha256: Annotated[str, Field(strict=True)] = ""
-    nic_type: Any = "GVNIC"
-    disk_interface: Any = "NVME"
-    enable_secure_boot: Any = False
+    nic_type: object = "GVNIC"
+    disk_interface: object = "NVME"
+    enable_secure_boot: object = False
 
     @model_validator(mode="after")
     def _host_contract(self, info: ValidationInfo) -> _Candidate:

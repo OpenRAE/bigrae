@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field, replace
-from typing import Annotated, Any, cast
+from typing import Annotated, cast
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
@@ -122,8 +122,8 @@ class _BucketJson(BaseModel):
     minimum: _Count = 0
     maximum: _Count = 0
     idle_ttl_seconds: _Positive = 3600
-    region: Any = None
-    access_mode: Any = None
+    region: object = None
+    access_mode: object = None
     image_set: list[str] = []
     cost_ceiling: _Ceiling = None
 

@@ -142,21 +142,21 @@ class _RaesInput(BaseModel):
     delivery_bindings: Annotated[_Rows, Field(max_length=MAX_DELIVERY_BINDINGS)]
     access_bindings: Annotated[_Rows, Field(max_length=MAX_ACCESS_BINDINGS)]
     artifact_bindings: Annotated[_Rows, Field(max_length=MAX_ARTIFACT_BINDINGS)] = []
-    image_candidates: Any
+    image_candidates: object
     range_backend: Annotated[Annotated[str, one_of(_VALID_RANGE_BACKENDS)] | None, Field(strict=True)]
-    instantiation_purpose: Any
+    instantiation_purpose: object
     # An opaque naming key that rebuilds deterministic cloud-resource and secret
     # names from ``Range.id``. It never selects or authorizes an Engine row --
     # ``request_id`` plus the locked generation do that.
     legacy_range_id: Annotated[int, Field(strict=True, gt=0)]
     egress_mode: Annotated[Annotated[str, one_of(_VALID_EGRESS_MODES)] | None, Field(strict=True)] = None
-    runtime_plugin: Any = None
-    runtime_preparation: Any = None
-    resource_generation: Any = None
-    remote_access: Any = None
-    management_targets: Any = None
-    gcp_projects: Any = None
-    cloud_content: Any = None
+    runtime_plugin: object = None
+    runtime_preparation: object = None
+    resource_generation: object = None
+    remote_access: object = None
+    management_targets: object = None
+    gcp_projects: object = None
+    cloud_content: object = None
 
 
 @dataclass(frozen=True)

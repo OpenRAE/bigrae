@@ -248,6 +248,7 @@ def _supported(versions: frozenset[str]) -> AfterValidator:
     """Return a validator that admits only a supported contract version."""
 
     def _version(value: str) -> str:
+        """Admit ``value`` only if it is a supported version."""
         if value not in versions:
             raise ValueError("is unsupported")
         return value
@@ -268,6 +269,8 @@ _TARGET_SET: TypeAdapter[list[str]] = TypeAdapter(
 
 
 class _Capability(BaseModel):
+    """A single-target OpenVPN capability."""
+
     model_config = CLOSED_STRICT
 
     version: Annotated[str, _supported(frozenset({OPENVPN_CAPABILITY_VERSION}))]
@@ -277,6 +280,8 @@ class _Capability(BaseModel):
 
 
 class _MultiCapability(BaseModel):
+    """A multi-target OpenVPN capability."""
+
     model_config = CLOSED_STRICT
 
     version: Annotated[str, _supported(frozenset({OPENVPN_MULTI_CAPABILITY_VERSION}))]
@@ -298,6 +303,8 @@ class _Realization(BaseModel):
 
 
 class _MultiRealization(BaseModel):
+    """What the provisioner realized for a multi-target generation; ownership is deliberately absent."""
+
     model_config = CLOSED_STRICT
 
     generation: UuidValue
@@ -308,6 +315,8 @@ class _MultiRealization(BaseModel):
 
 
 class _BindingFields(BaseModel):
+    """The fields that every OpenVPN binding version carries."""
+
     model_config = CLOSED_STRICT
 
     version: Annotated[str, _supported(_BINDING_VERSIONS)]
@@ -321,21 +330,29 @@ class _BindingFields(BaseModel):
 
 
 class _Binding(_BindingFields):
+    """A single-target binding owned by a user ID."""
+
     owner_user_id: PositiveInt
     target_ref: _TargetRef
 
 
 class _PrincipalBinding(_BindingFields):
+    """A single-target binding owned by a principal UUID."""
+
     owner_principal_uuid: UuidValue
     target_ref: _TargetRef
 
 
 class _MultiBinding(_BindingFields):
+    """A multi-target binding owned by a user ID."""
+
     owner_user_id: PositiveInt
     target_refs: _TargetRefs
 
 
 class _MultiPrincipalBinding(_BindingFields):
+    """A multi-target binding owned by a principal UUID."""
+
     owner_principal_uuid: UuidValue
     target_refs: _TargetRefs
 

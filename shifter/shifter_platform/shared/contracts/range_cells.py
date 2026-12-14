@@ -50,6 +50,7 @@ def _exactly(expected: str, label: str) -> AfterValidator:
     """Return a validator that admits only one closed contract value."""
 
     def _check(value: str) -> str:
+        """Admit ``value`` only if it equals ``expected``."""
         if value != expected:
             raise ValueError(f"must be {label}")
         return value
@@ -61,6 +62,7 @@ def _member(choices: frozenset[str]) -> AfterValidator:
     """Return a validator that admits only a member of a closed vocabulary."""
 
     def _check(value: str) -> str:
+        """Admit ``value`` only if it is one of ``choices``."""
         if value not in choices:
             raise ValueError("is unsupported")
         return value
@@ -102,6 +104,8 @@ _Channel = Annotated[StrippedText, _member(_ACCESS_CHANNELS)]
 
 
 class _Envelope(BaseModel):
+    """The scenario spec envelope fields."""
+
     model_config = CLOSED_STRICT
 
     spec_schema: StrippedText
@@ -110,6 +114,8 @@ class _Envelope(BaseModel):
 
 
 class _Artifact(_Envelope):
+    """The scenario artifact: the envelope and its digest."""
+
     digest: StrippedText
 
 
@@ -130,6 +136,8 @@ class _Operation(BaseModel):
 
 
 class _Admission(BaseModel):
+    """The admission fields that select the GCP VM-cell backend."""
+
     model_config = CLOSED_STRICT
 
     provider: Annotated[StrippedText, _exactly(PROVIDER, repr(PROVIDER))]
@@ -137,6 +145,8 @@ class _Admission(BaseModel):
 
 
 class _NetworkBinding(BaseModel):
+    """One authored subnet bound to an IPv4 network."""
+
     model_config = CLOSED_STRICT
 
     subnet_ref: StrippedText
@@ -144,6 +154,8 @@ class _NetworkBinding(BaseModel):
 
 
 class _AccessDeclaration(BaseModel):
+    """One declared access target of the cell."""
+
     model_config = CLOSED_STRICT
 
     target_ref: StrippedText
@@ -151,6 +163,8 @@ class _AccessDeclaration(BaseModel):
 
 
 class _ContractHeader(BaseModel):
+    """The contract key and version that every request and result carries."""
+
     model_config = CLOSED_STRICT
 
     contract: Annotated[str, _exactly(CONTRACT_KEY, repr(CONTRACT_KEY))]
@@ -163,7 +177,7 @@ class _Request(_ContractHeader):
     """The only request shape the GCP VM-cell backend accepts."""
 
     admission: _Admission
-    scenario_artifact: Any
+    scenario_artifact: object
     network_bindings: list[_NetworkBinding]
     access_declarations: list[_AccessDeclaration]
 
@@ -187,6 +201,8 @@ class _Request(_ContractHeader):
 
 
 class _Cell(BaseModel):
+    """The lifecycle state of the realized cell."""
+
     model_config = CLOSED_STRICT
 
     cell_id: StrippedText
@@ -205,6 +221,8 @@ class _Cell(BaseModel):
 
 
 class _Member(BaseModel):
+    """One realized cell member and its authored reference."""
+
     model_config = CLOSED_STRICT
 
     authored_ref: StrippedText
@@ -214,6 +232,8 @@ class _Member(BaseModel):
 
 
 class _Access(BaseModel):
+    """One realized access endpoint and its credential reference."""
+
     model_config = CLOSED_STRICT
 
     target_ref: StrippedText

@@ -10,7 +10,6 @@ and activation re-check the window before minting any credential.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 from pydantic import BaseModel
 
@@ -27,7 +26,7 @@ class _RemoteAccessInput(BaseModel):
 
     model_config = CLOSED_MAPPING
 
-    capability: Any
+    capability: object
 
 
 @dataclass(frozen=True)

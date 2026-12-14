@@ -63,10 +63,12 @@ _Cost = Annotated[float, Field(strict=True, ge=0)]
 
 def _member_of(enum_cls: type[StrEnum]) -> AfterValidator:
     """Return a validator that admits only a value of ``enum_cls``."""
-    return one_of(frozenset(member.value for member in enum_cls))
+    return one_of(frozenset(member.value for member in enum_cls.__members__.values()))
 
 
 class _ProviderRef(BaseModel):
+    """The provider limit and usage references of one metric."""
+
     model_config = CLOSED_MAPPING
 
     limit_ref: _Name
@@ -74,6 +76,8 @@ class _ProviderRef(BaseModel):
 
 
 class _Partition(BaseModel):
+    """One declared capacity partition and its provider."""
+
     model_config = CLOSED_MAPPING
 
     name: _Name
@@ -109,6 +113,8 @@ class _Metric(BaseModel):
 
 
 class _Catalog(BaseModel):
+    """The closed capacity catalog: its partitions and metrics."""
+
     model_config = CLOSED_MAPPING
 
     partitions: list[_Partition] = []

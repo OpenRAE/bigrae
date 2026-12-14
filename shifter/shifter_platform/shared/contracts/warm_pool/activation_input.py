@@ -96,8 +96,8 @@ class _ActivationPayload(BaseModel):
 
     schema_tag: Annotated[Any, Field(alias="schema"), AfterValidator(_activation_schema)]
     claimant_principal_uuid: _Identity
-    claimant_principal_kind: Any
-    scope_kind: Any
+    claimant_principal_kind: object
+    scope_kind: object
     account_uuid: _Identity | None
     organization_uuid: _Identity | None
     workspace_uuid: _Identity | None
@@ -107,7 +107,7 @@ class _ActivationPayload(BaseModel):
     legacy_range_id: Annotated[int, Field(strict=True, gt=0)]
     compatibility_digest: Annotated[str, Field(strict=True, max_length=80), NOT_BLANK]
     prepared_generation_fence: _Text64
-    raes_input: Any
+    raes_input: object
 
 
 @dataclass(frozen=True)

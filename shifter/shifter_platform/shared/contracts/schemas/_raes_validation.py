@@ -131,6 +131,7 @@ def json_size_limit(max_bytes: int) -> AfterValidator:
     """Return a validator that enforces a canonical JSON byte budget."""
 
     def _within_budget(value: object) -> object:
+        """Admit ``value`` only if its canonical JSON fits in ``max_bytes``."""
         try:
             encoded = json.dumps(value, sort_keys=True)
         except (TypeError, ValueError):

@@ -65,9 +65,9 @@ class _Transport(BaseModel):
     timing: Annotated[_Text, one_of(_TIMINGS)]
     image_ref: _Text
     image_id: Annotated[Any, checked_by(validate_provider_image_id, "must be an immutable GCE numeric identity")] = ""
-    machine_type: Any = None
+    machine_type: object = None
     disk_size_gb: Annotated[int | None, Field(strict=True, gt=0)] = None
-    disk_type: Any = None
+    disk_type: object = None
     management_ssh_port: Annotated[
         Any, checked_by(validate_management_ssh_port, "must be an integer between 1 and 65535")
     ] = 22

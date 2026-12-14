@@ -236,6 +236,8 @@ _Bounded = Annotated[str, Field(max_length=MAX_DIAGNOSTIC_CHARS)]
 
 
 class _InstanceOutcome(BaseModel):
+    """The outcome of one instance in an instance-batch result."""
+
     model_config = CLOSED_STRICT
 
     instance_uuid: UuidText
@@ -243,12 +245,16 @@ class _InstanceOutcome(BaseModel):
 
 
 class _Instances(BaseModel):
+    """A bounded list of instance outcomes."""
+
     model_config = CLOSED_STRICT
 
     instances: Annotated[list[_InstanceOutcome], Field(max_length=MAX_INSTANCE_OUTCOMES)]
 
 
 class _Ngfw(BaseModel):
+    """An NGFW step result: the instance and its optional state."""
+
     model_config = CLOSED_STRICT
 
     ngfw_instance_uuid: UuidText
@@ -266,12 +272,16 @@ class _Ngfw(BaseModel):
 
 
 class _RangeTerminal(BaseModel):
+    """A range result that carries only its terminal status."""
+
     model_config = CLOSED_STRICT
 
     status: _Status
 
 
 class _Failure(BaseModel):
+    """A failed step result with a closed reason code."""
+
     model_config = CLOSED_STRICT
 
     reason_code: Annotated[str, one_of(REASON_CODES)]
@@ -279,10 +289,12 @@ class _Failure(BaseModel):
 
 
 class _ResidualCategory(BaseModel):
+    """The closed key set of one residual category; this contract does not check the values."""
+
     model_config = CLOSED_STRICT
 
-    category: Any
-    count: Any
+    category: object
+    count: object
 
 
 _CLEANUP_OUTCOMES = frozenset({"VERIFIED_ABSENT", "RESIDUALS_FOUND", "INCOMPLETE"})
@@ -319,16 +331,18 @@ class _RaesReady(BaseModel):
 
     model_config = CLOSED_STRICT
 
-    raes_status: Any
-    members: Any
-    status_reason: Any = None
-    completion: Any = None
-    vpn_access: Any = None
-    management_access: Any = None
-    worker_observations: Any = None
+    raes_status: object
+    members: object
+    status_reason: object = None
+    completion: object = None
+    vpn_access: object = None
+    management_access: object = None
+    worker_observations: object = None
 
 
 class _SnapshotResource(BaseModel):
+    """One resource in an RAES runtime snapshot result."""
+
     model_config = CLOSED_STRICT
 
     address: _Text
@@ -337,6 +351,8 @@ class _SnapshotResource(BaseModel):
 
 
 class _RaesSnapshot(BaseModel):
+    """A bounded RAES runtime snapshot result."""
+
     model_config = CLOSED_STRICT
 
     resources: Annotated[list[_SnapshotResource], Field(max_length=MAX_SNAPSHOT_RESOURCES)]

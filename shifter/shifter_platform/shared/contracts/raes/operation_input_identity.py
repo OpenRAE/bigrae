@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict
 
@@ -51,12 +51,16 @@ _PLAN_VIEW = ConfigDict(extra="ignore", frozen=True)
 
 
 class _PlanNode(BaseModel):
+    """The authored source of one plan node; other keys are ignored."""
+
     model_config = _PLAN_VIEW
 
-    source: Any = None
+    source: object = None
 
 
 class _PlanSpec(BaseModel):
+    """The plan node spec that carries the node."""
+
     model_config = _PLAN_VIEW
 
     # A falsy node (absent, null, or empty) is a node with no authored source.
@@ -64,20 +68,26 @@ class _PlanSpec(BaseModel):
 
 
 class _PlanNodePayload(BaseModel):
+    """The plan resource payload that carries the node spec."""
+
     model_config = _PLAN_VIEW
 
     spec: _PlanSpec
-    os_family: Any = None
+    os_family: object = None
 
 
 class _PlanResource(BaseModel):
+    """One plan resource as the image-key lookup reads it."""
+
     model_config = _PLAN_VIEW
 
-    resource_type: Any = None
-    payload: Any = None
+    resource_type: object = None
+    payload: object = None
 
 
 class _PlanView(BaseModel):
+    """The read-only plan view that image-key lookup uses."""
+
     model_config = _PLAN_VIEW
 
     resources: dict[str, _PlanResource] | None = None

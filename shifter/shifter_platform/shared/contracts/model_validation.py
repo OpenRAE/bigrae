@@ -107,12 +107,13 @@ Port = Annotated[int, Field(ge=1, le=65535)]
 PositiveInt = Annotated[int, Field(gt=0)]
 
 
+_MUST_BE_OBJECT = "must be an object"
 #: Authored phrases for Pydantic's built-in type failures, in the contracts' existing wording.
 _TYPE_PHRASES = {
-    "dict_type": "must be an object",
-    "model_type": "must be an object",
-    "model_attributes_type": "must be an object",
-    "dataclass_type": "must be an object",
+    "dict_type": _MUST_BE_OBJECT,
+    "model_type": _MUST_BE_OBJECT,
+    "model_attributes_type": _MUST_BE_OBJECT,
+    "dataclass_type": _MUST_BE_OBJECT,
     "list_type": "must be a list",
     "tuple_type": "must be a list",
     "string_type": "must be a string",
@@ -139,6 +140,7 @@ def checked_by[ValueT](check: Callable[[ValueT], object], message: str) -> After
     """Run an existing check function and report its failure as ``message``."""
 
     def _check(value: ValueT) -> ValueT:
+        """Run ``check`` and replace its failure message with ``message``."""
         try:
             check(value)
         except ValueError:
@@ -153,6 +155,7 @@ def one_of(choices: frozenset[str]) -> AfterValidator:
     message = f"must be one of: {', '.join(sorted(choices))}"
 
     def _member(value: str) -> str:
+        """Admit ``value`` only if it is one of ``choices``."""
         if value not in choices:
             raise ValueError(message)
         return value
@@ -218,7 +221,8 @@ def validate_contract[ModelT: BaseModel](
     error: type[Exception],
     label: str,
     context: dict[str, Any] | None = None,
-) -> ModelT: ...
+) -> ModelT:
+    """Validate ``value`` against a model class."""
 
 
 @overload
@@ -229,7 +233,8 @@ def validate_contract[ValueT](
     error: type[Exception],
     label: str,
     context: dict[str, Any] | None = None,
-) -> ValueT: ...
+) -> ValueT:
+    """Validate ``value`` against a type adapter."""
 
 
 def validate_contract(
@@ -239,7 +244,7 @@ def validate_contract(
     error: type[Exception],
     label: str,
     context: dict[str, Any] | None = None,
-) -> Any:
+) -> object:
     """Validate ``value`` against ``schema`` or raise ``error`` with a translated message.
 
     ``context`` reaches the model's validators, for a rule that depends on the
