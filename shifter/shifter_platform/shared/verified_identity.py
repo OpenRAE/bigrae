@@ -18,23 +18,41 @@ enforced by the constructor itself (``__post_init__``), so there is exactly
 one way to end up with a ``VerifiedIdentity`` instance and it is always
 strictly valid.
 
-Kept free of Django and provider imports (stdlib / ``typing`` only) so
-``shared`` stays dependency-neutral per ``.importlinter``.
+Kept free of Django and provider imports (the standard library, Pydantic, and
+``shared.contracts`` only) so ``shared`` stays dependency-neutral per
+``.importlinter``.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Annotated, Any
+
+from pydantic import AfterValidator, BaseModel
+
+from shared.contracts.model_validation import CLOSED_STRICT, NonBlankText, validate_contract
 
 
 class VerifiedIdentityError(ValueError):
     """Raised when raw provider evidence fails strict verified-identity checks."""
 
 
-def _require_nonblank(field_name: str, value: object) -> None:
-    """Raise :class:`VerifiedIdentityError` unless ``value`` is a non-blank string."""
-    if not isinstance(value, str) or not value.strip():
-        raise VerifiedIdentityError(f"VerifiedIdentity requires a non-empty {field_name}")
+def _literal_true(value: object) -> object:
+    """Admit only the Python literal ``True``; never coerce a truthy value."""
+    if value is not True:
+        raise ValueError("must be the literal boolean True")
+    return value
+
+
+class _Evidence(BaseModel):
+    """The strict checks on the extracted provider evidence."""
+
+    model_config = CLOSED_STRICT
+
+    issuer: NonBlankText
+    subject: NonBlankText
+    email: NonBlankText
+    email_verified: Annotated[Any, AfterValidator(_literal_true)]
 
 
 @dataclass(frozen=True)
@@ -64,8 +82,10 @@ class VerifiedIdentity:
     source: str = ""
 
     def __post_init__(self) -> None:
-        _require_nonblank("issuer", self.issuer)
-        _require_nonblank("subject", self.subject)
-        _require_nonblank("email", self.email)
-        if self.email_verified is not True:
-            raise VerifiedIdentityError("VerifiedIdentity requires email_verified is True (literal boolean)")
+        evidence = {
+            "issuer": self.issuer,
+            "subject": self.subject,
+            "email": self.email,
+            "email_verified": self.email_verified,
+        }
+        validate_contract(_Evidence, evidence, error=VerifiedIdentityError, label="VerifiedIdentity")

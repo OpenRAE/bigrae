@@ -7,7 +7,6 @@ into subtly different representations.
 
 from __future__ import annotations
 
-import hashlib
 import ipaddress
 import json
 import math
@@ -19,6 +18,7 @@ from uuid import UUID
 
 from shared.audit.events import AuditEvent
 from shared.audit.vocabulary import AuditAction, AuditActorType, AuditEntityType
+from shared.contracts.operation_envelope import canonical_payload_digest
 
 if TYPE_CHECKING:
     from shared.models import AuditLog
@@ -229,14 +229,7 @@ def canonical_record_payload(record: Mapping[str, Any]) -> dict[str, object]:
 def canonical_record_digest(record: Mapping[str, Any]) -> str:
     """Hash one record using the explicit canonical JSON profile."""
     payload = canonical_record_payload(record)
-    encoded = json.dumps(
-        payload,
-        allow_nan=False,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    return canonical_payload_digest(payload, ensure_ascii=False, allow_nan=False).removeprefix("sha256:")
 
 
 def digest_for_row(row: AuditLog) -> str:

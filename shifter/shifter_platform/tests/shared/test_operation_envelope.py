@@ -150,3 +150,32 @@ def test_native_input_budget_has_an_exact_byte_boundary(operation, offset):
             validate_operation_envelope(candidate)
     else:
         assert validate_operation_envelope(candidate) == candidate
+
+
+_DIGEST = "sha256:" + "a" * 64
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"authority_digest": None}, "unexpected field(s): authority_digest"),
+        ({"authority_digest": _DIGEST}, "unexpected field(s): authority_digest"),
+        ({"contract_version": "2"}, "authority_digest must be a canonical SHA-256 digest"),
+        ({"contract_version": "2", "authority_digest": None}, "authority_digest must be a canonical SHA-256 digest"),
+        ({"contract_version": "2", "authority_digest": "sha256:" + "A" * 64}, "authority_digest"),
+        ({"operation_id": uuid4()}, "operation_id"),
+        ({"resource": True}, "resource"),
+    ],
+)
+def test_version_bound_and_strict_fields_fail_closed(overrides, message):
+    with pytest.raises(OperationEnvelopeError) as caught:
+        validate_operation_envelope(_valid(**overrides))
+
+    assert message in str(caught.value)
+
+
+def test_version_two_round_trips_its_authority_digest_last():
+    envelope = validate_operation_envelope(_valid(contract_version="2", authority_digest=_DIGEST))
+
+    assert list(envelope)[-1] == "authority_digest"
+    assert envelope["authority_digest"] == _DIGEST

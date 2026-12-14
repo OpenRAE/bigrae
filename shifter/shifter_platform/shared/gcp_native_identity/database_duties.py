@@ -26,7 +26,7 @@ class _DutyCursor(Protocol):
     def fetchall(self) -> list[TupleRow]: ...
 
 
-def _required_row(cursor: _DutyCursor) -> TupleRow:
+def _fetch_one_row(cursor: _DutyCursor) -> TupleRow:
     """Fail closed when a required role or privilege query returns no row."""
     row = cursor.fetchone()
     if row is None:
@@ -51,11 +51,11 @@ def _assert_narrow_login(cursor: _DutyCursor, login: str, *, provisioner: bool =
         )""",
         [login],
     )
-    if _required_row(cursor)[0]:
+    if _fetch_one_row(cursor)[0]:
         raise ValueError("Runtime SQL login has unexpected inherited or owner authority")
     if provisioner:
         cursor.execute("SELECT has_table_privilege(%s, 'django_migrations', 'INSERT,UPDATE,DELETE')", [login])
-        if _required_row(cursor)[0]:
+        if _fetch_one_row(cursor)[0]:
             raise ValueError("Provisioner SQL login has unexpected application DML authority")
 
 
@@ -89,7 +89,7 @@ def _assert_policy_application_isolation(cursor: _DutyCursor, native_users: Mapp
         if workload in native_users:
             _assert_narrow_login(cursor, native_users[workload], provisioner=True)
             cursor.execute("SELECT has_database_privilege(%s, current_database(), 'CONNECT')", [native_users[workload]])
-            if _required_row(cursor)[0]:
+            if _fetch_one_row(cursor)[0]:
                 raise ValueError("Policy database identities must not connect to the application database")
 
 
@@ -101,7 +101,7 @@ def reconcile_application_duties(cursor: _DutyCursor, native_users: Mapping[str,
     migration reconciles them.
     """
     cursor.execute("SELECT to_regclass('public.django_migrations') IS NOT NULL")
-    if _required_row(cursor) != (True,):
+    if _fetch_one_row(cursor) != (True,):
         return
     cursor.execute("""SELECT pg_has_role(current_user, relowner, 'USAGE')
                       FROM pg_class WHERE oid = 'public.django_migrations'::regclass""")
@@ -110,7 +110,7 @@ def reconcile_application_duties(cursor: _DutyCursor, native_users: Mapping[str,
     cursor.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
     _reconcile_legacy_runtime_duties(cursor)
     cursor.execute("SELECT current_database()")
-    database = sql.Identifier(_required_row(cursor)[0])
+    database = sql.Identifier(_fetch_one_row(cursor)[0])
     cursor.execute(sql.SQL("REVOKE CONNECT, TEMPORARY ON DATABASE {} FROM PUBLIC").format(database))
     cursor.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO portal_runtime, provisioner_lambda").format(database))
     _grant_native_application_duties(cursor, native_users)
@@ -207,7 +207,7 @@ def _transfer_released_policy_tables(cursor: _DutyCursor, owner: str, migrator: 
     if set(tables) - released_tables:
         raise ValueError("Policy database contains objects outside the released datastore")
     cursor.execute("SELECT pg_has_role(current_user, %s, 'MEMBER')", [migrator])
-    adopt = migrator in tables.values() and not _required_row(cursor)[0]
+    adopt = migrator in tables.values() and not _fetch_one_row(cursor)[0]
     if adopt:
         cursor.execute(sql.SQL("GRANT {} TO CURRENT_USER").format(sql.Identifier(migrator)))
     for table in tables:

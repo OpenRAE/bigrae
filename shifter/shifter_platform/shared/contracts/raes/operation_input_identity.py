@@ -2,7 +2,11 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict
+
+from shared.contracts.model_validation import validate_contract
 
 _KEY_SEPARATOR = ":"
 _NODE_RESOURCE_TYPE = "node"
@@ -41,34 +45,52 @@ def candidate_key(provider: str, source_name: str) -> str:
     return f"{provider}{_KEY_SEPARATOR}{source_name}"
 
 
-def _require(condition: bool, message: str) -> None:
-    """Raise ``RaesOperationInputError(message)`` unless ``condition`` is true."""
-    if not condition:
-        raise RaesOperationInputError(message)
+#: A read-only view of a plan: it reads only the fields it names and leaves the
+#: rest to the provisioner's fail-closed ``realization.plan.parse_plan``.
+_PLAN_VIEW = ConfigDict(extra="ignore", frozen=True)
 
 
-def _require_mapping(value: object, field: str) -> dict[str, Any]:
-    """Return ``value`` as a mapping, else fail closed."""
-    if not isinstance(value, Mapping):
-        raise RaesOperationInputError(f"{field} must be an object")
-    return dict(value)
+class _PlanNode(BaseModel):
+    """The authored source of one plan node; other keys are ignored."""
+
+    model_config = _PLAN_VIEW
+
+    source: object = None
 
 
-def _require_exact_keys(
-    value: Mapping[str, Any], allowed: frozenset[str], field: str, *, optional: frozenset[str] = frozenset()
-) -> None:
-    """Fail closed unless ``value`` carries exactly ``allowed`` (minus any ``optional``).
+class _PlanSpec(BaseModel):
+    """The plan node spec that carries the node."""
 
-    ``optional`` keys may be present or absent; every other allowed key is required.
-    This is the rolling-deploy compatibility seam: an ``optional`` key a newer
-    producer emits is accepted, and its absence in an older queued input is also
-    accepted, so producer and consumer can deploy independently.
-    """
-    actual = frozenset(value)
-    unexpected = sorted(actual - allowed)
-    _require(not unexpected, f"{field} has unexpected field(s): {', '.join(unexpected)}")
-    missing = sorted((allowed - optional) - actual)
-    _require(not missing, f"{field} is missing field(s): {', '.join(missing)}")
+    model_config = _PLAN_VIEW
+
+    # A falsy node (absent, null, or empty) is a node with no authored source.
+    node: Annotated[_PlanNode | None, BeforeValidator(lambda value: value or None)] = None
+
+
+class _PlanNodePayload(BaseModel):
+    """The plan resource payload that carries the node spec."""
+
+    model_config = _PLAN_VIEW
+
+    spec: _PlanSpec
+    os_family: object = None
+
+
+class _PlanResource(BaseModel):
+    """One plan resource as the image-key lookup reads it."""
+
+    model_config = _PLAN_VIEW
+
+    resource_type: object = None
+    payload: object = None
+
+
+class _PlanView(BaseModel):
+    """The read-only plan view that image-key lookup uses."""
+
+    model_config = _PLAN_VIEW
+
+    resources: dict[str, _PlanResource] | None = None
 
 
 def plan_image_lookup_keys(plan: object) -> tuple[str, ...]:
@@ -78,31 +100,24 @@ def plan_image_lookup_keys(plan: object) -> tuple[str, ...]:
     only, and returns each node's :func:`image_lookup_key` in first-seen order
     with duplicates collapsed. Empty keys (a node with neither an authored
     source nor an ``os_family``) are dropped: they cannot select a registry row.
+    A plan with no resources block yields no image lookups: validating the plan
+    itself is the provisioner's fail-closed ``realization.plan.parse_plan``, and
+    scoping the registry projection must not become a second plan parser.
     """
-    resources = _require_mapping(plan, "raes plan").get("resources")
-    if resources is None:
-        # A plan with no resources block yields no image lookups. Validating the
-        # plan itself is the provisioner's fail-closed ``realization.plan.parse_plan``;
-        # scoping the registry projection must not become a second plan parser.
-        return ()
-    if not isinstance(resources, Mapping):
-        raise RaesOperationInputError("raes plan resources must be an object")
-
+    view = validate_contract(_PlanView, plan, error=RaesOperationInputError, label="raes plan")
     keys: list[str] = []
-    for address, resource in resources.items():
-        entry = _require_mapping(resource, f"raes plan resource '{address}'")
-        if entry.get("resource_type") != _NODE_RESOURCE_TYPE:
+    for address, resource in (view.resources or {}).items():
+        if resource.resource_type != _NODE_RESOURCE_TYPE:
             continue
-        payload = _require_mapping(entry.get("payload"), f"raes plan resource '{address}' payload")
-        node_spec = _require_mapping(payload.get("spec"), f"raes plan resource '{address}' spec").get("node") or {}
-        node = _require_mapping(node_spec, f"raes plan resource '{address}' node spec")
+        label = f"raes plan resource '{address}' payload"
+        payload = validate_contract(_PlanNodePayload, resource.payload, error=RaesOperationInputError, label=label)
         # A serialized node ``source`` is a mapping whose NAME selects the image
         # row (a bare string is the name); scope keys to the source, not os_family.
-        source = node.get("source")
+        source = payload.spec.node.source if payload.spec.node else None
         source_name = source.get("name") if isinstance(source, Mapping) else source
         key = image_lookup_key(
             source_name=_optional_str(source_name),
-            os_family=_optional_str(payload.get("os_family")),
+            os_family=_optional_str(payload.os_family),
         )
         if key and key not in keys:
             keys.append(key)

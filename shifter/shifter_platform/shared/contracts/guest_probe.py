@@ -68,7 +68,7 @@ async def _run_guest_probe(request: GuestProbeRequest) -> str:
             connect_timeout=request.timeout_s,
         ) as conn:
             if request.max_output_bytes is not None:
-                return await asyncio.wait_for(_bounded_probe(conn, request), timeout=request.timeout_s)
+                return await asyncio.wait_for(_output_capped_probe(conn, request), timeout=request.timeout_s)
             result = await conn.run(request.command, input=request.stdin, timeout=request.timeout_s)
     except (asyncssh.Error, OSError, ValueError) as exc:
         # OSError already covers TimeoutError (the asyncssh command timeout).
@@ -78,7 +78,7 @@ async def _run_guest_probe(request: GuestProbeRequest) -> str:
     return result.stdout if isinstance(result.stdout, str) else ""
 
 
-async def _bounded_probe(conn: asyncssh.SSHClientConnection, request: GuestProbeRequest) -> str:
+async def _output_capped_probe(conn: asyncssh.SSHClientConnection, request: GuestProbeRequest) -> str:
     """Bound both streams before buffering output from an untrusted guest."""
     limit = request.max_output_bytes
     if type(limit) is not int or not 1 <= limit <= 1048576:

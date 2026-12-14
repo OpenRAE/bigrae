@@ -10,7 +10,7 @@ Its documentation correction preserves the runtime boundaries described here.
 **Owner:** [Brad Edwards](https://github.com/Brad-Edwards), assigned through
 [CODEOWNERS](https://github.com/Brad-Edwards/bigrae/blob/dev/.github/CODEOWNERS).
 
-**Source review:** 2026-11-18 at `83503439645a0f731d930c6211e9110565b9e871`.
+**Source review:** 2026-12-14 at `a6302ce32931e35034fbda1b12976c8cecfaf819`.
 This explanation describes source boundaries, not live deployment qualification.
 The 2026-11-04 review covered native provider account lookup (#2771) and registered-project IAM requests (#2773), after one-command GCP installation (#2679).
 
@@ -480,6 +480,13 @@ See [retry-safe operations](shifter_platform/retry-safe-range-operations.md).
 is an implementation record. The current input/result definitions are
 [Engine operation models](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/engine/models/_operation_io.py),
 with shared [wire envelopes](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/shared/operation_envelope.py).
+
+Pydantic models in `shared.contracts` validate the envelope and each step result
+payload. A rejected value gives the contract's own exception with the field
+location and without the input value. `canonical_payload_digest` is the one
+canonical JSON digest function in `shared`. It calls the adapter SDK
+`canonical_digest`.
+
 Reconciliation, bounded retries and dead-letter handling repair delivery;
 WebSocket notifications are projections and can be recovered by an authorized read.
 

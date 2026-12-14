@@ -506,3 +506,58 @@ def test_ec2_cannot_launch_or_cleanup_with_a_missing_or_noncanonical_ownership_e
             instantiation_purpose="live_fire",
             identity=RaesRangeIdentity(7, generation),
         )
+
+
+class TestModelValidatedInput:
+    """The Pydantic gate keeps mapping inputs, strict scalars, and located messages."""
+
+    def test_read_only_mappings_and_tuples_are_admitted(self):
+        from types import MappingProxyType
+
+        payload = _built()
+        payload["delivery_bindings"] = tuple(payload["delivery_bindings"])
+
+        parsed = parse_raes_operation_input(MappingProxyType(payload))
+
+        assert parsed.legacy_range_id == 7
+        assert parsed.egress_mode == "status-quo"
+
+    @pytest.mark.parametrize(
+        ("overrides", "message"),
+        [
+            ({"legacy_range_id": True}, "raes operation input legacy_range_id must be an integer"),
+            ({"legacy_range_id": 0}, "raes operation input legacy_range_id"),
+            ({"range_backend": "azure"}, "raes operation input range_backend must be one of: ec2, gce, gdc"),
+            ({"egress_mode": "open"}, "raes operation input egress_mode must be one of"),
+            ({"smuggled": 1}, "raes operation input has unexpected field(s): smuggled"),
+            ({"delivery_bindings": ["row"]}, "raes operation input delivery_bindings[0] must be an object"),
+            ({"delivery_bindings": "rows"}, "raes operation input delivery_bindings must be a list"),
+        ],
+    )
+    def test_payload_fields_are_strict_and_located(self, overrides, message):
+        payload = _built() | overrides
+
+        with pytest.raises(RaesOperationInputError) as caught:
+            parse_raes_operation_input(payload)
+
+        assert str(caught.value).startswith(message)
+        assert caught.value.__cause__ is None
+
+    @pytest.mark.parametrize(
+        ("field", "value", "message"),
+        [
+            ("image_kind", "container", "image_kind must be one of: image, machine-image"),
+            ("image_ref", " ", "image_ref is invalid"),
+            ("management_ssh_username", "root;id", "management_ssh_username must be a local OS username or blank"),
+            ("participant_username", "kali", "participant host fields require a preconfigured host"),
+        ],
+    )
+    def test_candidate_fields_are_located_without_their_value(self, field, value, message):
+        payload = _built()
+        key = next(iter(payload["image_candidates"]))
+        payload["image_candidates"][key][0][field] = value
+
+        with pytest.raises(RaesOperationInputError) as caught:
+            parse_raes_operation_input(payload)
+
+        assert str(caught.value) == f"raes operation input image_candidates['{key}'][0] {message}"

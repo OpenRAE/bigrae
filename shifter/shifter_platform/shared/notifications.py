@@ -16,8 +16,10 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from pydantic import TypeAdapter
 
 from shared.channels.groups import notification_user_topic_group
+from shared.contracts.model_validation import STRICT, UuidValue, validate_contract
 from shared.credentials import CredentialContext, resolve_current_credential
 from shared.models import WebSocketNotification
 from shared.principal_port import PrincipalResolutionError, principal_for_user
@@ -166,13 +168,7 @@ def _registration_for_publish(notification_type: str, topic: str) -> Notificatio
     return registration
 
 
-def _coerce_event_id(event_id: uuid.UUID | str | None) -> uuid.UUID:
-    """Normalize an optional event id into a UUID, generating one when absent."""
-    if event_id is None:
-        return uuid.uuid4()
-    if isinstance(event_id, uuid.UUID):
-        return event_id
-    return uuid.UUID(str(event_id))
+_EVENT_ID: TypeAdapter[uuid.UUID] = TypeAdapter(UuidValue, config=STRICT)
 
 
 def _expires_at() -> datetime:
@@ -247,7 +243,12 @@ def publish_notification(
         return []
     registration = _registration_for_publish(notification_type, topic)
     projected_payload = dict(registration.payload_handler(dict(payload)))
-    normalized_event_id = _coerce_event_id(event_id)
+    # An absent event id is a new event; a supplied one is the caller's idempotency key.
+    normalized_event_id = (
+        uuid.uuid4()
+        if event_id is None
+        else validate_contract(_EVENT_ID, event_id, error=ValueError, label="notification event_id")
+    )
     expiration = _expires_at()
     notifications = [
         _get_or_create_notification(

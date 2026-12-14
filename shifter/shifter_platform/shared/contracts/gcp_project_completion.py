@@ -6,10 +6,11 @@ import hashlib
 from typing import Literal
 from uuid import UUID
 
-from shifter_adapter_sdk.runtime import ClosedModel, Digest, canonical_digest
+from shifter_adapter_sdk.runtime import ClosedModel, Digest
 
 from shared.contracts.gcp_range_projects import ProjectID
 from shared.contracts.gcp_runtime_plan import GcpProjectWork
+from shared.contracts.operation_envelope import canonical_payload_digest
 
 
 class GcpProjectCompletion(ClosedModel):
@@ -34,7 +35,7 @@ def cloud_configuration_digest(work: GcpProjectWork) -> str:
             for row in secret["versions"]
         ]
         secrets[name] = {**secret, "versions": versions}
-    return canonical_digest(
+    return canonical_payload_digest(
         {
             "lease": work.lease.model_dump(mode="json"),
             "accounts": work.accounts,
@@ -42,5 +43,6 @@ def cloud_configuration_digest(work: GcpProjectWork) -> str:
             "grants": work.grants,
             "audits": work.audits,
             "attachments": work.attachments,
-        }
+        },
+        allow_nan=False,
     )

@@ -33,6 +33,7 @@ Other backends fail before reservation or dispatch.
 Policy changes affect new workers only.
 
 Admission reads the selected profile once through `published_worker_profile` and records its name and digest in the batch.
+The profile digest is the shared canonical JSON digest, `canonical_payload_digest`.
 Admission can also derive the batch's apparatus documents from that profile.
 Each new worker of the batch uses that exact profile.
 Worker creation refuses a batch whose profile changed or no longer exists, and dispatch reports the entry as an error.

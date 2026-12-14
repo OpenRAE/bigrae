@@ -210,8 +210,9 @@ class TestShapeValidation:
         assert result.observation is None
         assert result.reason_code is CapacityReasonCode.MEASUREMENT_UNAVAILABLE
 
-    def test_negative_quota_value_is_rejected(self):
-        factory = RecordingFactory(quotas=FakeQuotasClient({"Quota": {"Value": -1.0}}))
+    @pytest.mark.parametrize("value", [-1.0, True, "100", None])
+    def test_malformed_quota_value_is_rejected(self, value):
+        factory = RecordingFactory(quotas=FakeQuotasClient({"Quota": {"Value": value}}))
 
         result = _inventory(factory).observe(_spec(), _partition())
 

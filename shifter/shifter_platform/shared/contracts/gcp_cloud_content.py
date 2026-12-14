@@ -7,7 +7,9 @@ from collections.abc import Callable, Mapping
 from typing import Annotated, Any
 
 from pydantic import Field
-from shifter_adapter_sdk.runtime import ClosedModel, Digest, canonical_digest, decode_message
+from shifter_adapter_sdk.runtime import ClosedModel, Digest, decode_message
+
+from shared.contracts.operation_envelope import canonical_payload_digest
 
 
 class CloudContentEnvelope(ClosedModel):
@@ -37,10 +39,10 @@ def open_cloud_content(
     if envelope is None:
         return {}
     try:
-        if envelope.plan_digest != canonical_digest(plan):
+        if envelope.plan_digest != canonical_payload_digest(plan, allow_nan=False):
             raise ValueError()
         raw = decode_message(decrypt(envelope.ciphertext), limit=1_048_576)
-        if not isinstance(raw, dict) or canonical_digest(raw) != envelope.content_digest:
+        if not isinstance(raw, dict) or canonical_payload_digest(raw, allow_nan=False) != envelope.content_digest:
             raise ValueError()
         contents = {key: base64.b64decode(value, validate=True) for key, value in raw.items()}
         if encode_cloud_content(contents) != raw:

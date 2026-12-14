@@ -15,12 +15,15 @@ shared boundary error type; callers do not add a parallel exception hierarchy.
 
 from __future__ import annotations
 
-import hashlib
 import json
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
+from pydantic import BaseModel, model_validator
+from shifter_adapter_sdk.runtime import Digest, canonical_digest
+
 from shared.contracts.exceptions import ValidationError as OperationEnvelopeError
+from shared.contracts.model_validation import CLOSED_STRICT, UuidText, one_of, validate_contract
 
 __all__ = [
     "ACCEPTED_CONTRACT_VERSIONS",
@@ -79,8 +82,6 @@ OPERATIONS = frozenset(
     }
 )
 
-_ENVELOPE_KEYS = frozenset({"contract_version", "operation_id", "request_id", "resource", "operation", "payload"})
-_DIGEST_PREFIX = "sha256:"
 # Bounded transport size; operation payloads compose reference-only contracts and
 # must never carry raw provider state, so a few hundred KiB is generous.
 MAX_ENVELOPE_BYTES = 262144
@@ -108,51 +109,40 @@ def envelope_byte_limit(value: dict[str, Any]) -> int:
 ContractDict = dict[str, Any]
 
 
-def _require_dict(value: object, field: str) -> ContractDict:
-    """Return ``value`` if it is a dict, else raise a contract error."""
-    if not isinstance(value, dict):
-        raise OperationEnvelopeError(f"{field} must be an object")
-    return value
+class _OperationEnvelope(BaseModel):
+    """The closed transport shape; ``authority_digest`` exists only in version 2."""
+
+    model_config = CLOSED_STRICT
+
+    contract_version: Annotated[str, one_of(ACCEPTED_CONTRACT_VERSIONS)]
+    operation_id: UuidText
+    request_id: UuidText
+    resource: Annotated[str, one_of(RESOURCES)]
+    operation: Annotated[str, one_of(OPERATIONS)]
+    payload: dict[str, Any]
+    authority_digest: Digest | None = None
+
+    @model_validator(mode="after")
+    def _version_fields(self) -> _OperationEnvelope:
+        """Version 1 forbids ``authority_digest``; version 2 requires it."""
+        present = "authority_digest" in self.model_fields_set
+        if self.contract_version != AUTHORITY_CONTRACT_VERSION and present:
+            raise ValueError("has unexpected field(s): authority_digest")
+        if self.contract_version == AUTHORITY_CONTRACT_VERSION and self.authority_digest is None:
+            raise ValueError("authority_digest must be a canonical SHA-256 digest")
+        return self
 
 
-def _require_exact_keys(value: ContractDict, field: str, expected: frozenset[str]) -> None:
-    """Raise a contract error unless ``value`` has exactly the envelope keys."""
-    actual = frozenset(value)
-    unexpected = sorted(actual - expected)
-    if unexpected:
-        raise OperationEnvelopeError(f"{field} has unexpected field(s): {', '.join(unexpected)}")
-    missing = sorted(expected - actual)
-    if missing:
-        raise OperationEnvelopeError(f"{field} is missing field(s): {', '.join(missing)}")
-
-
-def _require_uuid(value: object, field: str) -> str:
-    """Return the canonical string form of a UUID or raise a contract error."""
-    if not isinstance(value, str):
-        raise OperationEnvelopeError(f"{field} must be a UUID string")
-    try:
-        return str(UUID(value))
-    except (ValueError, AttributeError, TypeError) as exc:
-        raise OperationEnvelopeError(f"{field} must be a valid UUID") from exc
-
-
-def _require_choice(value: object, choices: frozenset[str], field: str) -> str:
-    """Return ``value`` if it is one of ``choices``, else raise a contract error."""
-    if not isinstance(value, str) or value not in choices:
-        raise OperationEnvelopeError(f"{field} must be one of: {', '.join(sorted(choices))}")
-    return value
-
-
-def canonical_payload_digest(payload: ContractDict) -> str:
-    """Return a deterministic content digest independent of key order.
+def canonical_payload_digest(payload: object, *, ensure_ascii: bool = True, allow_nan: bool = True) -> str:
+    """Return the one canonical ``sha256:`` JSON digest in ``shared``, independent of key order.
 
     Result identity replay detection compares this digest: the same result
     identity with an equal digest is a harmless replay; an unequal digest is a
-    conflict that must fail closed (ADR-043-R2). Mirrors the RAES operation-record
-    digest so both sides agree byte-for-byte.
+    conflict that must fail closed (ADR-043-R2). The defaults keep the operation
+    and RAES record bytes. A caller with a retained digest selects the options
+    that keep its existing bytes; a request never selects them.
     """
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return _DIGEST_PREFIX + hashlib.sha256(encoded).hexdigest()
+    return canonical_digest(payload, ensure_ascii=ensure_ascii, allow_nan=allow_nan)
 
 
 def validate_operation_envelope(envelope: object) -> ContractDict:
@@ -162,33 +152,10 @@ def validate_operation_envelope(envelope: object) -> ContractDict:
     is the wire contract only; the bounded ``payload`` is validated by the
     operation-specific contract it composes, not here.
     """
-    obj = _require_dict(envelope, "operation envelope")
-    version = obj.get("contract_version")
-    if not isinstance(version, str) or version not in ACCEPTED_CONTRACT_VERSIONS:
-        raise OperationEnvelopeError(
-            f"operation envelope contract_version must be one of: {', '.join(sorted(ACCEPTED_CONTRACT_VERSIONS))}"
-        )
-    keys = _ENVELOPE_KEYS | {"authority_digest"} if version == AUTHORITY_CONTRACT_VERSION else _ENVELOPE_KEYS
-    _require_exact_keys(obj, "operation envelope", keys)
-
-    normalized: ContractDict = {
-        "contract_version": version,
-        "operation_id": _require_uuid(obj["operation_id"], "operation envelope operation_id"),
-        "request_id": _require_uuid(obj["request_id"], "operation envelope request_id"),
-        "resource": _require_choice(obj["resource"], RESOURCES, "operation envelope resource"),
-        "operation": _require_choice(obj["operation"], OPERATIONS, "operation envelope operation"),
-        "payload": _require_dict(obj["payload"], "operation envelope payload"),
-    }
-    if version == AUTHORITY_CONTRACT_VERSION:
-        digest = obj["authority_digest"]
-        if (
-            not isinstance(digest, str)
-            or len(digest) != 71
-            or not digest.startswith(_DIGEST_PREFIX)
-            or any(character not in "0123456789abcdef" for character in digest[7:])
-        ):
-            raise OperationEnvelopeError("operation envelope authority_digest must be a canonical SHA-256 digest")
-        normalized["authority_digest"] = digest
+    model = validate_contract(_OperationEnvelope, envelope, error=OperationEnvelopeError, label="operation envelope")
+    normalized: ContractDict = model.model_dump(exclude={"authority_digest"})
+    if model.authority_digest is not None:
+        normalized["authority_digest"] = model.authority_digest
 
     serialized = json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8")
     limit = envelope_byte_limit(normalized)

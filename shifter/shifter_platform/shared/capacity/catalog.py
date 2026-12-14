@@ -11,16 +11,18 @@ advisory, or an out-of-range safety margin that silently clamped, would change
 admission behaviour with no signal; a deployment that cannot express its
 intended policy should refuse to boot instead.
 
-Stdlib-only, matching the rest of ``shared.capacity``.
+It uses the standard library and the Pydantic contract helpers in ``shared.contracts``.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from hashlib import sha256
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field
 
 from shared.capacity.contract import (
     CapacityMetricSpec,
@@ -29,19 +31,8 @@ from shared.capacity.contract import (
     PartitionRef,
     ProviderMetricRef,
 )
-
-_PARTITION_REQUIRED = ("name", "provider", "account", "region", "backend")
-_PARTITION_OPTIONAL = ("policy_profile",)
-_METRIC_REQUIRED = ("name", "dimension", "unit", "partition", "source", "freshness_seconds")
-_METRIC_OPTIONAL = (
-    "safety_margin_ratio",
-    "enforcement",
-    "provider_ref",
-    "per_range_cost",
-    "per_node_cost",
-)
-_PROVIDER_REF_REQUIRED = ("limit_ref",)
-_PROVIDER_REF_OPTIONAL = ("usage_ref",)
+from shared.contracts.model_validation import CLOSED_MAPPING, StrippedText, one_of, validate_contract
+from shared.contracts.operation_envelope import canonical_payload_digest
 
 
 class CapacityCatalogError(ValueError):
@@ -66,6 +57,70 @@ class CapacityCatalog:
         return self._metrics.get(partition_name, ())
 
 
+_Name = Annotated[StrippedText, Field(strict=True)]
+_Cost = Annotated[float, Field(strict=True, ge=0)]
+
+
+def _member_of(enum_cls: type[StrEnum]) -> AfterValidator:
+    """Return a validator that admits only a value of ``enum_cls``."""
+    return one_of(frozenset(member.value for member in enum_cls.__members__.values()))
+
+
+class _ProviderRef(BaseModel):
+    """The provider limit and usage references of one metric."""
+
+    model_config = CLOSED_MAPPING
+
+    limit_ref: _Name
+    usage_ref: Annotated[str, Field(strict=True), AfterValidator(str.strip)] = ""
+
+
+class _Partition(BaseModel):
+    """One declared capacity partition and its provider."""
+
+    model_config = CLOSED_MAPPING
+
+    name: _Name
+    provider: _Name
+    account: _Name
+    region: _Name
+    backend: _Name
+    policy_profile: _Name = "default"
+
+
+class _Metric(BaseModel):
+    """One metric entry.
+
+    A safety-margin ratio of one or more would reserve the entire limit, so every
+    assessment would fail regardless of real headroom. A negative cost would
+    subtract from demand and could admit an event that does not fit. Both are
+    configuration errors, never clamped values.
+    """
+
+    model_config = CLOSED_MAPPING
+
+    name: _Name
+    dimension: _Name
+    unit: _Name
+    partition: _Name
+    source: Annotated[str, BeforeValidator(str), _member_of(MeasurementSource)]
+    freshness_seconds: Annotated[int, Field(strict=True, gt=0)]
+    safety_margin_ratio: Annotated[float, Field(strict=True, ge=0, lt=1)] = 0.0
+    enforcement: Annotated[str, BeforeValidator(str), _member_of(EnforcementMode)] = EnforcementMode.ADVISORY.value
+    provider_ref: _ProviderRef | None = None
+    per_range_cost: _Cost = 0.0
+    per_node_cost: _Cost = 0.0
+
+
+class _Catalog(BaseModel):
+    """The closed capacity catalog: its partitions and metrics."""
+
+    model_config = CLOSED_MAPPING
+
+    partitions: list[_Partition] = []
+    metrics: list[_Metric] = []
+
+
 def load_catalog(payload: Mapping[str, object]) -> CapacityCatalog:
     """Parse and validate a capacity catalog payload.
 
@@ -73,14 +128,9 @@ def load_catalog(payload: Mapping[str, object]) -> CapacityCatalog:
     keys, missing required fields, out-of-range numbers, unknown enum values,
     duplicate names, or a metric pointing at a partition that was not declared.
     """
-    if not isinstance(payload, Mapping):
-        raise CapacityCatalogError("capacity catalog must be a mapping")
-
-    _reject_unknown_keys(payload, ("partitions", "metrics"), "catalog")
-
-    partitions = _parse_partitions(payload.get("partitions", ()))
-    metrics = _parse_metrics(payload.get("metrics", ()), partitions)
-
+    catalog = validate_contract(_Catalog, payload, error=CapacityCatalogError, label="capacity catalog")
+    partitions = _declared_partitions(catalog.partitions)
+    metrics = _declared_metrics(catalog.metrics, partitions)
     return CapacityCatalog(
         partitions=partitions,
         policy_version=_fingerprint(partitions, metrics),
@@ -100,154 +150,36 @@ def load_catalog_json(raw: str) -> CapacityCatalog:
     return load_catalog(decoded)
 
 
-def _reject_unknown_keys(mapping: Mapping[str, object], allowed: Sequence[str], what: str) -> None:
-    """Fail when ``mapping`` carries a key outside ``allowed``."""
-    unknown = sorted(set(mapping) - set(allowed))
-    if unknown:
-        raise CapacityCatalogError(f"unknown {what} key(s): {', '.join(unknown)}")
-
-
-def _require_str(mapping: Mapping[str, object], key: str, what: str) -> str:
-    """Return a required non-empty string field."""
-    value = mapping.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise CapacityCatalogError(f"{what} field '{key}' must be a non-empty string")
-    return value.strip()
-
-
-def _parse_partitions(raw: object) -> dict[str, PartitionRef]:
-    """Parse the declared partition allowlist."""
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
-        raise CapacityCatalogError("catalog 'partitions' must be a list")
-
+def _declared_partitions(entries: list[_Partition]) -> dict[str, PartitionRef]:
+    """Return the declared partition allowlist, rejecting a duplicate name."""
     partitions: dict[str, PartitionRef] = {}
-    for entry in raw:
-        if not isinstance(entry, Mapping):
-            raise CapacityCatalogError("each partition must be a mapping")
-        _reject_unknown_keys(entry, (*_PARTITION_REQUIRED, *_PARTITION_OPTIONAL), "partition")
-        for required in _PARTITION_REQUIRED:
-            _require_str(entry, required, "partition")
-
-        name = _require_str(entry, "name", "partition")
-        if name in partitions:
-            raise CapacityCatalogError(f"duplicate partition name: {name}")
-
-        profile = entry.get("policy_profile", "default")
-        if not isinstance(profile, str) or not profile.strip():
-            raise CapacityCatalogError("partition field 'policy_profile' must be a non-empty string")
-
-        partitions[name] = PartitionRef(
-            name=name,
-            provider=_require_str(entry, "provider", "partition"),
-            account=_require_str(entry, "account", "partition"),
-            region=_require_str(entry, "region", "partition"),
-            backend=_require_str(entry, "backend", "partition"),
-            policy_profile=profile.strip(),
-        )
+    for entry in entries:
+        if entry.name in partitions:
+            raise CapacityCatalogError(f"duplicate partition name: {entry.name}")
+        partitions[entry.name] = PartitionRef(**entry.model_dump())
     return partitions
 
 
-def _parse_metrics(
-    raw: object,
+def _declared_metrics(
+    entries: list[_Metric],
     partitions: Mapping[str, PartitionRef],
 ) -> dict[str, tuple[CapacityMetricSpec, ...]]:
-    """Parse metric catalog entries, binding each to a declared partition."""
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
-        raise CapacityCatalogError("catalog 'metrics' must be a list")
-
+    """Bind each metric to a declared partition, rejecting a duplicate per partition."""
     by_partition: dict[str, list[CapacityMetricSpec]] = {}
-    for entry in raw:
-        if not isinstance(entry, Mapping):
-            raise CapacityCatalogError("each metric must be a mapping")
-        _reject_unknown_keys(entry, (*_METRIC_REQUIRED, *_METRIC_OPTIONAL), "metric")
-
-        partition_name = _require_str(entry, "partition", "metric")
-        if partition_name not in partitions:
-            raise CapacityCatalogError(f"metric targets undeclared partition: {partition_name}")
-
+    for entry in entries:
+        if entry.partition not in partitions:
+            raise CapacityCatalogError(f"metric targets undeclared partition: {entry.partition}")
         spec = CapacityMetricSpec(
-            name=_require_str(entry, "name", "metric"),
-            dimension=_require_str(entry, "dimension", "metric"),
-            unit=_require_str(entry, "unit", "metric"),
-            partition=partition_name,
-            source=_parse_enum(entry.get("source"), MeasurementSource, "source"),
-            freshness_seconds=_parse_positive_int(entry.get("freshness_seconds")),
-            safety_margin_ratio=_parse_ratio(entry.get("safety_margin_ratio", 0.0)),
-            enforcement=_parse_enum(entry.get("enforcement", EnforcementMode.ADVISORY), EnforcementMode, "enforcement"),
-            provider_ref=_parse_provider_ref(entry.get("provider_ref")),
-            per_range_cost=_parse_cost(entry.get("per_range_cost", 0.0), "per_range_cost"),
-            per_node_cost=_parse_cost(entry.get("per_node_cost", 0.0), "per_node_cost"),
+            **entry.model_dump(exclude={"source", "enforcement", "provider_ref"}),
+            source=MeasurementSource(entry.source),
+            enforcement=EnforcementMode(entry.enforcement),
+            provider_ref=ProviderMetricRef(**entry.provider_ref.model_dump()) if entry.provider_ref else None,
         )
-
-        declared = by_partition.setdefault(partition_name, [])
+        declared = by_partition.setdefault(entry.partition, [])
         if any(existing.name == spec.name for existing in declared):
-            raise CapacityCatalogError(f"duplicate metric '{spec.name}' in partition '{partition_name}'")
+            raise CapacityCatalogError(f"duplicate metric '{spec.name}' in partition '{entry.partition}'")
         declared.append(spec)
-
     return {name: tuple(specs) for name, specs in by_partition.items()}
-
-
-def _parse_enum[EnumT: StrEnum](value: object, enum_cls: type[EnumT], what: str) -> EnumT:
-    """Coerce ``value`` into ``enum_cls``, rejecting anything outside it."""
-    try:
-        return enum_cls(str(value))
-    except ValueError as exc:
-        allowed = ", ".join(sorted(member.value for member in enum_cls))
-        raise CapacityCatalogError(f"metric field '{what}' must be one of: {allowed}") from exc
-
-
-def _parse_positive_int(value: object) -> int:
-    """Return a strictly positive integer, rejecting zero, negatives, and non-ints."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise CapacityCatalogError("metric field 'freshness_seconds' must be a positive integer")
-    if value <= 0:
-        raise CapacityCatalogError("metric field 'freshness_seconds' must be greater than zero")
-    return value
-
-
-def _parse_ratio(value: object) -> float:
-    """Return a safety-margin ratio in [0, 1).
-
-    One or more would reserve the entire limit, making every assessment fail
-    regardless of real headroom, so it is a configuration error rather than a
-    clamped value.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise CapacityCatalogError("metric field 'safety_margin_ratio' must be a number")
-    ratio = float(value)
-    if not (0.0 <= ratio < 1.0):
-        raise CapacityCatalogError("metric field 'safety_margin_ratio' must be >= 0 and < 1")
-    return ratio
-
-
-def _parse_cost(value: object, what: str) -> float:
-    """Return a non-negative cost coefficient.
-
-    A negative cost would subtract from demand and could admit an event that
-    does not fit, so it is a configuration error rather than a clamped value.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise CapacityCatalogError(f"metric field '{what}' must be a number")
-    cost = float(value)
-    if cost < 0:
-        raise CapacityCatalogError(f"metric field '{what}' must be >= 0")
-    return cost
-
-
-def _parse_provider_ref(value: object) -> ProviderMetricRef | None:
-    """Parse optional provider coordinates for a metric."""
-    if value is None:
-        return None
-    if not isinstance(value, Mapping):
-        raise CapacityCatalogError("metric field 'provider_ref' must be a mapping")
-    _reject_unknown_keys(value, (*_PROVIDER_REF_REQUIRED, *_PROVIDER_REF_OPTIONAL), "provider_ref")
-    usage_ref = value.get("usage_ref", "")
-    if not isinstance(usage_ref, str):
-        raise CapacityCatalogError("provider_ref field 'usage_ref' must be a string")
-    return ProviderMetricRef(
-        limit_ref=_require_str(value, "limit_ref", "provider_ref"),
-        usage_ref=usage_ref.strip(),
-    )
 
 
 def _fingerprint(
@@ -285,5 +217,4 @@ def _fingerprint(
             ]
         ),
     }
-    digest = sha256(json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-    return digest.hexdigest()[:16]
+    return canonical_payload_digest(normalized).removeprefix("sha256:")[:16]

@@ -168,7 +168,7 @@ def test_binding_parser_accepts_only_the_closed_generation_bound_shape():
 @pytest.mark.parametrize(
     ("overrides", "match"),
     [
-        ({"provider": "aws"}, "unknown"),
+        ({"provider": "aws"}, "unexpected field"),
         ({"ready": "yes"}, "ready"),
         ({"secret_ref": "line-one\nline-two"}, "secret_ref"),
         ({"port": 0}, "port"),
@@ -253,7 +253,7 @@ def test_a_realization_binds_to_the_owner_the_caller_is_authoritative_for():
 @pytest.mark.parametrize(
     ("value", "match"),
     [
-        (_realization(owner_user_id=7), "unknown"),
+        (_realization(owner_user_id=7), "unexpected field"),
         ({key: val for key, val in _realization().items() if key != "secret_ref"}, "missing"),
         (_realization(generation="not-a-uuid"), "generation"),
         (_realization(endpoint="bad endpoint"), "endpoint"),
@@ -283,3 +283,39 @@ def test_the_endpoint_validator_admits_only_the_bound_remote():
     assert delivered == f"mssfix 1300\n{profile}".encode()
     with pytest.raises(OpenVpnBindingError, match="remote"):
         validate_openvpn_profile_for_endpoint(profile, "34.9.9.9", 1194)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "match"),
+    [
+        ({"owner_user_id": True}, "owner_user_id"),
+        ({"owner_user_id": "7"}, "owner_user_id"),
+        ({"port": True}, "port"),
+        ({"ready": 1}, "ready must be a boolean"),
+        ({"secret_ref": " leading-space"}, "secret_ref"),
+        ({"secret_ref": "x" * 501}, "secret_ref"),
+        ({"endpoint": "bad host"}, "endpoint must be a bounded hostname or address"),
+        ({"generation": "not-a-uuid"}, "generation must be a UUID"),
+        ({"version": "openvpn-binding-v9"}, "version is unsupported"),
+        ({"channel": "wireguard"}, "channel must be openvpn"),
+        ({"profile_version": "openvpn-profile-v2"}, "profile_version is unsupported"),
+        ({"target_ref": "provision.node.UPPER#0"}, "target_ref must be an instance UUID or an RAES member key"),
+        ({"version": "openvpn-binding-v3"}, "unexpected field(s): target_ref"),
+    ],
+)
+def test_binding_parser_is_strict_and_closed(overrides, match):
+    with pytest.raises(OpenVpnBindingError) as caught:
+        parse_openvpn_binding(_binding(**overrides))
+
+    assert match in str(caught.value)
+    assert caught.value.__cause__ is None
+
+
+def test_multi_binding_requires_sorted_unique_targets():
+    targets = sorted(str(uuid4()) for _ in range(2))
+    value = _binding(version="openvpn-binding-v3", target_refs=list(reversed(targets)))
+    value.pop("target_ref")
+
+    with pytest.raises(OpenVpnBindingError, match="target_refs must be sorted and unique"):
+        parse_openvpn_binding(value)
+    assert parse_openvpn_binding(value | {"target_refs": targets}).target_refs == tuple(targets)
