@@ -11,7 +11,7 @@ import { useCallback, useEffect } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { bootstrapKey } from "./bootstrap";
-import { apiFetch } from "./client";
+import { api } from "./client";
 import type { components } from "./schema";
 import type { Bootstrap } from "./types";
 
@@ -45,7 +45,12 @@ function usePrincipal(): Principal {
   return useQueryClient().getQueryData<Bootstrap>(bootstrapKey)?.principal.id ?? null;
 }
 
-const inboxPath = (eventId: string) => `/ctf/me/events/${encodeURIComponent(eventId)}/communications/`;
+/** The receipt operation for each action. */
+const RECEIPT_PATHS = {
+  read: "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/read/",
+  dismiss: "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/dismiss/",
+  acknowledge: "/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/acknowledge/",
+} as const satisfies Record<ReceiptAction, string>;
 
 const RECONCILE = { refetchOnWindowFocus: true, refetchOnReconnect: true, refetchInterval: POLL_MS } as const;
 
@@ -59,7 +64,10 @@ export function useCtfInbox(eventId: string | undefined, view: InboxView) {
     getNextPageParam: (page: InboxPage, pages: InboxPage[]) =>
       pages.length < MAX_INBOX_PAGES ? (page.next_offset ?? undefined) : undefined,
     queryFn: ({ pageParam, signal }) =>
-      apiFetch<InboxPage>(inboxPath(eventId ?? ""), { query: { view, limit: PAGE_SIZE, offset: pageParam }, signal }),
+      api.get("/api/v1/ctf/me/events/{event_id}/communications/", {
+        params: { path: { event_id: eventId ?? "" }, query: { view, limit: PAGE_SIZE, offset: pageParam } },
+        signal,
+      }),
     ...RECONCILE,
   });
 }
@@ -71,7 +79,10 @@ export function useCtfInboxSummary(eventId: string | undefined) {
     queryKey: ctfInboxKeys.summary(principal, eventId ?? ""),
     enabled: Boolean(eventId),
     queryFn: ({ signal }) =>
-      apiFetch<InboxPage>(inboxPath(eventId ?? ""), { query: { view: "action_required", limit: 1 }, signal }),
+      api.get("/api/v1/ctf/me/events/{event_id}/communications/", {
+        params: { path: { event_id: eventId ?? "" }, query: { view: "action_required", limit: 1 } },
+        signal,
+      }),
     ...RECONCILE,
   });
 }
@@ -86,7 +97,10 @@ export function useCtfInboxMessage(eventId: string, messageId: string | undefine
     queryKey: ctfInboxKeys.message(principal, eventId, messageId ?? ""),
     enabled: Boolean(messageId),
     queryFn: ({ signal }) =>
-      apiFetch<InboxItem>(`${inboxPath(eventId)}${encodeURIComponent(messageId ?? "")}/`, { signal }),
+      api.get("/api/v1/ctf/me/events/{event_id}/communications/{snapshot_id}/", {
+        params: { path: { event_id: eventId, snapshot_id: messageId ?? "" } },
+        signal,
+      }),
     placeholderData: placeholder,
     ...RECONCILE,
   });
@@ -137,8 +151,8 @@ export function useCtfReceiptAction(eventId: string) {
   return useMutation({
     networkMode: "always",
     mutationFn: ({ messageId, action }: { messageId: string; action: ReceiptAction }) =>
-      apiFetch<InboxItem>(`${inboxPath(eventId)}${encodeURIComponent(messageId)}/${action}/`, {
-        method: "POST",
+      api.post(RECEIPT_PATHS[action], {
+        params: { path: { event_id: eventId, snapshot_id: messageId } },
         body: {},
       }),
     onSettled: async () => {

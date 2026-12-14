@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { usePersonalCredentials, type PersonalCommand, type IssuedCredential } from "@/api/access-credentials";
+import { usePersonalCredentials, type PersonalCommand } from "@/api/access-credentials";
 import { useAuthorizationCatalog } from "@/api/authorization";
-import { apiFetch } from "@/api/client";
+import { api } from "@/api/client";
 import { describeMutationError } from "@/api/errors";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -43,9 +43,10 @@ function PersonalCredentialsPanel() {
       const body: PersonalCommand = { name, scopes: [`authorization:${action}` as PersonalCommand["scopes"][number]],
         expires_at: new Date(expiry).toISOString(), target_type: definition.target_type as PersonalCommand["target_type"],
         target_uuid: definition.target_type === "installation" ? null : targetUuid };
-      const path = rotation ? `/credentials/personal/${rotation}/rotate/` : "/credentials/personal/";
       // Direct call: raw proof never becomes mutation.data or a query value.
-      const issued = await apiFetch<IssuedCredential>(path, { method: "POST", body });
+      const issued = rotation
+        ? await api.post("/api/v1/credentials/personal/{credential_uuid}/rotate/", { params: { path: { credential_uuid: rotation } }, body })
+        : await api.post("/api/v1/credentials/personal/", { body });
       setSecret(issued.token); setRotation(null);
       await queryClient.invalidateQueries({ queryKey: ["access-credentials", "personal"] });
     } catch (error_) { setError(describeMutationError(error_, "Token issuance denied.") ?? "Token issuance denied."); }
@@ -55,7 +56,7 @@ function PersonalCredentialsPanel() {
   async function revoke(uuid: string) {
     setBusy(true); setError(""); setSecret("");
     try {
-      await apiFetch(`/credentials/personal/${uuid}/revoke/`, { method: "POST", body: {} });
+      await api.post("/api/v1/credentials/personal/{credential_uuid}/revoke/", { params: { path: { credential_uuid: uuid } } });
       await queryClient.invalidateQueries({ queryKey: ["access-credentials", "personal"] });
     } catch (error_) { setError(describeMutationError(error_, "Revocation failed.") ?? "Revocation failed."); }
     finally { setBusy(false); }

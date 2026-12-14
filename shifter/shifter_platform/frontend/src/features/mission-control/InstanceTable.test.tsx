@@ -6,13 +6,12 @@ import { axe } from "vitest-axe";
 import type { GuacamoleBootstrapQueued, InstancePresentation } from "@/api/types";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { InstanceTable } from "./InstanceTable";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 function instance(overrides: Partial<InstancePresentation> = {}): InstancePresentation {
   return {

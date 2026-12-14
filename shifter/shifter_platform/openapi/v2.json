@@ -6,6 +6,154 @@
     "description": "Authenticated HTTP/JSON API for BigRAE platform integrations."
   },
   "paths": {
+    "/api/v2/cms/organizations/{organization_uuid}/packs/": {
+      "post": {
+        "operationId": "cms_organizations_packs_create",
+        "description": "Validate and install an organization-owned scenario pack.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_uuid",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "cms"
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantPackUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "ApiTokenAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantPackInstalled"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication failed."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied."
+          }
+        }
+      }
+    },
+    "/api/v2/ctf/challenges/{challenge_id}/files/": {
+      "post": {
+        "operationId": "ctf_challenges_files_create",
+        "description": "Upload a multipart file attachment to an owned challenge.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "ctf"
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeFileUploadRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeFileUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "ApiTokenAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeFileUploadResult"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Authentication failed."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied."
+          }
+        },
+        "x-required-scopes": [
+          "ctf:event:write"
+        ]
+      }
+    },
     "/api/v2/ctf/communications/target-options/": {
       "get": {
         "operationId": "ctf_communications_target_options_scan",
@@ -24,8 +172,8 @@
             "name": "cursor",
             "schema": {
               "type": "string",
-              "maxLength": 512,
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 512
             }
           },
           {
@@ -163,8 +311,8 @@
             "name": "cursor",
             "schema": {
               "type": "string",
-              "maxLength": 512,
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 512
             }
           },
           {
@@ -322,6 +470,55 @@
         "required": [
           "code",
           "message"
+        ]
+      },
+      "ChallengeFileUploadRequest": {
+        "type": "object",
+        "description": "Multipart request body for uploading a challenge attachment.",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          },
+          "display_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ]
+      },
+      "ChallengeFileUploadResult": {
+        "type": "object",
+        "description": "Result returned after uploading a challenge attachment.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "readOnly": true
+          },
+          "filename": {
+            "type": "string",
+            "readOnly": true
+          },
+          "display_name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "file_size_bytes": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "file_size_display": {
+            "type": "string",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "display_name",
+          "file_size_bytes",
+          "file_size_display",
+          "filename",
+          "id"
         ]
       },
       "CommunicationNativeTargetEvent": {
@@ -559,6 +756,81 @@
         ],
         "type": "string",
         "description": "* `account` - account\n* `organization` - organization\n* `workspace` - workspace"
+      },
+      "TenantPackInstalled": {
+        "type": "object",
+        "description": "The immutable registered pack identity and conformance result.",
+        "properties": {
+          "scenario_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source_kind": {
+            "type": "string"
+          },
+          "contract_kind": {
+            "type": "string"
+          },
+          "contract_profile": {
+            "type": "string"
+          },
+          "package_version": {
+            "type": "string"
+          },
+          "package_digest": {
+            "type": "string"
+          },
+          "conformance_status": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conformance_status",
+          "contract_kind",
+          "contract_profile",
+          "created",
+          "name",
+          "package_digest",
+          "package_version",
+          "scenario_id",
+          "source_kind"
+        ]
+      },
+      "TenantPackUploadRequest": {
+        "type": "object",
+        "description": "Named pack archive with an optional expected revision digest.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]{1,100}$"
+          },
+          "archive": {
+            "type": "string",
+            "format": "binary"
+          },
+          "expected_digest": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              },
+              {
+                "type": "string",
+                "maxLength": 0
+              }
+            ]
+          }
+        },
+        "required": [
+          "archive",
+          "name"
+        ]
       }
     },
     "securitySchemes": {

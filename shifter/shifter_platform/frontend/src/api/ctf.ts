@@ -6,31 +6,17 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { apiDownload, apiFetch } from "./client";
+import { api, apiDownload } from "./client";
 import { ApiError } from "./errors";
+import type { components } from "./schema";
 import type {
   CtfContentImages,
-  CtfChallengeDetail,
-  CtfChallengeListItem,
-  CtfCurrentEvent,
   CtfEventPage,
-  CtfEventPagesResponse,
-  CtfOrganizerScoreboard,
-  CtfParticipantProfile,
   CtfProfileUpdateRequest,
-  CtfRangeStatus,
-  CtfRateChallengeResult,
-  CtfScoreboard,
   CtfScoreboardKind,
-  CtfSubmissionList,
-  CtfChallengeAttemptList,
-  CtfSubmitFlagResult,
   CtfTeam,
   CtfTeamRegenerateCodeRequest,
-  CtfUseHintResult,
 } from "./types";
-
-const BASE = "/ctf";
 
 /** Query-key segment for the organizer challenge lists (shared by the read key and its invalidations). */
 const ADMIN_CHALLENGES_KEY = "admin-challenges";
@@ -108,7 +94,7 @@ export function useCtfCurrentEvent(enabled = true) {
     queryKey: ctfKeys.currentEvent(),
     enabled,
     queryFn: ({ signal }) =>
-      apiFetch<CtfCurrentEvent>(`${BASE}/me/event/`, { signal }),
+      api.get("/api/v1/ctf/me/event/", { signal }),
   });
 }
 
@@ -116,7 +102,7 @@ export function useCtfChallenges() {
   return useQuery({
     queryKey: ctfKeys.challenges(),
     queryFn: ({ signal }) =>
-      apiFetch<CtfChallengeListItem[]>(`${BASE}/me/challenges/`, { signal }),
+      api.get("/api/v1/ctf/me/challenges/", { signal }),
   });
 }
 
@@ -128,7 +114,8 @@ export function useCtfChallenge(challengeId: string, enabled = true, poll = true
     // discovers both directions of the per-event visibility setting (CTF-407).
     ...(poll ? SCOREBOARD_REFRESH : {}),
     queryFn: ({ signal }) =>
-      apiFetch<CtfChallengeDetail>(`${BASE}/me/challenges/${challengeId}/`, {
+      api.get("/api/v1/ctf/me/challenges/{challenge_id}/", {
+        params: { path: { challenge_id: challengeId } },
         signal,
       }),
   });
@@ -141,7 +128,7 @@ export function useCtfTeam() {
     // unassigned), so it resolves to null rather than an error state.
     queryFn: async ({ signal }): Promise<CtfTeam | null> => {
       try {
-        return await apiFetch<CtfTeam>(`${BASE}/me/team/`, { signal });
+        return await api.get("/api/v1/ctf/me/team/", { signal });
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) return null;
         throw error;
@@ -162,7 +149,7 @@ export function useCtfSubmissions(enabled = true) {
     queryKey: ctfKeys.submissions(),
     enabled,
     queryFn: ({ signal }) =>
-      apiFetch<CtfSubmissionList>(`${BASE}/submissions/`, { signal }),
+      api.get("/api/v1/ctf/submissions/", { signal }),
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: "always",
@@ -179,10 +166,10 @@ export function useCtfChallengeAttempts(challengeId: string, page = 1) {
     queryKey: ctfKeys.challengeAttempts(challengeId, page),
     enabled: Boolean(challengeId),
     queryFn: ({ signal }) =>
-      apiFetch<CtfChallengeAttemptList>(
-        `${BASE}/challenges/${challengeId}/submissions/`,
-        { signal, query: { page } },
-      ),
+      api.get("/api/v1/ctf/challenges/{challenge_id}/submissions/", {
+        params: { path: { challenge_id: challengeId }, query: { page } },
+        signal,
+      }),
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: "always",
@@ -193,7 +180,7 @@ export function useCtfRangeStatus() {
   return useQuery({
     queryKey: ctfKeys.rangeStatus(),
     queryFn: ({ signal }) =>
-      apiFetch<CtfRangeStatus>(`${BASE}/range/status/`, { signal }),
+      api.get("/api/v1/ctf/range/status/", { signal }),
   });
 }
 
@@ -207,17 +194,13 @@ export function useCtfScoreboard(
   enabled = true,
   kind?: CtfScoreboardKind,
 ) {
-  const query = {
-    ...(bracketId ? { bracket: bracketId } : {}),
-    ...(kind ? { kind } : {}),
-  };
   return useQuery({
     queryKey: ctfKeys.scoreboard(eventId, bracketId, kind),
     enabled: enabled && Boolean(eventId),
     queryFn: ({ signal }) =>
-      apiFetch<CtfScoreboard>(`${BASE}/events/${eventId}/scoreboard/`, {
+      api.get("/api/v1/ctf/events/{event_id}/scoreboard/", {
+        params: { path: { event_id: eventId }, query: { bracket: bracketId || undefined, kind } },
         signal,
-        query: Object.keys(query).length > 0 ? query : undefined,
       }),
     ...SCOREBOARD_REFRESH,
   });
@@ -240,13 +223,13 @@ export function useCtfOrganizerScoreboard(
     queryKey: ctfKeys.organizerScoreboard(eventId, bracketId),
     enabled: enabled && Boolean(eventId),
     queryFn: ({ signal }) =>
-      apiFetch<CtfOrganizerScoreboard>(
-        `${BASE}/events/${eventId}/organizer-scoreboard/`,
-        {
-          signal,
+      api.get("/api/v1/ctf/events/{event_id}/organizer-scoreboard/", {
+        params: {
+          path: { event_id: eventId },
           query: bracketId ? { bracket: bracketId } : undefined,
         },
-      ),
+        signal,
+      }),
     ...SCOREBOARD_REFRESH,
   });
 }
@@ -272,13 +255,10 @@ export function useSubmitFlag(challengeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (flag: string) =>
-      apiFetch<CtfSubmitFlagResult>(
-        `${BASE}/challenges/${challengeId}/submit/`,
-        {
-          method: "POST",
-          body: { flag },
-        },
-      ),
+      api.post("/api/v1/ctf/challenges/{challenge_id}/submit/", {
+        params: { path: { challenge_id: challengeId } },
+        body: { flag },
+      }),
     onSuccess: () => invalidatePlay(queryClient, challengeId),
   });
 }
@@ -289,8 +269,8 @@ export function useUseHint(challengeId: string) {
     // Omit `hint_id` to unlock the next hint in order, or pass one to unlock a
     // specific hint (mirrors the server's UseHintRequest contract).
     mutationFn: (hintId?: string) =>
-      apiFetch<CtfUseHintResult>(`${BASE}/challenges/${challengeId}/hint/`, {
-        method: "POST",
+      api.post("/api/v1/ctf/challenges/{challenge_id}/hint/", {
+        params: { path: { challenge_id: challengeId } },
         body: hintId ? { hint_id: hintId } : {},
       }),
     onSuccess: () => invalidatePlay(queryClient, challengeId),
@@ -306,11 +286,10 @@ function invalidateChallengeReads(queryClient: ReturnType<typeof useQueryClient>
   queryClient.invalidateQueries({ queryKey: ctfKeys.challengeAll() });
 }
 
-function useTeamMutation<TBody>(path: string) {
+function useTeamMutation<TBody, TResult>(send: (body: TBody) => Promise<TResult>) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: TBody) =>
-      apiFetch<CtfTeam>(`${BASE}/me/team/${path}/`, { method: "POST", body }),
+    mutationFn: send,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ctfKeys.team() });
       queryClient.invalidateQueries({ queryKey: ctfKeys.currentEvent() });
@@ -321,43 +300,54 @@ function useTeamMutation<TBody>(path: string) {
   });
 }
 
+type TeamName = components["schemas"]["TeamCreateRequest"];
+type TeamMember = components["schemas"]["TeamMemberRequest"];
+
 export function useCreateTeam() {
-  return useTeamMutation<{ name: string }>("create");
+  return useTeamMutation((body: TeamName) => api.post("/api/v1/ctf/me/team/create/", { body }));
 }
 
 export function useJoinTeam() {
-  return useTeamMutation<{ invite_code: string }>("join");
+  return useTeamMutation((body: components["schemas"]["TeamJoinRequest"]) =>
+    api.post("/api/v1/ctf/me/team/join/", { body }),
+  );
 }
 
 export function useRenameTeam() {
-  return useTeamMutation<{ name: string }>("rename");
+  return useTeamMutation((body: TeamName) => api.post("/api/v1/ctf/me/team/rename/", { body }));
 }
 
 export function useRegenerateTeamCode() {
-  return useTeamMutation<CtfTeamRegenerateCodeRequest>("regenerate-code");
+  return useTeamMutation((body: CtfTeamRegenerateCodeRequest) =>
+    api.post("/api/v1/ctf/me/team/regenerate-code/", { body }),
+  );
 }
 
 export function useTransferCaptaincy() {
-  return useTeamMutation<{ participant_id: string }>("transfer-captaincy");
+  return useTeamMutation((body: TeamMember) =>
+    api.post("/api/v1/ctf/me/team/transfer-captaincy/", { body }),
+  );
 }
 
 export function useRemoveTeamMember() {
-  return useTeamMutation<{ participant_id: string }>("remove-member");
+  return useTeamMutation((body: TeamMember) =>
+    api.post("/api/v1/ctf/me/team/remove-member/", { body }),
+  );
 }
 
 export function useLeaveTeam() {
-  return useTeamMutation<Record<string, never>>("leave");
+  return useTeamMutation((_body: void) => api.post("/api/v1/ctf/me/team/leave/"));
 }
 
 export function useDisbandTeam() {
-  return useTeamMutation<Record<string, never>>("disband");
+  return useTeamMutation((_body: void) => api.post("/api/v1/ctf/me/team/disband/"));
 }
 
 export function useCtfProfile() {
   return useQuery({
     queryKey: ctfKeys.profile(),
     queryFn: ({ signal }) =>
-      apiFetch<CtfParticipantProfile>(`${BASE}/me/profile/`, { signal }),
+      api.get("/api/v1/ctf/me/profile/", { signal }),
   });
 }
 
@@ -365,10 +355,7 @@ export function useUpdateCtfProfile() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CtfProfileUpdateRequest) =>
-      apiFetch<CtfParticipantProfile>(`${BASE}/me/profile/`, {
-        method: "PATCH",
-        body,
-      }),
+      api.patch("/api/v1/ctf/me/profile/", { body }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ctfKeys.profile() });
       queryClient.invalidateQueries({ queryKey: ctfKeys.currentEvent() });
@@ -380,11 +367,8 @@ export function useUpdateCtfProfile() {
 export function useChangeCtfUsername() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { username: string }) =>
-      apiFetch<CtfParticipantProfile>(`${BASE}/me/username/`, {
-        method: "POST",
-        body,
-      }),
+    mutationFn: (body: components["schemas"]["UsernameChangeRequest"]) =>
+      api.post("/api/v1/ctf/me/username/", { body }),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ctfKeys.profile() }),
   });
@@ -402,7 +386,7 @@ export function useCtfContentImages() {
   return useQuery({
     queryKey: ctfKeys.contentImages(),
     queryFn: ({ signal }) =>
-      apiFetch<CtfContentImages>(`${BASE}/me/content-images/`, { signal }),
+      api.get("/api/v1/ctf/me/content-images/", { signal }),
     refetchInterval: (query) => contentImagesRefetchInterval(query.state.data),
   });
 }
@@ -411,7 +395,7 @@ export function useCtfPages() {
   return useQuery({
     queryKey: ctfKeys.pages(),
     queryFn: ({ signal }) =>
-      apiFetch<CtfEventPagesResponse>(`${BASE}/me/pages/`, { signal }),
+      api.get("/api/v1/ctf/me/pages/", { signal }),
   });
 }
 
@@ -425,7 +409,7 @@ export function useCtfBriefing() {
   return useQuery({
     queryKey: ctfKeys.briefing(),
     queryFn: ({ signal }): Promise<CtfEventPage | null> =>
-      apiFetch<CtfEventPage>(`${BASE}/me/briefing/`, { signal }).catch(
+      api.get("/api/v1/ctf/me/briefing/", { signal }).catch(
         (error: unknown) => {
           if (error instanceof ApiError && error.status === 404) return null;
           throw error;
@@ -438,13 +422,10 @@ export function useRateChallenge(challengeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (value: number) =>
-      apiFetch<CtfRateChallengeResult>(
-        `${BASE}/challenges/${challengeId}/rate/`,
-        {
-          method: "POST",
-          body: { value },
-        },
-      ),
+      api.post("/api/v1/ctf/challenges/{challenge_id}/rate/", {
+        params: { path: { challenge_id: challengeId } },
+        body: { value },
+      }),
     onSuccess: () =>
       queryClient.invalidateQueries({
         queryKey: ctfKeys.challenge(challengeId),
@@ -464,8 +445,7 @@ export function useVpnProfileDownload() {
       count < 24,
     retryDelay: 5000,
     mutationFn: async () => {
-      const blob = await apiDownload(`${BASE}/range/vpn-profile/`, {
-        method: "POST",
+      const blob = await apiDownload("post", "/api/v1/ctf/range/vpn-profile/", {
         expectedMediaType: VPN_PROFILE_MEDIA_TYPE,
         maxBytes: 64 * 1024,
       });
@@ -488,10 +468,8 @@ export function useVpnProfileDownload() {
  * a short-lived URL + filename rather than streaming the file, so the caller
  * fetches this then navigates to `url`.
  */
-export function fetchCtfFileDownload(
-  fileId: string,
-): Promise<{ url: string; filename: string }> {
-  return apiFetch<{ url: string; filename: string }>(
-    `${BASE}/files/${fileId}/download/`,
-  );
+export function fetchCtfFileDownload(fileId: string) {
+  return api.get("/api/v1/ctf/files/{file_id}/download/", {
+    params: { path: { file_id: fileId } },
+  });
 }

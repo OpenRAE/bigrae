@@ -18,7 +18,10 @@ in `config/api_urls.py`, the DRF views and serializers, permission classes, and
 drf-spectacular annotations. The committed OpenAPI artifact at
 `shifter/shifter_platform/openapi/v1.json` is generated from that surface and is
 the contract downstream consumers code against. Generate one single-page
-application declaration, `frontend/src/api/schema.d.ts`, from that artifact.
+application declaration for each major from that artifact:
+`frontend/src/api/schema.d.ts` and `frontend/src/api/schema-v2.d.ts`.
+`npm run gen:types` runs `frontend/scripts/generate-api-types.mjs`, which types a `binary` field as `Blob`.
+The SPA client (`frontend/src/api/client.ts`) uses these declarations to check the path, method, parameters, and body of each call.
 Feature API modules can expose aliases of the generated types.
 
 Use the production URL configuration for contract generation. Standalone URL
@@ -91,8 +94,11 @@ authorize a break.
 
 `/api/v2/` holds only the operations whose v1 contract changed. Every other operation stays in v1.
 The first v2 operations are the two communication target discovery routes (#3076).
+The tenant pack upload and the challenge file upload are also in v2 (#2875).
+Their v1 request schema states the file as a `uri` string, which the server never accepted. The v2 schema states a binary multipart file.
 
-`config/api_v2_urls.py` mounts v2 in the `v2` namespace; `ctf/api/urls_v2.py` holds its CTF routes. `openapi/v2.json` is its committed artifact.
+`config/api_v2_urls.py` mounts v2 in the `v2` namespace. `ctf/api/urls_v2.py` holds its CTF routes, and `cms/api/urls_v2.py` holds its CMS routes. `openapi/v2.json` is its committed artifact.
+v2 generation applies `SPECTACULAR_V2_SETTINGS` (`COMPONENT_SPLIT_REQUEST`), so request and response components are separate. v1 keeps the shared components it was published with.
 `openapi/v2.migration.json` names each v2 operation once, the v1 operation that it replaces, and the change.
 `manage.py api_contract --check --major v2` fails when an operation, a replaced v1 operation, or a change summary is missing.
 
@@ -105,9 +111,9 @@ runs on every pull request that touches the platform:
   artifact byte for byte (`manage.py api_contract --check`, and `--major v2`). Generation fails on
   any warning, unresolved serializer, operation-id collision, or invalid
   document, so a graceful-fallback schema can never be published.
-- **Single-page-application types gate.** Regenerating `schema.d.ts` from the
-  committed artifact must produce no change, so the published contract and the
-  shipped types cannot diverge.
+- **Single-page-application types gate.** Regenerating `schema.d.ts` and
+  `schema-v2.d.ts` from the committed artifacts (`npm run gen:types`) must
+  produce no change, so the published contract and the shipped types cannot diverge.
 - **Breaking-change gate.** A pinned, checksum-verified OpenAPI checker (`oasdiff`) compares the committed artifact with the base branch's published artifact.
   The trusted base commit supplies that artifact. The same pull request cannot rewrite it. A consumer-breaking change to `v1` fails the build
   unless an accepted exception covers the exact change. Whole-feature retirements

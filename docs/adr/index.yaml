@@ -1671,7 +1671,7 @@
       },
       {
         "id": "ADR-029-R4",
-        "description": "SPA route state uses React Router v7 library/data-router mode, and server state uses TanStack Query v5 layered over the single typed fetch client. Do not introduce a parallel router, global server-state store, per-module fetch wrapper, or framework/SSR mode without a superseding ADR. Router loaders stay thin or omitted so cache invalidation remains owned by TanStack Query.",
+        "description": "SPA route state uses React Router v7 library/data-router mode, and server state uses TanStack Query v5 layered over the single typed fetch client. Do not introduce a parallel router, global server-state store, per-module fetch wrapper, or framework/SSR mode without a superseding ADR. Router loaders stay thin or omitted so cache invalidation remains owned by TanStack Query. Issue #2875 binds that client to the generated OpenAPI paths for each published major through openapi-fetch. Operation types determine path, method, parameters, body and response; arbitrary-path or caller-selected response-type escape hatches are prohibited. Preserve centralized session/CSRF, request correlation, safe ApiError conversion, path traversal checks, and bounded binary delivery as described in docs/architecture/typed-openapi-client-preflight-2875.md.",
         "checks": []
       }
     ],
@@ -1681,6 +1681,8 @@
     ],
     "evidence": [
       "docs/architecture/spa-cutover-architecture-1300.md",
+      "docs/architecture/typed-openapi-client-preflight-2875.md",
+      "docs/design/typed-openapi-client-design-2875.md",
       "docs/architecture/node-toolchain-boundary-3056.md",
       "docs/design/spa-design-system-foundation-1299.md",
       "docs/design/ctf-scoreboard-refresh-preflight-576.md",
@@ -2538,6 +2540,9 @@
       "shifter/shifter_platform/frontend/src/api/schema-v2.d.ts",
       "shifter/shifter_platform/tests/shared/test_api_contract_majors.py",
       "docs/architecture/communication-target-discovery-design-3076.md",
+      "docs/design/typed-openapi-client-design-2875.md",
+      "shifter/shifter_platform/cms/api/urls_v2.py",
+      "shifter/shifter_platform/frontend/scripts/generate-api-types.mjs",
       "docs/architecture/api-versioning-policy.md",
       ".github/workflows/_quality.yml"
     ]

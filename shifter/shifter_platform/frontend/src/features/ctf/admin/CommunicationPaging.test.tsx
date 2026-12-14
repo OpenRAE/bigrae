@@ -1,25 +1,24 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderRoute } from "@/test/utils";
+import { mockApiServer } from "@/test/api";
 import { MonitoringPage } from "./MonitoringPage";
 
-afterEach(() => vi.unstubAllGlobals());
+const mockApi = mockApiServer();
 
 it("loads and cancels a campaign after the first 25 records", async () => {
-  const fetch = vi.fn().mockImplementation(async (url: string) => {
-    let body: unknown = {};
-    if (url === "/api/v1/ctf/events/e1/") body = { workspace: "w1" };
-    if (url.includes("/notifications/")) body = { notifications: [] };
-    if (url.includes("/communications/?")) {
-      const offset = Number(new URL(url, "http://localhost").searchParams.get("offset"));
-      body = { results: Array.from({ length: offset ? 1 : 25 }, (_, index) => ({
+  mockApi.mockImplementation(async (path, { query }) => {
+    if (path === "/ctf/events/e1/") return { workspace: "w1" };
+    if (path.includes("/notifications/")) return { notifications: [] };
+    if (path === "/ctf/communications/" && query?.offset !== undefined) {
+      const offset = Number(query.offset);
+      return { results: Array.from({ length: offset ? 1 : 25 }, (_, index) => ({
         id: `c${offset + index + 1}`, title: `Notice ${offset + index + 1}`, status: "draft",
       })), next_offset: offset ? null : 25 };
     }
-    return { status: 200, ok: true, text: async () => JSON.stringify(body) };
+    return {};
   });
-  vi.stubGlobal("fetch", fetch);
   renderRoute(<MonitoringPage defaultTab="notifications" />, {
     path: "/ctf/admin/events/:eventId/monitoring", initialEntries: ["/ctf/admin/events/e1/monitoring"],
   });
@@ -27,5 +26,5 @@ it("loads and cancels a campaign after the first 25 records", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Load more communications" }));
   const title = await screen.findByText("Notice 26 — draft");
   await userEvent.click(within(title.parentElement!).getByRole("button", { name: "Cancel unclaimed work" }));
-  expect(fetch.mock.calls.some(([url, init]) => url === "/api/v1/ctf/communications/c26/cancel/" && init.method === "POST")).toBe(true);
+  expect(mockApi).toHaveBeenCalledWith("/ctf/communications/c26/cancel/", expect.objectContaining({ method: "POST" }));
 });

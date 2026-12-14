@@ -4,13 +4,12 @@ import userEvent from "@testing-library/user-event";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch, type RequestOptions } from "@/api/client";
 
 import { ParticipantDetailPage } from "./ParticipantDetailPage";
+import { mockApiServer, type ApiCall } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const PARTICIPANT = {
   id: "p1",
@@ -89,7 +88,7 @@ describe("ParticipantDetailPage", () => {
   });
 
   it("shows a generated participant password once and clears it when dismissed", async () => {
-    mockApi.mockImplementation((path: string, options?: RequestOptions) => {
+    mockApi.mockImplementation((path: string, options?: ApiCall) => {
       if (path === "/ctf/participants/p1/") return Promise.resolve(PARTICIPANT);
       if (path === "/ctf/events/e1/ranges/") return Promise.resolve({ event_id: "e1", ranges: [], progress: {} });
       if (path === "/ctf/events/e1/organizer-scoreboard/") return Promise.resolve({ brackets: [], rankings: [] });
@@ -117,7 +116,7 @@ describe("ParticipantDetailPage", () => {
   });
 
   it("reports a failed award revocation", async () => {
-    mockApi.mockImplementation((path: string, options?: RequestOptions) => {
+    mockApi.mockImplementation((path: string, options?: ApiCall) => {
       if (path === "/ctf/participants/p1/") {
         return Promise.resolve({ ...PARTICIPANT, awards: [{ id: "a1", points: 50, reason: "Bonus" }] });
       }
@@ -138,7 +137,7 @@ describe("ParticipantDetailPage", () => {
   });
 
   it("sets an organizer-supplied password through the same dialog", async () => {
-    mockApi.mockImplementation((path: string, options?: RequestOptions) => {
+    mockApi.mockImplementation((path: string, options?: ApiCall) => {
       if (path === "/ctf/participants/p1/") return Promise.resolve(PARTICIPANT);
       if (path === "/ctf/events/e1/ranges/") return Promise.resolve({ event_id: "e1", ranges: [], progress: {} });
       if (path === "/ctf/events/e1/organizer-scoreboard/") return Promise.resolve({ brackets: [], rankings: [] });

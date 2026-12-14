@@ -2,14 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 import type { Bootstrap } from "@/api/types";
 import { router } from "@/router";
 import { STAFF_BOOTSTRAP } from "@/test/utils";
+import { mockApiServer } from "@/test/api";
+
+const mockApi = mockApiServer();
 
 const PARTICIPANT: Bootstrap = {
   ...STAFF_BOOTSTRAP,
@@ -21,7 +22,7 @@ const TEAM_EVENT = { event: { id: "e1", name: "Spring CTF", team_mode: true }, p
 
 /** Resolve the session and workspace reads; the board read returns rows for the requested kind only. */
 function mockWorkspace() {
-  vi.mocked(apiFetch).mockImplementation(async (path?: string, options?: { query?: Record<string, unknown> }) => {
+  mockApi.mockImplementation(async (path?: string, options?: { query?: Record<string, unknown> }) => {
     if (path === "/bootstrap/") return PARTICIPANT;
     if (path === "/ctf/me/event/") return TEAM_EVENT;
     if (path === "/ctf/events/e1/scoreboard/") {
@@ -52,7 +53,7 @@ function renderAt(path: string) {
 }
 
 beforeEach(() => {
-  vi.mocked(apiFetch).mockReset();
+  mockApi.mockReset();
   mockWorkspace();
 });
 

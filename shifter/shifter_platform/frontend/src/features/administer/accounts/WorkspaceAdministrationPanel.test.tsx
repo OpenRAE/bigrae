@@ -1,17 +1,16 @@
 import { screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import { ApiError } from "@/api/errors";
 import { renderRoute, setupUser } from "@/test/utils";
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
-import { apiFetch } from "@/api/client";
 import { WorkspaceAdministrationPanel } from "./WorkspaceAdministrationPanel";
-const mock = vi.mocked(apiFetch);
+import { mockApiServer } from "@/test/api";
+const mock = mockApiServer();
 const row = { uuid: "workspace", name: "Selected workspace", is_default: false, archived_at: null, egress_policy: "status-quo", owner_principal_uuids: ["owner-one", "owner-two"] };
 beforeEach(() => {
   mock.mockReset();
   mock.mockImplementation((path, options) => {
     if (path === "/accounts/account/organizations/organization/workspaces/workspace/") return Promise.resolve(row);
-    if (options?.method) return Promise.resolve({ ...row, changed: true });
+    if (options?.method !== "GET") return Promise.resolve({ ...row, changed: true });
     if (path.endsWith("/quota/")) return Promise.resolve({ resources: [{ resource: "member_seats", usage: 2, limit: 10, mode: "enforcing" }] });
     return Promise.resolve({ count: 0, next: null, results: [] });
   });
@@ -27,7 +26,7 @@ it("renames the selected workspace and requires lifecycle confirmation", async (
   await user.click(screen.getByRole("button", { name: "Archive workspace" }));
   expect(mock.mock.calls.some(([path]) => path.endsWith("/archive/"))).toBe(false);
   await user.click(screen.getByRole("button", { name: "Confirm workspace change" }));
-  await waitFor(() => expect(mock).toHaveBeenCalledWith("/workspaces/workspace/archive/", expect.objectContaining({ method: "POST", body: {} })));
+  await waitFor(() => expect(mock).toHaveBeenCalledWith("/workspaces/workspace/archive/", { method: "POST" }));
 });
 
 it("edits quota and egress using their canonical commands", async () => {

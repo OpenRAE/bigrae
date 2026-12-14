@@ -13,13 +13,12 @@ vi.mock("react-router", async (importOriginal) => {
   return { ...actual, useNavigate: () => navigateMock };
 });
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { NgfwDetailPage } from "./NgfwDetailPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const READY_APP_ID = "11111111-1111-1111-1111-111111111111";
 const PROVISIONING_APP_ID = "22222222-2222-2222-2222-222222222222";

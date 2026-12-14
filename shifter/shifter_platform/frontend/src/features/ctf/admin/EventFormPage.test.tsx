@@ -1,15 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { EventFormPage } from "./EventFormPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const EVENT = {
   id: "e1",
@@ -63,11 +62,11 @@ describe("EventFormPage (create)", () => {
     renderRoute(<EventFormPage mode="create" />, { path: "/*", initialEntries: ["/ctf/admin/events/create"] });
     const catalog = await screen.findByRole("combobox", { name: "Scenario catalog" });
     await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/ctf/scenario-options/", expect.objectContaining({
-      query: { scope_kind: "installation", account: null, organization: null, workspace: null },
+      query: { scope_kind: "installation" },
     })));
     await user.selectOptions(catalog, JSON.stringify(["account", "11111111-1111-4111-8111-111111111111", null, null]));
     await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/ctf/scenario-options/", expect.objectContaining({
-      query: { scope_kind: "account", account: "11111111-1111-4111-8111-111111111111", organization: null, workspace: null },
+      query: { scope_kind: "account", account: "11111111-1111-4111-8111-111111111111" },
     })));
   });
 

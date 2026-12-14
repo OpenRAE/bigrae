@@ -2,12 +2,13 @@
  * Typed wrapper over the shared DRF error envelope
  * (`shared.api.errors`): `{ error: { code, message, details?, request_id? } }`.
  */
+import type { components } from "./schema";
 
-export interface ApiErrorEnvelope {
-  code: string;
-  message: string;
-  details?: Record<string, unknown>;
-  request_id?: string;
+/** The generated wire shape of the envelope body. */
+export type ApiErrorEnvelope = components["schemas"]["ApiErrorBody"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export class ApiError extends Error {
@@ -21,7 +22,7 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.code = envelope.code;
-    this.details = envelope.details;
+    this.details = isRecord(envelope.details) ? envelope.details : undefined;
     this.requestId = envelope.request_id;
   }
 

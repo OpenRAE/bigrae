@@ -148,3 +148,59 @@ class EventPageWriteSerializer(serializers.Serializer):
     # the request, row, response, or render work (#1854).
     body = serializers.CharField(max_length=MAX_EVENT_PAGE_BODY_CHARS)
     order = serializers.IntegerField(required=False, min_value=0)
+
+
+class ChallengeExportQuerySerializer(serializers.Serializer):
+    """Optional export format for the challenge export read."""
+
+    fmt = serializers.ChoiceField(choices=["bigrae", "shifter", "ctfd"], required=False, default="shifter")
+
+
+class AnalyticsScoreBucketSerializer(serializers.Serializer):
+    """One fixed-width score histogram bucket."""
+
+    to = serializers.IntegerField()
+    count = serializers.IntegerField()
+
+    def get_fields(self) -> dict[str, serializers.Field]:
+        """Declare the ``from`` bound; ``from`` is a Python keyword."""
+        fields = super().get_fields()
+        fields["from"] = serializers.IntegerField()
+        return fields
+
+
+class AnalyticsSolvePointSerializer(serializers.Serializer):
+    """Correct solves in one hour of the event."""
+
+    hour = serializers.DateTimeField(allow_null=True)
+    solves = serializers.IntegerField()
+
+
+class AnalyticsChallengeSerializer(serializers.Serializer):
+    """Solve rate against point value for one challenge."""
+
+    name = serializers.CharField()
+    points = serializers.IntegerField()
+    solves = serializers.IntegerField()
+    attempts = serializers.IntegerField()
+    solve_rate = serializers.FloatField()
+
+
+class AnalyticsEngagementSerializer(serializers.Serializer):
+    """Cohort activity, attempt breadth, and hint use."""
+
+    registered = serializers.IntegerField()
+    active = serializers.IntegerField()
+    with_submissions = serializers.IntegerField()
+    avg_challenges_attempted = serializers.FloatField()
+    hints_used = serializers.IntegerField()
+
+
+class EventAnalyticsSerializer(serializers.Serializer):
+    """Organizer analytics response for one event (CTF-1302)."""
+
+    event_id = serializers.UUIDField()
+    score_distribution = AnalyticsScoreBucketSerializer(many=True)
+    solve_timeline = AnalyticsSolvePointSerializer(many=True)
+    challenges = AnalyticsChallengeSerializer(many=True)
+    engagement = AnalyticsEngagementSerializer()

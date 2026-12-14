@@ -23,8 +23,8 @@
  * The status endpoint also sends a `Retry-After: 1` response header
  * (`mission_control/api/guacamole.py` `_status_response`); it is hard-coded to
  * 1s server-side today, so the fixed 1s poll interval below already honors it.
- * `apiFetch` only returns the parsed body (no header access), so if the
- * backend ever varies that header this poll would need `apiFetch` to expose
+ * The API client returns only the parsed body (no header access), so if the
+ * backend ever varies that header this poll would need the client to expose
  * response headers.
  *
  * The signed URL is never stored, logged, or returned from this module beyond
@@ -36,7 +36,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { ApiError } from "@/api/errors";
-import { apiFetch } from "@/api/client";
+import { api } from "@/api/client";
 import { useNgfwSshUrl, useRequestGuacamoleUrl, type GuacamoleProtocol } from "@/api/mission-control";
 import type { GuacamoleBootstrapQueued, GuacamoleBootstrapStatus } from "@/api/types";
 
@@ -49,16 +49,14 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function bootstrapStatusPath(requestId: string): string {
-  return `/mission-control/guacamole/bootstrap/${requestId}/`;
-}
-
 /** Poll the bootstrap status endpoint until it resolves a signed URL or fails. */
 async function pollForSignedUrl(requestId: string, label: string): Promise<string> {
   for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
     let status: GuacamoleBootstrapStatus;
     try {
-      status = await apiFetch<GuacamoleBootstrapStatus>(bootstrapStatusPath(requestId));
+      status = await api.get("/api/v1/mission-control/guacamole/bootstrap/{request_id}/", {
+        params: { path: { request_id: requestId } },
+      });
     } catch (error) {
       // A 410 (expired) or other terminal HTTP error from the status endpoint
       // ends the poll rather than retrying against a dead bootstrap request.

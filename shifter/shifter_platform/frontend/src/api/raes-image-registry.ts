@@ -6,10 +6,8 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { apiFetch } from "./client";
-import type { RaesImageMapping, RaesImageMappingDisable, RaesImageMappingRegister } from "./types";
-
-const BASE = "/cms/raes-image-mappings";
+import { api } from "./client";
+import type { RaesImageMappingDisable, RaesImageMappingRegister } from "./types";
 
 export const raesImageMappingKeys = {
   all: ["raes-image-mappings"] as const,
@@ -20,14 +18,14 @@ export function useRaesImageMappings(includeDisabled = true) {
   return useQuery({
     queryKey: raesImageMappingKeys.list(includeDisabled),
     queryFn: ({ signal }) =>
-      apiFetch<RaesImageMapping[]>(`${BASE}/`, { query: { include_disabled: includeDisabled }, signal }),
+      api.get("/api/v1/cms/raes-image-mappings/", { params: { query: { include_disabled: includeDisabled } }, signal }),
   });
 }
 
 export function useRegisterRaesImageMapping() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: RaesImageMappingRegister) => apiFetch<RaesImageMapping>(`${BASE}/`, { method: "POST", body }),
+    mutationFn: (body: RaesImageMappingRegister) => api.post("/api/v1/cms/raes-image-mappings/", { body }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: raesImageMappingKeys.all }),
   });
 }
@@ -36,7 +34,7 @@ export function useDisableRaesImageMapping() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: RaesImageMappingDisable) =>
-      apiFetch<RaesImageMapping>(`${BASE}/disable/`, { method: "POST", body }),
+      api.post("/api/v1/cms/raes-image-mappings/disable/", { body }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: raesImageMappingKeys.all }),
   });
 }

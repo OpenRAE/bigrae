@@ -6,13 +6,12 @@ import { ApiError } from "@/api/errors";
 import type { InboxItem, InboxPage as Page } from "@/api/ctfInbox";
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { InboxPage } from "./InboxPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const INBOX = "/ctf/me/events/e1/communications/";
 
 function item(id: string, overrides: Partial<InboxItem> = {}): InboxItem {
@@ -41,7 +40,7 @@ const page = (results: InboxItem[], extra: Partial<Page> = {}): Page => ({
   ...extra,
 });
 
-type Handler = (query: Record<string, unknown>) => Page | Promise<Page>;
+type Handler = (query: Record<string, string>) => Page | Promise<Page>;
 let listHandler: Handler;
 let postHandler: (action: string) => InboxItem;
 let detailHandler: (id: string) => InboxItem;
@@ -53,7 +52,7 @@ beforeEach(() => {
   postHandler = () => item("m1");
   detailHandler = (id) => item(id);
   mockApi.mockReset();
-  mockApi.mockImplementation(async (path: string, options = {}) => {
+  mockApi.mockImplementation(async (path, options) => {
     if (path.endsWith("/me/event/")) return { event: { id: "e1", name: "Spring CTF" }, participant: { id: "p1" } };
     if (path === INBOX) return listHandler(options.query ?? {});
     if (options.method === "POST") {
@@ -220,7 +219,7 @@ describe("InboxPage", () => {
   it("loads further pages once and merges them by message identity", async () => {
     const user = setupUser();
     listHandler = (query) =>
-      query.offset === 0
+      query.offset === "0"
         ? page([item("m1"), item("m2")], { next_offset: 20 })
         : page([item("m2"), item("m3")]);
     renderInbox("?view=dismissed");

@@ -3,14 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import userEvent from "@testing-library/user-event";
 
-import { apiFetch } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import { renderRoute } from "@/test/utils";
 
 import { AdaptersPage } from "./AdaptersPage";
+import { mockApiServer } from "@/test/api";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const organizations = { results: [{ uuid: "org-1", name: "Example tenant" }] };
 const manifest = {
   plugin_id: "example.adapter", version: "1.0.0", protocol: "shifter.runtime-plugin/v1",
@@ -154,12 +153,12 @@ it("lets an administrator reach organizations beyond the first page", async () =
 });
 
 it("loads older versions for administration and keeps earlier versions visible", async () => {
-  mockApi.mockImplementation(async (url) => {
+  mockApi.mockImplementation(async (url, call) => {
     const response = policyOrganizations(url);
     if (response) return response;
-    if (url === base) return { results: [adapter], next_cursor: "next-page" };
-    if (url === `${base}?cursor=next-page`) return page([{ ...adapter, id: "adapter-2",
+    if (url === base && call.query?.cursor === "next-page") return page([{ ...adapter, id: "adapter-2",
       manifest: { ...manifest, plugin_id: "example.older", version: "0.9" } }]);
+    if (url === base && !call.query?.cursor) return { results: [adapter], next_cursor: "next-page" };
     throw new Error("Unexpected request");
   });
   renderRoute(<AdaptersPage />);

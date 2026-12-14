@@ -21,7 +21,7 @@ SCHEMA = "shifter.identity-authorization-surfaces/v2"
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 CLOSED_HTTP_DECISIONS = {"registered-action", "authenticated-platform-contract", "exempt:cms_model_access"}
 CTF_PREFIX = ("/api/v1/ctf/", "/api/v2/ctf/")
-OWNED_PREFIXES = ("/api/v1/cms/", "/api/v1/mission-control/", *CTF_PREFIX)
+OWNED_PREFIXES = ("/api/v1/cms/", "/api/v2/cms/", "/api/v1/mission-control/", *CTF_PREFIX)
 CTF_TARGETS = {"event", "parent", "range"}
 CTF_SELECTORS = {
     "validated_parent_placement",

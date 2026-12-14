@@ -41,10 +41,7 @@ export function PackUploadForm({ organization, packs }: Readonly<{ organization:
       confirmLabel="Install pack" pending={upload.isPending} error={upload.error} confirmDisabled={!valid}
       onConfirm={() => {
         if (!archive || !valid) return;
-        const body = new FormData();
-        body.append("name", packName); body.append("archive", archive);
-        if (previous) body.append("expected_digest", previous.pack_digest);
-        upload.mutate(body, { onSuccess: () => { setConfirm(false); setArchive(null); setFileKey((key) => key + 1); } });
+        upload.mutate({ name: packName, archive, expected_digest: previous?.pack_digest }, { onSuccess: () => { setConfirm(false); setArchive(null); setFileKey((key) => key + 1); } });
       }}>
       {archive?.name} will be installed for this organization. Content validation does not run an adapter or start a range.
       {previous ? " Existing ranges keep their original version. Review and rebind the adapter for new launches after updating." : ""}

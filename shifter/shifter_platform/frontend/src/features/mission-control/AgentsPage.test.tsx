@@ -7,17 +7,16 @@ import { ApiError } from "@/api/errors";
 import type { AgentListResponse, UploadCompleteResponse, UploadInitiateResponse } from "@/api/types";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 vi.mock("./upload", () => ({ uploadFileToPresignedUrl: vi.fn() }));
 
 import { uploadFileToPresignedUrl } from "./upload";
 
 import { AgentsPage } from "./AgentsPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const mockUpload = vi.mocked(uploadFileToPresignedUrl);
 
 const AGENTS: AgentListResponse = {

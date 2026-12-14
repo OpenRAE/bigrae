@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
@@ -7,14 +7,13 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 import { ApiError } from "@/api/errors";
 
 import { ChallengesPage } from "./ChallengesPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 function challenge(overrides: Record<string, unknown> = {}) {
   return {

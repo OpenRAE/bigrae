@@ -11,7 +11,6 @@ vi.mock("@/app/bootstrap-context", () => ({
   useBootstrapContext: () => mockBootstrap(),
 }));
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
 function bootstrapValue(canAuthor = true) {
   return {
@@ -27,11 +26,11 @@ function bootstrapValue(canAuthor = true) {
   };
 }
 
-import { apiFetch } from "@/api/client";
 
 import { RaesImageRegistryPage } from "./RaesImageRegistryPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 function mapping(overrides: Record<string, unknown> = {}) {
   return {

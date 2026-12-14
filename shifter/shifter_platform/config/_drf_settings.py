@@ -63,4 +63,9 @@ SPECTACULAR_SETTINGS = {
     },
 }
 
-__all__ = ["KNOX_TOKEN_MODEL", "REST_FRAMEWORK", "REST_KNOX", "SPECTACULAR_SETTINGS"]
+# /api/v1/ keeps the shared request/response components it was published with
+# (ADR-040-R2). Later majors describe each request body with its own component,
+# so non-blank strings state minLength and multipart file fields state binary.
+SPECTACULAR_V2_SETTINGS = {"COMPONENT_SPLIT_REQUEST": True}
+
+__all__ = ["KNOX_TOKEN_MODEL", "REST_FRAMEWORK", "REST_KNOX", "SPECTACULAR_SETTINGS", "SPECTACULAR_V2_SETTINGS"]

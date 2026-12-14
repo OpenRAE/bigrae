@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "./client";
-import type { Bootstrap } from "./types";
+import { api } from "./client";
 
 export const bootstrapKey = ["bootstrap"] as const;
 
@@ -13,7 +12,7 @@ export const bootstrapKey = ["bootstrap"] as const;
 export function useBootstrap() {
   return useQuery({
     queryKey: bootstrapKey,
-    queryFn: ({ signal }) => apiFetch<Bootstrap>("/bootstrap/", { signal }),
+    queryFn: ({ signal }) => api.get("/api/v1/bootstrap/", { signal }),
     retry: false,
     staleTime: Infinity,
   });

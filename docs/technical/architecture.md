@@ -623,7 +623,9 @@ The versioned application API is `/api/v1/`, composed by `config/api_urls.py`.
 It mounts `config/account_admin_urls.py` first. That configuration gives each
 administration route one handler. `/api/v2/`, composed by `config/api_v2_urls.py`,
 holds only operations whose v1 contract changed. It holds the two communication
-target discovery routes (#3076). Their v1 routes stay available.
+target discovery routes (#3076), the tenant pack upload, and the challenge file
+upload (#2875). Their v1 routes stay available. v2 request and response
+components are separate (`SPECTACULAR_V2_SETTINGS`), so a file field is binary.
 
 Authenticated `/api/v1/schema/` and `/api/v1/docs/` expose OpenAPI and Swagger;
 the [published contract](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/openapi/v1.json)

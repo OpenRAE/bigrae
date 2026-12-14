@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useAdministrationMutation, useAdministrationQuery, useHierarchyCreation, type Account, type AdministrationSchemas, type Organization, type Workspace } from "@/api/account-administration";
+import { api } from "@/api/client";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,7 @@ import { WorkspaceAdministrationPanel } from "./WorkspaceAdministrationPanel";
 
 /** Policy-filtered account administration entry mounted by the production router. */
 export function AccountAdministrationEntry() {
-  const context = useAdministrationQuery<AdministrationSchemas["AccountPrincipalContext"]>("/accounts/context/");
+  const context = useAdministrationQuery(["accounts", "context"], signal => api.get("/api/v1/accounts/context/", { signal }));
   const [browse, setBrowse] = useState(false);
   if (context.isPending) return <p>Loading account context…</p>;
   if (context.isError) return <AdministrationError error={context.error} />;
@@ -32,7 +33,7 @@ export function AccountAdministrationPage({ individual = false }: Readonly<{ ind
 }
 
 function IndividualAccount() {
-  const current = useAdministrationQuery<Account>("/accounts/current/");
+  const current = useAdministrationQuery(["accounts", "current"], signal => api.get("/api/v1/accounts/current/", { signal }));
   if (current.isPending) return <p>Loading account…</p>;
   if (current.isError) return <AdministrationError error={current.error} />;
   return <AccountContent key={current.data.uuid} account={current.data} />;
@@ -42,7 +43,7 @@ function AccountCollection() {
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Account | null>(null);
-  const accounts = useAdministrationQuery<AdministrationSchemas["AccountPage"]>("/accounts/", { offset, limit: 50, search });
+  const accounts = useAdministrationQuery(["accounts", offset, search], signal => api.get("/api/v1/accounts/", { params: { query: { offset, limit: 50, search } }, signal }));
   return <div className="space-y-6">
     <PageHeader title="Customer accounts" description="Administer the accounts permitted by your current policy." />
     <Label htmlFor="account-search">Search accounts</Label><Input id="account-search" value={search} maxLength={200} onChange={event => { setSearch(event.target.value); setOffset(0); }} />
@@ -58,7 +59,7 @@ function AccountCollection() {
 }
 
 function SelectedAccount({ uuid }: Readonly<{ uuid: string }>) {
-  const account = useAdministrationQuery<Account>(`/accounts/${uuid}/`);
+  const account = useAdministrationQuery(["accounts", uuid], signal => api.get("/api/v1/accounts/{account_uuid}/", { params: { path: { account_uuid: uuid } }, signal }));
   if (account.isPending) return <p>Loading selected account…</p>;
   if (account.isError) return <AdministrationError error={account.error} />;
   return <AccountContent account={account.data} />;
@@ -67,7 +68,7 @@ function SelectedAccount({ uuid }: Readonly<{ uuid: string }>) {
 function CreateAccount() {
   const [kind, setKind] = useState<AdministrationSchemas["AccountCommand"]["kind"]>("team");
   const [principal, setPrincipal] = useState("");
-  const create = useHierarchyCreation<Account, AdministrationSchemas["AccountCommand"]>("/accounts/");
+  const create = useHierarchyCreation((body: AdministrationSchemas["AccountCommand"]) => api.post("/api/v1/accounts/", { body }));
   return <AdministrationSection title="Create account">
     <label htmlFor="new-account-kind">Account type</label><select id="new-account-kind" value={kind} onChange={event => setKind(event.target.value as typeof kind)}><option value="individual">Individual</option><option value="team">Team</option><option value="enterprise">Enterprise</option></select>
     {kind === "individual" ? <><Label htmlFor="individual-principal">Individual principal UUID</Label><Input id="individual-principal" required value={principal} onChange={event => setPrincipal(event.target.value)} /></> : null}
@@ -77,7 +78,7 @@ function CreateAccount() {
 }
 
 function AccountContent({ account }: Readonly<{ account: Account }>) {
-  const save = useAdministrationMutation<Account, AdministrationSchemas["SubdivisionCommand"]>(`/accounts/${account.uuid}/`, "PATCH");
+  const save = useAdministrationMutation((body: AdministrationSchemas["SubdivisionCommand"]) => api.patch("/api/v1/accounts/{account_uuid}/", { params: { path: { account_uuid: account.uuid } }, body }));
   return <div className="space-y-6">
     <PageHeader title={account.name} description={`${account.kind} account`} />
     <NameForm label="Account name" initial={account.name} submit="Save account" pending={save.isPending} error={save.error} onSave={name => save.mutate({ name })} />
@@ -95,9 +96,11 @@ function AccountContent({ account }: Readonly<{ account: Account }>) {
 function OrganizationCollection({ accountUuid }: Readonly<{ accountUuid: string }>) {
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Organization | null>(null);
-  const path = `/accounts/${accountUuid}/organizations/`;
-  const organizations = useAdministrationQuery<AdministrationSchemas["OrganizationPage"]>(path, { offset, limit: 50 });
-  const create = useHierarchyCreation<Organization, AdministrationSchemas["SubdivisionCreationCommand"]>(path);
+  const path = { account_uuid: accountUuid };
+  const organizations = useAdministrationQuery(["accounts", accountUuid, "organizations", offset], signal =>
+    api.get("/api/v1/accounts/{account_uuid}/organizations/", { params: { path, query: { offset, limit: 50 } }, signal }));
+  const create = useHierarchyCreation((body: AdministrationSchemas["SubdivisionCreationCommand"]) =>
+    api.post("/api/v1/accounts/{account_uuid}/organizations/", { params: { path }, body }));
   return <div className="space-y-5">
     <AdministrationError error={organizations.error} />
     {organizations.isSuccess ? <>
@@ -122,16 +125,18 @@ function OrganizationContent({ accountUuid, organization }: Readonly<{ accountUu
 }
 
 function OrganizationProfile({ accountUuid, organizationUuid }: Readonly<{ accountUuid: string; organizationUuid: string }>) {
-  const path = `/accounts/${accountUuid}/organizations/${organizationUuid}/`;
-  const query = useAdministrationQuery<AdministrationSchemas["OrganizationProfile"]>(path);
+  const path = { account_uuid: accountUuid, organization_uuid: organizationUuid };
+  const query = useAdministrationQuery(["accounts", accountUuid, "organizations", organizationUuid], signal =>
+    api.get("/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/", { params: { path }, signal }));
   if (query.isPending) return <p>Loading organization…</p>;
   if (query.isError) return <AdministrationError error={query.error} />;
   return <OrganizationProfileForm key={organizationUuid} path={path} profile={query.data} />;
 }
 
-function OrganizationProfileForm({ path, profile }: Readonly<{ path: string; profile: AdministrationSchemas["OrganizationProfile"] }>) {
+function OrganizationProfileForm({ path, profile }: Readonly<{ path: { account_uuid: string; organization_uuid: string }; profile: AdministrationSchemas["OrganizationProfile"] }>) {
   const [draft, setDraft] = useState<Partial<AdministrationSchemas["PatchedOrganizationProfileUpdate"]>>({});
-  const save = useAdministrationMutation<unknown, AdministrationSchemas["PatchedOrganizationProfileUpdate"]>(path, "PATCH");
+  const save = useAdministrationMutation((body: AdministrationSchemas["PatchedOrganizationProfileUpdate"]) =>
+    api.patch("/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/", { params: { path }, body }));
   const labels = { name: "Organization name", description: "Description", support_email: "Support email", support_url: "Support URL" };
   return <form className="space-y-3" onSubmit={event => {
     event.preventDefault();
@@ -147,9 +152,11 @@ function WorkspaceCollection({ accountUuid, organizationUuid }: Readonly<{ accou
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Workspace | null>(null);
   const [archived, setArchived] = useState(false);
-  const path = `/accounts/${accountUuid}/organizations/${organizationUuid}/workspaces/`;
-  const list = useAdministrationQuery<AdministrationSchemas["WorkspacePage"]>(path, { offset, limit: 50, include_archived: archived, search });
-  const create = useHierarchyCreation<Workspace, AdministrationSchemas["SubdivisionCreationCommand"]>(path);
+  const path = { account_uuid: accountUuid, organization_uuid: organizationUuid };
+  const list = useAdministrationQuery(["accounts", accountUuid, "organizations", organizationUuid, "workspaces", offset, archived, search], signal =>
+    api.get("/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/workspaces/", { params: { path, query: { offset, limit: 50, include_archived: archived, search } }, signal }));
+  const create = useHierarchyCreation((body: AdministrationSchemas["SubdivisionCreationCommand"]) =>
+    api.post("/api/v1/accounts/{account_uuid}/organizations/{organization_uuid}/workspaces/", { params: { path }, body }));
   return <div className="space-y-4">
     <Label htmlFor="workspace-search">Search workspaces</Label><Input id="workspace-search" maxLength={200} value={search} onChange={event => { setSearch(event.target.value); setOffset(0); }} />
     <label className="flex gap-2"><input type="checkbox" checked={archived} onChange={event => { setArchived(event.target.checked); setOffset(0); }} />Include archived workspaces</label>
@@ -172,7 +179,7 @@ function DescendantScopes() {
   const [kind, setKind] = useState<"organization" | "workspace">("organization");
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<AdministrationSchemas["AdministrationScope"] | null>(null);
-  const scopes = useAdministrationQuery<AdministrationSchemas["AdministrationScopePage"]>("/administer/scopes/", { kind, offset, limit: 50 });
+  const scopes = useAdministrationQuery(["administer", "scopes", kind, offset], signal => api.get("/api/v1/administer/scopes/", { params: { query: { kind, offset, limit: 50 } }, signal }));
   return <AdministrationSection title="Your organizations and workspaces">
     <Label htmlFor="administration-scope-kind">Scope type</Label>
     <select id="administration-scope-kind" value={kind} onChange={event => { setKind(event.target.value as typeof kind); setOffset(0); setSelected(null); }}>

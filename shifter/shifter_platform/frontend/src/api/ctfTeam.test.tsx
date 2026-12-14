@@ -1,11 +1,18 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn().mockResolvedValue({}) }));
+import { mockApiServer } from "@/test/api";
 
 import { ctfKeys, useJoinTeam, useLeaveTeam } from "./ctf";
+
+const mockApi = mockApiServer();
+
+beforeEach(() => {
+  mockApi.mockReset();
+  mockApi.mockResolvedValue({});
+});
 
 function wrapper(client: QueryClient) {
   function Wrapper({ children }: Readonly<{ children: ReactNode }>) {
@@ -37,6 +44,6 @@ describe("team membership changes refresh team solve state (#2998)", () => {
   it("marks the challenge list stale after leaving a team", async () => {
     const client = seededClient();
     const { result } = renderHook(() => useLeaveTeam(), { wrapper: wrapper(client) });
-    await expectChallengeListStale(client, () => result.current.mutateAsync({}));
+    await expectChallengeListStale(client, () => result.current.mutateAsync());
   });
 });
