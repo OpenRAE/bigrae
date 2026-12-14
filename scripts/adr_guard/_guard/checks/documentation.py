@@ -23,6 +23,7 @@ from ._documentation_drift import (
     _feature_doc_paths_error,
     _relative_drift_path,
 )
+from .adr_records import adr_record_path
 
 GUARDRAIL_PREFIXES = (
     ".github/workflows/",
@@ -121,12 +122,11 @@ def check_no_agent_attribution(repo_root: Path, files: list[str] | None) -> list
 
 
 LILRAE_IDENTITY_RULE_ID = "ADR-024-R6"
-ADR_INDEX_PATH = "docs/adr/index.yaml"
 _LILRAE_IDENTITY_PREFLIGHT = (
     "docs/_deprecated/architecture/aptl-lilrae-techvault-identity-preflight-2062.md"
 )
+LILRAE_IDENTITY_ADR_ID = "ADR-024"
 _LILRAE_CURRENT_PROSE_FILES = {
-    ADR_INDEX_PATH,
     "docs/_deprecated/architecture/aces-runtime-target-backend-manifest-preflight-1233.md",
     "docs/_deprecated/architecture/raes-hard-cutover-preflight-1862.md",
     "docs/architecture/raes-migration-adr.md",
@@ -332,50 +332,18 @@ def _lilrae_violation(path: str, message: str) -> Violation:
 
 
 def _lilrae_candidates(repo_root: Path, files: list[str] | None) -> list[str]:
-    """Return current prose plus the machine-readable ADR authority."""
+    """Return the current Markdown prose, including the ADR documents."""
     if files is not None:
-        return sorted({path for path in files if path.endswith(".md") or path == ADR_INDEX_PATH})
-    candidates = {
+        return sorted({path for path in files if path.endswith(".md")})
+    return sorted(
         path.relative_to(repo_root).as_posix()
         for path in repo_root.rglob("*.md")
         if ".git" not in path.relative_to(repo_root).parts
-    }
-    if (repo_root / ADR_INDEX_PATH).is_file():
-        candidates.add(ADR_INDEX_PATH)
-    return sorted(candidates)
-
-
-def _adr024_registry_prose(repo_root: Path) -> str | None:
-    """Return ADR-024's decision and R6 description from the registry."""
-    try:
-        registry = _load_json_yaml(repo_root / ADR_INDEX_PATH)
-    except (OSError, ValueError):
-        registry = None
-    entry = (
-        next(
-            (item for item in registry if isinstance(item, dict) and item.get("id") == "ADR-024"),
-            None,
-        )
-        if isinstance(registry, list)
-        else None
     )
-    if isinstance(entry, dict):
-        values = [entry.get("decision")]
-        rules = entry.get("rules")
-        if isinstance(rules, list):
-            values.extend(
-                rule.get("description")
-                for rule in rules
-                if isinstance(rule, dict) and rule.get("id") == LILRAE_IDENTITY_RULE_ID
-            )
-        return "\n".join(value for value in values if isinstance(value, str))
-    return None
 
 
 def _read_lilrae_candidate(repo_root: Path, rel: str) -> str | None:
-    """Read a candidate document, deriving ADR-024 prose from the registry."""
-    if rel == ADR_INDEX_PATH:
-        return _adr024_registry_prose(repo_root)
+    """Read a candidate document."""
     try:
         return (repo_root / rel).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
@@ -407,9 +375,9 @@ def _identity_boundary_message(rel: str, text: str) -> str | None:
     return next((message for pattern, message in checks if pattern.search(text)), None)
 
 
-def _rename_continuity_message(rel: str, text: str) -> str | None:
+def _rename_continuity_message(rel: str, text: str, current_prose: set[str]) -> str | None:
     """Return a continuity error for current prose that omits the rename."""
-    if rel in _LILRAE_CURRENT_PROSE_FILES and "APTL" in text and "LilRAE (formerly APTL)" not in text:
+    if rel in current_prose and "APTL" in text and "LilRAE (formerly APTL)" not in text:
         return "current conceptual APTL references must establish LilRAE rename continuity"
     return None
 
@@ -439,13 +407,17 @@ def check_lilrae_identity_boundary(repo_root: Path, files: list[str] | None) -> 
     historical boundary before their preserved paths, symbols, and commands.
     """
     violations: list[Violation] = []
+    current_prose = set(_LILRAE_CURRENT_PROSE_FILES)
+    adr_record = adr_record_path(repo_root, LILRAE_IDENTITY_ADR_ID)
+    if adr_record is not None:
+        current_prose.add(adr_record)
     for rel in _lilrae_candidates(repo_root, files):
         text = _read_lilrae_candidate(repo_root, rel)
         if text is None:
             continue
         message = _identity_boundary_message(rel, text)
         if message is None:
-            message = _rename_continuity_message(rel, text)
+            message = _rename_continuity_message(rel, text, current_prose)
         if message is None:
             message = _retired_techvault_message(rel, text)
         if message is not None:

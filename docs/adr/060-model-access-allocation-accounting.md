@@ -132,3 +132,61 @@ local development dispatch drains the same outbox only after transaction commit.
 Range selector freshness is distinct from generation-stable launch authority:
 routine status transitions do not revoke their own or sibling model grants,
 while ownership, destruction and owner-service mutations remain revoking fences.
+
+## Summary
+
+Model-required admission extends ADR-047's Engine-owned catalog and capacity
+seams while enforcing mandatory request, spend, token, rate and concurrency
+budgets. Engine persists stable generation-bound allocations and atomic
+integer-unit reservations before provider dispatch. Unknown outcomes retain
+maximum charges and cannot trigger blind retries. Proposed policy is not
+evidence that these runtime controls exist.
+
+## Scope
+
+`shifter_platform`
+
+## Rules
+
+### ADR-060-R1
+
+Shard eligibility includes approved provider/model/protocol, region/data policy,
+identity, freshness and real shared quota pools. Versioned deterministic
+strategies persist assignments and do not multiply quota through aliases or
+keys. Missing required model admission fails closed independently of general
+compute advisory policy.
+
+### ADR-060-R2
+
+Reserve the set of all applicable
+deployment/event/user/group/collection/configured-range/grant/quota accounts
+atomically before dispatch using integer money and bounded billable-feature
+costs. Deduplicate shared account IDs without weakening distinct caps. Price
+validity, rate windows, ordered locking and database constraints are explicit.
+Unknown usage, timeout, disconnect and worker loss never create automatic
+refunds or replay; settle once and retain reconciliation obligations. Real
+PostgreSQL and provider-boundary tests must prove the runtime behavior.
+
+### ADR-060-R3
+
+Operators may independently share profiles, provider identity, per-alias
+assignments, capacity and spend/rate/concurrency across selected ranges, CTF
+cohorts/events, users, typed groups, named collections or all deployment ranges.
+Snapshot/dynamic membership, authorized publication and overlap precedence are
+explicit. Shared assignments and capacity are committed once; shared-only or
+pooled-plus-individual budgets preserve finite deployment/request bounds.
+Membership revisions fence stale grants; pool changes preserve spend and
+unresolved liability. Each range remains independently revocable.
+
+## Enforcement
+
+- agent-policy
+- ci
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/681`
+- `docs/adr/060-model-access-allocation-accounting.md`
+- `docs/_deprecated/architecture/model-access/allocation-preflight-2120.md`
+- `docs/_deprecated/architecture/model-access/request-accounting-preflight-2121.md`
+- `docs/_deprecated/architecture/model-access/sharing-authority-preflight-2140.md`

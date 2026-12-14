@@ -128,7 +128,7 @@ Verify identity, policy, object references, cleanup authority, and provider reso
 Do not infer rollback safety from an atomic Helm upgrade or a source-only test.
 
 The [hard-cut decision](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/raes-migration-adr.md)
-and [ADR registry](https://github.com/OpenRAE/bigrae/blob/dev/docs/adr/index.yaml)
+and [ADR records](https://github.com/OpenRAE/bigrae/tree/dev/docs/adr)
 retain the detailed migration and realization constraints. Earlier preflights
 are historical records and do not override them.
 

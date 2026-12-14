@@ -94,3 +94,55 @@ preserves the Actions Engine worker's runtime references on the control
 process, restarts control after secret synchronization, and uses foreground
 deletion to complete pod drain before withdrawing broker policy. Direct Helm
 input rejects non-private or malformed IPv4 coordinates and shared TLS names.
+
+## Summary
+
+Model-access release requires measured grant revocation, conservative provider
+outcome handling, body-free audit, bounded operation, migration and restore
+evidence. Engine invalidation blocks new admissions; short dispatch/continuation
+leases fence broker transport. Provider cancellation and token revocation remain
+separately measured external behavior. GCP cohort qualification and future
+provider qualifications are distinct.
+
+## Scope
+
+`shifter_platform`
+
+## Rules
+
+### ADR-061-R1
+
+Pause/reset/destroy/quarantine/authority loss/expiry revoke the old grant epoch;
+resume requires new admission. Dispatch and continuation leases target transport
+fencing within ten seconds, without claiming provider execution cancellation.
+Cleanup uses original persisted references and cannot affect a successor
+generation.
+
+### ADR-061-R2
+
+Prompts, responses, tool arguments/results, credentials and raw provider errors
+are excluded from telemetry and evidence. A restricted expiring keyed intent
+fingerprint is permitted only for retry conflict detection, never audit export.
+Decision/accounting audit commits before dispatch. Provider retention and
+data-region policy are reviewed independently.
+
+### ADR-061-R3
+
+Rollout proceeds through disabled installation, synthetic validation, canary,
+bounded cohort and legacy drain. Rollback disables or drains model access
+instead of restoring guest provider keys. Restore starts admission disabled with
+a fresh deployment epoch and conservative budget reconciliation. Qualification
+records exact artifacts, positive/negative IAM/network probes, load, failure,
+revocation, cleanup and restore evidence; structural checks are not runtime
+proof.
+
+## Enforcement
+
+- agent-policy
+- ci
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/681`
+- `docs/adr/061-model-access-operations-qualification.md`
+- `docs/_deprecated/architecture/model-access/request-accounting-preflight-2121.md`
