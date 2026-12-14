@@ -95,6 +95,9 @@ records backend selection, shared verification, and cleanup constraints before i
 The [unified cloud adapter preflight (#3058)](unified-cloud-adapters-preflight-3058.md)
 records shared adapter ownership, contract differences, configuration boundaries, and security constraints before consolidation.
 
+The [cloud SDK confinement preflight (#2871)](cloud-sdk-confinement-preflight-2871.md)
+records application adapter boundaries, existing security gates, and behavior-preservation constraints before implementation.
+
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.
 

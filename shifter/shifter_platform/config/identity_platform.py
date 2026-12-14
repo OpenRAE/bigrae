@@ -6,15 +6,12 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Protocol
 
-import firebase_admin
 import requests
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import BaseBackend
 from django.db import transaction
 from django.http import HttpRequest
-from firebase_admin import auth as firebase_auth
-from firebase_admin import tenant_mgt
 
 from config.bootstrap_admin import apply_bootstrap_admin_flags
 from config.cognito_groups import sync_cognito_groups_from_claims
@@ -36,6 +33,7 @@ from shared.audit import (
     audit_log,
     get_client_ip,
 )
+from shared.cloud.firebase_identity import ensure_firebase_app, firebase_user_state, verify_firebase_id_token
 from shared.identity_platform_email import identity_platform_email_domain, is_allowed_identity_email
 from shared.verified_identity import VerifiedIdentity
 
@@ -108,15 +106,9 @@ def _build_verified_identity(claims: dict[str, Any], *, source: str) -> Verified
     return VerifiedIdentity(issuer=issuer, subject=subject, email=email, email_verified=True, source=source)
 
 
-def _ensure_firebase_app() -> firebase_admin.App:
-    """Return a singleton Firebase Admin app using ADC/Workload Identity."""
-    try:
-        return firebase_admin.get_app()
-    except ValueError:
-        options: dict[str, str] = {}
-        if getattr(settings, "IDENTITY_PLATFORM_PROJECT_ID", ""):
-            options["projectId"] = settings.IDENTITY_PLATFORM_PROJECT_ID
-        return firebase_admin.initialize_app(options=options or None)
+def _ensure_firebase_app() -> None:
+    """Initialize the singleton Firebase Admin app for the configured project."""
+    ensure_firebase_app(getattr(settings, "IDENTITY_PLATFORM_PROJECT_ID", ""))
 
 
 def _identity_api_key() -> str:
@@ -187,8 +179,7 @@ def verify_identity_token(id_token: str) -> dict[str, Any]:
     _ensure_firebase_app()
     try:
         tenant_id = settings.IDENTITY_PLATFORM_TENANT_ID
-        verifier = tenant_mgt.auth_for_tenant(tenant_id) if tenant_id else firebase_auth
-        claims = verifier.verify_id_token(id_token, check_revoked=True)
+        claims = verify_firebase_id_token(id_token, tenant_id=tenant_id)
         project = settings.IDENTITY_PLATFORM_PROJECT_ID
         firebase = claims.get("firebase", {})
         if (
@@ -201,7 +192,7 @@ def verify_identity_token(id_token: str) -> dict[str, Any]:
             raise IdentityPlatformAuthError("Identity token configuration mismatch")
         return claims
     except Exception as exc:
-        # firebase_admin's exception tree is broad; normalize any verification
+        # The Firebase Admin exception tree is broad; normalize any verification
         # failure to our single auth error type so callers handle one thing.
         raise IdentityPlatformAuthError("Unable to verify Identity Platform token") from exc
 
@@ -209,20 +200,26 @@ def verify_identity_token(id_token: str) -> dict[str, Any]:
 class ProviderUserState(Protocol):
     """Provider lifecycle fields required by the bounded session recheck."""
 
-    disabled: bool
-    email_verified: bool
-    tokens_valid_after_timestamp: int
+    @property
+    def disabled(self) -> bool:
+        """Return True when the provider account is disabled."""
+        ...
+
+    @property
+    def email_verified(self) -> bool:
+        """Return True when the provider verified the email address."""
+        ...
+
+    @property
+    def tokens_valid_after_timestamp(self) -> int:
+        """Return the provider revocation cutoff timestamp."""
+        ...
 
 
 def provider_user_state(subject: str) -> ProviderUserState:
     """Fetch native revocation/lifecycle state under the configured tenant."""
     _ensure_firebase_app()
-    provider = (
-        tenant_mgt.auth_for_tenant(settings.IDENTITY_PLATFORM_TENANT_ID)
-        if settings.IDENTITY_PLATFORM_TENANT_ID
-        else firebase_auth
-    )
-    return provider.get_user(subject)
+    return firebase_user_state(subject, tenant_id=settings.IDENTITY_PLATFORM_TENANT_ID)
 
 
 def _assert_account_can_create_app_session(id_token: str) -> None:

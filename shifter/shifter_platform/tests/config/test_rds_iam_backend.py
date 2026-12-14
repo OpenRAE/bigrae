@@ -32,24 +32,33 @@ def _wrapper(settings_dict):
     return base.DatabaseWrapper(settings_dict, alias="default")
 
 
-def test_generate_iam_auth_token_calls_boto3(monkeypatch):
-    captured = {}
+def test_generate_iam_auth_token_signs_fresh_tokens_with_one_regional_client(monkeypatch):
+    import boto3
+
+    captured = []
+    clients = []
 
     class FakeClient:
         def generate_db_auth_token(self, **kwargs):
-            captured.update(kwargs)
-            return "iam-token-value"
+            captured.append(kwargs)
+            return f"iam-token-{len(captured)}"
 
-    monkeypatch.setattr(base, "_rds_client", lambda region: FakeClient())
+    def fake_client(service, *, region_name):
+        clients.append((service, region_name))
+        return FakeClient()
 
-    token = base.generate_iam_auth_token("h", 5432, "u", "us-east-2")
+    monkeypatch.setattr(boto3, "client", fake_client)
 
-    assert token == "iam-token-value"
-    assert captured == {
+    first = base.generate_iam_auth_token("h", 5432, "u", "eu-north-1")
+    second = base.generate_iam_auth_token("h", 5432, "u", "eu-north-1")
+
+    assert (first, second) == ("iam-token-1", "iam-token-2")
+    assert clients == [("rds", "eu-north-1")]
+    assert captured[0] == {
         "DBHostname": "h",
         "Port": 5432,
         "DBUsername": "u",
-        "Region": "us-east-2",
+        "Region": "eu-north-1",
     }
 
 

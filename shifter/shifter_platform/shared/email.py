@@ -29,11 +29,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from email.utils import parseaddr
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from shared.email_classification import EmailOutcome, classify
-from shared.email_deadline import Deadline, deadline_session, deadline_smtp_backend, send_signed_request
+from shared.email_deadline import Deadline, deadline_session, deadline_smtp_backend
 
 if TYPE_CHECKING:
     import requests
@@ -136,9 +135,9 @@ def connection_options(backend: str, timeout: float) -> dict[str, Any]:
     if backend.startswith(_ANYMAIL_PREFIX):
         options = {"requests_timeout": (half, half)}
     elif backend == _SES_BACKEND:
-        from botocore.config import Config
+        from shared.cloud.ses_email import ses_client_config
 
-        options = {"aws_config": Config(connect_timeout=half, read_timeout=half, retries={"total_max_attempts": 1})}
+        options = {"aws_config": ses_client_config(half)}
     return options
 
 
@@ -246,9 +245,11 @@ def _bounded_connection(backend: str, timeout: float, deadline: Deadline) -> Ite
             # Anymail keeps a session that already exists and does not close it.
             session = connection.session = deadline_session(deadline, connection.create_session())
         elif backend == _SES_BACKEND:
+            from shared.cloud.ses_email import route_through_session
+
             connection.open()
             session = deadline_session(deadline)
-            connection.connection.meta.events.register("before-send", partial(send_signed_request, session))
+            route_through_session(connection, session)
         yield connection
     finally:
         if session is not None:

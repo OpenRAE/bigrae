@@ -14,6 +14,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from shared.contracts.cloud.exceptions import CloudStorageError, ObjectPreconditionError
+from shared.contracts.cloud.types import attachment_disposition
 from shared.contracts.log_sanitize import safe_log_value
 
 logger = logging.getLogger(__name__)
@@ -422,6 +423,7 @@ class AWSObjectStorage:
         expires_in: int = 3600,
         *,
         object_version: str | None = None,
+        download_filename: str | None = None,
     ) -> str:
         """Return a presigned S3 GET URL."""
         safe_key = safe_log_value(key)
@@ -429,6 +431,8 @@ class AWSObjectStorage:
         params: dict[str, Any] = {"Bucket": bucket, "Key": key}
         if object_version is not None:
             params["VersionId"] = object_version
+        if download_filename is not None:
+            params["ResponseContentDisposition"] = attachment_disposition(download_filename)
         try:
             client = self._get_client()
             self._verify_bucket_owner(client, bucket)

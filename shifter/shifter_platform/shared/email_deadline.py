@@ -4,8 +4,8 @@ A per-operation socket timeout restarts on every read, so it cannot bound a slow
 or trickling peer. These helpers give every blocking read and write of one email
 attempt only the time left in a single wall-clock budget: the Django SMTP
 connection (including after STARTTLS), the urllib3 connections of a requests
-session (the Anymail HTTP ESPs), and SES through a botocore ``before-send`` hook
-that sends the signed request over that session. Connection setup uses the
+session (the Anymail HTTP ESPs), and SES, which ``shared.cloud.ses_email`` sends
+over that session. Connection setup uses the
 remaining time as its limit for each step; DNS lookup is outside the budget.
 """
 
@@ -24,7 +24,6 @@ import urllib3
 from requests.adapters import HTTPAdapter
 
 if TYPE_CHECKING:
-    from botocore.awsrequest import AWSPreparedRequest, AWSResponse
     from django.core.mail.backends.base import BaseEmailBackend
 
 
@@ -209,19 +208,3 @@ def deadline_session(deadline: Deadline, session: requests.Session | None = None
     for old in replaced.values():
         old.close()
     return session
-
-
-def send_signed_request(session: requests.Session, request: AWSPreparedRequest, **_kwargs: object) -> AWSResponse:
-    """botocore ``before-send`` hook: send the signed request through the deadline session.
-
-    botocore uses the first non-None response a ``before-send`` handler returns,
-    so the SES client keeps its signing, parsing, and error handling while the
-    HTTP exchange shares the attempt deadline.
-    """
-    from botocore.awsrequest import AWSResponse
-
-    prepared = requests.Request(
-        request.method, request.url, headers=dict(request.headers.items()), data=request.body
-    ).prepare()
-    response = session.send(prepared, stream=True)
-    return AWSResponse(response.url, response.status_code, response.headers, response.raw)

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 
 from shared.contracts.cloud.exceptions import CloudStorageError, ObjectPreconditionError
 from shared.contracts.cloud.gcp.base import import_google_module
+from shared.contracts.cloud.types import attachment_disposition
 from shared.contracts.log_sanitize import safe_log_value
 
 if TYPE_CHECKING:
@@ -353,10 +354,12 @@ class GCPObjectStorage:
         expires_in: int = 3600,
         *,
         object_version: str | None = None,
+        download_filename: str | None = None,
     ) -> str:
         """Return a presigned GCS V4 GET URL."""
         safe_key = safe_log_value(key)
         logger.debug("generate_presigned_download_url: bucket=%s key=%s", bucket, safe_key)
+        disposition = attachment_disposition(download_filename) if download_filename is not None else None
         try:
             client = self._get_client()
             generation = int(object_version) if object_version is not None else None
@@ -369,6 +372,8 @@ class GCPObjectStorage:
             }
             if generation is not None:
                 kwargs["generation"] = generation
+            if disposition is not None:
+                kwargs["response_disposition"] = disposition
             return blob.generate_signed_url(**kwargs)
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary  # noqa: BLE001
             logger.error(

@@ -143,7 +143,7 @@ def _recheck_cognito_state(state: IdentityAssurance) -> None:
     Cognito publishes no revocation timestamp. A global sign-out made only in
     Cognito therefore ends the session at the absolute limit (ADR-066).
     """
-    from config import cognito_directory
+    from shared.cloud import cognito_directory
 
     record = cognito_directory.provider_user_state(state["issuer"], state["subject"])
     if (
