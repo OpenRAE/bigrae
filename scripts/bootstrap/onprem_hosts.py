@@ -15,8 +15,18 @@ from gcp_inputs import DeploymentInputError
 from onprem_access import HostAccess
 from onprem_config import RKE2_FIREWALL_DEPENDENCY
 
-# These are observations, not temporary-file destinations.
-SENSITIVE_PATHS = ("/", "/var/lib", "/var/log", "/etc", "/usr/local", "/root", "/home", "/tmp", "/var/tmp")  # noqa: S108
+# These are mount points whose backing is inspected, never temporary-file destinations.
+SENSITIVE_PATHS = (
+    "/",
+    "/var/lib",
+    "/var/log",
+    "/etc",
+    "/usr/local",
+    "/root",
+    "/home",
+    "/tmp",  # noqa: S108  # nosec B108 - a read-only mount point name, not a file path
+    "/var/tmp",  # noqa: S108  # nosec B108 - a read-only mount point name, not a file path
+)
 
 
 def _encrypted(chains: object) -> bool:

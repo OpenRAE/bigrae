@@ -85,7 +85,8 @@ def test_unsafe_state_directory_is_rejected(tmp_path):
     from onprem_state import foundation_state
 
     root = tmp_path / "state"
-    root.mkdir(mode=0o777)
-    os.chmod(root, 0o777)  # noqa: S103 - deliberate unsafe-permission refusal fixture
+    # Group access is enough to make custody unsafe.
+    root.mkdir(mode=0o750)
+    os.chmod(root, 0o750)  # noqa: S103 - deliberate unsafe-permission refusal fixture
     with pytest.raises(DeploymentInputError), foundation_state(root, binding="a" * 64):
         pass

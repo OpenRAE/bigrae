@@ -7,18 +7,28 @@ import hashlib
 import json
 import platform
 import shutil
-import subprocess
+import subprocess  # nosec B404 - runs only literal tool names with argument lists, never a shell
 from pathlib import Path
 
 Node = dict[str, object]
 
-# These are observations, not temporary-file destinations.
-PATHS = ("/", "/var/lib", "/var/log", "/etc", "/usr/local", "/root", "/home", "/tmp", "/var/tmp")  # noqa: S108
+# These are mount points whose backing is inspected, never temporary-file destinations.
+PATHS = (
+    "/",
+    "/var/lib",
+    "/var/log",
+    "/etc",
+    "/usr/local",
+    "/root",
+    "/home",
+    "/tmp",  # noqa: S108  # nosec B108 - a read-only mount point name, not a file path
+    "/var/tmp",  # noqa: S108  # nosec B108 - a read-only mount point name, not a file path
+)
 
 
 def command(*argv: str) -> str:
     """Use literal tools and structured arguments; raw failures remain private."""
-    return subprocess.run(argv, check=True, capture_output=True, text=True, timeout=30).stdout
+    return subprocess.run(argv, check=True, capture_output=True, text=True, timeout=30).stdout  # nosec B603
 
 
 def leaves(node: Node, prefix: tuple[str, ...] = ()) -> list[list[str]]:
