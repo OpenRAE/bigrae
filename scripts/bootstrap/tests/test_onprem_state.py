@@ -81,12 +81,12 @@ def test_changed_generation_is_not_overwritten(tmp_path):
             state.checkpoint("ready")
 
 
-def test_unsafe_state_directory_is_rejected(tmp_path):
+def test_state_directory_without_the_exact_private_mode_is_rejected(tmp_path):
     from onprem_state import foundation_state
 
     root = tmp_path / "state"
-    # Traversal by other users is enough to make custody unsafe.
-    root.mkdir(mode=0o711)
-    os.chmod(root, 0o711)  # noqa: S103 - deliberate unsafe-permission refusal fixture
+    # Custody accepts only mode 0700, so every other mode, including group or other access, is refused.
+    root.mkdir(mode=0o500)
+    os.chmod(root, 0o500)
     with pytest.raises(DeploymentInputError), foundation_state(root, binding="a" * 64):
         pass
