@@ -13,6 +13,7 @@ Application paths are relative to `shifter/shifter_platform/`.
 | `frontend/src/api/client.ts` | The single browser API client. One `openapi-fetch` client binds the v1 and v2 path maps. It owns same-origin credentials, the CSRF header, the request ID, the path guard, error conversion, and bounded downloads. |
 | Feature hooks in `frontend/src/api/` and `frontend/src/features/` | Call `api.get`, `api.post`, `api.put`, `api.patch`, `api.delete`, or `apiDownload` with a literal schema path. |
 | `frontend/src/test/api.ts` | Test double at the `fetch` boundary. Tests drive the real client and receive each request as the server sees it. |
+| `frontend/src/test/environment.ts` | The Vitest environment. It uses jsdom for the DOM and keeps Node's `Blob`, `File`, and `FormData`, so all fetch classes come from one implementation, as in a browser. |
 
 ### Client interface
 

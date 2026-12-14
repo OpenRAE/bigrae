@@ -148,7 +148,9 @@ describe("formDataBody", () => {
     expect(request.headers.get("X-CSRFToken")).toBe("tok123");
     const form = await request.formData();
     expect([...form.keys()]).toEqual(["file"]);
-    await expect((form.get("file") as Blob).text()).resolves.toBe("flag{x}");
+    const sent = form.get("file") as File;
+    expect(sent.name).toBe("notes.txt");
+    await expect(sent.text()).resolves.toBe("flag{x}");
   });
 
   it("keeps the file name and converts scalar fields to text", () => {
