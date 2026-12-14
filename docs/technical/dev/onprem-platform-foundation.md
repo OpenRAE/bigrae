@@ -119,8 +119,10 @@ The Ansible role writes these files as `root` with mode `0600`:
 - The firewall unit, and an `rke2-server` drop-in file that requires it
 - The RKE2 CIS kernel settings and the image archive
 
-The role writes the `systemd-resolved` and `systemd-timesyncd` drop-in files as `root` with mode `0644`.
-These services run as their own users and must read the files.
+The `systemd-resolved` and `systemd-timesyncd` services run as their own users and must read their drop-in files.
+The role sets each drop-in directory to mode `0750` and each drop-in file to mode `0640`.
+The owner is `root`, and the group is the service group: `systemd-resolve` or `systemd-timesync`.
+Other users cannot read the files.
 The files hold only the declared DNS and time server addresses.
 
 The role also installs the RKE2 archive under `/usr/local` and creates the `etcd` system account.

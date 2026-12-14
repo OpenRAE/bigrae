@@ -16,19 +16,19 @@ from installation.settings_onprem import ONPREM_REFERENCE_PATTERN, OnpremSetting
 from gcp_inputs import DeploymentInputError, write_private_file
 from gcp_process import ProcessResult, ProcessRunner
 
+MAX_REFERENCE_BYTES = 65536
 
-def reference_value(reference: str, root: Path) -> str:
-    """Resolve only admitted references without symlinks or directory escapes."""
-    if re.fullmatch(ONPREM_REFERENCE_PATTERN, reference) is None:
-        raise DeploymentInputError("operator reference is not admitted")
-    if reference.startswith("env:"):
-        value = os.environ.get(reference[4:], "")
-        if value and len(value) <= 65536:
-            return value
-        raise DeploymentInputError("required operator reference is unavailable")
-    if not reference.startswith("file:"):
-        raise DeploymentInputError("bootstrap needs an explicit available operator reference")
-    parts = Path(reference[5:]).parts
+
+def _environment_value(name: str) -> str:
+    """Read a bounded, non-empty operator value from the environment."""
+    value = os.environ.get(name, "")
+    if value and len(value) <= MAX_REFERENCE_BYTES:
+        return value
+    raise DeploymentInputError("required operator reference is unavailable")
+
+
+def _private_file_text(root: Path, parts: tuple[str, ...]) -> str:
+    """Open each path part below root without following a link, then read one private regular file."""
     descriptors = []
     try:
         current = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -41,8 +41,8 @@ def reference_value(reference: str, root: Path) -> str:
             info = os.fstat(handle.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
                 raise DeploymentInputError("operator material must be a regular private file")
-            value = handle.read(65537)
-            if not value or len(value) > 65536:
+            value = handle.read(MAX_REFERENCE_BYTES + 1)
+            if not value or len(value) > MAX_REFERENCE_BYTES:
                 raise DeploymentInputError("operator material is empty or exceeds its bound")
             return value
     except (OSError, UnicodeError, IndexError):
@@ -50,6 +50,17 @@ def reference_value(reference: str, root: Path) -> str:
     finally:
         for descriptor in reversed(descriptors):
             os.close(descriptor)
+
+
+def reference_value(reference: str, root: Path) -> str:
+    """Resolve only admitted references without symlinks or directory escapes."""
+    if re.fullmatch(ONPREM_REFERENCE_PATTERN, reference) is None:
+        raise DeploymentInputError("operator reference is not admitted")
+    if reference.startswith("env:"):
+        return _environment_value(reference[4:])
+    if not reference.startswith("file:"):
+        raise DeploymentInputError("bootstrap needs an explicit available operator reference")
+    return _private_file_text(root, Path(reference[5:]).parts)
 
 
 @dataclass(frozen=True)

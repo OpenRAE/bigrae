@@ -7,8 +7,10 @@ from ipaddress import IPv4Address
 from installation.onprem_inventory import PlatformHost
 from installation.settings_onprem import OnpremSettings
 
+from onprem_types import JsonObject
 
-def rke2_config(settings: OnpremSettings, host: PlatformHost, *, joining: bool) -> dict:
+
+def rke2_config(settings: OnpremSettings, host: PlatformHost, *, joining: bool) -> JsonObject:
     """Keep networking, encryption and admission explicit before first start."""
     config = {
         "profile": "cis",
@@ -59,7 +61,7 @@ def rke2_config(settings: OnpremSettings, host: PlatformHost, *, joining: bool) 
     return config
 
 
-def pod_security_configuration() -> dict:
+def pod_security_configuration() -> JsonObject:
     """Restricted defaults without username, namespace, or RuntimeClass exemptions."""
     return {
         "apiVersion": "apiserver.config.k8s.io/v1",

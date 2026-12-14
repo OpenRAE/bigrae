@@ -25,6 +25,18 @@ PATHS = (
     "/var/tmp",  # noqa: S108  # nosec B108 - a read-only mount point name, not a file path
 )
 
+# Environment, unit, and registry inputs that would change RKE2 outside the managed configuration.
+FOREIGN_RKE2_INPUTS = (
+    "/etc/default/rke2-server",
+    "/etc/sysconfig/rke2-server",
+    "/etc/systemd/system/rke2-server.service",
+    "/run/systemd/system/rke2-server.service",
+    "/run/systemd/system/rke2-server.service.d",
+    "/etc/rancher/rke2/config.yaml.d",
+    "/etc/rancher/rke2/registries.yaml",
+)
+REQUIRED_TOOLS = ("nft", "iptables", "conntrack", "cryptsetup", "zstd", "tar", "ip", "arping")
+
 
 def command(*argv: str) -> str:
     """Use literal tools and structured arguments; raw failures remain private."""
@@ -60,7 +72,13 @@ def device_backing(source: str) -> list[list[str]]:
 
 def flatten(nodes: list[Node]) -> list[Node]:
     """List each block device node and all of its children in one sequence."""
-    return [node for item in nodes for node in (item, *flatten(item.get("children", [])))]
+    result = []
+    pending = list(reversed(nodes))
+    while pending:
+        node = pending.pop()
+        result.append(node)
+        pending.extend(reversed(node.get("children", [])))
+    return result
 
 
 def swap_entries(text: str) -> list[dict[str, str]]:
@@ -100,20 +118,49 @@ def unit_drop_ins(directory: Path) -> dict[str, str | None] | None:
     }
 
 
+def interfaces() -> list[Node]:
+    """Report each interface with its MTU and IPv4 addresses."""
+    return [
+        {
+            "name": item["ifname"],
+            "mtu": item["mtu"],
+            "addresses": [address["local"] for address in item["addr_info"] if address["family"] == "inet"],
+        }
+        for item in json.loads(command("ip", "-json", "address", "show"))
+    ]
+
+
+def rke2_facts() -> dict[str, object]:
+    """Report retained RKE2 state and any RKE2 input that the bootstrap does not manage."""
+    member = Path("/var/lib/rancher/rke2/server/db/etcd/member")
+    installed = ("/var/lib/rancher/rke2", "/etc/rancher/rke2/config.yaml", "/usr/local/bin/rke2")
+    return {
+        "rke2_present": any(Path(path).exists() for path in installed),
+        "token_present": Path("/var/lib/rancher/rke2/server/token").is_file(),
+        "cluster_initialized": (member / "snap/db").is_file() and any((member / "wal").glob("*.wal")),
+        "rke2_unit_drop_ins": unit_drop_ins(Path("/etc/systemd/system/rke2-server.service.d")),
+        "foreign_rke2_inputs": any(Path(path).exists() or Path(path).is_symlink() for path in FOREIGN_RKE2_INPUTS),
+    }
+
+
 def observe() -> dict[str, object]:
     """Report only custody and readiness facts; never read token or key files."""
-    os_release = dict(line.split("=", 1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line)
+    os_release = {
+        key: value.strip('"')
+        for key, value in (
+            line.split("=", 1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line
+        )
+    }
     root = json.loads(command("findmnt", "--json", "--target", "/", "--output", "SOURCE"))["filesystems"][0]["source"]
     ancestors = flatten(
         json.loads(command("lsblk", "--json", "--inverse", "--output", "TYPE,SERIAL", "--", root))["blockdevices"]
     )
     owner = Path("/etc/bigrae/foundation-owner.json")
-    member = Path("/var/lib/rancher/rke2/server/db/etcd/member")
     swaps = swap_entries(Path("/proc/swaps").read_text())
     return {
         "hardware_id": Path("/sys/class/dmi/id/product_uuid").read_text().strip(),
-        "os_id": os_release["ID"].strip('"'),
-        "os_version": os_release["VERSION_ID"].strip('"'),
+        "os_id": os_release["ID"],
+        "os_version": os_release["VERSION_ID"],
         "architecture": platform.machine(),
         "boot_serials": sorted({item["serial"] for item in ancestors if item["type"] == "disk"}),
         "sensitive_paths": {path: backing(path) for path in PATHS},
@@ -126,39 +173,13 @@ def observe() -> dict[str, object]:
             if any(item["target"].startswith(path + "/") for path in PATHS if path != "/")
         },
         "disks": disk_inventory(),
-        "interfaces": [
-            {
-                "name": item["ifname"],
-                "mtu": item["mtu"],
-                "addresses": [address["local"] for address in item["addr_info"] if address["family"] == "inet"],
-            }
-            for item in json.loads(command("ip", "-json", "address", "show"))
-        ],
+        "interfaces": interfaces(),
         "machine_id": Path("/etc/machine-id").read_text().strip(),
         "owner": json.loads(owner.read_text()) if owner.exists() else None,
-        "rke2_present": Path("/var/lib/rancher/rke2").exists()
-        or Path("/etc/rancher/rke2/config.yaml").exists()
-        or Path("/usr/local/bin/rke2").exists(),
-        "token_present": Path("/var/lib/rancher/rke2/server/token").is_file(),
-        "cluster_initialized": (member / "snap/db").is_file() and any((member / "wal").glob("*.wal")),
-        "rke2_unit_drop_ins": unit_drop_ins(Path("/etc/systemd/system/rke2-server.service.d")),
-        "foreign_rke2_inputs": any(
-            Path(path).exists() or Path(path).is_symlink()
-            for path in (
-                "/etc/default/rke2-server",
-                "/etc/sysconfig/rke2-server",
-                "/etc/systemd/system/rke2-server.service",
-                "/run/systemd/system/rke2-server.service",
-                "/run/systemd/system/rke2-server.service.d",
-                "/etc/rancher/rke2/config.yaml.d",
-                "/etc/rancher/rke2/registries.yaml",
-            )
-        ),
+        **rke2_facts(),
         "kernel": platform.release(),
         "clock_synced": command("timedatectl", "show", "--property=NTPSynchronized", "--value").strip() == "yes",
-        "tools_ready": all(
-            shutil.which(tool) for tool in ("nft", "iptables", "conntrack", "cryptsetup", "zstd", "tar", "ip", "arping")
-        ),
+        "tools_ready": all(shutil.which(tool) for tool in REQUIRED_TOOLS),
     }
 
 

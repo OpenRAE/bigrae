@@ -163,17 +163,20 @@ def _foundation_settings():
     return OnpremSettings.model_validate(data)
 
 
-def test_service_drop_ins_are_readable_by_their_unprivileged_daemons(tmp_path):
+def test_service_drop_ins_are_readable_only_by_their_unprivileged_daemon_groups(tmp_path):
     """systemd-timesyncd and systemd-resolved run as their own users and must read these files."""
     from onprem_bootstrap import _host_files
 
     settings = _foundation_settings()
     templates = _system_configuration(STATIC_KEYS)
     files = _host_files(tmp_path, settings, settings.inventory.platform_hosts[0], templates, "token", True)
-    modes = {item["dest"]: item["mode"] for item in files}
-    readable = {"/etc/systemd/timesyncd.conf.d/bigrae.conf", "/etc/systemd/resolved.conf.d/bigrae.conf"}
-    assert {dest for dest, mode in modes.items() if mode == "0644"} == readable
-    assert all(mode == "0600" for dest, mode in modes.items() if dest not in readable)
+    access = {item["dest"]: (item["mode"], item["group"]) for item in files}
+    services = {
+        "/etc/systemd/timesyncd.conf.d/bigrae.conf": ("0640", "systemd-timesync"),
+        "/etc/systemd/resolved.conf.d/bigrae.conf": ("0640", "systemd-resolve"),
+    }
+    assert {dest: value for dest, value in access.items() if dest in services} == services
+    assert all(value == ("0600", "root") for dest, value in access.items() if dest not in services)
 
 
 def test_overlay_ingress_is_accepted_only_through_the_encrypted_path():

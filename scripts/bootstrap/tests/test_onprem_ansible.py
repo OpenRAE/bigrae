@@ -41,19 +41,24 @@ def test_converging_readbacks_retry_within_a_bound():
         assert task.get("until") and 1 <= task["retries"] <= 120 and 1 <= task["delay"] <= 10, name
 
 
-def test_service_drop_in_directories_are_readable_and_modes_come_from_the_file_list():
+def test_service_drop_in_directories_admit_only_their_service_group_and_files_take_listed_access():
     import yaml
 
     tasks = yaml.safe_load(
         (Path(__file__).resolve().parents[1] / "onprem/roles/platform_host/tasks/main.yaml").read_text()
     )
-    readable = next(item for item in tasks if item["name"] == "Create service configuration directories")
-    assert readable["ansible.builtin.file"]["mode"] == "0755"
-    assert set(readable["loop"]) == {"/etc/systemd/timesyncd.conf.d", "/etc/systemd/resolved.conf.d"}
+    service = next(item for item in tasks if item["name"] == "Create service configuration directories")
+    assert service["ansible.builtin.file"]["mode"] == "0750"
+    assert service["ansible.builtin.file"]["group"] == "{{ item.group }}"
+    assert {(item["path"], item["group"]) for item in service["loop"]} == {
+        ("/etc/systemd/timesyncd.conf.d", "systemd-timesync"),
+        ("/etc/systemd/resolved.conf.d", "systemd-resolve"),
+    }
     private = next(item for item in tasks if item["name"] == "Create private foundation configuration directories")
-    assert not set(private["loop"]) & set(readable["loop"])
+    assert not set(private["loop"]) & {item["path"] for item in service["loop"]}
     install = next(item for item in tasks if item["name"] == "Install private host and RKE2 configuration")
     assert install["ansible.builtin.copy"]["mode"] == "{{ item.mode }}"
+    assert install["ansible.builtin.copy"]["group"] == "{{ item.group }}"
 
 
 def test_rke2_unit_drop_in_directory_exists_before_files_are_installed():

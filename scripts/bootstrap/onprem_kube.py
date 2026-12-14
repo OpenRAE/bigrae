@@ -6,12 +6,14 @@ import copy
 import json
 from typing import TYPE_CHECKING
 
+from installation.onprem_inventory import PlatformHost
 from installation.onprem_release import OnpremReleaseManifest
 from installation.settings_onprem import OnpremSettings
 
 from gcp_inputs import DeploymentInputError
 from onprem_access import HostAccess
 from onprem_policy import system_pod_policy
+from onprem_types import JsonObject
 
 if TYPE_CHECKING:
     from onprem_contract_custody import ContractCustody
@@ -19,9 +21,11 @@ if TYPE_CHECKING:
 
 APPLICATION_NAMESPACES = ("shifter-platform", "shifter-jobs", "shifter-plugins", "shifter-acquisition")
 CANONICAL_NAMESPACE = "bigrae-foundation-canonical"
+# Each foundation wait has the same bound.
+ROLLOUT_TIMEOUT = "--timeout=600s"
 
 
-def namespace(name: str, level: str = "restricted") -> dict:
+def namespace(name: str, level: str = "restricted") -> JsonObject:
     """Declare a namespace that enforces one Pod Security level and audits restricted."""
     return {
         "apiVersion": "v1",
@@ -41,12 +45,12 @@ def namespace(name: str, level: str = "restricted") -> dict:
     }
 
 
-def apply(access: HostAccess, objects: list[dict]) -> None:
+def apply(access: HostAccess, objects: list[JsonObject]) -> None:
     """Apply the objects as one list through the host administrator configuration."""
     access.kubectl("apply", "-f", "-", input_text=json.dumps({"apiVersion": "v1", "kind": "List", "items": objects}))
 
 
-def default_deny(name: str) -> dict:
+def default_deny(name: str) -> JsonObject:
     """Deny all ingress and egress for every Pod in the namespace."""
     return {
         "apiVersion": "networking.k8s.io/v1",
@@ -59,13 +63,9 @@ def default_deny(name: str) -> dict:
     }
 
 
-def vip_objects(settings: OnpremSettings, manifest: OnpremReleaseManifest) -> list[dict]:
-    """One declared VIP, explicit per-host NICs, and namespaced lease authority."""
-    pin = manifest.components.kube_vip
-    if not pin.origin.startswith("oci://"):
-        raise DeploymentInputError("kube-vip requires an exact OCI image origin")
-    image = pin.origin.removeprefix("oci://") + "@" + pin.digest
-    objects = [
+def _vip_authority() -> list[JsonObject]:
+    """Grant kube-vip only its own leader-election lease in bigrae-system."""
+    return [
         {
             "apiVersion": "v1",
             "kind": "ServiceAccount",
@@ -98,84 +98,103 @@ def vip_objects(settings: OnpremSettings, manifest: OnpremReleaseManifest) -> li
             "subjects": [{"kind": "ServiceAccount", "name": "kube-vip", "namespace": "bigrae-system"}],
         },
     ]
+
+
+def _vip_api_identity() -> JsonObject:
+    """Project a short-lived API token, the cluster CA, and the namespace for kube-vip."""
+    return {
+        "name": "api-identity",
+        "projected": {
+            "defaultMode": 420,
+            "sources": [
+                {"serviceAccountToken": {"path": "token", "expirationSeconds": 3600}},
+                {"configMap": {"name": "kube-root-ca.crt", "items": [{"key": "ca.crt", "path": "ca.crt"}]}},
+                {
+                    "downwardAPI": {
+                        "items": [
+                            {
+                                "path": "namespace",
+                                "fieldRef": {"apiVersion": "v1", "fieldPath": "metadata.namespace"},
+                            }
+                        ]
+                    }
+                },
+            ],
+        },
+    }
+
+
+def _vip_environment(settings: OnpremSettings, host: PlatformHost) -> list[JsonObject]:
+    """Configure ARP leader election for the declared VIP on the declared host interface."""
+    values = {
+        "vip_arp": "true",
+        "vip_interface": host.platform_interface,
+        "address": str(settings.network.platform_vip),
+        "port": "6443",
+        "vip_cidr": "32",
+        "cp_enable": "true",
+        "svc_enable": "false",
+        "vip_leaderelection": "true",
+        "vip_leaseduration": "15",
+        "vip_renewdeadline": "10",
+        "vip_retryperiod": "2",
+        "cp_namespace": "bigrae-system",
+        "vip_leasename": "plndr-cp-lock",
+        "KUBERNETES_SERVICE_HOST": "127.0.0.1",
+        "KUBERNETES_SERVICE_PORT": "6443",
+    }
+    return [{"name": key, "value": value} for key, value in values.items()]
+
+
+def _vip_pod_spec(settings: OnpremSettings, host: PlatformHost, image: str) -> JsonObject:
+    """Run kube-vip on one host with only the network capabilities that ARP needs."""
+    return {
+        "serviceAccountName": "kube-vip",
+        "automountServiceAccountToken": False,
+        "hostNetwork": True,
+        "enableServiceLinks": False,
+        "dnsPolicy": "ClusterFirstWithHostNet",
+        "nodeSelector": {"kubernetes.io/hostname": host.name},
+        "securityContext": {"seccompProfile": {"type": "RuntimeDefault"}},
+        "containers": [
+            {
+                "name": "kube-vip",
+                "image": image,
+                "imagePullPolicy": "IfNotPresent",
+                "args": ["manager"],
+                "securityContext": {
+                    "runAsUser": 0,
+                    "readOnlyRootFilesystem": True,
+                    "allowPrivilegeEscalation": False,
+                    "capabilities": {"drop": ["ALL"], "add": ["NET_ADMIN", "NET_RAW"]},
+                },
+                "env": _vip_environment(settings, host),
+                "volumeMounts": [
+                    {
+                        "name": "api-identity",
+                        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                        "readOnly": True,
+                    }
+                ],
+                "resources": {
+                    "requests": {"cpu": "100m", "memory": "64Mi"},
+                    "limits": {"cpu": "500m", "memory": "256Mi"},
+                },
+            }
+        ],
+        "volumes": [_vip_api_identity()],
+    }
+
+
+def vip_objects(settings: OnpremSettings, manifest: OnpremReleaseManifest) -> list[JsonObject]:
+    """One declared VIP, explicit per-host NICs, and namespaced lease authority."""
+    pin = manifest.components.kube_vip
+    if not pin.origin.startswith("oci://"):
+        raise DeploymentInputError("kube-vip requires an exact OCI image origin")
+    image = pin.origin.removeprefix("oci://") + "@" + pin.digest
+    objects = _vip_authority()
     for host in settings.inventory.platform_hosts:
         name = "kube-vip-" + host.name
-        pod = {
-            "serviceAccountName": "kube-vip",
-            "automountServiceAccountToken": False,
-            "hostNetwork": True,
-            "enableServiceLinks": False,
-            "dnsPolicy": "ClusterFirstWithHostNet",
-            "nodeSelector": {"kubernetes.io/hostname": host.name},
-            "securityContext": {"seccompProfile": {"type": "RuntimeDefault"}},
-            "containers": [
-                {
-                    "name": "kube-vip",
-                    "image": image,
-                    "imagePullPolicy": "IfNotPresent",
-                    "args": ["manager"],
-                    "securityContext": {
-                        "runAsUser": 0,
-                        "readOnlyRootFilesystem": True,
-                        "allowPrivilegeEscalation": False,
-                        "capabilities": {"drop": ["ALL"], "add": ["NET_ADMIN", "NET_RAW"]},
-                    },
-                    "env": [
-                        {"name": key, "value": value}
-                        for key, value in {
-                            "vip_arp": "true",
-                            "vip_interface": host.platform_interface,
-                            "address": str(settings.network.platform_vip),
-                            "port": "6443",
-                            "vip_cidr": "32",
-                            "cp_enable": "true",
-                            "svc_enable": "false",
-                            "vip_leaderelection": "true",
-                            "vip_leaseduration": "15",
-                            "vip_renewdeadline": "10",
-                            "vip_retryperiod": "2",
-                            "cp_namespace": "bigrae-system",
-                            "vip_leasename": "plndr-cp-lock",
-                            "KUBERNETES_SERVICE_HOST": "127.0.0.1",
-                            "KUBERNETES_SERVICE_PORT": "6443",
-                        }.items()
-                    ],
-                    "volumeMounts": [
-                        {
-                            "name": "api-identity",
-                            "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
-                            "readOnly": True,
-                        }
-                    ],
-                    "resources": {
-                        "requests": {"cpu": "100m", "memory": "64Mi"},
-                        "limits": {"cpu": "500m", "memory": "256Mi"},
-                    },
-                }
-            ],
-            "volumes": [
-                {
-                    "name": "api-identity",
-                    "projected": {
-                        "defaultMode": 420,
-                        "sources": [
-                            {"serviceAccountToken": {"path": "token", "expirationSeconds": 3600}},
-                            {"configMap": {"name": "kube-root-ca.crt", "items": [{"key": "ca.crt", "path": "ca.crt"}]}},
-                            {
-                                "downwardAPI": {
-                                    "items": [
-                                        {
-                                            "path": "namespace",
-                                            "fieldRef": {"apiVersion": "v1", "fieldPath": "metadata.namespace"},
-                                        }
-                                    ]
-                                }
-                            },
-                        ],
-                    },
-                }
-            ],
-        }
         objects.append(
             {
                 "apiVersion": "apps/v1",
@@ -183,14 +202,14 @@ def vip_objects(settings: OnpremSettings, manifest: OnpremReleaseManifest) -> li
                 "metadata": {"name": name, "namespace": "bigrae-system"},
                 "spec": {
                     "selector": {"matchLabels": {"app": name}},
-                    "template": {"metadata": {"labels": {"app": name}}, "spec": pod},
+                    "template": {"metadata": {"labels": {"app": name}}, "spec": _vip_pod_spec(settings, host, image)},
                 },
             }
         )
     return objects
 
 
-def daemonset_spec(spec: dict, node: str) -> dict:
+def daemonset_spec(spec: JsonObject, node: str) -> JsonObject:
     """Apply the native DaemonSet controller's documented Pod transformations."""
     spec = copy.deepcopy(spec)
     affinity = spec.setdefault("affinity", {})
@@ -219,7 +238,7 @@ def daemonset_spec(spec: dict, node: str) -> dict:
     return spec
 
 
-def canonical_profile(access: HostAccess, profile: dict) -> dict:
+def canonical_profile(access: HostAccess, profile: JsonObject) -> JsonObject:
     """API defaults operate on trusted release templates, never submitted work."""
     pod = {
         "apiVersion": "v1",
@@ -230,18 +249,19 @@ def canonical_profile(access: HostAccess, profile: dict) -> dict:
     spec = json.loads(
         access.kubectl("create", "--dry-run=server", "-f", "-", "-o", "json", input_text=json.dumps(pod)).stdout
     )["spec"]
-    for volume in spec.get("volumes", []):
-        name = volume["name"]
-        if name.startswith("kube-api-access-"):
-            volume["name"] = "__KUBE_API_ACCESS__"
-            for container in [*spec.get("containers", []), *spec.get("initContainers", [])]:
-                for mount in container.get("volumeMounts", []):
-                    if mount["name"] == name:
-                        mount["name"] = "__KUBE_API_ACCESS__"
+    generated = {volume["name"] for volume in spec.get("volumes", []) if volume["name"].startswith("kube-api-access-")}
+    mounts = [
+        mount
+        for container in [*spec.get("containers", []), *spec.get("initContainers", [])]
+        for mount in container.get("volumeMounts", [])
+    ]
+    for item in [*spec.get("volumes", []), *mounts]:
+        if item["name"] in generated:
+            item["name"] = "__KUBE_API_ACCESS__"
     return {**profile, "spec": spec}
 
 
-def _canonical_variants(access: HostAccess, profiles: list[dict], settings: OnpremSettings) -> list[dict]:
+def _canonical_variants(access: HostAccess, profiles: list[JsonObject], settings: OnpremSettings) -> list[JsonObject]:
     """Canonicalize each profile once unassigned and once for each node that can run it."""
     accounts = {profile["spec"]["serviceAccountName"] for profile in profiles} | {"default"}
     apply(
@@ -277,7 +297,7 @@ def _canonical_variants(access: HostAccess, profiles: list[dict], settings: Onpr
     return result
 
 
-def _canonical_object_spec(access: HostAccess, item: dict) -> dict:
+def _canonical_object_spec(access: HostAccess, item: JsonObject) -> JsonObject:
     """Read the API server defaults for an object without creating it."""
     item = copy.deepcopy(item)
     item["metadata"]["name"] += "-expected"
@@ -320,7 +340,7 @@ def _publish_contract_policy(
 
 
 def _retain_native_component(
-    access: HostAccess, custody: ContractCustody, component: str, profiles: list[dict], settings: OnpremSettings
+    access: HostAccess, custody: ContractCustody, component: str, profiles: list[JsonObject], settings: OnpremSettings
 ) -> None:
     """Retain a component contract once, then publish the admission policy for it."""
     if component not in custody.value["components"]:
@@ -328,7 +348,7 @@ def _retain_native_component(
     _publish_contract_policy(access, custody)
 
 
-def _vip_profiles(objects: list[dict]) -> list[dict]:
+def _vip_profiles(objects: list[JsonObject]) -> list[JsonObject]:
     """Derive one kube-vip Pod profile from each per-host DaemonSet."""
     profiles = []
     for item in objects:
@@ -348,7 +368,7 @@ def _vip_profiles(objects: list[dict]) -> list[dict]:
 def configure_cluster(
     access: HostAccess,
     settings: OnpremSettings,
-    configuration: dict,
+    configuration: JsonObject,
     manifest: OnpremReleaseManifest,
     state: FoundationState,
 ) -> None:
@@ -396,23 +416,23 @@ def configure_cluster(
                     "-n",
                     "kube-system",
                     "--for=condition=complete",
-                    "--timeout=600s",
+                    ROLLOUT_TIMEOUT,
                 )
                 workloads = release_workloads(access, "rke2-" + name, pins[name], values[name])
                 profiles = workload_profiles(workloads, components, settings, configuration)
                 for component in sorted(components):
                     _retain_native_component(access, custody, component, profiles[component], settings)
             if name == "cilium":
-                access.kubectl("rollout", "status", "daemonset/cilium", "-n", "kube-system", "--timeout=600s")
+                access.kubectl("rollout", "status", "daemonset/cilium", "-n", "kube-system", ROLLOUT_TIMEOUT)
         if "kube-vip" not in custody.value["components"]:
             _retain_native_component(access, custody, "kube-vip", _vip_profiles(objects), settings)
         apply(access, [namespace("bigrae-system", "privileged"), default_deny("bigrae-system")])
         apply(access, objects)
         apply(access, [namespace(name) for name in APPLICATION_NAMESPACES])
         apply(access, [default_deny(name) for name in APPLICATION_NAMESPACES])
-        primary = sorted(settings.inventory.platform_hosts, key=lambda host: host.name)[0]
+        primary = min(settings.inventory.platform_hosts, key=lambda host: host.name)
         access.kubectl(
-            "rollout", "status", "daemonset/kube-vip-" + primary.name, "-n", "bigrae-system", "--timeout=600s"
+            "rollout", "status", "daemonset/kube-vip-" + primary.name, "-n", "bigrae-system", ROLLOUT_TIMEOUT
         )
         access.kubectl("--server=https://" + str(settings.network.platform_vip) + ":6443", "get", "--raw", "/readyz")
     finally:
@@ -433,7 +453,7 @@ def foundation_workloads(settings: OnpremSettings) -> list[tuple[str, str]]:
 def verify_foundation_workloads(access: HostAccess, settings: OnpremSettings) -> None:
     """Require every foundation workload to be available and Cilium to drop unencrypted Pod traffic."""
     for workload, namespace in foundation_workloads(settings):
-        result = access.kubectl("rollout", "status", workload, "-n", namespace, "--timeout=600s", check=False)
+        result = access.kubectl("rollout", "status", workload, "-n", namespace, ROLLOUT_TIMEOUT, check=False)
         if result.returncode:
             raise DeploymentInputError("a foundation workload did not become available")
     config = json.loads(access.kubectl("get", "configmap", "cilium-config", "-n", "kube-system", "-o", "json").stdout)
@@ -443,7 +463,7 @@ def verify_foundation_workloads(access: HostAccess, settings: OnpremSettings) ->
 
 def verify_cluster(access: HostAccess, settings: OnpremSettings, manifest: OnpremReleaseManifest) -> None:
     """Readiness needs the complete declared topology and installed controls."""
-    access.kubectl("wait", "nodes", "--all", "--for=condition=Ready", "--timeout=600s")
+    access.kubectl("wait", "nodes", "--all", "--for=condition=Ready", ROLLOUT_TIMEOUT)
     # The privileged canonicalization namespace must not outlive the closed bootstrap.
     access.kubectl("wait", "--for=delete", "namespace/" + CANONICAL_NAMESPACE, "--timeout=300s")
     nodes = json.loads(access.kubectl("get", "nodes", "-o", "json").stdout)["items"]

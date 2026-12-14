@@ -14,9 +14,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gcp_inputs import DeploymentInputError
+from onprem_types import JsonObject
 
 
 def _private(descriptor: int, mode: int) -> None:
+    """Require that the operator owns the open file and that its mode is exactly the private mode."""
     value = os.fstat(descriptor)
     if value.st_uid != os.getuid() or stat.S_IMODE(value.st_mode) != mode:
         raise DeploymentInputError("foundation custody must be owned by the operator with private permissions")
@@ -35,7 +37,8 @@ def read_private_bytes(path: Path, *, limit: int = 2 * 1024 * 1024) -> bytes:
         return payload
 
 
-def _read(path: Path) -> dict:
+def _read(path: Path) -> JsonObject:
+    """Read and validate the bounded private journal."""
     try:
         value = json.loads(read_private_bytes(path, limit=65536))
         if (
@@ -61,7 +64,8 @@ def recorded_stage(root: Path) -> str | None:
         return None
 
 
-def _write(path: Path, payload: dict) -> None:
+def _write(path: Path, payload: JsonObject) -> None:
+    """Write the payload as canonical JSON to a private file."""
     write_private_bytes(path, json.dumps(payload, sort_keys=True).encode())
 
 
@@ -88,7 +92,7 @@ class FoundationState:
     """One locked journal; checkpoints compare the retained generation."""
 
     path: Path
-    value: dict
+    value: JsonObject
 
     @property
     def installation_id(self) -> str:

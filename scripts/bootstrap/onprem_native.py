@@ -15,9 +15,10 @@ from installation.settings_onprem import OnpremSettings
 from gcp_inputs import DeploymentInputError
 from onprem_access import HostAccess
 from onprem_policy import DUTIES, _validate_profile
+from onprem_types import JsonObject
 
 
-def wait_object(access: HostAccess, kind: str, name: str) -> dict:
+def wait_object(access: HostAccess, kind: str, name: str) -> JsonObject:
     """Wait a bounded time for one kube-system object that a native controller creates."""
     for _ in range(120):
         result = access.kubectl("get", kind, name, "-n", "kube-system", "-o", "json", check=False)
@@ -27,7 +28,7 @@ def wait_object(access: HostAccess, kind: str, name: str) -> dict:
     raise DeploymentInputError("the native foundation controller did not produce its declared resource")
 
 
-def cilium_values(settings: OnpremSettings, configuration: dict) -> dict:
+def cilium_values(settings: OnpremSettings, configuration: JsonObject) -> JsonObject:
     """Overlay the locally owned Cilium settings on the release values."""
     return {
         **configuration["cilium_values"],
@@ -45,7 +46,7 @@ def cilium_values(settings: OnpremSettings, configuration: dict) -> dict:
     }
 
 
-def chart_source(access: HostAccess, name: str, pin: ArtifactPin, values: dict) -> tuple[dict, dict]:
+def chart_source(access: HostAccess, name: str, pin: ArtifactPin, values: JsonObject) -> tuple[JsonObject, JsonObject]:
     """The chart is protected release bytes; values have one typed local owner."""
     chart = wait_object(access, "helmchart", name)
     config = wait_object(access, "helmchartconfig", name)
@@ -76,7 +77,7 @@ def chart_source(access: HostAccess, name: str, pin: ArtifactPin, values: dict) 
     return chart, source
 
 
-def job_profile(access: HostAccess, chart: dict, component: str, images: list[str]) -> dict:
+def job_profile(access: HostAccess, chart: JsonObject, component: str, images: list[str]) -> JsonObject:
     """Only the exact native Job owned by the verified HelmChart is a source."""
     name = chart["metadata"]["name"]
     job = wait_object(access, "job", "helm-install-" + name)
@@ -96,7 +97,7 @@ def job_profile(access: HostAccess, chart: dict, component: str, images: list[st
     return profile
 
 
-def verify_images(profile: dict, images: list[str]) -> None:
+def verify_images(profile: JsonObject, images: list[str]) -> None:
     """Refuse a profile with a container image outside its admitted release duty."""
     _validate_profile(profile)
     containers = [*profile["spec"].get("containers", []), *profile["spec"].get("initContainers", [])]
@@ -104,7 +105,7 @@ def verify_images(profile: dict, images: list[str]) -> None:
         raise DeploymentInputError("native component selects an image outside its admitted release duty")
 
 
-def decode_helm_release(secret: dict) -> dict:
+def decode_helm_release(secret: JsonObject) -> JsonObject:
     """Decode Helm's native stored release with strict byte and expansion bounds."""
     try:
         encoded = secret["data"]["release"]
@@ -123,7 +124,8 @@ def decode_helm_release(secret: dict) -> dict:
         raise DeploymentInputError("native Helm release is malformed or exceeds its bound") from None
 
 
-def _contains_values(actual: dict, expected: dict) -> bool:
+def _contains_values(actual: JsonObject, expected: JsonObject) -> bool:
+    """Require every expected value, with its exact type, in the deployed release values."""
     return isinstance(actual, dict) and all(
         key in actual
         and (
@@ -135,7 +137,19 @@ def _contains_values(actual: dict, expected: dict) -> bool:
     )
 
 
-def release_workloads(access: HostAccess, chart_name: str, pin: ArtifactPin, expected_values: dict) -> list[dict]:
+def _matches_release(release: JsonObject, chart_name: str, pin: ArtifactPin) -> bool:
+    """Require the deployed release of the named chart, at the pinned version, in kube-system."""
+    return (
+        release.get("name") == chart_name
+        and release.get("namespace") == "kube-system"
+        and release.get("info", {}).get("status") == "deployed"
+        and release.get("chart", {}).get("metadata", {}).get("version") == pin.version
+    )
+
+
+def release_workloads(
+    access: HostAccess, chart_name: str, pin: ArtifactPin, expected_values: JsonObject
+) -> list[JsonObject]:
     """Read only the deployed release of the previously verified native chart."""
     secrets = json.loads(
         access.kubectl(
@@ -150,12 +164,8 @@ def release_workloads(access: HostAccess, chart_name: str, pin: ArtifactPin, exp
     if len(deployed) != 1:
         raise DeploymentInputError("native chart has no unambiguous deployed release")
     release = decode_helm_release(deployed[0])
-    if (
-        release.get("name") != chart_name
-        or release.get("namespace") != "kube-system"
-        or release.get("info", {}).get("status") != "deployed"
-        or release.get("chart", {}).get("metadata", {}).get("version") != pin.version
-        or not _contains_values(release.get("config", {}), expected_values)
+    if not _matches_release(release, chart_name, pin) or not _contains_values(
+        release.get("config", {}), expected_values
     ):
         raise DeploymentInputError("native Helm release identity, version, or values do not match")
     try:
@@ -165,12 +175,34 @@ def release_workloads(access: HostAccess, chart_name: str, pin: ArtifactPin, exp
     return [item for item in objects if isinstance(item, dict) and item.get("kind") in {"DaemonSet", "Deployment"}]
 
 
-def workload_profiles(
-    objects: list[dict], components: set[str], settings: OnpremSettings, configuration: dict
-) -> dict[str, list[dict]]:
-    """Native release names map to a fixed reviewed component set."""
+def _component_profiles(
+    item: JsonObject, component: str, settings: OnpremSettings, configuration: JsonObject
+) -> list[JsonObject]:
+    """Build one profile per host for a DaemonSet, or one for a Deployment, with admitted images only."""
     from onprem_kube import daemonset_spec
 
+    controller = DUTIES[component][2]
+    expected_kind = "DaemonSet" if controller == "daemon-set-controller" else "Deployment"
+    if item["kind"] != expected_kind:
+        raise DeploymentInputError("native component changes its reviewed controller duty")
+    spec = item["spec"]["template"]["spec"]
+    specs = (
+        [daemonset_spec(spec, host.name) for host in settings.inventory.platform_hosts]
+        if expected_kind == "DaemonSet"
+        else [spec]
+    )
+    profiles = []
+    for value in specs:
+        profile = {"component": component, "namespace": "kube-system", "controller": controller, "spec": value}
+        verify_images(profile, configuration["images"][component])
+        profiles.append(profile)
+    return profiles
+
+
+def workload_profiles(
+    objects: list[JsonObject], components: set[str], settings: OnpremSettings, configuration: JsonObject
+) -> dict[str, list[JsonObject]]:
+    """Native release names map to a fixed reviewed component set."""
     result = {}
     for item in objects:
         spec = item["spec"]["template"]["spec"]
@@ -180,25 +212,7 @@ def workload_profiles(
         component = matches[0]
         if component in result:
             raise DeploymentInputError("native release duplicates a reviewed component duty")
-        expected_kind = "DaemonSet" if DUTIES[component][2] == "daemon-set-controller" else "Deployment"
-        if item["kind"] != expected_kind:
-            raise DeploymentInputError("native component changes its reviewed controller duty")
-        specs = (
-            [daemonset_spec(spec, host.name) for host in settings.inventory.platform_hosts]
-            if expected_kind == "DaemonSet"
-            else [spec]
-        )
-        profiles = []
-        for value in specs:
-            profile = {
-                "component": component,
-                "namespace": "kube-system",
-                "controller": DUTIES[component][2],
-                "spec": value,
-            }
-            verify_images(profile, configuration["images"][component])
-            profiles.append(profile)
-        result[component] = profiles
+        result[component] = _component_profiles(item, component, settings, configuration)
     if set(result) != components:
         raise DeploymentInputError("native Helm release is missing a reviewed foundation workload")
     return result

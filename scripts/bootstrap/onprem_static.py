@@ -14,6 +14,7 @@ from gcp_inputs import DeploymentInputError
 from onprem_access import HostAccess
 from onprem_contract_custody import ContractCustody
 from onprem_state import FoundationState
+from onprem_types import JsonObject
 
 STATIC_COMPONENTS = ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler", "kube-proxy")
 CRI = ["/var/lib/rancher/rke2/bin/crictl", "--runtime-endpoint", "unix:///run/k3s/containerd/containerd.sock"]
@@ -23,7 +24,7 @@ RUNNING_ATTEMPTS = 66
 RUNNING_DELAY = 5
 
 
-def running_container(access: HostAccess, name: str) -> dict:
+def running_container(access: HostAccess, name: str) -> JsonObject:
     """Wait, within a bound, for exactly one running container of a static Pod component."""
     for attempt in range(RUNNING_ATTEMPTS):
         result = access.run([*CRI, "ps", "--state", "Running", "--name", name, "-o", "json"])
@@ -35,7 +36,7 @@ def running_container(access: HostAccess, name: str) -> dict:
     raise DeploymentInputError("running static Pod image identity was not established")
 
 
-def static_spec_digest(manifest: dict) -> str:
+def static_spec_digest(manifest: JsonObject) -> str:
     """Digest a static Pod spec without the rotating credential digest.
 
     RKE2 sets FILE_HASH to the SHA-256 of the files that the Pod mounts. The agent reissues
@@ -49,18 +50,38 @@ def static_spec_digest(manifest: dict) -> str:
     return hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
 
 
-def node_restriction_enabled(manifest: dict) -> bool:
+def node_restriction_enabled(manifest: JsonObject) -> bool:
     """The system Pod policy leaves node mirror records to NodeRestriction."""
     args = [*manifest["spec"]["containers"][0].get("command", []), *manifest["spec"]["containers"][0].get("args", [])]
 
     def plugins(flag: str) -> set[str]:
+        """Collect the admission plugin names that one flag lists."""
         return {name for arg in args if arg.startswith(flag + "=") for name in arg.split("=", 1)[1].split(",")}
 
     return "NodeRestriction" in plugins("--enable-admission-plugins") - plugins("--disable-admission-plugins")
 
 
+def _verify_static_manifest(name: str, manifest: JsonObject, image: str) -> None:
+    """Require one container with the admitted image, no init containers, and NodeRestriction on the API server."""
+    containers = manifest["spec"].get("containers", [])
+    if len(containers) != 1 or containers[0].get("image") != image or manifest["spec"].get("initContainers"):
+        raise DeploymentInputError("static Pod executable contract differs from the admitted release")
+    if name == "kube-apiserver" and not node_restriction_enabled(manifest):
+        raise DeploymentInputError("the API server does not enforce NodeRestriction")
+
+
+def _verify_running_image(access: HostAccess, name: str, image: str) -> None:
+    """Require that the running container uses the local image with the admitted digest."""
+    running = running_container(access, name)
+    status = json.loads(access.run([*CRI, "inspecti", image]).stdout)["status"]
+    digests = status.get("repoDigests", [])
+    pinned = any(value.endswith("@" + image.split("@", 1)[1]) for value in digests)
+    if not pinned or running["imageRef"] not in {status["id"], image, *digests}:
+        raise DeploymentInputError("running static Pod image identity was not established")
+
+
 def verify_static_pods(
-    access: HostAccess, configuration: dict, state: FoundationState, host_name: str, *, retain: bool = False
+    access: HostAccess, configuration: JsonObject, state: FoundationState, host_name: str, *, retain: bool = False
 ) -> None:
     """Require host-owned static Pod manifests that run the admitted release images."""
     custody = ContractCustody(state)
@@ -73,27 +94,16 @@ def verify_static_pods(
         details = access.run(["stat", "--format=%u:%a:%F", path]).stdout.strip().split(":")
         if details[0] != "0" or int(details[1], 8) & 0o022 or details[2] != "regular file":
             raise DeploymentInputError("static Pod manifest is not protected by host ownership")
-        text = access.run(["cat", path]).stdout
-        manifest = yaml.safe_load(text)
-        containers = manifest["spec"].get("containers", [])
+        manifest = yaml.safe_load(access.run(["cat", path]).stdout)
         image = configuration["static_images"][name + "-image"]
-        if len(containers) != 1 or containers[0].get("image") != image or manifest["spec"].get("initContainers"):
-            raise DeploymentInputError("static Pod executable contract differs from the admitted release")
-        if name == "kube-apiserver" and not node_restriction_enabled(manifest):
-            raise DeploymentInputError("the API server does not enforce NodeRestriction")
+        _verify_static_manifest(name, manifest, image)
         source_name = "static/" + host_name + "/" + name
         if retain or source_name in custody.value["sources"]:
             custody.source(
                 source_name,
                 {"spec_sha256": static_spec_digest(manifest)},
             )
-        running = running_container(access, name)
-        status = json.loads(access.run([*CRI, "inspecti", image]).stdout)["status"]
-        digest = image.split("@", 1)[1]
-        if not any(value.endswith("@" + digest) for value in status.get("repoDigests", [])) or running[
-            "imageRef"
-        ] not in {status["id"], image, *status.get("repoDigests", [])}:
-            raise DeploymentInputError("running static Pod image identity was not established")
+        _verify_running_image(access, name, image)
     custody.source("node/" + host_name, {"initialized": True})
 
 

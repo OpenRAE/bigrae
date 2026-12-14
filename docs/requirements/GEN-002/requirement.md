@@ -46,6 +46,7 @@ The repo now has guardrail enforcement in ADR registry, adr_guard, CI, hooks, an
 - TESTS → TEST `scripts/bootstrap/tests/test_onprem_policy_apiserver.py` (Real API-server admission of exact system Pods and denial of changed specifications and callers)
 - TESTS → TEST `scripts/bootstrap/tests/test_onprem_policy.py` (Reject unreviewed duties, mutable images, and unbounded contracts)
 - TESTS → TEST `scripts/bootstrap/tests/test_onprem_contract_custody.py` (Refuse contract drift, tampering, and changed bindings)
+- TESTS → TEST `scripts/bootstrap/tests/test_onprem_cluster.py` (Bootstrap order, reruns, retained-cluster refusals, admission, readiness, and network probes against a scripted platform)
 - DOCUMENTS → DOCUMENTATION `docs/architecture/on-prem-platform-foundation.md` (Foundation components, trust boundaries, data flows, and controls)
 
 - IMPLEMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#2571` (GitHub-less GCP deployment)

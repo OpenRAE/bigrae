@@ -12,11 +12,13 @@ from installation.onprem_release import ArtifactPin
 from installation.settings_onprem import OnpremSettings
 
 from gcp_inputs import DeploymentInputError
+from gcp_process import ProcessResult
 from onprem_access import HostAccess
 from onprem_kube import APPLICATION_NAMESPACES, CANONICAL_NAMESPACE, apply, default_deny, namespace
+from onprem_types import JsonObject
 
 
-def restricted_pod(name: str, ns: str, image: str) -> dict:
+def restricted_pod(name: str, ns: str, image: str) -> JsonObject:
     """Build a minimal Pod that meets the restricted Pod Security standard."""
     return {
         "apiVersion": "v1",
@@ -53,16 +55,21 @@ def restricted_pod(name: str, ns: str, image: str) -> dict:
     }
 
 
+def _dry_run(access: HostAccess, item: JsonObject, *, check: bool = True) -> ProcessResult:
+    """Submit one object to API admission without creating it."""
+    return access.kubectl("create", "--dry-run=server", "-f", "-", input_text=json.dumps(item), check=check)
+
+
 def wait_for_system_policy(access: HostAccess, *, control_namespace: str = CANONICAL_NAMESPACE) -> None:
     """The same valid Pod succeeds outside and fails inside the system boundary."""
     image = "registry.example.invalid/admission-probe@sha256:" + "a" * 64
     control = restricted_pod("foundation-activation-probe", control_namespace, image)
     # This account is created only in the private canonicalization namespace.
     control["spec"]["serviceAccountName"] = "default"
-    access.kubectl("create", "--dry-run=server", "-f", "-", input_text=json.dumps(control))
+    _dry_run(access, control)
     denied = restricted_pod("foundation-activation-probe", "kube-system", image)
     for _ in range(20):
-        result = access.kubectl("create", "--dry-run=server", "-f", "-", input_text=json.dumps(denied), check=False)
+        result = _dry_run(access, denied, check=False)
         if result.returncode and "dedicated-foundation-system-pods" in result.stderr:
             return
         time.sleep(0.5)
@@ -74,7 +81,7 @@ def verify_admission(access: HostAccess) -> None:
     image = "registry.example.invalid/admission-probe@sha256:" + "a" * 64
     for ns in APPLICATION_NAMESPACES:
         valid = restricted_pod("foundation-admission-probe", ns, image)
-        access.kubectl("create", "--dry-run=server", "-f", "-", input_text=json.dumps(valid))
+        _dry_run(access, valid)
         for field in ("privileged", "hostNetwork", "hostPath"):
             invalid = copy.deepcopy(valid)
             if field == "privileged":
@@ -85,9 +92,7 @@ def verify_admission(access: HostAccess) -> None:
                 invalid["spec"][field] = True
             else:
                 invalid["spec"]["volumes"] = [{"name": "host", "hostPath": {"path": "/etc"}}]
-            result = access.kubectl(
-                "create", "--dry-run=server", "-f", "-", input_text=json.dumps(invalid), check=False
-            )
+            result = _dry_run(access, invalid, check=False)
             if not result.returncode or "PodSecurity" not in result.stderr or "restricted" not in result.stderr:
                 raise DeploymentInputError("restricted application admission denial was not established")
     identity = "system:serviceaccount:shifter-platform:default"
@@ -113,7 +118,8 @@ def verify_admission(access: HostAccess) -> None:
             raise DeploymentInputError("an application identity can mutate the foundation security boundary")
 
 
-def _allow_traffic(ns: str) -> list[dict]:
+def _allow_traffic(ns: str) -> list[JsonObject]:
+    """Allow client egress to servers and server ingress from clients on TCP 8080 only."""
     result = []
     for role, direction, peer in (("server", "Ingress", "client"), ("client", "Egress", "server")):
         ingress = direction == "Ingress"
@@ -140,7 +146,7 @@ def _allow_traffic(ns: str) -> list[dict]:
     return result
 
 
-def _probe_pods(settings: OnpremSettings, ns: str, image: str) -> list[dict]:
+def _probe_pods(settings: OnpremSettings, ns: str, image: str) -> list[JsonObject]:
     """Place one client and one server probe Pod on each platform host."""
     pods = []
     for index, host in enumerate(settings.inventory.platform_hosts):

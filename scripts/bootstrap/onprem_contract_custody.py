@@ -11,6 +11,7 @@ import re
 from gcp_inputs import DeploymentInputError
 from onprem_policy import DUTIES, _validate_profile
 from onprem_state import FoundationState, _private, _write, read_private_bytes
+from onprem_types import JsonObject
 
 
 class ContractCustody:
@@ -38,7 +39,7 @@ class ContractCustody:
             }
         )
 
-    def read(self, digest: str) -> dict:
+    def read(self, digest: str) -> JsonObject:
         """Load one content-addressed contract set and refuse any changed or foreign content."""
         try:
             if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
@@ -47,16 +48,7 @@ class ContractCustody:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             value = json.loads(data)
-            if (
-                set(value) != {"schema", "binding", "sources", "components", "complete"}
-                or value["schema"] != "bigrae.foundation-contracts.v1"
-                or value["binding"] != self.state.value["binding"]
-                or not isinstance(value["sources"], dict)
-                or type(value["complete"]) is not bool
-                or not isinstance(value["components"], dict)
-                or not set(value["components"]).issubset(DUTIES)
-                or (value["complete"] and set(value["components"]) != set(DUTIES))
-            ):
+            if not self._valid_contract_set(value):
                 raise ValueError
             for component, profiles in value["components"].items():
                 self._validate(component, profiles)
@@ -66,24 +58,39 @@ class ContractCustody:
                 "retained foundation contracts are unsafe, changed, or bound elsewhere"
             ) from None
 
+    def _valid_contract_set(self, value: JsonObject) -> bool:
+        """Require the exact schema, this binding, and only reviewed duties; a complete set has every duty."""
+        if set(value) != {"schema", "binding", "sources", "components", "complete"}:
+            return False
+        components = value["components"]
+        return (
+            value["schema"] == "bigrae.foundation-contracts.v1"
+            and value["binding"] == self.state.value["binding"]
+            and isinstance(value["sources"], dict)
+            and type(value["complete"]) is bool
+            and isinstance(components, dict)
+            and set(components) <= set(DUTIES)
+            and (not value["complete"] or set(components) == set(DUTIES))
+        )
+
     @property
-    def profiles(self) -> list[dict]:
+    def profiles(self) -> list[JsonObject]:
         """List every retained Pod profile in component order."""
         return [
             profile for component in sorted(self.value["components"]) for profile in self.value["components"][component]
         ]
 
-    def source(self, name: str, source: dict) -> None:
+    def source(self, name: str, source: JsonObject) -> None:
         """Retain one source contract, or refuse a change to a retained one."""
         self._retain("sources", name, source)
 
-    def retain(self, component: str, profiles: list[dict]) -> None:
+    def retain(self, component: str, profiles: list[JsonObject]) -> None:
         """Validate and retain the reviewed Pod profiles of one component duty."""
         self._validate(component, profiles)
         self._retain("components", component, profiles)
 
     @staticmethod
-    def _validate(component: str, profiles: list[dict]) -> None:
+    def _validate(component: str, profiles: list[JsonObject]) -> None:
         if component not in DUTIES or not isinstance(profiles, list) or not 1 <= len(profiles) <= 16:
             raise DeploymentInputError("native component contract is not reviewed or exceeds its bound")
         for profile in profiles:
@@ -109,7 +116,7 @@ class ContractCustody:
         if not self.value["complete"]:
             self._commit({**self.value, "complete": True})
 
-    def _commit(self, value: dict) -> None:
+    def _commit(self, value: JsonObject) -> None:
         encoded = json.dumps(value, sort_keys=True).encode()
         digest = hashlib.sha256(encoded).hexdigest()
         path = self.directory / (digest + ".json")

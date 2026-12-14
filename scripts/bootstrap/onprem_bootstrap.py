@@ -16,6 +16,8 @@ from pathlib import Path, PurePosixPath
 import yaml
 from installation.loader import load_root_config
 from installation.onprem_inventory import PlatformHost
+from installation.onprem_release import OnpremReleaseManifest, _unique_mapping
+from installation.schema import RootConfig
 from installation.settings_onprem import OnpremSettings
 
 from bootstrap_core import get_repo_root
@@ -25,7 +27,9 @@ from onprem_access import HostAccess, authenticated_access
 from onprem_artifacts import stage_artifacts, verified_manifest
 from onprem_config import RKE2_FIREWALL_DEPENDENCY, firewall_configuration, pod_security_configuration, rke2_config
 from onprem_hosts import verify_all_hosts, verify_platform_routes
+from onprem_policy import _IMAGE
 from onprem_state import FoundationState, foundation_state
+from onprem_types import JsonObject
 
 _STATIC_IMAGES = {
     "kube-apiserver-image",
@@ -36,10 +40,15 @@ _STATIC_IMAGES = {
     "pause-image",
     "helm-job-image",
 }
+_NATIVE_IMAGE_DUTIES = {"cilium", "cilium-operator", "coredns", "coredns-autoscaler", "helm-cilium", "helm-coredns"}
+RKE2_ARCHIVE = "rke2.tar.gz"
 # No runtime-image override: RKE2 finds its runtime image in a local archive only
 # by the tag compiled into the verified binary, never by digest.
-# systemd-timesyncd and systemd-resolved run as their own users; these hold only server addresses.
-_SERVICE_DROP_INS = {"/etc/systemd/timesyncd.conf.d/bigrae.conf", "/etc/systemd/resolved.conf.d/bigrae.conf"}
+# systemd-timesyncd and systemd-resolved run as their own users, so only each service group can read its file.
+_SERVICE_DROP_INS = {
+    "/etc/systemd/timesyncd.conf.d/bigrae.conf": "systemd-timesync",
+    "/etc/systemd/resolved.conf.d/bigrae.conf": "systemd-resolve",
+}
 _FIREWALL_UNIT = """[Unit]
 Description=Dedicated platform host firewall
 Before=rke2-server.service
@@ -58,30 +67,33 @@ def binary_digest(archive: Path) -> str:
     return release_files(archive)["/usr/local/bin/rke2"]
 
 
+def _safe_entry(item: tarfile.TarInfo, names: set[str]) -> bool:
+    """Admit only new regular files and directories below bin, lib, or share, with no set-ID bits."""
+    path = PurePosixPath(item.name)
+    return (
+        not path.is_absolute()
+        and ".." not in path.parts
+        and bool(path.parts)
+        and path.parts[0] in {"bin", "lib", "share"}
+        and (item.isfile() or item.isdir())
+        and not item.mode & 0o6000
+        and str(path) not in names
+    )
+
+
 def release_files(archive: Path) -> dict[str, str]:
     """Bind every executable, systemd input and CIS setting to the release."""
     with tarfile.open(archive, "r:gz") as payload:
-        names = set()
-        for item in payload.getmembers():
-            path = PurePosixPath(item.name)
-            if (
-                path.is_absolute()
-                or ".." in path.parts
-                or not path.parts
-                or path.parts[0] not in {"bin", "lib", "share"}
-                or not (item.isfile() or item.isdir())
-                or item.mode & 0o6000
-                or str(path) in names
-            ):
+        members = payload.getmembers()
+        names: set[str] = set()
+        for item in members:
+            if not _safe_entry(item, names):
                 raise DeploymentInputError("RKE2 tarball contains an unsafe installation entry")
-            names.add(str(path))
-        member = next(
-            (item for item in payload.getmembers() if PurePosixPath(item.name) == PurePosixPath("bin/rke2")), None
-        )
-        if member is None or not member.isfile():
+            names.add(str(PurePosixPath(item.name)))
+        if not any(PurePosixPath(item.name) == PurePosixPath("bin/rke2") and item.isfile() for item in members):
             raise DeploymentInputError("RKE2 tarball has no server executable")
         result = {}
-        for item in payload.getmembers():
+        for item in members:
             if item.isfile():
                 with payload.extractfile(item) as handle:
                     result[str(PurePosixPath("/usr/local") / item.name)] = hashlib.file_digest(
@@ -90,31 +102,40 @@ def release_files(archive: Path) -> dict[str, str]:
         return result
 
 
-def load_system_configuration(path: Path) -> dict:
+def _image(value: object) -> bool:
+    """Accept only an image reference that is pinned by digest."""
+    return isinstance(value, str) and _IMAGE.fullmatch(value) is not None
+
+
+def _valid_native_images(images: object) -> bool:
+    """Require a bounded list of pinned images for each reviewed native duty."""
+    return (
+        isinstance(images, dict)
+        and set(images) == _NATIVE_IMAGE_DUTIES
+        and all(isinstance(values, list) and 1 <= len(values) <= 16 for values in images.values())
+        and all(_image(value) for values in images.values() for value in values)
+    )
+
+
+def _valid_system_configuration(data: JsonObject) -> bool:
+    """Require exactly the reviewed template keys, pinned static images, and value mappings."""
+    return (
+        set(data) == {"images", "static_images", "cilium_values", "coredns_values"}
+        and set(data["static_images"]) == _STATIC_IMAGES
+        and all(_image(value) for value in data["static_images"].values())
+        and isinstance(data["cilium_values"], dict)
+        and isinstance(data["coredns_values"], dict)
+        and _valid_native_images(data["images"])
+    )
+
+
+def load_system_configuration(path: Path) -> JsonObject:
     """Only a digest-verified release file can supply reviewed system templates."""
-    from installation.onprem_release import _unique_mapping
-
-    from onprem_policy import _IMAGE
-
     try:
         if path.stat().st_size > 1024 * 1024:
             raise ValueError
         data = json.loads(path.read_text(), object_pairs_hook=_unique_mapping)
-        if set(data) != {"images", "static_images", "cilium_values", "coredns_values"}:
-            raise ValueError
-        if set(data["static_images"]) != _STATIC_IMAGES:
-            raise ValueError
-        if not all(isinstance(value, str) and _IMAGE.fullmatch(value) for value in data["static_images"].values()):
-            raise ValueError
-        if not isinstance(data["cilium_values"], dict) or not isinstance(data["coredns_values"], dict):
-            raise ValueError
-        required = {"cilium", "cilium-operator", "coredns", "coredns-autoscaler", "helm-cilium", "helm-coredns"}
-        if set(data["images"]) != required or any(
-            not isinstance(images, list)
-            or not 1 <= len(images) <= 16
-            or any(not isinstance(image, str) or _IMAGE.fullmatch(image) is None for image in images)
-            for images in data["images"].values()
-        ):
+        if not _valid_system_configuration(data):
             raise ValueError
         return data
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -125,7 +146,7 @@ def _host_files(
     directory: Path,
     settings: OnpremSettings,
     host: PlatformHost,
-    templates: dict,
+    templates: JsonObject,
     token: str | None,
     joining: bool,
 ) -> list[dict[str, str]]:
@@ -168,8 +189,9 @@ def _host_files(
     result = []
     for index, (destination, content) in enumerate(files.items()):
         source = write_private_file(directory / f"host-file-{index}", content)
-        mode = "0644" if destination in _SERVICE_DROP_INS else "0600"
-        result.append({"src": str(source), "dest": destination, "mode": mode})
+        group = _SERVICE_DROP_INS.get(destination, "root")
+        mode = "0600" if group == "root" else "0640"
+        result.append({"src": str(source), "dest": destination, "mode": mode, "group": group})
     return result
 
 
@@ -178,7 +200,7 @@ class HostInstall:
     """The verified inputs that every platform host installation shares."""
 
     settings: OnpremSettings
-    templates: dict
+    templates: JsonObject
     state: FoundationState
     workdir: Path
     staged: Mapping[str, Path]
@@ -199,9 +221,9 @@ def configure_host(install: HostInstall, host: PlatformHost, access: HostAccess,
         "foundation_hardware_id": host.hardware_id,
         "foundation_owner": owner,
         "foundation_owner_file": str(owner_file),
-        "foundation_rke2_archive": str(staged["rke2.tar.gz"]),
+        "foundation_rke2_archive": str(staged[RKE2_ARCHIVE]),
         "foundation_rke2_images": str(staged["rke2-images.tar.zst"]),
-        "foundation_release_files": release_files(staged["rke2.tar.gz"]),
+        "foundation_release_files": release_files(staged[RKE2_ARCHIVE]),
         "foundation_files": _host_files(directory, settings, host, templates, token, token is not None),
     }
     inventory = write_private_file(
@@ -254,7 +276,7 @@ def _converge_servers(
     access: Mapping[str, HostAccess],
     hosts: Sequence[PlatformHost],
     settings: OnpremSettings,
-    configuration: dict,
+    configuration: JsonObject,
     state: FoundationState,
 ) -> None:
     """Restart each server once, in order, before the static Pod contracts are retained."""
@@ -283,7 +305,7 @@ def _converge_servers(
 
 def _verify_retained_cluster(
     state: FoundationState,
-    observations: Mapping[str, dict],
+    observations: Mapping[str, JsonObject],
     access: Mapping[str, HostAccess],
     hosts: Sequence[PlatformHost],
 ) -> None:
@@ -327,9 +349,8 @@ def _verify_retained_cluster(
         _retain_secure_token(access[primary.name], state.path.parent)
 
 
-def run_bootstrap(inputs: Path, release: Path, state_root: Path, *, runner: ProcessRunner | None = None) -> None:
-    """Refuse incomplete authority before SSH; keep all temporary copies private."""
-    runner = runner or ProcessRunner()
+def _dedicated_settings(inputs: Path) -> tuple[RootConfig, OnpremSettings, str]:
+    """Load the dedicated installation contract and bind the journal to its exact content."""
     config = load_root_config(inputs / "bigrae.yaml")
     if config.backend != "onprem" or config.deployment.profile != "dedicated":
         raise DeploymentInputError("foundation bootstrap requires the dedicated on-prem installation contract")
@@ -337,66 +358,97 @@ def run_bootstrap(inputs: Path, release: Path, state_root: Path, *, runner: Proc
     if settings.foundation is None:
         raise DeploymentInputError("foundation bootstrap requires explicit platform and operator bindings")
     binding = hashlib.sha256(json.dumps(config.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
+    return config, settings, binding
+
+
+def _verified_release(
+    release: Path, workdir: Path, settings: OnpremSettings, runner: ProcessRunner
+) -> tuple[OnpremReleaseManifest, dict[str, Path], JsonObject]:
+    """Verify the signed release, the tooling revision, the staged payload, and the Ansible version."""
+    from gcp_deploy import GcpDeployError, check_tooling_revision
+
+    manifest = verified_manifest(release, workdir, settings)
+    try:
+        check_tooling_revision(manifest.source_revision, repo_root=get_repo_root())
+    except GcpDeployError:
+        raise DeploymentInputError(
+            "foundation bootstrap requires unmodified tooling at the admitted release revision"
+        ) from None
+    foundation = manifest.foundation
+    if foundation is None or foundation.probe_image is None or foundation.coredns_chart is None:
+        raise DeploymentInputError("foundation release requires an exact network-probe image")
+    staged = stage_artifacts(release, private_workdir(workdir / "release"), manifest)
+    templates = load_system_configuration(staged["system-configuration.json"])
+    binary_digest(staged[RKE2_ARCHIVE])
+    version = runner.run(
+        ["ansible-playbook", "--version"],
+        env=isolated_env(runner.base_env, ansible_environment(workdir, runner)),
+        sensitive=True,
+        timeout=30,
+    ).stdout
+    if not version.startswith(f"ansible-playbook [core {manifest.components.ansible.version}]"):
+        raise DeploymentInputError("Ansible does not match the admitted release version")
+    return manifest, staged, templates
+
+
+def _admitted_hosts(
+    settings: OnpremSettings, access: Mapping[str, HostAccess], state: FoundationState
+) -> list[PlatformHost]:
+    """Observe every host, then refuse identity, storage, route, or retained-cluster mismatches."""
+    from onprem_contract_custody import ContractCustody
+
+    observer = (get_repo_root() / "scripts/bootstrap/onprem/observe_host.py").read_text()
+    observations = {
+        name: json.loads(host.run(["python3", "-"], input_text=observer).stdout) for name, host in access.items()
+    }
+    verify_all_hosts(settings, observations, installation_id=state.installation_id)
+    verify_platform_routes(settings, access, vip_retained="kube-vip" in ContractCustody(state).value["components"])
+    hosts = sorted(settings.inventory.platform_hosts, key=lambda host: host.name)
+    _verify_retained_cluster(state, observations, access, hosts)
+    state.checkpoint("admitted")
+    return hosts
+
+
+def _install_foundation(
+    install: HostInstall,
+    access: Mapping[str, HostAccess],
+    hosts: Sequence[PlatformHost],
+    manifest: OnpremReleaseManifest,
+    state_root: Path,
+) -> None:
+    """Install the first server and the cluster, join the other servers, then require readiness."""
+    from onprem_contract_custody import ContractCustody
+    from onprem_kube import APPLICATION_NAMESPACES, _publish_contract_policy, configure_cluster, verify_cluster
+    from onprem_static import verify_static_pods
+
+    settings, templates, state = install.settings, install.templates, install.state
+    primary = access[hosts[0].name]
+    configure_host(install, hosts[0], primary)
+    token = _retain_secure_token(primary, state_root)
+    verify_static_pods(primary, templates, state, hosts[0].name)
+    configure_cluster(primary, settings, templates, manifest, state)
+    for host in hosts[1:]:
+        configure_host(install, host, access[host.name], token=token)
+        verify_static_pods(access[host.name], templates, state, host.name)
+    _converge_servers(access, hosts, settings, templates, state)
+    verify_cluster(primary, settings, manifest)
+    custody = ContractCustody(state)
+    custody.finish()
+    _publish_contract_policy(primary, custody, control_namespace=APPLICATION_NAMESPACES[0])
+    state.checkpoint("ready")
+
+
+def run_bootstrap(inputs: Path, release: Path, state_root: Path, *, runner: ProcessRunner | None = None) -> None:
+    """Refuse incomplete authority before SSH; keep all temporary copies private."""
+    runner = runner or ProcessRunner()
+    config, settings, binding = _dedicated_settings(inputs)
     with (
         foundation_state(state_root, binding=binding) as state,
         tempfile.TemporaryDirectory(dir=state_root) as temporary,
     ):
         workdir = private_workdir(Path(temporary))
-        manifest = verified_manifest(release, workdir, settings)
-        from gcp_deploy import GcpDeployError, check_tooling_revision
-
-        try:
-            check_tooling_revision(manifest.source_revision, repo_root=get_repo_root())
-        except GcpDeployError:
-            raise DeploymentInputError(
-                "foundation bootstrap requires unmodified tooling at the admitted release revision"
-            ) from None
-        if (
-            manifest.foundation is None
-            or manifest.foundation.probe_image is None
-            or manifest.foundation.coredns_chart is None
-        ):
-            raise DeploymentInputError("foundation release requires an exact network-probe image")
-        staged = stage_artifacts(release, private_workdir(workdir / "release"), manifest)
-        templates = load_system_configuration(staged["system-configuration.json"])
-        binary_digest(staged["rke2.tar.gz"])
-        version = runner.run(
-            ["ansible-playbook", "--version"],
-            env=isolated_env(runner.base_env, ansible_environment(workdir, runner)),
-            sensitive=True,
-            timeout=30,
-        ).stdout
-        if not version.startswith(f"ansible-playbook [core {manifest.components.ansible.version}]"):
-            raise DeploymentInputError("Ansible does not match the admitted release version")
+        manifest, staged, templates = _verified_release(release, workdir, settings, runner)
         access = authenticated_access(settings, inputs, workdir, config.secrets["operator_ssh_key"], runner)
-        observer = (get_repo_root() / "scripts/bootstrap/onprem/observe_host.py").read_text()
-        observations = {
-            name: json.loads(host.run(["python3", "-"], input_text=observer).stdout) for name, host in access.items()
-        }
-        verify_all_hosts(settings, observations, installation_id=state.installation_id)
-        from onprem_contract_custody import ContractCustody
-
-        verify_platform_routes(settings, access, vip_retained="kube-vip" in ContractCustody(state).value["components"])
-        hosts = sorted(settings.inventory.platform_hosts, key=lambda host: host.name)
-        _verify_retained_cluster(state, observations, access, hosts)
-        state.checkpoint("admitted")
-        primary = access[hosts[0].name]
+        hosts = _admitted_hosts(settings, access, state)
         install = HostInstall(settings, templates, state, workdir, staged, runner)
-        configure_host(install, hosts[0], primary)
-        from onprem_kube import configure_cluster, verify_cluster
-        from onprem_static import verify_static_pods
-
-        token = _retain_secure_token(primary, state_root)
-        verify_static_pods(primary, templates, state, hosts[0].name)
-        configure_cluster(primary, settings, templates, manifest, state)
-        for host in hosts[1:]:
-            configure_host(install, host, access[host.name], token=token)
-            verify_static_pods(access[host.name], templates, state, host.name)
-        _converge_servers(access, hosts, settings, templates, state)
-        verify_cluster(primary, settings, manifest)
-        custody = ContractCustody(state)
-        custody.finish()
-        from onprem_kube import APPLICATION_NAMESPACES, _publish_contract_policy
-
-        _publish_contract_policy(primary, custody, control_namespace=APPLICATION_NAMESPACES[0])
-        state.checkpoint("ready")
+        _install_foundation(install, access, hosts, manifest, state_root)

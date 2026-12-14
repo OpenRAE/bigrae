@@ -6,6 +6,7 @@ import json
 import re
 
 from gcp_inputs import DeploymentInputError
+from onprem_types import JsonObject
 
 # Only these reviewed duties may enter a less restrictive system namespace.
 # P03 must add and verify its own Rook/CSI contracts rather than reuse this list.
@@ -40,30 +41,41 @@ def cel_literal(value: object) -> str:
     return text
 
 
-def _validate_profile(profile: dict) -> None:
-    if set(profile) != {"component", "namespace", "controller", "spec"} or profile.get("component") not in DUTIES:
-        raise DeploymentInputError("foundation contract contains an unreviewed system duty")
+def _reviewed_identity(profile: JsonObject) -> bool:
+    """Require the duty's namespace, controller, and service account, and no ephemeral containers."""
     namespace, account, controller = DUTIES[profile["component"]]
     spec = profile["spec"]
-    if (
-        profile["namespace"] != namespace
-        or profile["controller"] != controller
-        or not isinstance(spec, dict)
-        or spec.get("serviceAccountName") != account
-        or (profile["component"] == "kube-vip" and spec.get("automountServiceAccountToken") is not False)
-        or spec.get("ephemeralContainers")
-    ):
-        raise DeploymentInputError("foundation system identity or token projection is not reviewed")
+    return (
+        profile["namespace"] == namespace
+        and profile["controller"] == controller
+        and isinstance(spec, dict)
+        and spec.get("serviceAccountName") == account
+        and (profile["component"] != "kube-vip" or spec.get("automountServiceAccountToken") is False)
+        and not spec.get("ephemeralContainers")
+    )
+
+
+def _pinned_containers(spec: JsonObject) -> bool:
+    """Require at least one container, and an exact image digest for every container."""
     containers = [*spec.get("containers", []), *spec.get("initContainers", [])]
-    if not spec.get("containers") or any(
-        not isinstance(item, dict) or _IMAGE.fullmatch(item.get("image", "")) is None for item in containers
-    ):
+    return bool(spec.get("containers")) and all(
+        isinstance(item, dict) and _IMAGE.fullmatch(item.get("image", "")) is not None for item in containers
+    )
+
+
+def _validate_profile(profile: JsonObject) -> None:
+    """Refuse a contract outside the reviewed duties, identities, image pins, or size bound."""
+    if set(profile) != {"component", "namespace", "controller", "spec"} or profile.get("component") not in DUTIES:
+        raise DeploymentInputError("foundation contract contains an unreviewed system duty")
+    if not _reviewed_identity(profile):
+        raise DeploymentInputError("foundation system identity or token projection is not reviewed")
+    if not _pinned_containers(profile["spec"]):
         raise DeploymentInputError("every foundation system container must use an exact image digest")
     if len(json.dumps(profile)) > 65536:
         raise DeploymentInputError("foundation system contract exceeds its bound")
 
 
-def system_pod_policy(profiles: list[dict]) -> tuple[dict, dict]:
+def system_pod_policy(profiles: list[JsonObject]) -> tuple[JsonObject, JsonObject]:
     """Expect canonical, API-defaulted specs rendered from verified release inputs.
 
     These profiles are not captured from a workload submitted by an API caller.

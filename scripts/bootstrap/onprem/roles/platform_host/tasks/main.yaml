@@ -84,14 +84,14 @@
 
 - name: Create service configuration directories
   ansible.builtin.file:
-    path: '{{ item }}'
+    path: '{{ item.path }}'
     state: directory
     owner: root
-    group: root
-    mode: '0755'
+    group: '{{ item.group }}'
+    mode: '0750'
   loop:
-    - /etc/systemd/timesyncd.conf.d
-    - /etc/systemd/resolved.conf.d
+    - {path: /etc/systemd/timesyncd.conf.d, group: systemd-timesync}
+    - {path: /etc/systemd/resolved.conf.d, group: systemd-resolve}
 
 - name: Install the verified RKE2 tarball
   ansible.builtin.unarchive:
@@ -124,7 +124,7 @@
     src: '{{ item.src }}'
     dest: '{{ item.dest }}'
     owner: root
-    group: root
+    group: '{{ item.group }}'
     mode: '{{ item.mode }}'
   loop: '{{ foundation_files }}'
   no_log: true
