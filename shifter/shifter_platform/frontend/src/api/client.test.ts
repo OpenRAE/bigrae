@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readMultipart, type MultipartFile } from "@/test/api";
+
 import { api, apiDownload, formDataBody } from "./client";
 import { ApiError } from "./errors";
 
@@ -146,10 +148,11 @@ describe("formDataBody", () => {
     expect(new URL(request.url).pathname).toBe(`/api/v2/ctf/challenges/${WORKSPACE}/files/`);
     expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
     expect(request.headers.get("X-CSRFToken")).toBe("tok123");
-    const form = await request.formData();
+    const form = await readMultipart(request);
     expect([...form.keys()]).toEqual(["file"]);
-    const sent = form.get("file") as File;
+    const sent = form.get("file") as MultipartFile;
     expect(sent.name).toBe("notes.txt");
+    expect(sent.type).toBe("text/plain");
     await expect(sent.text()).resolves.toBe("flag{x}");
   });
 

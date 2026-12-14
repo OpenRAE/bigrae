@@ -7,7 +7,7 @@ import { ApiError } from "@/api/errors";
 import { renderRoute } from "@/test/utils";
 
 import { PackUploadForm } from "./PackUploadForm";
-import { mockApiServer } from "@/test/api";
+import { mockApiServer, type MultipartBody, type MultipartFile } from "@/test/api";
 
 const mockApi = mockApiServer();
 const digest = `sha256:${"a".repeat(64)}`;
@@ -38,9 +38,9 @@ describe("tenant content upload", () => {
     const [url, options] = mockApi.mock.calls[0];
     expect(url).toBe("/api/v2/cms/organizations/org-1/packs/");
     expect(options?.method).toBe("POST");
-    const body = options?.body as FormData;
+    const body = options?.body as MultipartBody;
     expect(body.get("name")).toBe("example");
-    const sent = body.get("archive") as Blob;
+    const sent = body.get("archive") as MultipartFile;
     expect(sent.size).toBe(archive.size);
     await expect(sent.text()).resolves.toBe("synthetic archive");
     expect(body.has("expected_digest")).toBe(false);
@@ -59,7 +59,7 @@ describe("tenant content upload", () => {
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Existing ranges keep their original version");
     fireEvent.click(screen.getByRole("button", { name: "Install pack" }));
     expect(await screen.findByText("Reload the current version and retry")).toBeInTheDocument();
-    expect((mockApi.mock.calls[0][1]?.body as FormData).get("expected_digest")).toBe(digest);
+    expect((mockApi.mock.calls[0][1]?.body as MultipartBody).get("expected_digest")).toBe(digest);
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
