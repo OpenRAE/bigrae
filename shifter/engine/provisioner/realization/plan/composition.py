@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Self
+from typing import Self
 
-from pydantic import StrictBool, StrictStr, model_validator
+from pydantic import JsonValue, StrictBool, StrictStr, model_validator
 
 from realization.plan.topology import TopologyCarrier
 from realization.plan.wire import CanonicalOrEmpty, NonBlank, NullableObject, WireModel, blank_as_none
@@ -223,7 +223,7 @@ class FeatureTemplate(NullableObject):
     name: StrictStr | None = None
     source: NonBlank | SourceRef | None = None
     destination: StrictStr | None = None
-    environment: Any = None
+    environment: JsonValue = None
 
 
 class FeatureSpec(NullableObject):

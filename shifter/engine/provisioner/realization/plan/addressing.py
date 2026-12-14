@@ -17,14 +17,15 @@ def network_ip_assignments(
     count: int,
 ) -> tuple[tuple[str, str], ...]:
     """Read the exact RAES 10.2 static-address property shape, fail closed."""
-    if not properties:
-        return ()
-    ref, value = _single_property_entry(node_address, properties, count)
-    network_address = _resolved_property(node_address, ref, network_lookup, resolved_networks)
-    address = _ipv4_address(node_address, value.strip())
-    authored = _authored_network(node_address, network_by_address[network_address])
-    _validate_assignable(node_address, address, authored)
-    return ((network_address, str(address)),)
+    assignments: list[tuple[str, str]] = []
+    if properties:
+        ref, value = _single_property_entry(node_address, properties, count)
+        network_address = _resolved_property(node_address, ref, network_lookup, resolved_networks)
+        address = _ipv4_address(node_address, value.strip())
+        authored = _authored_network(node_address, network_by_address[network_address])
+        _validate_assignable(node_address, address, authored)
+        assignments.append((network_address, str(address)))
+    return tuple(assignments)
 
 
 def _single_property_entry(node_address: str, properties: tuple[dict[str, str], ...], count: int) -> tuple[str, str]:

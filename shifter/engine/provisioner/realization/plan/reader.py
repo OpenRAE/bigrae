@@ -28,6 +28,7 @@ the compiled addresses and references they could not resolve.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from functools import cache
 from operator import itemgetter
 from typing import Any
@@ -63,7 +64,7 @@ from realization.plan.resources import (
     Resource,
 )
 from realization.plan.services import build_node_services
-from realization.plan.topology import TopologyCarrier
+from realization.plan.topology import DomainTopology, TopologyCarrier
 from realization.plan.types import (
     RaesPlan,
     RaesPlanAcl,
@@ -239,8 +240,7 @@ def _node(
         plan_values.validate_cloud_runtime(node_spec.runtime)
     resolved = _resolved_networks(address, infrastructure.network_refs, network_lookup)
     count = payload.count or 1
-    topology = payload.domain_topology
-    return RaesPlanNode(
+    node = RaesPlanNode(
         address=address,
         name=payload.resolved_name(address),
         os_family=plan_values.os_family(payload),
@@ -258,13 +258,23 @@ def _node(
         acls=_validated_node_acls(address, build_node_acls(infrastructure.acls or ()), network_lookup),
         services=build_node_services(node_spec.services or ()),
         ordering_dependencies=ordering_dependencies,
-        domain_id=topology.domain_id if topology else None,
-        domain_role=topology.role if topology else None,
-        controller_addresses=topology.controller_addresses if topology else (),
-        domain_profile=topology.profile if topology else None,
-        domain_dns_name=topology.dns_name if topology else None,
-        domain_netbios_name=topology.netbios_name if topology else None,
-        authority_account_address=topology.authority_account_address if topology else None,
+    )
+    return _with_domain(node, payload.domain_topology)
+
+
+def _with_domain(node: RaesPlanNode, topology: DomainTopology | None) -> RaesPlanNode:
+    """Bind a node to its compiled identity domain, when it has one."""
+    if topology is None:
+        return node
+    return replace(
+        node,
+        domain_id=topology.domain_id,
+        domain_role=topology.role,
+        controller_addresses=topology.controller_addresses,
+        domain_profile=topology.profile,
+        domain_dns_name=topology.dns_name,
+        domain_netbios_name=topology.netbios_name,
+        authority_account_address=topology.authority_account_address,
     )
 
 

@@ -8,9 +8,9 @@ the resource map.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, StrictStr, StringConstraints, field_validator, model_validator
+from pydantic import Field, JsonValue, StrictStr, StringConstraints, field_validator, model_validator
 from shifter_adapter_sdk.runtime import canonical_digest
 
 from realization.plan.composition import AccountPayload, ContentPayload
@@ -86,9 +86,9 @@ class SelectedCarrier(ClosedWireModel):
     schema_version: Literal["realization-envelope/v1"]
     contract_id: Literal["realization-envelope-v1"]
     id: StrictStr
-    expression: dict[str, Any]
+    expression: dict[str, JsonValue]
     configuration: CarrierConfiguration
-    concerns: list[Any]
+    concerns: list[JsonValue]
     digest: StrictStr
 
 
@@ -116,8 +116,8 @@ class AuthorityRow(ClosedWireModel):
     governing_scope: Bounded1024 | None = None
     verification_scope: Bounded1024 | None = None
     required_observation_strength: Bounded1024 | None = None
-    bounds: Annotated[tuple[Any, ...], Field(max_length=0)] = ()
-    structure: dict[str, Any] | None = None
+    bounds: Annotated[tuple[JsonValue, ...], Field(max_length=0)] = ()
+    structure: dict[str, JsonValue] | None = None
     constraint_document: RecursiveConstraintDocument | None = None
     constraint_binding: Sha256Digest | None = None
 
@@ -133,10 +133,10 @@ class _SubstrateConstraint(ClosedWireModel):
     """A compute-substrate constraint; this VM backend reads only its domain."""
 
     address: StrictStr
-    field_path: Any
+    field_path: JsonValue
     concern: Literal["compute-substrate"]
-    governing_scope: Any
-    provenance: Any
+    governing_scope: JsonValue
+    provenance: JsonValue
 
 
 class OpenConstraint(_SubstrateConstraint):
@@ -193,7 +193,7 @@ class Operation(WireModel):
     address: StrictStr
     resource_type: StrictStr
     action: Literal["create", "unchanged"]
-    payload: Any
+    payload: JsonValue
     refresh_dependencies: tuple[StrictStr, ...] = ()
     ordering_dependencies: tuple[StrictStr, ...] = ()
 
