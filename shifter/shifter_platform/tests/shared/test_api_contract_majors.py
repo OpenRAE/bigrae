@@ -58,6 +58,8 @@ def test_each_major_generates_only_its_own_operations():
     assert v1["info"]["version"] == "v1" and v2["info"]["version"] == "v2"
     assert all(path.startswith("/api/v1/") for path in v1["paths"])
     assert set(v2["paths"]) == {
+        "/api/v2/cms/organizations/{organization_uuid}/packs/",
+        "/api/v2/ctf/challenges/{challenge_id}/files/",
         "/api/v2/ctf/communications/target-options/",
         "/api/v2/ctf/communications/targets/",
     }

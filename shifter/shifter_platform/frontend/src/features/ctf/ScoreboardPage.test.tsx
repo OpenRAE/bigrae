@@ -1,17 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { focusManager } from "@tanstack/react-query";
 import { act, screen, within } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { ScoreboardPage } from "./ScoreboardPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const EVENT = { event: { id: "e1", name: "Spring CTF" }, participant: { id: "p1" } };
 const TEAM_EVENT = { event: { id: "e1", name: "Spring CTF", team_mode: true }, participant: { id: "p1" } };

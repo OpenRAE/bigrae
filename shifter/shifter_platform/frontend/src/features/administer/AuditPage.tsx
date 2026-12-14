@@ -45,8 +45,8 @@ function parseFilters(params: URLSearchParams): AuditFilters {
   return {
     action: params.get("action")?.trim() || undefined,
     entityType: params.get("entity_type")?.trim() || undefined,
-    // Ids pass through as raw values; the server validates them and returns 400
-    // for a malformed value rather than the client silently dropping the filter.
+    // Ids pass through as raw values. A malformed id fails the query (see
+    // useAuditEvents); the client never silently drops the filter.
     entityId: params.get("entity_id")?.trim() || undefined,
     actorType: params.get("actor_type")?.trim() || undefined,
     actorId: params.get("actor_id")?.trim() || undefined,

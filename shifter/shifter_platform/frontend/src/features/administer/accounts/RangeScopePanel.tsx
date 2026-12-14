@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useAdministrationMutation, useAdministrationQuery, type AdministrationSchemas } from "@/api/account-administration";
+import { api } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,8 +11,10 @@ export function RangeScopePanel({ workspaceUuid }: Readonly<{ workspaceUuid: str
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<AdministrationSchemas["RangeScopeBinding"] | null>(null);
   const [destination, setDestination] = useState("");
-  const rows = useAdministrationQuery<AdministrationSchemas["PaginatedRangeScopeBindingList"]>(`/cms/workspaces/${workspaceUuid}/range-scoping/`, { page });
-  const move = useAdministrationMutation<AdministrationSchemas["RangeWorkspaceRebindResult"], AdministrationSchemas["PolicyRangeWorkspaceCommand"]>(`/cms/ranges/${selected?.request_id ?? ""}/scope/`);
+  const rows = useAdministrationQuery(["cms", "workspaces", workspaceUuid, "range-scoping", page], signal =>
+    api.get("/api/v1/cms/workspaces/{workspace_uuid}/range-scoping/", { params: { path: { workspace_uuid: workspaceUuid }, query: { page } }, signal }));
+  const move = useAdministrationMutation((command: { requestId: string; body: AdministrationSchemas["PolicyRangeWorkspaceCommand"] }) =>
+    api.post("/api/v1/cms/ranges/{request_id}/scope/", { params: { path: { request_id: command.requestId } }, body: command.body }));
   return <AdministrationSection title="Range scoping">
     <AdministrationError error={rows.error ?? move.error} />
     {rows.isPending ? <p>Loading ranges…</p> : null}
@@ -25,7 +28,8 @@ export function RangeScopePanel({ workspaceUuid }: Readonly<{ workspaceUuid: str
     </> : null}
     {selected ? <form className="space-y-3" onSubmit={event => {
       event.preventDefault();
-      move.mutate({ target_workspace_uuid: destination }, { onSuccess: () => setSelected(null) });
+      if (!selected.request_id) return;
+      move.mutate({ requestId: selected.request_id, body: { target_workspace_uuid: destination } }, { onSuccess: () => setSelected(null) });
     }}>
       <p>Move {selected.scenario_id}? Its owner must be a member of the destination. Destination quota also applies.</p>
       <Label htmlFor="range-destination">Destination workspace UUID</Label><Input id="range-destination" required value={destination} onChange={event => setDestination(event.target.value)} />

@@ -5,17 +5,16 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { ApiError } from "@/api/errors";
 import type { UploadCompleteResponse, UploadInitiateResponse } from "@/api/types";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 vi.mock("./upload", () => ({ uploadFileToPresignedUrl: vi.fn() }));
 
 import { uploadFileToPresignedUrl } from "./upload";
 
 import { useAgentUpload } from "./useAgentUpload";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const mockUpload = vi.mocked(uploadFileToPresignedUrl);
 
 const INITIATED: UploadInitiateResponse = {

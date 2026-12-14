@@ -3,13 +3,12 @@ import { fireEvent, screen } from "@testing-library/react";
 
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { MonitoringPage } from "./MonitoringPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 function render() {
   return renderRoute(<MonitoringPage defaultTab="scoreboard" />, {

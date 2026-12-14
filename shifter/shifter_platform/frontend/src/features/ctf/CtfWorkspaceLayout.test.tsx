@@ -4,13 +4,12 @@ import { act, screen } from "@testing-library/react";
 import { FakeWebSocket, installFakeWebSocket } from "@/test/fake-websocket";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { CtfWorkspaceLayout } from "./CtfWorkspaceLayout";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const ALL_KINDS = ["messages", "challenge_released", "first_blood", "position_changed", "range_ready"];
 let liveKinds: string[] = ALL_KINDS;

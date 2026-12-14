@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
@@ -7,13 +7,12 @@ import type { CurrentRangeResponse, RangeHistory, RangeHistoryResponse, RangePre
 import { FakeWebSocket, installFakeWebSocket, latestSocket } from "@/test/fake-websocket";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { RangeDetailPage } from "./RangeDetailPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 let restoreWebSocket: () => void;
 

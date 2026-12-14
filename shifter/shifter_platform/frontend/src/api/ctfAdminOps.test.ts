@@ -1,16 +1,18 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+
+import { mockApiServer } from "@/test/api";
+
 import { exportCtfChallenges } from "./ctfAdminOps";
 
-afterEach(() => vi.unstubAllGlobals());
+const mockApi = mockApiServer();
 
 it.each(["bigrae", "shifter", "ctfd"] as const)("exports challenges in the %s format", async (format) => {
-  const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ challenges: [] }), { status: 200 }));
-  vi.stubGlobal("fetch", fetch);
+  mockApi.mockResolvedValue({ challenges: [] });
 
-  await exportCtfChallenges("event-1", format);
+  await expect(exportCtfChallenges("event-1", format)).resolves.toEqual({ challenges: [] });
 
-  expect(fetch).toHaveBeenCalledWith(
-    `/api/v1/ctf/events/event-1/challenges/export/?fmt=${format}`,
-    expect.objectContaining({ method: "GET", credentials: "same-origin" }),
-  );
+  expect(mockApi).toHaveBeenCalledWith("/ctf/events/event-1/challenges/export/", {
+    method: "GET",
+    query: { fmt: format },
+  });
 });

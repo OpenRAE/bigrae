@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from django.urls import path
 
-from ctf.api.organizer import communication_v2
+from ctf.api.organizer import attachments, communication_v2
 
 app_name = "ctf"
 
 urlpatterns = [
+    path(
+        "challenges/<uuid:challenge_id>/files/",
+        attachments.ChallengeFileUploadView.as_view(),
+        name="api_challenge_file_upload",
+    ),
     path(
         "communications/target-options/",
         communication_v2.CommunicationTargetOptionsScanView.as_view(),

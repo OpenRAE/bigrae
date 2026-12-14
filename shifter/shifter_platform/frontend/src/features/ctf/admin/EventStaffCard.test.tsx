@@ -1,15 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { EventStaffCard } from "./EventStaffCard";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const moderatorPrincipal = "11111111-1111-4111-8111-111111111111";
 const judgePrincipal = "22222222-2222-4222-8222-222222222222";
 const coOrganizerPrincipal = "33333333-3333-4333-8333-333333333333";
