@@ -18,6 +18,7 @@ These must be configured in repository Settings > Secrets and variables > Action
 | Secret | Purpose |
 |--------|---------|
 | `GCP_PACKER_BUILD_SERVICE_ACCOUNT` | Image build service account in `gcp-image-build`; the foundation bootstrap writes it |
+| `GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT` | Service account with no IAM role that the builder VM runs as, in `gcp-image-build`; the foundation bootstrap writes it |
 | `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT` | Image validation service account in `gcp-image-validate`; the foundation bootstrap writes it |
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | GitHub Actions workload identity provider resource of the developer image-build GCP project |
 

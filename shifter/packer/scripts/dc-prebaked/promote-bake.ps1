@@ -1,6 +1,6 @@
-# dc-prebaked bake-time promotion (AWS).
+# Shared dc-prebaked bake-time promotion (AWS and GCP).
 #
-# Runs on the amazon-ebs packer builder over WinRM. Installs AD DS + DNS,
+# Runs on the Packer builder over WinRM. Installs AD DS + DNS,
 # disables the firewall (the CTF DC serves LDAP/Kerberos/SMB/GC to the range),
 # and promotes a fresh forest for the profile's domain with
 # -NoRebootOnCompletion so packer controls the reboot (a `windows-restart`
@@ -19,11 +19,15 @@
 # domain controller. The default DNS forwarder is the VPC-local
 # AmazonProvidedDNS (169.254.169.253) so external names resolve deterministically
 # on AWS (the DC-role equivalent of the Linux guest FallbackDNS).
+# GCP selects its forwarder through DC_DNS_FORWARDER.
 [CmdletBinding()]
 param(
-    [string]$DnsForwarder = "169.254.169.253"
+    [string]$DnsForwarder = $env:DC_DNS_FORWARDER
 )
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($DnsForwarder)) {
+    $DnsForwarder = "169.254.169.253"
+}
 Start-Transcript -Path "C:\dc-prebaked-promote-bake.log" -Append -Force
 
 # The DSRM (Directory Services Restore Mode) secret is baked into the forest, so
@@ -31,10 +35,22 @@ Start-Transcript -Path "C:\dc-prebaked-promote-bake.log" -Append -Force
 # would ship in every promoted DC image. It is generated per build and injected
 # as a sensitive Packer env var (DC_DSRM_PASSWORD); finalize.ps1 strips the build
 # transcript before capture. Refuse to promote without it.
-$DsrmPassword = $env:DC_DSRM_PASSWORD
-if ([string]::IsNullOrWhiteSpace($DsrmPassword)) {
-    throw "DC_DSRM_PASSWORD is required (generated per build, injected as a sensitive Packer var); refusing to bake a DC with a default DSRM secret."
+function Get-DsrmSecureString {
+    # The only plaintext-to-SecureString conversion in this script. Its input is
+    # the per-build environment value; Install-ADDSForest requires a SecureString.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+        'PSAvoidUsingConvertToSecureStringWithPlainText', '',
+        Justification = 'The value is the per-build DC_DSRM_PASSWORD environment value, not source text; an unattended build has no interactive prompt.'
+    )]
+    [OutputType([securestring])]
+    param()
+    $value = $env:DC_DSRM_PASSWORD
+    if ([string]::IsNullOrWhiteSpace($value)) {
+        throw "DC_DSRM_PASSWORD is required (generated per build, injected as a sensitive Packer var); refusing to bake a DC with a default DSRM secret."
+    }
+    ConvertTo-SecureString $value -AsPlainText -Force
 }
+$secureDsrm = Get-DsrmSecureString
 
 $DomainName = $env:DC_DOMAIN_NAME
 $NetbiosName = $env:DC_NETBIOS_NAME
@@ -60,7 +76,6 @@ foreach ($feat in @("AD-Domain-Services", "DNS")) {
 # for the DC's name -> the DC IP, so participants resolve it regardless of the
 # DC's Windows computer name, and Kerberos/LDAP key off the domain, not the host.
 Import-Module ADDSDeployment
-$secureDsrm = ConvertTo-SecureString $DsrmPassword -AsPlainText -Force
 Write-Host "  Install-ADDSForest $DomainName (reboot deferred to packer)..."
 Install-ADDSForest `
     -DomainName $DomainName `

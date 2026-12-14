@@ -11,16 +11,27 @@ echo "=== Installing Python 3 with pip and venv ==="
 apt-get install -y python3 python3-pip python3-venv
 
 echo "=== Installing Node.js 24.x ==="
-# Use the signed NodeSource apt repository. The pinned digest binds its signing
-# key (fingerprint 6F71F525282841EEDAF851B42F59B5F99B1BE0B4) to this repository.
+# NodeSource apt repository for Node.js 24.x. apt trusts only the NodeSource
+# signing key pinned here, and prefers NodeSource's nodejs to Ubuntu's.
 apt-get install -y ca-certificates curl gnupg
-curl -fsS --proto =https -o /tmp/nodesource-repo.gpg.key https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
-echo "b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d  /tmp/nodesource-repo.gpg.key" | sha256sum --check --strict
-install -d -m 0755 /etc/apt/keyrings
-gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg /tmp/nodesource-repo.gpg.key
-rm -f /tmp/nodesource-repo.gpg.key
-echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x nodistro main" \
-  > /etc/apt/sources.list.d/nodesource.list
+# shellcheck source=SCRIPTDIR/../common/verified-fetch.sh
+source /tmp/shifter-verified-fetch.sh
+install_apt_key https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+  /usr/share/keyrings/nodesource.gpg \
+  6F71F525282841EEDAF851B42F59B5F99B1BE0B4
+cat > /etc/apt/sources.list.d/nodesource.sources << EOF
+Types: deb
+URIs: https://deb.nodesource.com/node_24.x
+Suites: nodistro
+Components: main
+Architectures: $(dpkg --print-architecture)
+Signed-By: /usr/share/keyrings/nodesource.gpg
+EOF
+cat > /etc/apt/preferences.d/nodejs << 'EOF'
+Package: nodejs
+Pin: origin deb.nodesource.com
+Pin-Priority: 600
+EOF
 apt-get update
 apt-get install -y nodejs
 

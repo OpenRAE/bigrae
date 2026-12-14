@@ -51,7 +51,7 @@ gcloud compute start-iap-tunnel "${VM}" "${REMOTE_PORT}" \
   --zone="${ZONE}" --project="${GCP_PROJECT_ID}" >/tmp/iap-tunnel.log 2>&1 &
 TUNNEL_PID=$!
 # Invoked indirectly via `trap ... EXIT`.
-# shellcheck disable=SC2329
+# shellcheck disable=SC2317,SC2329
 cleanup() {
   kill "${TUNNEL_PID}" 2>/dev/null || true
   return 0

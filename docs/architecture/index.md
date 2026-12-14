@@ -67,6 +67,8 @@ The [Python workspace design (#3061)](python-workspace-design-3061.md) records t
 The [platform Node.js toolchain boundary (#3056)](node-toolchain-boundary-3056.md) records lint, test, coverage, and runtime constraints for consolidation.
 The [MCP npm workspace boundary (#3062)](mcp-workspace-boundary-3062.md) records dependency, quality-routing, and server-process constraints before consolidation.
 
+The [Packer behavior-test preflight (#3063)](packer-behavior-tests-preflight-3063.md) records native-tool ownership, script isolation, and security-coverage boundaries before replacement of source-text assertions.
+
 The [legacy CTF notification removal preflight (#3059)](legacy-ctf-notification-removal-preflight-3059.md)
 records data-retirement conditions, scheduler fences, and the retained communication ledger boundaries.
 

@@ -8,6 +8,11 @@ output "packer_build_service_account_email" {
   value       = module.cicd_oidc_identity.packer_build_service_account_email
 }
 
+output "packer_builder_vm_service_account_email" {
+  description = "Role-less identity of the builder VMs (GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT)."
+  value       = module.cicd_oidc_identity.packer_builder_vm_service_account_email
+}
+
 output "packer_validate_service_account_email" {
   description = "Packer validate service account email; set as GCP_PACKER_VALIDATE_SERVICE_ACCOUNT."
   value       = module.cicd_oidc_identity.packer_validate_service_account_email

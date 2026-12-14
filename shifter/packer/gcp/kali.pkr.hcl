@@ -29,10 +29,13 @@ source "googlecompute" "kali" {
   // after provisioning completes (#2734).
   state_timeout = "30m"
 
-  network               = var.network
-  subnetwork            = var.subnetwork
-  service_account_email = var.service_account_email
-  scopes                = ["https://www.googleapis.com/auth/cloud-platform"]
+  network    = var.network
+  subnetwork = var.subnetwork
+  // The builder VM runs as a service account with no IAM role (#3063), so a
+  // metadata-server token reaches no Google Cloud resource. The image-build
+  // firewall rules select builder VMs by this identity.
+  service_account_email = var.builder_service_account_email
+  scopes                = ["https://www.googleapis.com/auth/userinfo.email"]
 
   use_internal_ip  = var.use_internal_ip
   omit_external_ip = var.use_internal_ip
@@ -56,6 +59,21 @@ source "googlecompute" "kali" {
 
 build {
   sources = ["source.googlecompute.kali"]
+
+  // The download helper that the scripts below source, and the hash locks for
+  // Caldera's Python packages: each download is kept only when its pin matches.
+  provisioner "file" {
+    source      = "../scripts/common/verified-fetch.sh"
+    destination = "/tmp/shifter-verified-fetch.sh"
+  }
+  provisioner "file" {
+    source      = "../scripts/kali/caldera-requirements.lock"
+    destination = "/tmp/caldera-requirements.lock"
+  }
+  provisioner "file" {
+    source      = "../scripts/kali/caldera-build-requirements.lock"
+    destination = "/tmp/caldera-build-requirements.lock"
+  }
 
   provisioner "shell" {
     scripts = [

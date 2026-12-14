@@ -47,6 +47,19 @@ run "immutable_repository_subjects" {
     condition     = google_service_account_iam_member.packer_build_wif["repo:example@456/product@123:environment:gcp-image-build"].member == "principal://iam.googleapis.com/projects/789/locations/global/workloadIdentityPools/cust-unseen-github/subject/repo:example@456/product@123:environment:gcp-image-build"
     error_message = "The build binding must use the same exact immutable subject."
   }
+  assert {
+    condition = (
+      google_service_account.packer_builder_vm[0].account_id == "custunseen-builder" &&
+      google_service_account_iam_member.packer_build_act_as_builder_vm[0].service_account_id == "projects/example-project/serviceAccounts/custunseen-builder@example-project.iam.gserviceaccount.com" &&
+      google_service_account_iam_member.packer_build_act_as_builder_vm[0].role == "roles/iam.serviceAccountUser" &&
+      google_service_account_iam_member.packer_build_act_as_builder_vm[0].member == "serviceAccount:custunseen-packer@example-project.iam.gserviceaccount.com"
+    )
+    error_message = "Only the build identity may attach the role-less builder VM identity."
+  }
+  assert {
+    condition     = alltrue([for grant in google_project_iam_member.packer_build_roles : grant.member == "serviceAccount:custunseen-packer@example-project.iam.gserviceaccount.com"])
+    error_message = "The builder VM identity must hold no project role."
+  }
 }
 
 run "renamed_repository_subjects" {

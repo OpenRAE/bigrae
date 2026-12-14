@@ -28,7 +28,7 @@ VARIABLE_HEADER_RE = re.compile(r'^\s*variable\s+"([^\"]+)"\s*\{')
 DOUBLE_QUOTED_RE = re.compile(r'"([^\"]+)"')
 OUTPUT_RE = re.compile(r'^\s*output\s+"([^\"]+)"\s*\{', re.MULTILINE)
 REQUIRED_OUTPUTS = frozenset({
-    "workload_identity_provider", "packer_build_service_account_email",
+    "workload_identity_provider", "packer_build_service_account_email", "packer_builder_vm_service_account_email",
     "packer_validate_service_account_email",
     "release_scan_service_account_email", "deploy_service_account_email", "destroy_service_account_email",
 })
@@ -51,6 +51,14 @@ FEDERATED_PURPOSE_RULE = 'contains(["build", "validate"], purpose) && length(con
 ALLOWED_WIF_RESOURCES = frozenset({"packer_build_wif", "validate_wif"})
 # Build may act as itself for the image export; no other self or cross grant exists.
 BUILD_SELF_GRANTS = frozenset({"packer_build_act_as_self", "packer_build_token_creator_self"})
+# Build may also attach the role-less builder VM identity to its builders (#3063).
+# This grant has exactly one shape: act-as only, on that identity, for build only.
+BUILDER_VM_GRANT = "packer_build_act_as_builder_vm"
+BUILDER_VM_BINDING = (
+    "service_account_id = local.service_account_names.builder_vm",
+    'role = "roles/iam.serviceAccountUser"',
+    'member = "serviceAccount:${local.service_account_emails.build}"',
+)
 
 # One generic template for arbitrary validated contexts. The resolved-plan
 # verifier checks the emitted policy and full binding set independently before
@@ -118,6 +126,13 @@ def _impersonation_errors(clean: str) -> list[str]:
     for name, body in SA_IAM_MEMBER_RE.findall(clean):
         compact = _compact(body)
         if not any(f'role = "{role}"' in compact for role in IMPERSONATION_ROLES) or name in BUILD_SELF_GRANTS:
+            continue
+        if name == BUILDER_VM_GRANT:
+            if not all(token in compact for token in BUILDER_VM_BINDING):
+                errors.append(
+                    f"{name}: only the build identity may act as the builder VM identity, "
+                    "with roles/iam.serviceAccountUser only (#3063)"
+                )
             continue
         if name != "impersonation" or not all(token in compact for token in IMPERSONATION_BINDING):
             errors.append(
