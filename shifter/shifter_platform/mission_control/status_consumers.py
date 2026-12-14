@@ -16,8 +16,12 @@ from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import AnonymousUser
 
+from cms.services import authorize_range_status, get_range_by_request_id
+from cms.services import get_ngfw as cms_get_ngfw
+from shared.channels.groups import ngfw_event_group, range_event_group
 from shared.channels.payloads import NGFWStatusChannelEvent, RangeStatusChannelEvent
 from shared.enums import WebSocketCloseCode
+from shared.exceptions import CMSError
 from shared.schemas import RangeContext, RangeRef
 
 logger = logging.getLogger(__name__)
@@ -40,10 +44,6 @@ class RangeStatusConsumer(AsyncWebsocketConsumer):
 
     async def connect(self) -> None:
         """Handle WebSocket connection - join range group and send initial state."""
-        from cms.services import authorize_range_status, get_range_by_request_id
-        from shared.channels.groups import range_event_group
-        from shared.exceptions import CMSError
-
         # Verify authentication
         browser = self.scope.get("user")
         browser = None if not browser or isinstance(browser, AnonymousUser) else browser
@@ -152,10 +152,6 @@ class NGFWStatusConsumer(AsyncWebsocketConsumer):
 
     async def connect(self) -> None:
         """Handle WebSocket connection - join NGFW group and send initial state."""
-        from cms.services import get_ngfw as cms_get_ngfw
-        from shared.channels.groups import ngfw_event_group
-        from shared.exceptions import CMSError
-
         # Verify authentication
         user = self.scope.get("credential_context", self.scope.get("user"))
         if not user or isinstance(user, AnonymousUser):

@@ -1,16 +1,12 @@
-"""Lazy Kubernetes client loading for the neutral task runner.
-
-The Kubernetes Python client is an optional runtime dependency for
-Kubernetes-backed flows and must not be imported at module import time so
-non-Kubernetes processes never pay for it (#1824).
-"""
+"""Kubernetes client loading for the neutral task runner (#1824)."""
 
 from __future__ import annotations
 
-import importlib
 import os
 from types import ModuleType
 from typing import TYPE_CHECKING
+
+import kubernetes
 
 from shared.cloud.exceptions import CloudTaskError
 
@@ -25,11 +21,6 @@ def load_kubernetes_api() -> tuple[BatchV1Api, CoreV1Api, ModuleType, type[Excep
     the local kubeconfig otherwise. Any failure is normalized to
     ``CloudTaskError`` without leaking provider diagnostics.
     """
-    try:
-        kubernetes = importlib.import_module("kubernetes")
-    except ImportError as e:
-        raise CloudTaskError("Kubernetes task runner support requires kubernetes") from e
-
     config = kubernetes.config
     config_exception = getattr(getattr(config, "config_exception", None), "ConfigException", Exception)
 

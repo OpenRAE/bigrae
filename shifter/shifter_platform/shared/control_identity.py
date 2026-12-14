@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from shared.cloud.google_identity import verify_google_id_token
+
 if TYPE_CHECKING:
     from shared.cloud.google_identity import GoogleRequest
 
@@ -30,8 +32,6 @@ def verify_google_control_assertion(
 
     ``request`` replaces the default certificate transport.
     """
-    from shared.cloud.google_identity import verify_google_id_token
-
     try:
         if (
             not assertion.startswith("Bearer ")

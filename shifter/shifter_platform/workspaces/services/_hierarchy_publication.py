@@ -8,6 +8,7 @@ from typing import Literal, overload
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import Case, IntegerField, Value, When
 
 from shared.authorization import (
     AuthorizationProvider,
@@ -15,6 +16,8 @@ from shared.authorization import (
     HierarchyRelationshipChange,
 )
 from workspaces.models import Account, HierarchyPublication, Organization, Workspace
+
+from ._account_views import AccountScopeError
 
 _UNAVAILABLE = "Authorization hierarchy publication is unavailable"
 
@@ -234,8 +237,6 @@ def publish_hierarchy_relationships(
 
 def reconcile_hierarchy_publications(provider: AuthorizationProvider, *, limit: int = 100) -> int:
     """Resume a bounded batch of existing hierarchy intents, parents before children."""
-    from django.db.models import Case, IntegerField, Value, When
-
     if type(limit) is not int or not 1 <= limit <= 1000:
         raise ValueError("Invalid publication batch limit")
     order = Case(
@@ -293,8 +294,6 @@ def creation_for_receipt(receipt_uuid: UUID, kind: str, parent_uuid: UUID | None
 
 def creation_for_receipt(receipt_uuid: UUID, kind: str, parent_uuid: UUID | None) -> Account | Organization | Workspace:
     """Resolve only the exact creation beneath the caller's authorized parent."""
-    from ._account import AccountScopeError
-
     receipt = HierarchyPublication.objects.filter(pk=receipt_uuid, object_kind=kind, parent_uuid=parent_uuid).first()
     if receipt is None:
         raise AccountScopeError("Scope unavailable")

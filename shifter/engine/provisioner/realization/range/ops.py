@@ -20,14 +20,15 @@ from db import (
     get_raes_operation_input,
 )
 from realization.errors import RaesRealizationError
+from realization.members import realized_members as _realized_members
 from realization.plan import parse_plan, snapshot_resources
 from realization.range.backend import select_range_backend
 from realization.range.contract import _classify_failure, verified_composition_addresses, vpn_access_fragment
-from realization.range.members import realized_members as _realized_members
 from runtime_plugin import cleanup_preparation
+from runtime_plugin.execution import load_prepared_plugin_run
 
 if TYPE_CHECKING:
-    from realization.range.backend import ProvisionedRange, RangeBackend
+    from realization.backend_interface import ProvisionedRange, RangeBackend
 
 logger = logging.getLogger(__name__)
 
@@ -108,8 +109,6 @@ def run_raes_range_provision(request_id: str, *, operation_id: str | None = None
     _report(ref, operation, ResultStep.RAES_PROVISION_RUNNING, {"raes_status": "running"})
     preparation_ready = False
     try:
-        from runtime_plugin.execution import load_prepared_plugin_run
-
         effective_run, plugin_plans = load_prepared_plugin_run(run)
         preparation_ready = True
         provisioned = backend.provision(run, effective_run, plugin_plans)

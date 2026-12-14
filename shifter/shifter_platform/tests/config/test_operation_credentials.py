@@ -82,7 +82,7 @@ def test_transaction_credential_fence_checks_local_lifecycle_without_provider_io
         calls.append(subject)
         return SimpleNamespace(disabled=False, email_verified=True, tokens_valid_after_timestamp=0)
 
-    monkeypatch.setattr("config.identity_platform.provider_user_state", provider_state)
+    monkeypatch.setattr("config.session_credentials.provider_user_state", provider_state)
     original = session_credential(user, session)
     admitted = resolve_current_credential(original)
     assert calls
@@ -231,7 +231,7 @@ def test_socket_provider_recheck_does_not_renew_framework_or_identity_idle_expir
     reference = session.credential_uuid
     previous_expiry = PrincipalSession.objects.get(credential_uuid=reference).expire_date
     monkeypatch.setattr(
-        "config.identity_platform.provider_user_state",
+        "config.session_credentials.provider_user_state",
         lambda subject: SimpleNamespace(disabled=False, email_verified=True, tokens_valid_after_timestamp=0),
     )
     scope = {"session": session}

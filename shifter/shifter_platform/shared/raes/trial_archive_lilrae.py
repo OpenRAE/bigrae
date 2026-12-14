@@ -6,7 +6,8 @@ of the retained entry's trial SDL, so it binds the admitted plan entry.
 
 from __future__ import annotations
 
-from shared.raes.trial_archive import TrialArchiveError, TrialArchiveIdentity, _json
+from shared.raes.trial_archive_identity import TrialArchiveIdentity, _json
+from shared.raes.trial_archive_paths import TrialArchiveError
 from shared.schemas._raes_validation import JsonObject
 
 TRIAL_RECORD_CONTRACT = "lilrae-trial-record/v1"

@@ -17,6 +17,7 @@ from django.contrib.auth.models import AnonymousUser, User
 # module stays under Sonar S104's 500-line cap; re-exported here so existing
 # imports (mission_control.routing, `from mission_control.consumers import ...`)
 # keep resolving.
+from cms.services import connect_range_terminal
 from mission_control.status_consumers import NGFWStatusConsumer, RangeStatusConsumer
 from mission_control.terminal_executor import (
     TerminalExecutorSaturated,
@@ -171,8 +172,6 @@ class SSHConsumer(AsyncWebsocketConsumer):
         closes the socket with the matching ``WebSocketCloseCode``. Engine owns
         all ownership / range-status / instance validation.
         """
-        from cms.services import connect_range_terminal
-
         try:
             browser = self.scope.get("user")
             browser_proof = isinstance(browser, User) and isinstance(user, CredentialContext)

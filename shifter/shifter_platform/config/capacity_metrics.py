@@ -47,6 +47,9 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from django.core.exceptions import ImproperlyConfigured
+
+from mission_control.terminal_sessions import session_registry
 from shared.cloud import metric_publisher_factory
 from shared.cloud.exceptions import CloudProviderNotImplementedError
 from shared.cloud.types import MetricPublisher, MetricSeriesNaming
@@ -133,14 +136,7 @@ def compute_snapshot(
 
 
 def collect_snapshot(soft_concurrency: int, terminal_max_sessions: int) -> CapacitySnapshot:
-    """Read this process's live gauges and compute the capacity snapshot.
-
-    ``session_registry`` is imported lazily so importing this module (done at
-    middleware-stack build time) never forces the mission_control app to load
-    earlier than Django arranges it.
-    """
-    from mission_control.terminal_sessions import session_registry
-
+    """Read this process's live gauges and compute the capacity snapshot."""
     terminal = session_registry.snapshot().get("active_sessions", 0)
     return compute_snapshot(
         in_flight=inflight_requests.current(),
@@ -258,8 +254,6 @@ def _resolve_default_client_factory() -> Callable[[], MetricPublisher]:
     wrong provider's client (docs/architecture/root-configured-backend-bundles.md,
     "Do not fall through to AWS for an unknown provider").
     """
-    from django.core.exceptions import ImproperlyConfigured
-
     try:
         return metric_publisher_factory(GCP_SERIES_NAMING)
     except CloudProviderNotImplementedError as exc:

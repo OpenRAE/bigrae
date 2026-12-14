@@ -17,6 +17,8 @@ import os
 import re
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 from config._runtime_env import required_runtime_env
 
 __all__ = [
@@ -82,8 +84,6 @@ def _resolve_test_db_backend() -> str:
     the variable rather than silently falling back — the same fail-loud posture
     as ``required_runtime_env`` (#1524).
     """
-    from django.core.exceptions import ImproperlyConfigured
-
     backend = os.environ.get("TEST_DB_BACKEND", "").strip().lower()
     if not backend:
         return "sqlite"
@@ -159,8 +159,6 @@ def _postgres_database(*, iam_auth: bool, cloud_sql_proxy: bool = False) -> dict
 
 def _validate_cloud_sql_proxy(host: str, user: str, *, iam_auth: bool) -> None:
     """Require local native login metadata and refuse password/RDS selectors."""
-    from django.core.exceptions import ImproperlyConfigured
-
     if (
         os.environ.get("CLOUD_PROVIDER", "").strip().lower() != "gcp"
         or host != "127.0.0.1"
@@ -191,8 +189,6 @@ def _build_databases() -> dict[str, dict[str, object]]:
     mode = os.environ.get("DB_AUTH_MODE", "password").strip().lower()
     provider = os.environ.get("CLOUD_PROVIDER", "").strip().lower()
     if mode not in {"password", "cloud-sql-proxy", "rds-iam"} or (iam_auth and provider == "gcp"):
-        from django.core.exceptions import ImproperlyConfigured
-
         raise ImproperlyConfigured("DB_AUTH_MODE must select the provider's supported database authentication")
     if mode == "rds-iam":
         _validate_rds_iam_runtime(provider)
@@ -206,8 +202,6 @@ def _validate_rds_iam_runtime(provider: str) -> None:
     A runtime workload connects with its own RDS IAM login from container
     start, so it holds no database password (#2313).
     """
-    from django.core.exceptions import ImproperlyConfigured
-
     if (
         provider != "aws"
         or os.environ.get("DB_PASSWORD", "")

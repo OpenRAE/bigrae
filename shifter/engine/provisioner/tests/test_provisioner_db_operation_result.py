@@ -22,7 +22,7 @@ def _make_conn_mock():
 
 
 class TestAppendOperationResult:
-    """Unit tests for db.core.append_operation_result (ADR-043 Phase 2, #1834)."""
+    """Unit tests for db.appends.append_operation_result (ADR-043 Phase 2, #1834)."""
 
     OPERATION_ID = "11111111-1111-1111-1111-111111111111"
     REQUEST_ID = "22222222-2222-2222-2222-222222222222"
@@ -31,7 +31,7 @@ class TestAppendOperationResult:
         """Without a cursor arg, opens its own connection and commits."""
         conn_mock, cursor_mock = _make_conn_mock()
         cursor_mock.rowcount = 1
-        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.appends.get_db_connection", MagicMock(return_value=conn_mock))
 
         from db.appends import append_operation_result
 
@@ -51,7 +51,7 @@ class TestAppendOperationResult:
         """The raw INSERT sets every column the model defaults ORM-side, not DB-side."""
         conn_mock, cursor_mock = _make_conn_mock()
         cursor_mock.rowcount = 1
-        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.appends.get_db_connection", MagicMock(return_value=conn_mock))
 
         from shared.contracts.operation_envelope import build_operation_envelope, canonical_payload_digest
 
@@ -115,7 +115,7 @@ class TestAppendOperationResult:
         """result_identity is f'{operation_id}:{result_kind}', not payload-derived."""
         conn_mock, cursor_mock = _make_conn_mock()
         cursor_mock.rowcount = 1
-        monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
+        monkeypatch.setattr("db.appends.get_db_connection", MagicMock(return_value=conn_mock))
 
         from db.appends import append_operation_result
 
@@ -134,7 +134,7 @@ class TestAppendOperationResult:
     def test_caller_cursor_path_skips_own_connection_and_uses_savepoint(self, monkeypatch):
         """When cur is provided, no new connection opens and the append rides a SAVEPOINT."""
         mock_get_conn = MagicMock()
-        monkeypatch.setattr("db.core.get_db_connection", mock_get_conn)
+        monkeypatch.setattr("db.appends.get_db_connection", mock_get_conn)
 
         from db.appends import append_operation_result
 
@@ -158,7 +158,7 @@ class TestAppendOperationResult:
     def test_caller_cursor_path_does_not_commit(self, monkeypatch):
         """When cur is provided, commit is owned by the caller."""
         mock_get_conn = MagicMock()
-        monkeypatch.setattr("db.core.get_db_connection", mock_get_conn)
+        monkeypatch.setattr("db.appends.get_db_connection", mock_get_conn)
 
         from db.appends import append_operation_result
 
@@ -268,7 +268,7 @@ class TestAppendOperationResult:
         from db.appends import append_operation_result
 
         mock_get_conn = MagicMock()
-        monkeypatch.setattr("db.core.get_db_connection", mock_get_conn)
+        monkeypatch.setattr("db.appends.get_db_connection", mock_get_conn)
         mock_warning = MagicMock()
         monkeypatch.setattr("db.appends.logger.warning", mock_warning)
 
@@ -298,7 +298,7 @@ class TestAppendOperationResultWiredIntoWriteProvisionedState:
         conn_mock.cursor.return_value.__exit__ = MagicMock(return_value=False)
         return conn_mock, cursor_mock
 
-    def _patch_state_helpers(self, monkeypatch):
+    def _patch_state_builders(self, monkeypatch):
         monkeypatch.setattr("db.core._get_cloud_provider", MagicMock(return_value="aws"))
         monkeypatch.setattr("db.core._build_subnet_state", MagicMock(return_value={"cloud_provider": "aws"}))
         monkeypatch.setattr("db.core._build_instance_state", MagicMock(return_value={"cloud_provider": "aws"}))
@@ -307,7 +307,7 @@ class TestAppendOperationResultWiredIntoWriteProvisionedState:
     def test_appends_when_operation_id_present(self, monkeypatch):
         conn_mock, _cursor_mock = self._make_full_conn_mock()
         monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
-        self._patch_state_helpers(monkeypatch)
+        self._patch_state_builders(monkeypatch)
 
         append_calls: list[dict] = []
 
@@ -337,7 +337,7 @@ class TestAppendOperationResultWiredIntoWriteProvisionedState:
     def test_skips_append_when_operation_id_is_none(self, monkeypatch):
         conn_mock, _cursor_mock = self._make_full_conn_mock()
         monkeypatch.setattr("db.core.get_db_connection", MagicMock(return_value=conn_mock))
-        self._patch_state_helpers(monkeypatch)
+        self._patch_state_builders(monkeypatch)
 
         mock_append = MagicMock()
         monkeypatch.setattr("db.appends.append_operation_result", mock_append)

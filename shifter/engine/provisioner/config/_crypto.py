@@ -11,6 +11,7 @@ import os
 
 from cryptography.fernet import Fernet
 
+from cloud import get_object_storage
 from cloud.provider import resolve_cloud_provider
 
 __all__ = [
@@ -124,8 +125,6 @@ def generate_presigned_url(bucket: str, key: str, expires_in: int = 3600, *, obj
     Returns:
         Presigned URL string.
     """
-    from cloud import get_object_storage
-
     storage = get_object_storage()
     return storage.generate_presigned_download_url(
         bucket=bucket, key=key, expires_in=expires_in, **({"object_version": object_version} if object_version else {})

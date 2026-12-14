@@ -9,10 +9,12 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 import yaml
+from kubernetes import client as kube_client
+from kubernetes import config as kube_config
+from kubernetes.client.exceptions import ApiException
 
 if TYPE_CHECKING:
     from kubernetes.client import ApiClient, CoreV1Api
-    from kubernetes.client.exceptions import ApiException
 
 logger = logging.getLogger(__name__)
 
@@ -23,23 +25,13 @@ _DELETE_TIMEOUT_SECONDS = 300
 
 
 def _import_kubernetes_modules() -> tuple[ModuleType, ModuleType, type[ApiException]]:
-    """Lazily import the kubernetes client/config modules and ApiException type."""
-    try:
-        from kubernetes import client, config
-        from kubernetes.client.exceptions import ApiException
-    except ImportError as exc:
-        raise RuntimeError("GDC scenario Pod lifecycle requires the kubernetes Python client") from exc
-
-    return client, config, ApiException
+    """Return the kubernetes client/config modules and ApiException type."""
+    return kube_client, kube_config, ApiException
 
 
 def _build_kube_api_client(kubeconfig_yaml: str) -> ApiClient:
     """Build an authenticated Kubernetes ApiClient from a GDC kubeconfig YAML string."""
-    # Late-bound call to ``gdc.scenario_pods._import_kubernetes_modules`` so
-    # test patches applied at the package level still apply here.
-    from gdc import scenario_pods as _pkg
-
-    client, config, _ = _pkg._import_kubernetes_modules()
+    client, config, _ = _import_kubernetes_modules()
     try:
         kubeconfig_dict = yaml.safe_load(kubeconfig_yaml)
     except yaml.YAMLError:

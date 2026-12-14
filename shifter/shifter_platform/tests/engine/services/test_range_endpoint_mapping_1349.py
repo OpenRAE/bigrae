@@ -5,7 +5,7 @@ more than one scenario composition and that access revokes when the range is
 destroyed. These drive the provider-agnostic portal resolvers
 (``get_ssh_connection_info`` / ``get_rdp_connection_info``) against real GCP
 ``Range.provisioned_instances`` -- the same top-level shape
-``engine/provisioner/state_helpers.py`` writes (``private_ip``,
+``engine/provisioner/db/state.py`` writes (``private_ip``,
 ``ssh_key_secret_arn``, ``rdp_password_secret_arn``, ``ssh_username``,
 ``os_type``, ``cloud_provider="gcp"``) -- so GCP user range access reaches
 parity with AWS. The network path itself (portal/guacd -> range guests) is
@@ -43,7 +43,7 @@ def _gcp_instance(
     *,
     rdp_secret: str | None = None,
 ) -> dict:
-    """A GCP provisioned-instance record in the shape state_helpers writes.
+    """A GCP provisioned-instance record in the shape db.state writes.
 
     ``channels`` is the scenario-declared participant access binding the portal
     authorizes against (issue #1349) -- the closed realized target/channel

@@ -15,7 +15,7 @@ from shared.contracts.gcp_range_projects import (
 from shared.contracts.gcp_runtime_plan import GcpProjectWork
 from shifter_adapter_sdk.runtime import canonical_digest
 
-from gcp.project.terraform import resource_key
+from gcp.project.terraform import resource_key, terraform_document
 
 _MISMATCH = "Registered project readback does not match its declared state"
 
@@ -126,8 +126,6 @@ def verify_project_setup(
 ) -> None:
     """Check exact resource sets, original incarnations, policy and literal payload bytes."""
     resources = terraform_resources(state)
-    from gcp.project.terraform import terraform_document
-
     document = terraform_document(work, baseline)
     require_recorded_incarnations(work, actual, state, document)
     expected_resources = {f"{kind}.{name}" for kind, rows in document["resource"].items() for name in rows}

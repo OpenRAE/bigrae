@@ -5,8 +5,10 @@ from __future__ import annotations
 import logging
 import os
 
+from google.cloud import secretmanager
+
 from cloud.exceptions import CloudConfigStoreError
-from cloud.gcp.base import build_secret_version_name, import_google_module, normalize_parameter_name
+from cloud.gcp.base import build_secret_version_name, normalize_parameter_name
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +30,10 @@ class GCPConfigStore:
             return env_value
 
         try:
-            secretmanager = import_google_module("google.cloud.secretmanager")
             client = secretmanager.SecretManagerServiceClient()
             secret_id = normalize_parameter_name(name)
             response = client.access_secret_version(request={"name": build_secret_version_name(secret_id)})
             return response.payload.data.decode("utf-8")
-        except ImportError as e:
-            raise CloudConfigStoreError("GCP config store support requires google-cloud-secret-manager") from e
         except Exception as e:
             logger.exception("get_parameter: failed name=%s", name)
             raise CloudConfigStoreError(f"Failed to get GCP config parameter: {e}") from e

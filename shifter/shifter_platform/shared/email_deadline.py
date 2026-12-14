@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import requests
 import urllib3
+from django.core.mail.backends.smtp import EmailBackend
 from requests.adapters import HTTPAdapter
 
 if TYPE_CHECKING:
@@ -122,7 +123,6 @@ def deadline_smtp_class(base: type[smtplib.SMTP], deadline: Deadline, opened: li
 
 def deadline_smtp_backend(deadline: Deadline, opened: list[smtplib.SMTP]) -> BaseEmailBackend:
     """Return Django's SMTP backend with deadline-bound connections."""
-    from django.core.mail.backends.smtp import EmailBackend
 
     class DeadlineSMTPBackend(EmailBackend):
         """Django SMTP backend that opens deadline-bound connections."""

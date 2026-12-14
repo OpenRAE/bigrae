@@ -46,7 +46,7 @@ def _actor(kind, actions):
 
 @pytest.mark.parametrize("kind", ["human", "service"])
 def test_full_application_auditor_can_read_global_ledger(kind):
-    from shared.audit import authorized_audit_events
+    from shared.audit.query import authorized_audit_events
 
     actor = _actor(kind, frozenset({"installation.read_audit"}))
     audit_log(AuditEvent(entity_type=AuditEntityType.CONFIG, entity_id=1, action=AuditAction.UPDATE), strict=True)
@@ -60,7 +60,7 @@ def test_full_application_auditor_can_read_global_ledger(kind):
 
 
 def test_customer_permission_ceiling_and_provider_denial_cannot_read_global_ledger():
-    from shared.audit import AuditReadDenied, authorized_audit_events
+    from shared.audit.query import AuditReadDenied, authorized_audit_events
 
     with pytest.raises(AuditReadDenied):
         authorized_audit_events(_actor("human", frozenset({"account.read"})), Provider())

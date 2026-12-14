@@ -334,7 +334,7 @@ class TestDefaultClientFactory:
                 seen["kwargs"] = kwargs
                 return "client"
 
-        monkeypatch.setitem(__import__("sys").modules, "boto3", FakeBoto)
+        monkeypatch.setattr(mod, "boto3", FakeBoto)
 
         assert mod._default_client_factory("sts", region="us-east-2") == "client"
         assert seen["service"] == "sts"
@@ -352,7 +352,7 @@ class TestDefaultClientFactory:
                 seen.update(kwargs)
                 return "client"
 
-        monkeypatch.setitem(__import__("sys").modules, "boto3", FakeBoto)
+        monkeypatch.setattr(mod, "boto3", FakeBoto)
 
         mod._default_client_factory(
             "cloudwatch",

@@ -93,7 +93,7 @@ def attached_accounts(monkeypatch):
             )
         )
     )
-    monkeypatch.setattr("gcp.range_cell.clients._build_clients", lambda: clients)
+    monkeypatch.setattr("realization.gcp.cloud_projects._build_clients", lambda: clients)
     return accounts
 
 

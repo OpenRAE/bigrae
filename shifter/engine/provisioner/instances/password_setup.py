@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from cloud import get_secrets_store
+from db.state import _get_cloud_provider
 from executors.base import ExecutorError
 from executors.factory import GuestExecutionContext
+from executors.guest_ssh.direct import GuestSSHExecutor
 from orchestrators.setup import SetupError, SetupOrchestrator
 from plans.set_local_password import SetLocalPasswordPlan
-from state_helpers import _get_cloud_provider
 
 _WINDOWS_SSH_HOST_KEY_SCRIPT = r"""
 $ErrorActionPreference = "Stop"
@@ -29,8 +31,6 @@ def _resolve_rdp_password_from_secret_ref(rdp_password_secret_arn: str | None) -
     """Fetch an RDP password from the active provider's secret store."""
     if not rdp_password_secret_arn:
         return None
-    from cloud import get_secrets_store
-
     return get_secrets_store().get_secret(rdp_password_secret_arn)
 
 
@@ -80,9 +80,6 @@ def _build_aws_password_execution_or_raise(
         platform=platform,
         failure_prefix=failure_prefix,
     )
-    from cloud import get_secrets_store
-    from executors.guest_ssh.direct import GuestSSHExecutor
-
     ssh_executor = GuestSSHExecutor(
         private_key=get_secrets_store().get_secret(ssh_key_ref),
         username=ssh_user,

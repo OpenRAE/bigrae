@@ -8,16 +8,13 @@ import hashlib
 import json
 import os
 from datetime import timedelta
-from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandParser
 from django.utils import timezone
 
+from shared.cloud.s3_audit_archive import ArchiveWrite, S3AuditArchive, caller_account_id
 from shared.models import AuditLog
-
-if TYPE_CHECKING:
-    from shared.cloud.s3_audit_archive import S3AuditArchive
 
 
 class Command(BaseCommand):
@@ -86,8 +83,6 @@ class Command(BaseCommand):
         if expected_bucket_owner:
             return expected_bucket_owner
         try:
-            from shared.cloud.s3_audit_archive import caller_account_id
-
             return caller_account_id()
         except Exception:  # noqa: BLE001  # optional owner check; the command reports the skip and continues
             self.stdout.write(self.style.WARNING("  ExpectedBucketOwner check disabled (STS GetCallerIdentity failed)"))
@@ -147,8 +142,6 @@ class Command(BaseCommand):
         Returns (archived, deleted, ok). `ok=False` signals the caller should
         break out of the loop because S3 upload failed.
         """
-        from shared.cloud.s3_audit_archive import ArchiveWrite
-
         first = batch[0]
         last = batch[-1]
         s3_key = (
@@ -198,19 +191,13 @@ class Command(BaseCommand):
         """Resolve the bucket, build the S3 archive writer, and resolve the owner check.
 
         Returns ``(archive, expected_bucket_owner)`` or ``None`` when the archive
-        cannot proceed (bucket unset or boto3 unavailable).
+        cannot proceed (bucket unset).
         """
         bucket_name = self._resolve_archive_bucket()
         if not bucket_name:
             return None
 
-        try:
-            from shared.cloud.s3_audit_archive import S3AuditArchive
-
-            archive = S3AuditArchive(bucket_name)
-        except ImportError:
-            self.stdout.write(self.style.ERROR("boto3 not installed. Install with: pip install boto3"))
-            return None
+        archive = S3AuditArchive(bucket_name)
         expected_bucket_owner = self._resolve_expected_bucket_owner()
         return archive, expected_bucket_owner
 

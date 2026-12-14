@@ -28,6 +28,7 @@ from mission_control.api.upload_serializers import (
 )
 from mission_control.upload_session import check_upload_in_progress, set_upload_in_progress, upload_lock_matches_token
 from shared.api.permissions import IsAuthenticatedSessionOrApiToken
+from shared.api.principals import authenticated_credential
 from shared.api.schema import ApiErrorSerializer
 from shared.authorization.operations import scope_actions
 from shared.credentials import CredentialContext
@@ -45,8 +46,6 @@ if TYPE_CHECKING:
 
 def _upload_session(request: Request) -> SessionBase | dict[str, Any]:
     """Browser presentation state never supplies token/service authority."""
-    from shared.api.principals import authenticated_credential
-
     return request.session if authenticated_credential(request).kind == "session" else {}
 
 

@@ -13,6 +13,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+import boto3
+from botocore.config import Config
+
 _ISSUER = re.compile(
     r"https://cognito-idp\.(?P<region>[a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com/"
     r"(?P<pool>[a-z]{2}(?:-[a-z]+)+-\d_[A-Za-z0-9]{1,55})",
@@ -62,9 +65,6 @@ def _client(region: str) -> CognitoClient:
         with _clients_lock:
             client = _clients.get(region)
             if client is None:
-                import boto3
-                from botocore.config import Config
-
                 client = boto3.client(
                     "cognito-idp",
                     region_name=region,

@@ -62,7 +62,7 @@ def upload(tenant, make_pack, tmp_path, settings, monkeypatch):
     settings.RAES_PACKAGE_BUCKET = "test-private-pack-storage"
     settings.RAES_PACKAGE_PREFIX = "packs"
     storage = PackStorage()
-    monkeypatch.setattr("shared.cloud.aws.storage.AWSObjectStorage", lambda *_args, **_kwargs: storage)
+    monkeypatch.setattr("shared.cloud.AWSObjectStorage", lambda *_args, **_kwargs: storage)
     client = APIClient()
     client.force_authenticate(user=actor)
     return client, organization, root, storage

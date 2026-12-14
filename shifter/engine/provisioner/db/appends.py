@@ -33,7 +33,8 @@ from shared.contracts.enums import ResourceStatus
 from shared.contracts.operation_envelope import build_operation_envelope, canonical_payload_digest
 from shared.contracts.operation_results import build_result_identity, parse_result_payload, result_kind_for
 
-from log_redact import safe_log_fingerprint
+from db.connection import get_db_connection
+from utils.log_redact import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -161,11 +162,6 @@ def _write_append(
             # so a failure fails the operation rather than being isolated away.
             _insert_operation_result(cur, params=params)
         return
-
-    # Lazy import breaks the db.core <-> db.appends cycle:
-    # db.core re-exports these helpers, so it may not be imported at this
-    # module's top.
-    from db.core import get_db_connection
 
     with get_db_connection() as conn:
         with conn.cursor() as _cur:

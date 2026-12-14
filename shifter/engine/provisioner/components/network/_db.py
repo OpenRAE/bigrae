@@ -12,6 +12,8 @@ import logging
 from typing import TYPE_CHECKING
 
 from cloud.exceptions import CloudNetworkInventoryError
+from cloud.network_inventory import get_network_inventory
+from db.connection import get_db_connection
 
 if TYPE_CHECKING:
     import psycopg
@@ -28,15 +30,11 @@ def _get_db_connection() -> "psycopg.Connection":
     used to carry a second copy of it, which meant two places to keep the deployed
     authentication posture correct.
     """
-    from db.core import get_db_connection
-
     return get_db_connection()
 
 
 def _get_network_inventory() -> "NetworkInventory":
-    """Resolve the active provider's network inventory adapter lazily."""
-    from cloud import get_network_inventory
-
+    """Resolve the active provider's network inventory adapter."""
     return get_network_inventory()
 
 
@@ -52,11 +50,7 @@ def _publish_subnet_exhaustion_alarm(vpc_id: str, cidr_prefix: str, subnet_size:
         subnet_size: The subnet size that was requested (e.g., 24 or 28).
     """
     try:
-        # Late-bound call to ``components.network._get_network_inventory`` so
-        # test patches applied at the package level still apply here.
-        from components import network as _net
-
-        inventory = _net._get_network_inventory()
+        inventory = _get_network_inventory()
         inventory.publish_subnet_exhaustion_alarm(vpc_id, cidr_prefix, subnet_size)
     except CloudNetworkInventoryError as e:
         logger.warning(
@@ -90,11 +84,7 @@ def _get_existing_subnets(vpc_id: str) -> list[ipaddress.IPv4Network]:
         CloudNetworkInventoryError: The provider returned an entry that is not a
             parseable network.
     """
-    # Late-bound call to ``components.network._get_network_inventory`` so test
-    # patches applied at the package level still apply here.
-    from components import network as _net
-
-    inventory = _net._get_network_inventory()
+    inventory = _get_network_inventory()
     existing_cidrs = inventory.list_subnet_cidrs(vpc_id)
     existing_networks: list[ipaddress.IPv4Network] = []
     for cidr in existing_cidrs:

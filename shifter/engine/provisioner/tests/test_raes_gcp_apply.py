@@ -1486,7 +1486,7 @@ class TestParticipantAccessRealization:
 
     @pytest.mark.parametrize("warm", [False, True])
     def test_participant_identity_readback_failure_prevents_readiness(self, monkeypatch, warm):
-        from realization.gcp.apply import realize_access_on_existing_cell
+        from realization.gcp.activation.existing_cell import realize_access_on_existing_cell
 
         clients = _clients()
         secret_ops, _ = _secret_ops()

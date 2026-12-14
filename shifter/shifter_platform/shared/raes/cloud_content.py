@@ -10,9 +10,18 @@ from raes.content import Content
 from raes.scenario import InstantiatedScenario
 
 from shared.contracts.operation_envelope import canonical_payload_digest
+from shared.field_encryption import encrypt_value
 from shared.gcp_cloud_content import CloudContentEnvelope, encode_cloud_content
 from shared.raes.content_delivery import DeliveryProjection
-from shared.raes.pack_delivery_inputs import InventoryEntry
+from shared.raes.content_payload import payload_chunks
+from shared.raes.pack_delivery_inputs import (
+    InventoryEntry,
+    build_inventory_index,
+    load_pack_projection,
+    resolve_pack_input,
+    verify_input_against_inventory,
+    verify_projection_against_inventory,
+)
 
 type _PackInputCache = tuple[dict[str, InventoryEntry], DeliveryProjection]
 
@@ -40,7 +49,6 @@ def prepare_cloud_content(
     """Reuse pack containment/inventory/materialization and the existing field key."""
     if not declarations:
         return None
-    from shared.field_encryption import encrypt_value
 
     contents = {}
     cache = None
@@ -67,15 +75,6 @@ def _content_bytes(
     content: Content, pack_root: Path | None, cache: _PackInputCache | None
 ) -> tuple[bytes, _PackInputCache | None]:
     """Verify a source once per preparation while preserving exact inline UTF-8 bytes."""
-    from shared.raes.content_payload import payload_chunks
-    from shared.raes.pack_delivery_inputs import (
-        build_inventory_index,
-        load_pack_projection,
-        resolve_pack_input,
-        verify_input_against_inventory,
-        verify_projection_against_inventory,
-    )
-
     if content.text is not None and content.source is None:
         return content.text.encode("utf-8"), cache
     if content.source is None or content.text is not None or pack_root is None:

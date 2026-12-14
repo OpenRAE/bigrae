@@ -14,8 +14,12 @@ from uuid import UUID
 
 from shared.contracts.gcp_range_projects import GcpProjectState
 
+from components.network.subnet_allocation import _release_subnet_allocations_best_effort
 from config import GCERangeCellConfig, load_gce_range_cell_config
 from gcp.range_cell import resolve_range_cell_placement
+from realization.backend_interface import ProvisionedRange, RangeBackend, require_live_fire_binding
+from realization.gcp.activation.activate import activate_raes_range_cell
+from realization.gcp.activation.gce_ops import default_activation_ops
 from realization.gcp.apply import (
     RaesGceApplyOptions,
     RaesGceDestroyOptions,
@@ -43,9 +47,6 @@ from realization.gcp.openvpn import (
 )
 from realization.gcp.worker_observation import worker_observations_fragment
 from realization.plan import parse_plan
-from realization.range.backend import ProvisionedRange, RangeBackend
-from realization.range.contract import require_live_fire_binding
-from subnet_allocation import _release_subnet_allocations_best_effort
 
 if TYPE_CHECKING:
     from shared.contracts.raes.operation_input import RaesOperationInput
@@ -235,8 +236,6 @@ class GceRangeBackend(RangeBackend):
 
     def activate(self, run: ActivationRun) -> ActivationResult:
         """Activate a warm claim only after old access is revoked and claimant access is verified."""
-        from realization.gcp.activation.activate import activate_raes_range_cell, default_activation_ops
-
         request_id = run.request_id
         activation = run.input
         operation_input = activation.raes_input

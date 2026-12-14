@@ -2,8 +2,8 @@
 
 The claimed generation's infrastructure is already realized; activation replaces
 only the *access* surface for the claimant. It reuses the exact apply realization
-path -- ``realization.gcp.apply.realize_access_on_existing_cell`` -- whose instance ensure
-is idempotent, so no infrastructure is recreated: the guest account credentials are
+path -- ``realization.gcp.activation.existing_cell.realize_access_on_existing_cell``
+-- whose instance ensure is idempotent, so no infrastructure is recreated: the guest account credentials are
 re-established freshly (the caller scrubbed the pre-claim secrets first) and the
 claimant's participant access is published. The bounded member/access rows the
 Engine applier persists are projected from the realized instance outputs (secret
@@ -31,11 +31,12 @@ from shared.contracts.warm_pool.activation_input import ActivationInput
 from cloud.exceptions import CloudError
 from config import GCERangeCellConfig
 from realization.gcp.activation.activate import ActivationResult
-from realization.gcp.apply import RaesGceApplyOptions, realize_access_on_existing_cell
+from realization.gcp.activation.existing_cell import realize_access_on_existing_cell
+from realization.gcp.apply import RaesGceApplyOptions
 from realization.gcp.apply_types import RaesGceOpenVpn
 from realization.gcp.image import registry_image_resolver
+from realization.members import realized_members as _realized_members
 from realization.plan import parse_plan, snapshot_resources
-from realization.range.ops import _realized_members
 
 logger = logging.getLogger(__name__)
 

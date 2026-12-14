@@ -23,6 +23,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Protocol
 
+from shared.contracts.cloud.aws.artifact_store import S3ArtifactStore
+from shared.contracts.cloud.gcp.artifact_store import GcsArtifactStore
 from shared.feature_artifacts.npm import FetchedFile, NpmAcquisitionError, clear_workdir, fetch_file
 from shared.feature_artifacts.recipes import RecipeError, recipe_for
 
@@ -60,12 +62,8 @@ def _store_from_env() -> ArtifactStore | None:
     """The deployment's object store, or ``None`` on an unsupported provider."""
     provider = os.environ.get("CLOUD_PROVIDER")
     if provider == "aws":
-        from shared.contracts.cloud.aws.artifact_store import S3ArtifactStore
-
         return S3ArtifactStore(os.environ["STORAGE_BUCKET_NAME"], os.environ["AWS_REGION"])
     if provider == "gcp":
-        from shared.contracts.cloud.gcp.artifact_store import GcsArtifactStore
-
         return GcsArtifactStore(os.environ["STORAGE_BUCKET_NAME"])
     return None
 

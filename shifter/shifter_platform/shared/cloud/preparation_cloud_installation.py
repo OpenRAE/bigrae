@@ -8,7 +8,7 @@ VM sizes and operation labels which Compute IAM cannot express as conditions.
 
 from typing import Any
 
-from shared.cloud.preparation_installation import PreparationInstallation
+from shared.cloud.preparation_installation_spec import PreparationInstallation
 
 _SERVICE_ACCOUNT_REFERENCE = "${google_service_account."
 

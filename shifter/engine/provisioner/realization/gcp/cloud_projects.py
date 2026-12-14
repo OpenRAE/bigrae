@@ -11,6 +11,7 @@ from shared.contracts.gcp_range_projects import GcpProjectRestorationProof, GcpP
 from config import GCERangeCellConfig
 from db import RaesOperationRun
 from gcp.project import RegisteredProjectRuntime, prepare_registered_projects
+from gcp.range_cell.clients import _build_clients
 from realization.plan import RaesPlan, RaesPlanError, parse_plan
 
 logger = logging.getLogger(__name__)
@@ -55,8 +56,6 @@ def cloud_completion(
         return None
     expected = cloud.attachments
     if expected:
-        from gcp.range_cell.clients import _build_clients
-
         if not isinstance(instances, list) or config is None:
             raise ValueError("Workload identity readback is unavailable")
         clients = _build_clients()

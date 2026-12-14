@@ -10,7 +10,8 @@ It handles:
 import logging
 import os
 
-from ngfw import run_ngfw_operation, run_ngfw_terraform
+from ngfw.provisioning import run_ngfw_terraform
+from ngfw.runtime_ops import run_ngfw_operation
 from range_terraform import run_range_terraform
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,7 @@ _ENVIRONMENT_LOG = "Environment: %s"
 
 
 if __name__ == "__main__":
-    from logging_config import configure_logging
+    from utils.logging_config import configure_logging
 
     configure_logging()
 

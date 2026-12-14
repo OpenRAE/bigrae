@@ -9,8 +9,8 @@ import pytest
 from rest_framework.test import APIClient
 
 from shared.audit import AuditEvent, AuditTarget, audit_log_from_request
-from shared.audit.integrity import AuditIntegrityError, digest_for_row, verify_audit_chain
-from shared.audit_adapter import append_audit_event
+from shared.audit.integrity import AuditIntegrityError, digest_for_row
+from shared.audit_adapter import append_audit_event, verify_audit_chain
 from shared.authorization import CredentialCeiling
 from shared.credentials import CredentialContext
 from shared.identity_scope import PrincipalRef

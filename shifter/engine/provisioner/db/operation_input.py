@@ -38,7 +38,7 @@ from shared.contracts.raes.operation_input import (
 )
 from shared.contracts.warm_pool.activation_input import ActivationInput, ActivationInputError, parse_activation_input
 
-from db.core import get_db_connection
+from db.connection import get_db_connection
 
 __all__ = [
     "ActivationRun",

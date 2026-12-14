@@ -16,7 +16,7 @@ from collections.abc import Callable
 
 from gcp.range_cell.clients import GCEClients, GoogleExceptions
 from gcp.range_cell.types import RangeCellPlan
-from log_redact import safe_log_fingerprint
+from utils.log_redact import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
 

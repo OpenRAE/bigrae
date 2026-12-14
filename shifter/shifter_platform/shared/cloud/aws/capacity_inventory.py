@@ -27,9 +27,11 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any
 
+import boto3
 from botocore.client import BaseClient
 from botocore.config import Config
 from django.conf import settings
+from django.utils import timezone
 from pydantic import Field, TypeAdapter, ValidationError
 
 from shared.capacity import (
@@ -74,8 +76,6 @@ def _client_config() -> Config:
 
 def _default_client_factory(service: str, *, region: str, credentials: dict[str, str] | None = None) -> BaseClient:
     """Build a boto3 client, optionally from assumed-role credentials."""
-    import boto3
-
     kwargs: dict[str, object] = {"region_name": region, "config": _client_config()}
     if credentials is not None:
         kwargs["aws_access_key_id"] = credentials["AccessKeyId"]
@@ -249,8 +249,6 @@ class AWSCapacityInventory:
     @staticmethod
     def _usage_query(namespace: str, metric_name: str) -> dict[str, object]:
         """Build the CloudWatch GetMetricData request for one usage metric."""
-        from django.utils import timezone
-
         end = timezone.now()
         return {
             "MetricDataQueries": [

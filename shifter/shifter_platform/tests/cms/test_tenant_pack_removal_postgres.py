@@ -20,7 +20,7 @@ def tenant_pack(settings, monkeypatch, tenant):
     settings.AWS_ACCOUNT_ID = "123456789012"
     settings.RAES_PACKAGE_BUCKET = "test-private-pack-storage"
     storage = PackStorage()
-    monkeypatch.setattr("shared.cloud.aws.storage.AWSObjectStorage", lambda *_args, **_kwargs: storage)
+    monkeypatch.setattr("shared.cloud.AWSObjectStorage", lambda *_args, **_kwargs: storage)
     actor, organization = tenant
     ref = f"tenant-packs/{organization.uuid}/{uuid4()}.tar.gz"
     storage.objects[(settings.RAES_PACKAGE_BUCKET, ref)] = b"archive"

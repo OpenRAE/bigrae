@@ -225,7 +225,7 @@ def test_failed_issuance_reports_only_authored_failure_and_no_private_diagnostic
 
     request_id, profile_id, operation_id = str(uuid4()), str(uuid4()), str(uuid4())
     monkeypatch.setattr(
-        "db.operation_input.get_operation_input",
+        "vpn.profile_ops.get_operation_input",
         lambda **_kwargs: SimpleNamespace(
             request_id=request_id,
             operation_id=operation_id,
@@ -255,11 +255,11 @@ def test_failed_issuance_reports_only_authored_failure_and_no_private_diagnostic
             raise ValueError("PRIVATE_KEY_DIAGNOSTIC_2319")
 
     observed = []
-    monkeypatch.setattr("vpn.secret_store.get_vpn_secret_ops", Secrets)
+    monkeypatch.setattr("vpn.profile_ops.get_vpn_secret_ops", Secrets)
     monkeypatch.setattr(profile_ops, "openvpn_pool_endpoint", lambda: None)
 
     recorded = []
-    monkeypatch.setattr("db.appends.append_operation_step_result", lambda *args, **kwargs: recorded.append(kwargs))
+    monkeypatch.setattr("vpn.profile_ops.append_operation_step_result", lambda *args, **kwargs: recorded.append(kwargs))
     with pytest.raises(ValueError, match="VPN operation failed"):
         profile_ops.run_vpn_profile_operation(request_id, profile_id, "issue", operation_id)
     assert recorded[0]["step"] == "vpn_pki_failed"

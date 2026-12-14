@@ -20,6 +20,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from django.core.exceptions import ImproperlyConfigured
+
 __all__ = [
     "CA_MODE_PEM",
     "CA_MODE_SYSTEM",
@@ -71,8 +73,6 @@ def resolve_redis_connection(env: Mapping[str, str]) -> RedisConnection:
     known mode; ``pem`` mode requires a CA bundle. A silent downgrade to a
     plaintext or unverified-TLS connection is the failure mode #963 closed.
     """
-    from django.core.exceptions import ImproperlyConfigured
-
     host = env.get("REDIS_HOST", "").strip()
     if not host:
         raise ImproperlyConfigured("resolve_redis_connection requires REDIS_HOST")

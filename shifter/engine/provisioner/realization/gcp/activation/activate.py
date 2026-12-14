@@ -26,17 +26,11 @@ live efficacy is proven on a real range.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from shared.contracts.warm_pool.activation_input import ActivationInput
-
-from config import GCERangeCellConfig
-
-if TYPE_CHECKING:
-    from realization.gcp.apply_types import RaesGceOpenVpn
 
 logger = logging.getLogger(__name__)
 
@@ -103,15 +97,3 @@ def activate_raes_range_cell(
             "warm activation could not prove the pre-claim access was revoked; refusing to hand over the generation"
         )
     return result
-
-
-def default_activation_ops(
-    *,
-    config: GCERangeCellConfig | None = None,
-    allocated_network_cidrs: Sequence[tuple[str, str]] | None = None,
-    openvpn: RaesGceOpenVpn | None = None,
-) -> ActivationOps:
-    """Return the production :class:`ActivationOps` wired to real GCE primitives."""
-    from realization.gcp.activation.gce_ops import GceActivationOps
-
-    return GceActivationOps(config=config, allocated_network_cidrs=allocated_network_cidrs, openvpn=openvpn)

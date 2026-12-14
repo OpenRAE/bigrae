@@ -48,8 +48,11 @@ from shifter_adapter_sdk.trial import (
 
 from cloud import get_object_storage
 from config import load_raes_content_delivery_config
+from db.appends import OperationRef, append_operation_step_result
+from db.operation_input import get_operation_input
 from executors.base import ExecutorConnectionError, FileOutputCommandExecutor, StreamingCommandExecutor
 from realization.guest import sha256_file
+from worker_trial.target import peer_guest, worker_guests
 
 if TYPE_CHECKING:
     from cloud.types import ObjectStorage
@@ -312,10 +315,6 @@ def execute_worker_trial(
 
 def run_worker_trial_operation(request_id: str, trial_id: str, operation: str, operation_id: str) -> None:
     """Load the immutable input, run the operation and append its terminal result."""
-    from db.appends import OperationRef, append_operation_step_result
-    from db.operation_input import get_operation_input
-    from worker_trial.target import peer_guest, worker_guests
-
     validated = get_operation_input(
         operation_id=operation_id, request_id=request_id, resource="worker-trial", operation=operation
     )

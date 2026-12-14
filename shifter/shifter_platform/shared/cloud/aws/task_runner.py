@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from django.conf import settings
 
-from shared.cloud import PROVISIONER_CONTAINER_NAME
 from shared.cloud.kubernetes import (
     PROVISIONER_RESOURCE_LIMITS,
     PROVISIONER_RESOURCE_REQUESTS,
@@ -24,6 +23,7 @@ from shared.cloud.kubernetes import (
     KubernetesTaskRunner,
     standard_provisioner_hardening,
 )
+from shared.cloud.types import PROVISIONER_CONTAINER_NAME
 
 # AWS task-runner provider tag stamped on Job/Secret metadata. Distinct from the
 # GCP "gcp" value so the fail-closed provisioner admission policy binds the AWS

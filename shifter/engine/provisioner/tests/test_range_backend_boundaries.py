@@ -19,9 +19,11 @@ _BACKEND_SLUGS = frozenset({"ec2", "gce", "gdc"})
 
 
 def _neutral_modules() -> list[Path]:
-    """Every neutral module, plus the shared realization error owner."""
+    """Every neutral module, plus the shared realization modules below the backends."""
     paths = [path for package in _NEUTRAL for path in sorted((_ROOT / package).rglob("*.py"))]
-    paths.append(_ROOT / "realization/errors.py")
+    paths.extend(
+        _ROOT / name for name in ("realization/errors.py", "realization/backend_interface.py", "realization/members.py")
+    )
     return [path for path in paths if path != _COMPOSITION_ROOT and "__pycache__" not in path.parts]
 
 

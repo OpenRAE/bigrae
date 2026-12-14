@@ -10,19 +10,24 @@ from typing import Any
 from pydantic import TypeAdapter
 from raes_contracts.bounded_domains import scalar_in_domain
 from raes_contracts.contracts import RealizationEnvelopeIdentityModel
+from raes_contracts.domain_profiles import DomainProfileBindingModel
 from raes_contracts.planning import PlannedResource, ProvisioningPlan, RuntimeDomain
 from raes_contracts.realization_envelope import (
     BackendRealizationEnvelopeModel,
     realization_envelope_digest,
 )
 from raes_contracts.realization_observation import ObservedOperatingSystemIdentity
+from raes_contracts.realization_profiles import PlanProfileAuthority
 from raes_contracts.runtime_state import RealizationObservationDisclosure, RuntimeSnapshot, SnapshotEntry
 from raes_contracts.vocabulary import ObservationStrength, RealizationVerificationScope
 from raes_processor.planner import realization_authority_disclosure
 
 from shared.contracts.native_cloud_plan import cloud_only_node_addresses
 from shared.gcp_runtime_plan import GcpProjectWork
+from shared.raes.cloud_completion import admit_cloud_completion
 from shared.raes.completion_evidence import plan_digest, validate_completion_evidence
+from shared.raes.contracts import RAES_PROVISIONING_PLAN_CONTRACT_VERSION
+from shared.raes.manifest import create_shifter_backend_manifest
 
 
 def _authoritative_completion_plan(
@@ -92,16 +97,12 @@ def _validate_verified_resource_rows(
 
 def load_serialized_plan(value: Mapping[str, Any]) -> ProvisioningPlan:
     """Reconstruct the public contract only inside shared.raes."""
-    from shared.raes.contracts import RAES_PROVISIONING_PLAN_CONTRACT_VERSION
-
     if (
         value.get("kind") != "raes_provisioning_plan"
         or value.get("contract_version") != RAES_PROVISIONING_PLAN_CONTRACT_VERSION
         or value.get("raes_version") != importlib.metadata.version("raes")
     ):
         raise ValueError("unsupported completed plan version")
-    from raes_contracts.domain_profiles import DomainProfileBindingModel
-    from raes_contracts.realization_profiles import PlanProfileAuthority
 
     # The plan model names these only under TYPE_CHECKING; supply each one.
     adapter = TypeAdapter(ProvisioningPlan)
@@ -133,8 +134,6 @@ def completed_snapshot(
     cloud_context: tuple[dict[str, Any], tuple[GcpProjectWork, ...]] | None = None,
 ) -> RuntimeSnapshot:
     """Gate exact input, complete readback coverage and upstream realization semantics."""
-    from shared.raes.manifest import create_shifter_backend_manifest
-
     value = validate_completion_evidence(dict(evidence))
     plan = _authoritative_completion_plan(plan, serialized_plan, value, generation_id)
     assert serialized_plan is not None
@@ -162,7 +161,6 @@ def completed_snapshot(
     )
     snapshot.realization_envelope = carrier.identity
     snapshot.realization_observations = tuple(observations)
-    from shared.raes.cloud_completion import admit_cloud_completion
 
     admit_cloud_completion(plan, serialized_plan, value, snapshot, cloud_context)
     # Check the evidence against the admitted contract. RAES 10 owns the

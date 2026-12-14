@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import boto3
+import boto3
+from botocore.config import Config
+from botocore.session import Session
 
 __all__ = ["bounded_aws_session"]
 
@@ -17,10 +16,6 @@ def bounded_aws_session(region: str, *, proxy: str | None = None) -> boto3.Sessi
     resolver's internally created AssumeRoleWithWebIdentity client. Session
     defaults do, including its unsigned request configuration merge.
     """
-    import boto3
-    from botocore.config import Config
-    from botocore.session import Session
-
     session = Session()
     session.set_config_variable("region", region)
     session.set_config_variable("sts_regional_endpoints", "regional")

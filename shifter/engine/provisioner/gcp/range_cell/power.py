@@ -10,7 +10,7 @@ Addressing comes from the per-instance state persisted by the range-cell output
 builder. Those provider-prefixed output keys are persisted into
 ``engine_instance.state`` under ``provider_metadata.gcp`` with the ``gcp_``
 prefix removed (``project_id``, ``zone``, ``instance_name``) by
-``state_helpers._build_instance_state``; the raw provisioner output carries the
+``db.state._build_instance_state``; the raw provisioner output carries the
 same values under the ``gcp_``-prefixed top-level keys. Both shapes are accepted.
 """
 
@@ -22,7 +22,7 @@ from typing import Any, cast
 from gcp.range_cell.clients import GCEClients, _build_clients
 from gcp.range_cell.ops import _wait_for_operation
 from gcp.range_cell.types import RangeCellPlan
-from log_redact import safe_log_fingerprint
+from utils.log_redact import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
 

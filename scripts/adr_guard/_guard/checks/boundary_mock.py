@@ -29,6 +29,7 @@ class _BoundaryPatchSite:
 
 
 _UNITTEST_MOCK_MODULE = "unittest.mock"
+_PACKAGE_INIT = "__init__.py"
 _BOUNDARY_MOCK_BASELINE_PATH = "scripts/adr_guard/boundary_mock_baseline.json"
 _BOUNDARY_MOCK_CHECK_NAME = "boundary-mock-policy"
 _BOUNDARY_MOCK_RULE = "ADR-019-R1"
@@ -124,13 +125,23 @@ def _iter_repo_python_files(repo_root: Path) -> list[str]:
 
 
 def _first_party_python_roots(repo_root: Path) -> set[str]:
-    """Infer first-party import roots from tracked Python modules and packages."""
+    """Infer first-party import roots from tracked Python modules and packages.
+
+    A root is a package or module whose containing directory is not itself a
+    package. A nested name such as ``shared.cloud.kubernetes`` is not a root,
+    so a patch on the external ``kubernetes`` library is not first-party.
+    """
+    files = _iter_repo_python_files(repo_root)
+    package_dirs = {Path(rel).parent for rel in files if Path(rel).name == _PACKAGE_INIT}
     roots: set[str] = set()
-    for rel in _iter_repo_python_files(repo_root):
+    for rel in files:
         if _is_boundary_mock_test_path(rel):
             continue
         path = Path(rel)
-        root = path.parent.name if path.name == "__init__.py" else path.stem
+        container = path.parent.parent if path.name == _PACKAGE_INIT else path.parent
+        if container in package_dirs:
+            continue
+        root = path.parent.name if path.name == _PACKAGE_INIT else path.stem
         if not root.isidentifier() or root in {"conftest", "tests"} or root.startswith("test_"):
             continue
         roots.add(root)

@@ -12,7 +12,7 @@ from cloud.gcp.base import get_project_id
 from cloud.gcp.secrets import GCPSecretsStore
 from gcp.range_cell.clients import _build_clients
 from realization.gcp.substrate_observation import observe_gce_worker_identity
-from realization.range.members import realized_management
+from realization.members import realized_management
 
 _PROBE = """import json, pathlib, subprocess
 command = ["docker", "--host", "unix:///var/run/docker.sock", "info", "--format", "{{json .}}"]

@@ -8,8 +8,7 @@ import pytest
 from django.db import DatabaseError, close_old_connections, connection, transaction
 
 from shared.audit import AuditAction, AuditEntityType, AuditEvent
-from shared.audit.integrity import verify_audit_chain
-from shared.audit_adapter import DjangoAuditLogWriter
+from shared.audit_adapter import DjangoAuditLogWriter, verify_audit_chain
 from shared.models import AuditChainHead, AuditLog
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db(transaction=True)]

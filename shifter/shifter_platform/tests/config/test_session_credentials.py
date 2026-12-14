@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from django.contrib.auth import BACKEND_SESSION_KEY
 
-from config import identity_platform
+from config import session_credentials
 
 
 @pytest.mark.django_db
@@ -23,7 +23,7 @@ def test_session_revalidates_provider_without_retaining_raw_proof(django_user_mo
     establish_identity_session(session, claims, now=100)
     assert "id_token" not in session["identity_assurance"]
     monkeypatch.setattr(
-        identity_platform,
+        session_credentials,
         "provider_user_state",
         lambda subject: SimpleNamespace(
             disabled=False,
@@ -34,7 +34,7 @@ def test_session_revalidates_provider_without_retaining_raw_proof(django_user_mo
     assert validate_session(user, session, now=159)
     assert validate_session(user, session, now=160)
     monkeypatch.setattr(
-        identity_platform,
+        session_credentials,
         "provider_user_state",
         lambda subject: SimpleNamespace(
             disabled=False,
@@ -47,7 +47,7 @@ def test_session_revalidates_provider_without_retaining_raw_proof(django_user_mo
     def unavailable(subject):
         raise ConnectionError("Provider unavailable")
 
-    monkeypatch.setattr(identity_platform, "provider_user_state", unavailable)
+    monkeypatch.setattr(session_credentials, "provider_user_state", unavailable)
     assert not validate_session(user, session, now=221)
 
 

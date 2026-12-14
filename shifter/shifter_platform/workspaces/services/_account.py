@@ -22,6 +22,11 @@ from ._account_views import (
     _workspace_view,
     workspace_option,
 )
+from ._hierarchy_publication import (
+    stage_account_hierarchy,
+    stage_organization_hierarchy,
+    stage_workspace_hierarchy,
+)
 
 __all__ = [
     "AccountScopeError",
@@ -310,8 +315,6 @@ def create_account(
             request_audit,
         )
         _ensure_defaults_locked(account, audit_actor, request_audit)
-        from ._hierarchy_publication import stage_account_hierarchy
-
         stage_account_hierarchy(account)
     return _account_view(account)
 
@@ -354,8 +357,6 @@ def create_account_organization(
             audit_actor,
             request_audit,
         )
-        from ._hierarchy_publication import stage_organization_hierarchy
-
         stage_organization_hierarchy(organization)
         return _organization_view(organization)
 
@@ -384,8 +385,6 @@ def create_account_workspace(
             audit_actor,
             request_audit,
         )
-        from ._hierarchy_publication import stage_workspace_hierarchy
-
         stage_workspace_hierarchy(workspace)
         return _workspace_view(workspace)
 

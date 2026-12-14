@@ -1,6 +1,6 @@
 """Configuration module for Shifter Engine.
 
-This module handles configuration dataclasses, database access,
+This module handles configuration dataclasses
 and utility functions for the provisioner.
 
 Split across private submodules by cloud/responsibility domain and
@@ -12,7 +12,7 @@ re-exported here so callers keep using ``from config import X`` /
 - ``_gcp_backend``: GCP range-backend selection, gce vs gdc (leaf; depends on ``_crypto``).
 - ``_ngfw``: provider-neutral NGFW attachment resolution.
 - ``_gdc``: GDC (Google Distributed Cloud) VM Runtime / scenario-Pod configuration.
-- ``_range``: range/instance dataclasses, range-network contract, DB loading.
+- ``_range``: range/instance dataclasses and the range-network contract.
 - ``_gce``: package for GCE (Compute Engine) range-cell configuration, image profiles, and required environment.
 
 Dependency direction is one-way (leaves first, no cycles):
@@ -73,7 +73,6 @@ from ._range import (
     RangeNetworkConfig,
     SubnetConfig,
     get_range_availability_zone,
-    get_range_from_db,
     load_range_network_config,
 )
 
@@ -107,7 +106,6 @@ __all__ = [
     "generate_presigned_url",
     "get_gcp_range_backend",
     "get_range_availability_zone",
-    "get_range_from_db",
     "has_ngfw_attachment_state",
     "is_gce_range_cell_backend",
     "load_gce_range_cell_config",

@@ -80,12 +80,12 @@ Change that value with the version.
 A `uv.lock` is the only Python dependency lock for each image.
 The portal uses `shifter/shifter_platform/uv.lock`.
 The provisioner uses the root workspace `uv.lock`.
-The GCP SDKs are the `gcp` extra in each `pyproject.toml`.
+The GCP SDKs are base dependencies in each `pyproject.toml` (#2868).
 Each Dockerfile exports the lock at build time.
 The portal export:
 
 ```sh
-uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gcp \
+uv export --no-emit-project --frozen --no-default-groups --no-dev \
   --output-file requirements.txt
 ```
 
@@ -93,7 +93,7 @@ The provisioner export:
 
 ```sh
 uv export --package provisioner --frozen --no-emit-workspace --no-default-groups \
-  --no-dev --extra gcp --output-file requirements.txt
+  --no-dev --output-file requirements.txt
 ```
 
 The export contains a hash for each package.

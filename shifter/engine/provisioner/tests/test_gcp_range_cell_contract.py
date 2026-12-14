@@ -277,7 +277,7 @@ def test_reloaded_gce_range_can_destroy_without_scenario_cidrs(monkeypatch):
     }
     destroy = MagicMock()
     monkeypatch.setattr("range_terraform.ops.get_range_data_by_request_id", MagicMock(return_value=range_data))
-    monkeypatch.setattr("components.network.read_range_subnets", MagicMock(return_value=()))
+    monkeypatch.setattr("components.network.subnet_allocation.read_range_subnets", MagicMock(return_value=()))
     monkeypatch.setattr("range_terraform.ops.runner.destroy_range", destroy)
     monkeypatch.setattr("range_terraform.ops.runner.cleanup_range_state", MagicMock())
     monkeypatch.setattr("range_terraform.ops._remove_ngfw_attachments_for_destroy", MagicMock())
@@ -305,10 +305,12 @@ def test_cidr_reservation_does_not_rewrite_authored_scenario_content(monkeypatch
 
     range_spec = {"scenario_id": "scenario-a", "subnets": [{"name": "attack", "uuid": "subnet-a"}]}
     monkeypatch.setattr(
-        "subnet_allocation.load_range_network_config",
+        "components.network.subnet_allocation.load_range_network_config",
         MagicMock(return_value=RangeNetworkConfig("range-vpc", "10.50.0.0/16", "us-central1")),
     )
-    monkeypatch.setattr("components.network.reserve_range_subnets", MagicMock(return_value=("10.50.2.0/28",)))
+    monkeypatch.setattr(
+        "components.network.subnet_allocation.reserve_range_subnets", MagicMock(return_value=("10.50.2.0/28",))
+    )
 
     realized = _reserve_range_subnet_cidrs(
         "request-a",

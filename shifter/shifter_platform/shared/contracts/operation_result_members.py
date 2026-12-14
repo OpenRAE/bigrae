@@ -12,7 +12,9 @@ from __future__ import annotations
 from typing import Any
 
 from shared.contracts.exceptions import ValidationError as OperationResultError
+from shared.contracts.range_management import validate_management_access
 from shared.contracts.sftp_root import SftpRootError, normalize_sftp_root_directory
+from shared.contracts.worker_observations import validate_worker_observations
 
 # The realized member/access projection an RAES provision returns so the portal
 # has something to authorize and dial (#1710). Bounded and flat: exactly the
@@ -158,9 +160,6 @@ def _parse_raes_member(entry: dict[str, Any], field: str) -> dict[str, Any]:
 
 def _parse_private_host_results(payload: dict[str, Any]) -> dict[str, Any]:
     """Decode safe observations and immutable historical management references."""
-    from shared.contracts.range_management import validate_management_access
-    from shared.contracts.worker_observations import validate_worker_observations
-
     result = {}
     for field, validator in (
         ("worker_observations", validate_worker_observations),

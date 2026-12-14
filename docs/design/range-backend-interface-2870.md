@@ -11,11 +11,12 @@ Paths are relative to `shifter/engine/provisioner/`, unless they start with `shi
 | Component | Responsibility |
 | --- | --- |
 | `realization/range/ops.py` | Generation fence, input read, lifecycle results, completion evidence, and failure classification. It has no backend name and no provider import. |
-| `realization/range/backend.py` | The `RangeBackend` and `ActivatedRange` protocols, the `ProvisionedRange` value, and `select_range_backend`. It is the composition root that maps a backend slug to its implementation. Each backend class subclasses `RangeBackend`, so mypy checks its methods. |
-| `realization/range/contract.py` | `require_live_fire_binding`, `refuse_unimplemented`, failure classification, and the neutral `vpn_access` result fragment. |
+| `realization/range/backend.py` | `select_range_backend`. It is the composition root that maps a backend slug to its implementation. |
+| `realization/backend_interface.py` | The `RangeBackend` and `ActivatedRange` protocols, the `ProvisionedRange` value, `UnsupportedRangeBackend`, `require_live_fire_binding`, and `refuse_unimplemented`. Each backend class subclasses `RangeBackend`, so mypy checks its methods. The backends import this module, not `realization.range` (#2868). |
+| `realization/range/contract.py` | Failure classification and the neutral `vpn_access` result fragment. |
 | `realization/gcp/range_backend.py` | `GceRangeBackend`: placement, configuration, subnet allocation, OpenVPN, registered projects, apply, destroy, inventory, activation, and worker observation. |
 | `realization/ec2/range_backend.py` | `Ec2RangeBackend`: the existing EC2 runtime functions behind the same protocol. |
-| `realization/range/backend.py::UnsupportedRangeBackend` | The refusal for a missing or unregistered slug. It never realizes a range. |
+| `realization/backend_interface.py::UnsupportedRangeBackend` | The refusal for a missing or unregistered slug. It never realizes a range. |
 | `realization/guest/verification.py` | `verify_realized_guests`: the one ordered guest verification sequence. |
 | `realization/gcp/secret_ops.py` | The GCP Secret Manager bindings for account and directory credentials. |
 | `realization/errors.py` | `RaesRealizationError`, with one class identity for every backend. |
@@ -49,10 +50,10 @@ classDiagram
 `select_range_backend` reads `range_backend` from the validated operation input one time for each operation.
 It returns a new instance, because GCE compensation uses state from the same provision.
 A mapping holds one factory for each implemented slug: `ec2` and `gce`.
-Each factory imports its provider package on call, so a GCE operation does not load the EC2 runtime.
+The composition root imports every provider package at module level (#2868).
 The registration and purpose policy stay in `shared.contracts.range_instantiation_policy.RANGE_BACKENDS` (ADR-039-R7).
 
-The neutral `require_live_fire_binding` in `realization/range/contract.py` replaces `_require_gce_live_fire_binding`.
+The neutral `require_live_fire_binding` in `realization/backend_interface.py` replaces `_require_gce_live_fire_binding`.
 It checks the binding, then the purpose, then the registered admission, then the implementation set.
 For the slugs `None`, `gce`, `gdc`, and `ec2`, it returns the same `CloudError` codes as before.
 The GCE backend and the worker trial call it through `require_gce_live_fire_binding`, with the implementation set `{"gce"}`.
@@ -133,7 +134,7 @@ A failed append of the destroy result reports a terminal failure for every backe
 
 `tests/test_range_backend_boundaries.py` parses the source of the neutral provisioner packages.
 It fails when a module in `realization/range`, `realization/guest`, `realization/plan`, `realization/ec2`, or `runtime_plugin` imports a GCP-named module.
-It also checks `realization/errors.py`.
+It also checks `realization/errors.py`, `realization/backend_interface.py`, and `realization/members.py`.
 The composition root `realization/range/backend.py` is the one exception.
 It also fails when `realization/range/ops.py` contains a backend name or reads `range_backend`.
 No ADR change is necessary: ADR-039-R7 already forbids provider branches in domain workflows.

@@ -20,6 +20,7 @@ from raes_contracts.diagnostics import Diagnostic, Severity
 from raes_contracts.planning import PlannedResource
 
 from shared.log_sanitize import safe_log_value
+from shared.raes.completion_evidence import MAX_COMPLETION_RESOURCES
 from shared.raes.composition_envelope import COMPOSITION_RESOURCE_TYPES, composition_diagnostics
 from shared.raes.network_family import network_address_family_diagnostics
 
@@ -172,7 +173,6 @@ def _capability_envelope_diagnostics(
 ) -> list[Diagnostic]:
     """Return fail-closed diagnostics for every out-of-envelope term in the plan."""
     diagnostics: list[Diagnostic] = []
-    from shared.raes.completion_evidence import MAX_COMPLETION_RESOURCES
 
     if len(resources) > MAX_COMPLETION_RESOURCES:
         diagnostics.append(

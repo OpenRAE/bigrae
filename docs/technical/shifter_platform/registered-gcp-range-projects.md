@@ -149,6 +149,7 @@ is tracked in OpenRAE/rae#1885.
 `shared.contracts.gcp_runtime_plan` exports the GCP project compilation entry point.
 `shared.contracts.native_cloud_plan` owns the provider-neutral native cloud node readers and the secret payload selection.
 The compatibility re-exports under `shared` export only the GCP project names.
+The plan module imports secret compilation from `shared.contracts.gcp_runtime_secrets` at module level.
 
 RAE 11.0.1 admits full-size native cloud authorities and preserves scalar-only
 project delegation. Adapter preparation evaluates those authorities with the

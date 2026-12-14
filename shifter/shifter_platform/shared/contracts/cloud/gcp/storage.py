@@ -9,8 +9,12 @@ from datetime import timedelta
 from io import RawIOBase
 from typing import TYPE_CHECKING, Any, BinaryIO
 
+from google import auth as google_auth
+from google.api_core import exceptions as api_exceptions
+from google.auth.transport import requests as auth_requests
+from google.cloud import storage
+
 from shared.contracts.cloud.exceptions import CloudStorageError, ObjectPreconditionError
-from shared.contracts.cloud.gcp.base import import_google_module
 from shared.contracts.cloud.types import attachment_disposition
 from shared.contracts.log_sanitize import safe_log_value
 
@@ -22,7 +26,6 @@ else:
     GCSBlob = Any
 
 _CONDITIONAL_HEADER_READ_REQUIRES_AN_OBJECT_GENERATION = "conditional header read requires an object generation"
-_API_EXCEPTIONS_MODULE = "google.api_core.exceptions"
 
 logger = logging.getLogger(__name__)
 
@@ -53,25 +56,20 @@ class GCPObjectStorage:
     def _get_client(self) -> GCSClient:
         if self._client is not None:
             return self._client
-        try:
-            storage = import_google_module("google.cloud.storage")
-            return storage.Client()
-        except ImportError as e:
-            raise CloudStorageError("GCP storage support requires google-cloud-storage") from e
+        return storage.Client()
 
     @staticmethod
     def _iam_signing_kwargs() -> dict[str, str]:
         """Return ``generate_signed_url`` kwargs for IAM-based V4 signing."""
-        google_auth = import_google_module("google.auth")
-        auth_requests = import_google_module("google.auth.transport.requests")
         credentials, _ = google_auth.default()
         if getattr(credentials, "signer", None) is not None and getattr(credentials, "signer_email", None):
             return {}
         credentials.refresh(auth_requests.Request())
-        return {
-            "service_account_email": credentials.service_account_email,
-            "access_token": credentials.token,
-        }
+        service_account_email = getattr(credentials, "service_account_email", None)
+        access_token = credentials.token
+        if not isinstance(service_account_email, str) or not isinstance(access_token, str):
+            raise CloudStorageError("GCP credentials cannot sign with IAM")
+        return {"service_account_email": service_account_email, "access_token": access_token}
 
     def upload_file(
         self,
@@ -87,7 +85,7 @@ class GCPObjectStorage:
             client = self._get_client()
             blob = client.bucket(bucket).blob(key)
             blob.upload_from_file(file_obj, content_type=content_type or None, rewind=True)
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "upload_file: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
             )
@@ -98,13 +96,12 @@ class GCPObjectStorage:
         """Create ``bucket``/``key`` from a local file; never replace an existing object."""
         safe_key = safe_log_value(key)
         logger.debug("upload_new_object: bucket=%s key=%s", bucket, safe_key)
-        google_exceptions = import_google_module(_API_EXCEPTIONS_MODULE)
         try:
             client = self._get_client()
             client.bucket(bucket).blob(key).upload_from_filename(source_path, if_generation_match=0)
-        except google_exceptions.PreconditionFailed:
+        except api_exceptions.PreconditionFailed:
             raise ObjectPreconditionError("GCS object already exists") from None
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error("upload_new_object: failed bucket=%s exc_type=%s", bucket, type(e).__name__, exc_info=False)
             raise CloudStorageError(f"Failed to upload GCS object ({type(e).__name__})") from None
 
@@ -112,14 +109,13 @@ class GCPObjectStorage:
         """Delete ``key``; an already-absent object is success, as on S3."""
         safe_key = safe_log_value(key)
         logger.debug("delete_object: bucket=%s key=%s", bucket, safe_key)
-        api_exceptions = import_google_module(_API_EXCEPTIONS_MODULE)
         try:
             client = self._get_client()
             client.bucket(bucket).blob(key).delete()
         except api_exceptions.NotFound:
             logger.info("delete_object: already absent bucket=%s key=%s", bucket, safe_key)
             return
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "delete_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
             )
@@ -136,7 +132,7 @@ class GCPObjectStorage:
             source_bucket = client.bucket(bucket)
             source_blob = source_bucket.blob(src_key)
             source_bucket.copy_blob(source_blob, source_bucket, dst_key)
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "copy_object: failed bucket=%s src=%s dst=%s exc_type=%s",
                 bucket,
@@ -163,7 +159,6 @@ class GCPObjectStorage:
         safe_src = safe_log_value(src_key)
         safe_dst = safe_log_value(dst_key)
         logger.debug("copy_object_conditional: bucket=%s src=%s dst=%s", bucket, safe_src, safe_dst)
-        api_exceptions = import_google_module(_API_EXCEPTIONS_MODULE)
         try:
             client = self._get_client()
             source_bucket = client.bucket(bucket)
@@ -185,7 +180,7 @@ class GCPObjectStorage:
             raise ObjectPreconditionError(
                 "GCS conditional copy precondition failed (source changed or destination exists)"
             ) from None
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "copy_object_conditional: failed bucket=%s src=%s dst=%s exc_type=%s",
                 bucket,
@@ -211,7 +206,6 @@ class GCPObjectStorage:
             raise ValueError("max_bytes must be positive")
         safe_key = safe_log_value(key)
         logger.debug("download_object: bucket=%s key=%s max_bytes=%d", bucket, safe_key, max_bytes)
-        api_exceptions = import_google_module(_API_EXCEPTIONS_MODULE)
         try:
             client = self._get_client()
             blob = client.bucket(bucket).blob(key)
@@ -231,7 +225,7 @@ class GCPObjectStorage:
             raise ObjectPreconditionError("GCS object changed since validation (generation mismatch)") from None
         except CloudStorageError:
             raise
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "download_object: failed bucket=%s key=%s exc_type=%s",
                 bucket,
@@ -251,7 +245,7 @@ class GCPObjectStorage:
             client = self._get_client()
             blob = client.bucket(bucket).get_blob(key)
             return blob is not None
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "object_exists: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
             )
@@ -273,7 +267,7 @@ class GCPObjectStorage:
             }
         except CloudStorageError:
             raise
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "head_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
             )
@@ -303,7 +297,7 @@ class GCPObjectStorage:
             client = self._get_client()
             blob = client.bucket(bucket).blob(key)
             body = blob.download_as_bytes(start=0, end=max_bytes - 1, **precondition)
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "read_object_header: failed bucket=%s key=%s exc_type=%s",
                 bucket,
@@ -337,7 +331,7 @@ class GCPObjectStorage:
                 headers=signed_headers,
                 **self._iam_signing_kwargs(),
             )
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "generate_presigned_upload_url: failed bucket=%s key=%s exc_type=%s",
                 bucket,
@@ -375,7 +369,7 @@ class GCPObjectStorage:
             if disposition is not None:
                 kwargs["response_disposition"] = disposition
             return blob.generate_signed_url(**kwargs)
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "generate_presigned_download_url: failed bucket=%s key=%s exc_type=%s",
                 bucket,
@@ -400,7 +394,7 @@ class GCPObjectStorage:
             blob.patch()
         except CloudStorageError:
             raise
-        except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
+        except Exception as e:  # noqa: BLE001  # Google SDK boundary
             logger.error(
                 "tag_object: failed bucket=%s key=%s exc_type=%s", bucket, safe_key, type(e).__name__, exc_info=False
             )

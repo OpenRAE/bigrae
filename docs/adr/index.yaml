@@ -41,10 +41,11 @@
       },
       {
         "id": "ADR-001-R6",
-        "description": "Every CTF and CMS Python module imports its dependencies at module level, migrations included. Neither package has a runtime import cycle. A runtime import of `a.b.c` also runs every ancestor package `__init__` that the importer is not inside, so the cycle check counts those implicit imports and excludes `TYPE_CHECKING` imports. Package facades (`ctf.services`, `ctf.models`, `ctf.validators`) serve callers outside the package; modules inside a package import the module that defines a name. The `ctf.services.<package>` sub-packages re-export nothing. The CMS root package exports nothing. CMS modules use the defining module for dependencies inside their own package. CI runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf cms` and the shared `acyclic_runtime_imports` Import Linter contract in `scripts/import_contracts.py` (#2866, #2867).",
+        "description": "Every CTF and CMS Python module imports its dependencies at module level, migrations included. Neither package has a runtime import cycle. A runtime import of `a.b.c` also runs every ancestor package `__init__` that the importer is not inside, so the cycle check counts those implicit imports and excludes `TYPE_CHECKING` imports. Package facades (`ctf.services`, `ctf.models`, `ctf.validators`) serve callers outside the package; modules inside a package import the module that defines a name. The `ctf.services.<package>` sub-packages re-export nothing. The CMS root package exports nothing. CMS modules use the defining module for dependencies inside their own package. CI runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf cms` and the shared `acyclic_runtime_imports` Import Linter contract in `scripts/import_contracts.py` (#2866, #2867). The same rules apply to `shared`, `config`, `mission_control`, `workspaces`, and `management`, and to every provisioner module outside `tests/` (#2868). An `apps.py` keeps a `ready()` import only when the import loads Django models, and each such file has an entry in `docs/adr/exceptions.yaml`. The provisioner `.importlinter` runs the runtime cycle contract over every provisioner package and forbids imports of `main`; `main.py` is the only flat provisioner module. The GCP SDKs are base dependencies of the platform and the provisioner, so provider adapters import them at module level.",
         "checks": [
           "ctf-import-placement",
-          "engine-ctf-cms-acyclic-runtime-imports"
+          "platform-acyclic-runtime-imports",
+          "provisioner-acyclic-runtime-imports"
         ]
       },
       {
@@ -2490,8 +2491,8 @@
       "shifter/shifter_platform/engine/services/_range_lifecycle/pause_resume.py",
       "shifter/engine/provisioner/range_terraform/runner.py",
       "shifter/engine/provisioner/range_ops.py",
-      "shifter/engine/provisioner/events.py",
-      "shifter/engine/provisioner/log_redact.py"
+      "shifter/engine/provisioner/db/status.py",
+      "shifter/engine/provisioner/utils/log_redact.py"
     ]
   },
   {
@@ -2790,11 +2791,11 @@
       "shifter/shifter_platform/engine/services",
       "shifter/shifter_platform/shared",
       "shifter/engine/provisioner/db/core.py",
-      "shifter/engine/provisioner/state_helpers.py",
+      "shifter/engine/provisioner/db/state.py",
       "docs/architecture/native-ec2-runtime.md",
       "shifter/shifter_platform/shared/range_management.py",
       "shifter/shifter_platform/engine/services/_range_management.py",
-      "shifter/engine/provisioner/realization/range/members.py"
+      "shifter/engine/provisioner/realization/members.py"
     ]
   },
   {

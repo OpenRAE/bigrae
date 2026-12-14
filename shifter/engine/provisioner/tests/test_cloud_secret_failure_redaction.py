@@ -25,7 +25,7 @@ def test_secret_store_failures_omit_provider_payloads_and_raw_secret_references(
     else:
         client = SimpleNamespace(access_secret_version=Mock(side_effect=RuntimeError(_PRIVATE)))
         sdk = SimpleNamespace(SecretManagerServiceClient=lambda: client)
-        monkeypatch.setattr("shared.contracts.cloud.gcp.secrets.import_google_module", lambda name: sdk)
+        monkeypatch.setattr("shared.contracts.cloud.gcp.secrets.secretmanager", sdk)
         store = GCPSecretsStore()
 
     with pytest.raises(CloudSecretsError) as raised:

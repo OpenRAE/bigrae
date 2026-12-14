@@ -134,13 +134,7 @@ def _stage_workspace(source_dir: Path, request_uuid: str, label: str) -> Path:
     cleanup failed.
     """
     _validate_request_uuid(request_uuid)
-    # Late-bound read of ``terraform_base._DEFAULT_TERRAFORM_WORKSPACE_DIR`` so a
-    # test patch applied at the package level
-    # (``monkeypatch.setattr("terraform_base._DEFAULT_TERRAFORM_WORKSPACE_DIR", ...)``)
-    # takes effect here.
-    import terraform_base as _tb
-
-    workspace_root = Path(os.environ.get("TERRAFORM_WORKSPACE_DIR", _tb._DEFAULT_TERRAFORM_WORKSPACE_DIR))
+    workspace_root = Path(os.environ.get("TERRAFORM_WORKSPACE_DIR", _DEFAULT_TERRAFORM_WORKSPACE_DIR))
     request_root = _request_workspace_root(workspace_root, request_uuid)
     if request_root.exists():
         shutil.rmtree(request_root, ignore_errors=True)
@@ -198,11 +192,7 @@ def _cleanup_workspace(staged_dir: Path) -> None:
     issue on the workspace volume cannot mask the actual apply/destroy
     outcome.
     """
-    # Late-bound read of ``terraform_base._DEFAULT_TERRAFORM_WORKSPACE_DIR`` so a
-    # test patch applied at the package level takes effect here too.
-    import terraform_base as _tb
-
-    workspace_root = Path(os.environ.get("TERRAFORM_WORKSPACE_DIR", _tb._DEFAULT_TERRAFORM_WORKSPACE_DIR))
+    workspace_root = Path(os.environ.get("TERRAFORM_WORKSPACE_DIR", _DEFAULT_TERRAFORM_WORKSPACE_DIR))
     try:
         relative_parts = staged_dir.resolve().relative_to(workspace_root.resolve()).parts
     except ValueError:
@@ -254,29 +244,6 @@ def _build_init_args(state_key_prefix: str, request_uuid: str, label: str) -> li
     return init_args
 
 
-def _run_init_in_staged_workspace(
-    state_key_prefix: str,
-    request_uuid: str,
-    staged: Path,
-    label: str,
-) -> None:
-    """Run ``terraform init`` inside an already-staged workspace.
-
-    Internal helper for ``apply()`` / ``destroy()``. There is intentionally no
-    public ``init_workspace`` entrypoint: the staged workspace is per-call and
-    must be torn down before the call returns, so initialization on its own has
-    no usable post-condition for an external caller.
-    """
-    init_args = _build_init_args(state_key_prefix, request_uuid, label)
-    # Late-bound call to ``terraform_base.run_terraform`` so a test patch
-    # applied at the package level (``@patch("terraform_base.run_terraform")``)
-    # takes effect here — ``run_terraform`` is defined in a sibling submodule.
-    import terraform_base as _tb
-
-    _tb.run_terraform(init_args, staged)
-    logger.info("%s Terraform workspace initialized successfully", label)
-
-
 def _write_tfvars(staged: Path, variables: dict[str, Any]) -> Path:
     """Write Terraform input variables to ``terraform.tfvars.json`` under ``staged``.
 
@@ -300,11 +267,7 @@ def _finalize_workspace(staged: Path) -> None:
     ``_purge_tfvars`` must succeed (it raises on failure) so leftover
     secret material does not survive a failed rmtree.
     """
-    # Late-bound read of ``terraform_base._DEFAULT_TERRAFORM_WORKSPACE_DIR`` so a
-    # test patch applied at the package level takes effect here too.
-    import terraform_base as _tb
-
-    workspace_root = Path(os.environ.get("TERRAFORM_WORKSPACE_DIR", _tb._DEFAULT_TERRAFORM_WORKSPACE_DIR))
+    workspace_root = Path(os.environ.get("TERRAFORM_WORKSPACE_DIR", _DEFAULT_TERRAFORM_WORKSPACE_DIR))
     try:
         relative_parts = staged.resolve().relative_to(workspace_root.resolve()).parts
     except ValueError:

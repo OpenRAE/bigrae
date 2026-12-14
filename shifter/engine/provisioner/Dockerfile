@@ -35,9 +35,8 @@ RUN git init -q . && \
 
 # ---------------------------------------------------------------------------
 # Python dependency export (#3060). The root workspace uv.lock (#3061) is the
-# only dependency lock. Export the provisioner member, with the `gcp` extra and
-# without dependency groups or workspace packages, to a hash-pinned requirements
-# file. A frozen export reads the lock and does not resolve, so it needs only
+# only dependency lock. Export the provisioner member without dependency groups
+# or workspace packages to a hash-pinned requirements file. A frozen export reads the lock and does not resolve, so it needs only
 # the root files and the provisioner pyproject.toml. Only the requirements file
 # enters the runtime stage; uv does not.
 # ---------------------------------------------------------------------------
@@ -47,7 +46,7 @@ WORKDIR /src
 COPY pyproject.toml uv.lock ./
 COPY shifter/engine/provisioner/pyproject.toml shifter/engine/provisioner/
 RUN uv export --package provisioner --frozen --no-emit-workspace --no-default-groups \
-        --no-dev --extra gcp --output-file requirements.txt
+        --no-dev --output-file requirements.txt
 
 # base image: python:3.12-slim-trixie
 FROM python@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea

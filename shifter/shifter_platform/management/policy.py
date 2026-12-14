@@ -7,6 +7,7 @@ from typing import cast
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser
 
+from shared.auth import is_temporary_ctf_account
 from shared.authorization import AuthorizationProvider, AuthorizationRequest, TargetRef
 from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
 from shared.identity_scope import ResourceScope
@@ -51,8 +52,6 @@ def is_platform_operator(user: object | None) -> bool:
     Django staff/model permissions, groups, provider claims, tenancy roles, and
     CTF delegation do not satisfy this global authority.
     """
-    from shared.auth import is_temporary_ctf_account
-
     if user is None or not getattr(user, "is_authenticated", False):
         return False
     if not getattr(user, "is_active", False) or not getattr(user, "is_superuser", False):

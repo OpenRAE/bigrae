@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from shared.cloud.exceptions import CloudStorageError, ObjectPreconditionError
 from shared.log_sanitize import safe_log_value
 from shared.raes.package_loader import RaesPackageError
 
@@ -43,8 +44,6 @@ _EXTRACT_DIRNAME = "pack"
 
 def _download_archive(storage: ObjectStorage, bucket: str, key: str, staging: Path, max_archive_bytes: int) -> Path:
     """Handle download archive."""
-    from shared.cloud.exceptions import CloudStorageError, ObjectPreconditionError
-
     try:
         identity = storage.head_object(bucket, key)
     except CloudStorageError as exc:

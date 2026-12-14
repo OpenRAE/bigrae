@@ -17,9 +17,15 @@ from typing import Any
 from shared.contracts.range_cells import validate_scenario_artifact
 from shared.contracts.range_instantiation_policy import InstantiationPurpose
 
+from components.network.subnet_allocation import (
+    _post_destroy_cleanup,
+    _realized_range_spec_for_destroy,
+    _reserve_range_subnet_cidrs,
+)
 from config import is_gce_range_cell_backend
 from db import OperationRef, get_range_data_by_request_id, update_range_status, write_provisioned_state
-from events import (
+from db.state import _authored_failure_message, _validate_provisioned_outputs
+from db.status import (
     STATUS_DESTROYED,
     STATUS_FAILED,
     STATUS_PROVISIONING,
@@ -41,8 +47,6 @@ from range_terraform.ngfw import (
     _validate_ngfw_range_attachment,
 )
 from range_terraform.variables import RangeVariableContext, build_range_variables
-from state_helpers import _authored_failure_message, _validate_provisioned_outputs
-from subnet_allocation import _post_destroy_cleanup, _realized_range_spec_for_destroy, _reserve_range_subnet_cidrs
 
 logger = logging.getLogger(__name__)
 

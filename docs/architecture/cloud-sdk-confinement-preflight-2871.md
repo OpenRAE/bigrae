@@ -181,7 +181,7 @@ SDK exception and type imports also belong inside the adapter boundary.
 Tests may import SDKs to exercise real transport boundaries; tests are not application roots in the existing configuration.
 
 Do not use a package-wide `shared` allowance, a frozen list of 19 offenders, broad ignores, or another custom AST checker.
-Dynamic loading through `import_google_module` remains an internal adapter technique, never an escape hatch for application code.
+Adapters import SDKs at module level (#2868). Application code must not load an SDK dynamically.
 Static import contracts do not prove the absence of dynamically constructed imports or raw-client leakage; source review must check those boundaries.
 Do not ban unrelated libraries merely because their names resemble a provider SDK.
 Future use of a non-cloud Google namespace requires a deliberate review of the top-level graph boundary.

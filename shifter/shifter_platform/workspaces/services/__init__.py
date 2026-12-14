@@ -10,14 +10,8 @@ callers never write tenancy models directly.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from shared.workspace_invitation_handoff import WorkspaceInvitationClaim
 from workspaces.roles import WorkspaceOperation
-
-if TYPE_CHECKING:
-    from django.contrib.admin import ModelAdmin
-    from django.db.models import Model
 
 from ._account import (
     AccountScopeError,
@@ -179,6 +173,7 @@ from ._organization import (
     OrganizationValidationError,
 )
 from ._personal import resolve_personal_workspace
+from ._policy_admin import policy_admin_registrations
 from ._policy_context import AccountPrincipalContext, admin_principal_context
 from ._policy_invitations import (
     admin_issue_workspace_invitation,
@@ -233,18 +228,6 @@ from ._range_scope_admin import (
     lock_policy_range_rebind,
 )
 from ._scope_locks import lock_resource_scope_bindings
-
-
-def policy_admin_registrations() -> tuple[tuple[type[Model], type[ModelAdmin]], ...]:
-    """Return tenancy-owned read-only admin registrations to the composition root."""
-    from workspaces.models import WorkspaceInvitation, WorkspaceQuotaPolicy
-    from workspaces.policy_admin import PolicyWorkspaceInvitationAdmin, PolicyWorkspaceQuotaAdmin
-
-    return (
-        (WorkspaceInvitation, PolicyWorkspaceInvitationAdmin),
-        (WorkspaceQuotaPolicy, PolicyWorkspaceQuotaAdmin),
-    )
-
 
 __all__ = [
     "AUTHORIZATION_MUTATION_CONFIRMED",

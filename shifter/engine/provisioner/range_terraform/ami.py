@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import logging
 
+from cloud import get_config_store
+
 logger = logging.getLogger(__name__)
 
 _AMI_SSM_PARAMS = {
@@ -48,8 +50,6 @@ def get_ami_id(ami_type: str) -> str:
         param_path = f"/shifter/ami/{ami_type}"
 
     try:
-        from cloud import get_config_store
-
         store = get_config_store()
         ami_id = store.get_parameter(param_path)
         logger.info("Fetched %s AMI from SSM %s: %s", ami_type, param_path, ami_id)

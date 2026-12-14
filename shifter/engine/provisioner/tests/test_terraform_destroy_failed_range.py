@@ -26,7 +26,7 @@ def _install_destroy_fakes(monkeypatch, *, status="ready", variables=None):
     monkeypatch.setattr("range_terraform.ops.runner", mock_tf_runner)
     monkeypatch.setattr("range_terraform.ops.build_range_variables", mock_build_vars)
     monkeypatch.setattr("range_terraform.ops.update_range_status", mock_update_status)
-    monkeypatch.setattr("subnet_allocation.mark_range_instances_destroyed", mock_mark)
+    monkeypatch.setattr("components.network.subnet_allocation.mark_range_instances_destroyed", mock_mark)
     return mock_get_data, mock_tf_runner, mock_build_vars, mock_update_status, mock_mark
 
 

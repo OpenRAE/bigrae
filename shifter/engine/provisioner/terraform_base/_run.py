@@ -1,4 +1,7 @@
-"""Running Terraform commands, and the ``apply`` / ``destroy`` / ``cleanup_state`` entry points."""
+"""Terraform commands and the ``apply`` / ``destroy`` / ``cleanup_state`` entry points.
+
+This module also runs ``terraform init`` in a staged workspace.
+"""
 
 import contextlib
 import json
@@ -8,11 +11,13 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from cloud import get_object_storage
+
 from ._backend import _AWS_BACKEND, get_backend_config
 from ._workspace import (
     _TF_INPUT_FALSE,
+    _build_init_args,
     _finalize_workspace,
-    _run_init_in_staged_workspace,
     _stage_workspace,
     _write_tfvars,
 )
@@ -74,6 +79,24 @@ def run_terraform(
     return result
 
 
+def _run_init_in_staged_workspace(
+    state_key_prefix: str,
+    request_uuid: str,
+    staged: Path,
+    label: str,
+) -> None:
+    """Run ``terraform init`` inside an already-staged workspace.
+
+    Internal helper for ``apply()`` / ``destroy()``. There is intentionally no
+    public ``init_workspace`` entrypoint: the staged workspace is per-call and
+    must be torn down before the call returns, so initialization on its own has
+    no usable post-condition for an external caller.
+    """
+    init_args = _build_init_args(state_key_prefix, request_uuid, label)
+    run_terraform(init_args, staged)
+    logger.info("%s Terraform workspace initialized successfully", label)
+
+
 def apply(
     state_key_prefix: str,
     request_uuid: str,
@@ -93,14 +116,8 @@ def apply(
 
         tfvars_path = _write_tfvars(staged, variables)
 
-        # Late-bound call to ``terraform_base.run_terraform`` so a test patch
-        # applied at the package level (``@patch("terraform_base.run_terraform")``)
-        # takes effect here — ``apply()`` shares this module with ``run_terraform``'s
-        # definition, so a bare call would bypass a patch applied at the package.
-        import terraform_base as _tb
-
         logger.info("Running terraform apply for %s...", label)
-        result = _tb.run_terraform(
+        result = run_terraform(
             [
                 "apply",
                 "-auto-approve",
@@ -115,7 +132,7 @@ def apply(
         logger.info("Terraform apply for %s completed (%d bytes of output)", label, len(result.stdout or ""))
 
         logger.info("Retrieving Terraform outputs...")
-        output_result = _tb.run_terraform(
+        output_result = run_terraform(
             ["output", "-json", "-no-color"],
             staged,
         )
@@ -169,11 +186,7 @@ def destroy(
             tfvars_path = _write_tfvars(staged, variables)
             destroy_args.append(f"-var-file={tfvars_path}")
 
-        # Late-bound call to ``terraform_base.run_terraform`` so a test patch
-        # applied at the package level takes effect here too.
-        import terraform_base as _tb
-
-        result = _tb.run_terraform(destroy_args, staged)
+        result = run_terraform(destroy_args, staged)
         # Destroy stdout echoes the plan, including prior output values, so only its size is logged.
         logger.info("%s Terraform destroy completed successfully (%d bytes of output)", label, len(result.stdout or ""))
     finally:
@@ -201,12 +214,7 @@ def cleanup_state(state_key_prefix: str, request_uuid: str, label: str) -> None:
         backend.state_object_key,
     )
 
-    # Late-bound call to ``terraform_base.get_object_storage`` so a test patch
-    # applied at the package level (``@patch("terraform_base.get_object_storage")``)
-    # takes effect here.
-    import terraform_base as _tb
-
-    storage = _tb.get_object_storage()
+    storage = get_object_storage()
 
     try:
         storage.delete_object(bucket=backend.bucket, key=backend.state_object_key)

@@ -6,8 +6,13 @@ import logging
 from collections.abc import Callable, Iterable
 from typing import Protocol, cast
 
+import yaml
+from google.cloud import compute_v1
+from kubernetes import client as kube_client
+from kubernetes import config as kube_config
+
 from cloud.exceptions import CloudNetworkInventoryError
-from cloud.gcp.base import get_project_id, import_google_module
+from cloud.gcp.base import get_project_id
 from config import is_gce_range_cell_backend, load_gdc_network_access_config
 
 logger = logging.getLogger(__name__)
@@ -85,8 +90,6 @@ class GCPNetworkInventory:
         try:
             client = self._build_gce_subnetworks_client()
             response = client.aggregated_list(project=project_id)
-        except ImportError as e:
-            raise CloudNetworkInventoryError("GCE network inventory requires google-cloud-compute") from e
         except Exception as e:
             logger.exception("list_subnet_cidrs: failed to list GCE subnetworks network_id=%s", network_id)
             raise CloudNetworkInventoryError(f"Failed to read GCE subnetwork inventory: {e}") from e
@@ -113,8 +116,7 @@ class GCPNetworkInventory:
         """Build or reuse the Compute subnetworks client."""
         if self._gce_subnetworks_client_factory:
             return self._gce_subnetworks_client_factory()
-        compute = import_google_module("google.cloud.compute_v1")
-        return compute.SubnetworksClient()
+        return compute_v1.SubnetworksClient()
 
     def _list_gdc_network_cidrs(self, network_id: str, kubeconfig_yaml: str) -> list[str]:
         """List managed GDC Network CIDRs from the runtime cluster."""
@@ -125,8 +127,6 @@ class GCPNetworkInventory:
                 version="v1",
                 plural="networks",
             )
-        except ImportError as e:
-            raise CloudNetworkInventoryError("GDC network inventory requires kubernetes and PyYAML") from e
         # kubeconfig parse errors can quote credential lines; class name only
         except Exception as e:  # noqa: BLE001
             logger.error(
@@ -153,15 +153,12 @@ class GCPNetworkInventory:
         if self._gdc_custom_objects_api_factory:
             return self._gdc_custom_objects_api_factory(kubeconfig_yaml)
 
-        import yaml
-        from kubernetes import client, config
-
         kubeconfig_dict = yaml.safe_load(kubeconfig_yaml)
-        loader = config.kube_config.KubeConfigLoader(config_dict=kubeconfig_dict)
-        configuration = client.Configuration()
+        loader = kube_config.kube_config.KubeConfigLoader(config_dict=kubeconfig_dict)
+        configuration = kube_client.Configuration()
         loader.load_and_set(configuration)
-        api_client = client.ApiClient(configuration=configuration)
-        return cast(_GdcCustomObjectsApi, client.CustomObjectsApi(api_client))
+        api_client = kube_client.ApiClient(configuration=configuration)
+        return cast(_GdcCustomObjectsApi, kube_client.CustomObjectsApi(api_client))
 
     @staticmethod
     def _is_managed_gdc_network(item: InventoryItem) -> bool:

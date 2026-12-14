@@ -2,15 +2,17 @@
 
 from uuid import UUID
 
+from django.contrib.auth.models import User
 from django.db import transaction
 
 from shared.api_tokens.scopes import credential_ceiling, validate_scopes
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
 from shared.authorization import AuthorizationRequest, TargetRef, configured_authorization_provider
 from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
-from shared.identity_scope import ResourceScope
+from shared.identity_scope import PrincipalRef, ResourceScope
 from shared.service_proof import service_proof_profile
 
+from .credential_pagination import credential_page
 from .models import Principal, ProviderBinding, ServiceCredentialAdmission
 from .principals import bind_principal_provider_identity, create_service_principal, resolve_principal
 
@@ -83,8 +85,6 @@ def create_service_credential(
         if principal_uuid is None:
             principal = create_service_principal(name, created_by=creator.user, actor=actor.principal)
         else:
-            from shared.identity_scope import PrincipalRef
-
             principal = resolve_principal(PrincipalRef(principal_uuid, "service"))
         bind_principal_provider_identity(principal, profile.issuer, subject, actor=actor.principal)
         binding = ProviderBinding.objects.get(principal__uuid=principal.uuid, issuer=profile.issuer, subject=subject)
@@ -112,8 +112,6 @@ def update_service_principal(
     responsible_user_id: int | None | _Unchanged = _UNCHANGED,
 ) -> None:
     """Administer independent lifecycle/contact without transferring identity."""
-    from django.contrib.auth.models import User
-
     actor = _authorize(actor)
     contact_changed = not isinstance(responsible_user_id, _Unchanged)
     contact = None
@@ -150,8 +148,6 @@ def update_service_principal(
 def list_service_credentials(actor: CredentialContext, *, offset: int = 0, limit: int = 50) -> dict[str, object]:
     """List bounded safe admission metadata after live authorization."""
     actor = _authorize(actor)
-    from .credential_pagination import credential_page
-
     return credential_page(
         ServiceCredentialAdmission.objects.select_related("binding__principal").order_by("pk"),
         offset=offset,

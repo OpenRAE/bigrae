@@ -22,7 +22,8 @@ from cms.services import (
 from shared.api_tokens.cli import credential_from_file
 from shared.credentials import CredentialContext
 from shared.exceptions import CMSError, ValidationError
-from shared.raes.trial_archive import MAX_ARCHIVE_BYTES, TrialArchiveIdentity
+from shared.raes.trial_archive import MAX_ARCHIVE_BYTES
+from shared.raes.trial_archive_identity import TrialArchiveIdentity
 
 
 class _CommandOptions(TypedDict):

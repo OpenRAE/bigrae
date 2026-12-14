@@ -10,6 +10,9 @@ from channels.db import database_sync_to_async
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser, User
 
+from config.session_credentials import validate_socket_session
+from config.socket_authority import authorize_socket_resource, ctf_account_socket_standing
+from management.services import is_temporary_ctf_account
 from shared.enums import WebSocketCloseCode
 from shared.exceptions import CMSError
 from shared.log_sanitize import safe_log_value
@@ -75,8 +78,6 @@ class CredentialSessionWebSocketBoundary:
 
     async def _revalidate(self, scope: ASGIScope, lock: asyncio.Lock, *, touch: bool) -> bool:
         """Bound provider checks and discard late mutations from timed-out workers."""
-        from config.session_credentials import validate_socket_session
-
         try:
             timeout = (
                 self.terminal_timeout_seconds
@@ -104,8 +105,6 @@ class CredentialSessionWebSocketBoundary:
 
     async def _resource_allowed(self, scope: ASGIScope) -> bool:
         """Use the configured resource check or the owning service composition."""
-        from config.socket_authority import authorize_socket_resource
-
         if self.resource_authorizer is not None:
             return await self.resource_authorizer(scope)
         return await database_sync_to_async(authorize_socket_resource)(scope)
@@ -211,13 +210,9 @@ class CTFAccountWebSocketBoundary:
 
     @database_sync_to_async
     def _is_ctf_account(self, user: User | AnonymousUser) -> bool:
-        from management.services import is_temporary_ctf_account
-
         return is_temporary_ctf_account(user)
 
     @database_sync_to_async
     def _may_access_terminal(self, user: User | AnonymousUser) -> bool:
         """Mirror the HTTP participant boundary for the terminal WebSocket."""
-        from config.socket_authority import ctf_account_socket_standing
-
         return isinstance(user, User) and ctf_account_socket_standing(user)

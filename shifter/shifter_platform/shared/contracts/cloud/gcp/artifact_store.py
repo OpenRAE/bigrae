@@ -10,7 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from shared.contracts.cloud.gcp.base import import_google_module
+from google.api_core.exceptions import PreconditionFailed
+from google.cloud import storage
 
 _OCTET_STREAM = "application/octet-stream"
 
@@ -45,13 +46,12 @@ class GcsArtifactStore:
     """Minimal GCS writer for the content-addressed prefix (no Django settings)."""
 
     def __init__(self, bucket: str, client: _GcsClient | None = None) -> None:
-        gcs: _GcsClient = client or import_google_module("google.cloud.storage").Client()
+        gcs: _GcsClient = client or storage.Client()
         self._bucket = gcs.bucket(bucket)
 
     def put(self, path: Path, key: str) -> None:
         """Store the file at ``path`` under ``key``; an existing object is already stored."""
-        precondition_failed = import_google_module("google.api_core.exceptions").PreconditionFailed
         try:
             self._bucket.blob(key).upload_from_filename(str(path), content_type=_OCTET_STREAM, if_generation_match=0)
-        except precondition_failed:
+        except PreconditionFailed:
             return

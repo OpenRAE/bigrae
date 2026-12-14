@@ -11,7 +11,7 @@ from shared.admin_policy import PolicyAdminSite, PolicyReadOnlyAdmin
 from tests.workspaces.test_account_policy_admin import Provider, _actor
 from workspaces import services
 from workspaces.models import Workspace, WorkspaceQuotaPolicy
-from workspaces.policy_admin import PolicyWorkspaceQuotaAdmin
+from workspaces.services._policy_admin import PolicyWorkspaceQuotaAdmin
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +38,7 @@ def test_workspace_admin_filters_before_counting_and_denies_hidden_objects(monke
         for account in (visible, hidden)
     ]
     provider = Provider(allowed_targets=frozenset({quotas[0].workspace.uuid}))
-    monkeypatch.setattr("workspaces.policy_admin.configured_authorization_provider", lambda: provider)
+    monkeypatch.setattr("workspaces.services._policy_admin.configured_authorization_provider", lambda: provider)
     inspection = PolicyWorkspaceQuotaAdmin(WorkspaceQuotaPolicy, AdminSite())
 
     assert inspection.has_view_permission(request)

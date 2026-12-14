@@ -5,13 +5,12 @@ from __future__ import annotations
 import logging
 from typing import Protocol
 
+import google.cloud.pubsub_v1 as pubsub_v1
+
 from shared.contracts.cloud.exceptions import CloudEventBusError
-from shared.contracts.cloud.gcp.base import build_topic_path, import_google_module
+from shared.contracts.cloud.gcp.base import build_topic_path
 
 logger = logging.getLogger(__name__)
-
-_PUBSUB_MODULE = "google.cloud.pubsub_v1"
-_PUBSUB_IMPORT_ERROR = "GCP event bus support requires google-cloud-pubsub"
 
 
 class _PublishFuture(Protocol):
@@ -44,16 +43,10 @@ class GCPEventBus:
         """Publish an event payload to Pub/Sub."""
         logger.debug("publish: topic_id=%s", topic_id)
         try:
-            if self._client is not None:
-                client = self._client
-            else:
-                pubsub = import_google_module(_PUBSUB_MODULE)
-                client = pubsub.PublisherClient()
+            client = self._client if self._client is not None else pubsub_v1.PublisherClient()
             topic = build_topic_path(topic_id, client, project_id=self._project_id)
             client.publish(topic, message.encode("utf-8"), **(attributes or {})).result(timeout=30)
             logger.debug("publish: success topic_id=%s", topic_id)
-        except ImportError as e:
-            raise CloudEventBusError(_PUBSUB_IMPORT_ERROR) from e
         except Exception as e:  # noqa: BLE001  # lazy Google SDK boundary
             logger.error("publish: failed topic_id=%s exc_type=%s", topic_id, type(e).__name__, exc_info=False)
             raise CloudEventBusError(f"Failed to publish Pub/Sub event ({type(e).__name__})") from None

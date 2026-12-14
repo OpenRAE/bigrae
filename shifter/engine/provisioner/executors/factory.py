@@ -11,9 +11,13 @@ from shared.contracts.sftp_root import default_sftp_root_directory
 
 from cloud import get_secrets_store
 from cloud.exceptions import CloudProviderNotImplementedError
-from config import resolve_cloud_provider
+from config import load_gdc_network_access_config, resolve_cloud_provider
 from executors.base import CommandExecutor
+from executors.ec2_guest_transport import native_ec2_executor
+from executors.guest_ssh.direct import GuestSSHExecutor
+from executors.guest_ssh.range_pod import RangePodSSHExecutor
 from executors.ssm_executor import SSMExecutor
+from gdc.networks import _build_kube_api_client, _import_kubernetes_modules
 
 _LINUX_DOCUMENT = "AWS-RunShellScript"
 _WINDOWS_DOCUMENT = "AWS-RunPowerShellScript"
@@ -133,8 +137,6 @@ def _build_aws_execution_context(
 ) -> GuestExecutionContext:
     """Use pinned SSH for native guests and SSM only for the legacy AWS projection."""
     if instance_data.get("asset_type") == "ec2_vm":
-        from executors.ec2_guest_transport import native_ec2_executor
-
         executor, target = native_ec2_executor(instance_data, secret_reader or get_secrets_store().get_secret)
         return GuestExecutionContext(
             executor=executor, target=target, document_name=document_name, transport_name="ssh"
@@ -168,8 +170,6 @@ def _build_gce_execution_context(
     secret_reader: Callable[[str], str] | None,
 ) -> GuestExecutionContext:
     """Build direct private-SSH execution for a GCE range-cell guest."""
-    from executors.guest_ssh.direct import GuestSSHExecutor
-
     target = instance_data.get("private_ip", "")
     if not target:
         raise ValueError("GCE guest execution requires private_ip in instance output")
@@ -204,9 +204,6 @@ def _build_gce_execution_context(
 
 def _build_range_kube_clients() -> tuple[Any, Any, type]:
     """Build (CoreV1Api, kubernetes client module, ApiException) for the range cluster."""
-    from config import load_gdc_network_access_config
-    from gdc.networks import _build_kube_api_client, _import_kubernetes_modules
-
     access = load_gdc_network_access_config()
     if access is None:
         raise RuntimeError("GDC range access config (GDC_ACCESS_SECRET_ID) is required for guest setup")
@@ -252,8 +249,6 @@ def _build_gcp_execution_context(
     plane, so guest setup runs from a pod inside the range cluster attached to
     the range NAD (see RangePodSSHExecutor).
     """
-    from executors.guest_ssh.range_pod import RangePodSSHExecutor
-
     target = _require_instance_value(
         instance_data, "private_ip", "GCP guest execution requires private_ip in instance output"
     )

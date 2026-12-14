@@ -3729,6 +3729,43 @@ class BoundaryMockPolicyTests(unittest.TestCase):
             self.assertEqual(violations[0].rule_id, "ADR-019-R1")
             self.assertIn("cms.services.create_range", violations[0].message)
 
+    def test_nested_package_and_module_names_are_not_first_party_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_first_party_module(repo_root)
+            self._write_file(repo_root, "cms/cloud/__init__.py")
+            self._write_file(repo_root, "cms/cloud/kubernetes/__init__.py")
+            self._write_file(repo_root, "cms/email.py")
+            self._write_baseline(repo_root, [])
+            self._write_file(
+                repo_root,
+                "tests/test_external.py",
+                "from unittest.mock import patch\n\n"
+                "def test_external_libraries():\n"
+                "    with patch('kubernetes.client.CoreV1Api'), patch('email.message.EmailMessage'):\n"
+                "        pass\n",
+            )
+
+            violations = ADR_GUARD.check_boundary_mock_policy(repo_root, None)
+
+            self.assertEqual(violations, [])
+
+    def test_top_level_module_beside_packages_remains_first_party(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_first_party_module(repo_root)
+            self._write_file(repo_root, "tools/deploy.py", "def run():\n    return None\n")
+            self._write_baseline(repo_root, [])
+            self._write_file(
+                repo_root,
+                "tools/tests/test_deploy.py",
+                "from unittest.mock import patch\n\ndef test_deploy():\n    with patch('deploy.run'):\n        pass\n",
+            )
+
+            violations = ADR_GUARD.check_boundary_mock_policy(repo_root, None)
+
+            self.assertEqual([v.message.split("'")[1] for v in violations], ["deploy.run"])
+
     def test_allows_existing_internal_patch_count_from_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)

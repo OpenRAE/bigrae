@@ -33,6 +33,7 @@ In that mode, `validate_trial_run_record` verifies containment, the sealed bytes
 It also reports the seal's completeness: a seal with any limitation is incomplete.
 
 `TrialArchiveIdentity` carries expected experiment, plan, entry, run, and attempt identifiers.
+`shared.raes.trial_archive_identity` defines it below the archive scan and its record checks.
 It also binds the admitted plan digest, entry digest, and run version.
 The inventory cannot supply these expectations.
 

@@ -15,7 +15,7 @@ import os
 from typing import TYPE_CHECKING, NamedTuple
 
 from gdc.vm_runtime.assets import _sanitize_name
-from ngfw import native_owner_key
+from ngfw.native_identity import native_owner_key
 
 if TYPE_CHECKING:
     from config import GDCPaloAltoVMSeriesConfig
@@ -26,7 +26,6 @@ _PRODUCT = "palo-alto-vm-series"
 _MGMT_INTERFACE_NAME = "eth0"
 _DATA_INTERFACE_NAME = "eth1"
 _INIT_CFG_FILENAME = "init-cfg.txt"
-_GOOGLE_EXCEPTIONS_MODULE = "google.api_core.exceptions"
 _BOOTSTRAP_XML_FILENAME = "bootstrap.xml"
 _KEEP_FILENAME = ".keep"
 _GCS_PREFIX = "gs://"

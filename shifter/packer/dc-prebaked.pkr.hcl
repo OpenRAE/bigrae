@@ -2,7 +2,7 @@
 // Promotion runs at bake time (not first boot) so every range boots an
 // already-promoted DC with no per-range ~15-20 min promotion, which would
 // otherwise dominate time-to-serve (runtime DC promotion is disabled in the
-// provisioner: state_helpers._should_promote_dc_at_runtime always returns false).
+// provisioner: instances.dc_setup._should_promote_dc_at_runtime always returns false).
 //
 // This is the AWS counterpart to gcp/dc-prebaked.pkr.hcl. The domain and NetBIOS
 // name are variables so one template bakes any domain; dev bakes the standard

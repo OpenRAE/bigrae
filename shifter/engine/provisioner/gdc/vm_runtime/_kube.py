@@ -1,8 +1,7 @@
 """Kubernetes plumbing for the GDC VM Runtime asset runner.
 
 Generic create/patch/delete/poll helpers against the GDC ``vm.cluster.gke.io``
-and ``kubevirt.io`` custom resources, plus the dynamic-import idiom used to
-keep the kubernetes client an optional dependency of the provisioner image.
+and ``kubevirt.io`` custom resources, and the kubernetes ``ApiClient`` builder.
 """
 
 from __future__ import annotations
@@ -11,11 +10,16 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
-from log_redact import safe_log_fingerprint, safe_log_value
+import kubernetes
+import yaml
+from kubernetes import client as kube_client
+from kubernetes import config as kube_config
+from kubernetes.client.exceptions import ApiException
+
+from utils.log_redact import safe_log_fingerprint, safe_log_value
 
 if TYPE_CHECKING:
     from kubernetes.client import ApiClient, CustomObjectsApi
-    from kubernetes.client.exceptions import ApiException
 
 logger = logging.getLogger(__name__)
 
@@ -34,21 +38,13 @@ _DELETE_TIMEOUT_SECONDS = 300
 
 
 def _import_kubernetes_modules() -> tuple[Any, Any, Any, Any]:
-    """Import the kubernetes client modules used by the asset runner."""
-    try:
-        import kubernetes
-        from kubernetes import client, config
-        from kubernetes.client.exceptions import ApiException
-    except ImportError as exc:
-        raise RuntimeError("GDC VM Runtime asset lifecycle requires the kubernetes Python client") from exc
-
-    return kubernetes, client, config, ApiException
+    """Return the kubernetes client modules used by the asset runner."""
+    return kubernetes, kube_client, kube_config, ApiException
 
 
 def _build_kube_api_client(kubeconfig_yaml: str) -> ApiClient:
     """Build a kubernetes ``ApiClient`` from a kubeconfig YAML payload."""
     _, client, config, _ = _import_kubernetes_modules()
-    import yaml
 
     try:
         kubeconfig_dict = yaml.safe_load(kubeconfig_yaml)

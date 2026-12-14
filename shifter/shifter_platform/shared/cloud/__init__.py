@@ -26,20 +26,33 @@ from django.conf import settings
 from installation.contract import BackendCapability
 from installation.registry import get_backend_bundle
 
-from shared.cloud.exceptions import CloudProviderNotImplementedError
+from shared.cloud.aws.capacity_inventory import AWSCapacityInventory
+from shared.cloud.aws.config import secrets_client_config
+from shared.cloud.aws.event_bus import AWSEventBus
+from shared.cloud.aws.metrics import CloudWatchMetricPublisher
+from shared.cloud.aws.queue import AWSQueueConsumer, AWSQueuePublisher
+from shared.cloud.aws.secrets import AWSSecretsStore
+from shared.cloud.aws.storage import AWSObjectStorage
+from shared.cloud.aws.task_runner import AWSKubernetesTaskRunner
+from shared.cloud.exceptions import CloudProviderNotImplementedError, CloudStorageError
+from shared.cloud.gcp.base import get_project_id
+from shared.cloud.gcp.capacity_inventory import GCPCapacityInventory
+from shared.cloud.gcp.config import secrets_request_timeout
+from shared.cloud.gcp.event_bus import GCPEventBus
+from shared.cloud.gcp.metrics import GCPMetricPublisher
+from shared.cloud.gcp.queue import GCPQueueConsumer, GCPQueuePublisher
+from shared.cloud.gcp.secrets import GCPSecretsStore
+from shared.cloud.gcp.storage import GCPObjectStorage
+from shared.cloud.gcp.task_runner import GCPTaskRunner
+from shared.cloud.preparation_readback import GCEPreparationReadback
+from shared.cloud.preparation_runtime import PreparationTask, preparation_task
 
-# Cross-provider container-name contract for the engine provisioner Job.
-# Lives at the cloud-neutral layer so AWS/ECS dispatch sites and the GCP
-# task-runner gate import the same string. The GCP runner uses this to
-# select issue #1103 hardening (readOnlyRootFilesystem, writable mounts,
-# fsGroup); the ECS task definition's container_name must also match it
-# so behavior is consistent across providers — a structural test in
-# `tests/shared/cloud/test_gcp_task_runner.py` enforces alignment.
-PROVISIONER_CONTAINER_NAME = "pulumi-provisioner"
+# Cross-provider container-name contract for the engine provisioner Job. Defined
+# in the cloud-neutral ``shared.cloud.types`` so the task-runner adapters import
+# it without importing this factory package; re-exported here for callers.
+from shared.cloud.types import PROVISIONER_CONTAINER_NAME as PROVISIONER_CONTAINER_NAME
 
 if TYPE_CHECKING:
-    from shared.cloud.preparation_readback import GCEPreparationReadback
-    from shared.cloud.preparation_runtime import PreparationTask
     from shared.cloud.types import (
         CapacityInventory,
         EventBus,
@@ -71,8 +84,6 @@ def _provider_with_capability(capability: BackendCapability) -> str:
 
 def _resolve_aws_bucket_owner(endpoint_url: str | None) -> str:
     """Resolve and enforce the AWS account ID used for S3 ExpectedBucketOwner."""
-    from shared.cloud.exceptions import CloudStorageError
-
     candidates = (
         getattr(settings, "AWS_ACCOUNT_ID", ""),
         os.environ.get("AWS_ACCOUNT_ID", ""),
@@ -89,8 +100,6 @@ def get_object_storage() -> ObjectStorage:
     """Return an ObjectStorage implementation for the configured provider."""
     provider = _provider_with_capability(BackendCapability.STORAGE)
     if provider == "aws":
-        from shared.cloud.aws.storage import AWSObjectStorage
-
         region = str(getattr(settings, "CLOUD_REGION", None) or getattr(settings, "AWS_S3_REGION", "us-east-2"))
         endpoint_url = os.environ.get("AWS_ENDPOINT_URL") or None
         return AWSObjectStorage(
@@ -99,8 +108,6 @@ def get_object_storage() -> ObjectStorage:
             expected_bucket_owner=_resolve_aws_bucket_owner(endpoint_url),
         )
     if provider == "gcp":
-        from shared.cloud.gcp.storage import GCPObjectStorage
-
         return GCPObjectStorage()
     raise CloudProviderNotImplementedError(provider, BackendCapability.STORAGE)
 
@@ -116,12 +123,8 @@ def get_task_runner() -> TaskRunner:
     """
     provider = _provider_with_capability(BackendCapability.TASK_RUNNER)
     if provider == "aws":
-        from shared.cloud.aws.task_runner import AWSKubernetesTaskRunner
-
         return AWSKubernetesTaskRunner()
     if provider == "gcp":
-        from shared.cloud.gcp.task_runner import GCPTaskRunner
-
         return GCPTaskRunner()
     raise CloudProviderNotImplementedError(provider, BackendCapability.TASK_RUNNER)
 
@@ -135,8 +138,6 @@ def get_preparation_task(
         raise CloudProviderNotImplementedError(provider, BackendCapability.TASK_RUNNER)
     if grant.project_id != settings.GCP_PROJECT_ID:
         raise ValueError("preparation grant belongs to another cloud project")
-    from shared.cloud.preparation_runtime import preparation_task
-
     return preparation_task(grant, phase, image, operation_id, attempt_id)
 
 
@@ -147,8 +148,6 @@ def get_preparation_readback(grant: PreparationGrantConfiguration) -> GCEPrepara
         raise CloudProviderNotImplementedError(provider, BackendCapability.TASK_RUNNER)
     if grant.project_id != settings.GCP_PROJECT_ID:
         raise ValueError("preparation grant belongs to another cloud project")
-    from shared.cloud.preparation_readback import GCEPreparationReadback
-
     return GCEPreparationReadback(grant)
 
 
@@ -156,12 +155,8 @@ def get_queue_consumer() -> QueueConsumer:
     """Return a QueueConsumer implementation for the configured provider."""
     provider = _provider_with_capability(BackendCapability.QUEUE_CONSUMER)
     if provider == "aws":
-        from shared.cloud.aws.queue import AWSQueueConsumer
-
         return AWSQueueConsumer()
     if provider == "gcp":
-        from shared.cloud.gcp.queue import GCPQueueConsumer
-
         return GCPQueueConsumer()
     raise CloudProviderNotImplementedError(provider, BackendCapability.QUEUE_CONSUMER)
 
@@ -170,12 +165,8 @@ def get_queue_publisher() -> QueuePublisher:
     """Return a QueuePublisher implementation for the configured provider."""
     provider = _provider_with_capability(BackendCapability.QUEUE_PUBLISHER)
     if provider == "aws":
-        from shared.cloud.aws.queue import AWSQueuePublisher
-
         return AWSQueuePublisher()
     if provider == "gcp":
-        from shared.cloud.gcp.queue import GCPQueuePublisher
-
         return GCPQueuePublisher()
     raise CloudProviderNotImplementedError(provider, BackendCapability.QUEUE_PUBLISHER)
 
@@ -184,9 +175,6 @@ def get_secrets_store() -> SecretsStore:
     """Return a SecretsStore implementation for the configured provider."""
     provider = _provider_with_capability(BackendCapability.SECRETS)
     if provider == "aws":
-        from shared.cloud.aws.config import secrets_client_config
-        from shared.cloud.aws.secrets import AWSSecretsStore
-
         region = str(getattr(settings, "CLOUD_REGION", None) or getattr(settings, "AWS_REGION", "us-east-2"))
         endpoint_url = os.environ.get("AWS_ENDPOINT_URL") or None
         return AWSSecretsStore(
@@ -195,10 +183,6 @@ def get_secrets_store() -> SecretsStore:
             config=secrets_client_config(),
         )
     if provider == "gcp":
-        from shared.cloud.gcp.base import get_project_id
-        from shared.cloud.gcp.config import secrets_request_timeout
-        from shared.cloud.gcp.secrets import GCPSecretsStore
-
         return GCPSecretsStore(
             project_id=get_project_id(),
             timeout=secrets_request_timeout(),
@@ -216,12 +200,8 @@ def get_capacity_inventory() -> CapacityInventory:
     """
     provider = _provider_with_capability(BackendCapability.CAPACITY_INVENTORY)
     if provider == "aws":
-        from shared.cloud.aws.capacity_inventory import AWSCapacityInventory
-
         return AWSCapacityInventory()
     if provider == "gcp":
-        from shared.cloud.gcp.capacity_inventory import GCPCapacityInventory
-
         return GCPCapacityInventory()
     raise CloudProviderNotImplementedError(provider, BackendCapability.CAPACITY_INVENTORY)
 
@@ -235,8 +215,6 @@ def metric_publisher_factory(naming: MetricSeriesNaming | None = None) -> Callab
     """
     provider = str(_get_provider()).lower()
     if provider == "aws":
-        from shared.cloud.aws.metrics import CloudWatchMetricPublisher
-
         return CloudWatchMetricPublisher
     if provider == "gcp":
         return partial(_gcp_metric_publisher, naming)
@@ -245,9 +223,6 @@ def metric_publisher_factory(naming: MetricSeriesNaming | None = None) -> Callab
 
 def _gcp_metric_publisher(naming: MetricSeriesNaming | None) -> MetricPublisher:
     """Build a Cloud Monitoring publisher for the configured project."""
-    from shared.cloud.gcp.base import get_project_id
-    from shared.cloud.gcp.metrics import GCPMetricPublisher
-
     project_id = get_project_id()
     if not project_id:
         raise ValueError("GCP project ID is required to publish metrics")
@@ -263,14 +238,9 @@ def get_event_bus() -> EventBus:
     """Return an EventBus implementation for the configured provider."""
     provider = _provider_with_capability(BackendCapability.EVENT_BUS)
     if provider == "aws":
-        from shared.cloud.aws.event_bus import AWSEventBus
-
         region = str(getattr(settings, "CLOUD_REGION", None) or getattr(settings, "AWS_REGION", "us-east-2"))
         endpoint_url = os.environ.get("AWS_ENDPOINT_URL") or None
         return AWSEventBus(region=region, endpoint_url=endpoint_url)
     if provider == "gcp":
-        from shared.cloud.gcp.base import get_project_id
-        from shared.cloud.gcp.event_bus import GCPEventBus
-
         return GCPEventBus(project_id=get_project_id())
     raise CloudProviderNotImplementedError(provider, BackendCapability.EVENT_BUS)

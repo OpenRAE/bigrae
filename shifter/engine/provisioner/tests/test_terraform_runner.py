@@ -4,7 +4,6 @@ Covers destroy_ngfw variable passing and _build_tf_variables helper.
 """
 
 import os
-import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
@@ -23,7 +22,7 @@ class TestDestroyNgfw:
     """
 
     @patch.dict(os.environ, {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"}, clear=True)
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_destroy_with_variables_writes_tfvars(self, mock_run, tmp_path, monkeypatch):
         """When variables are provided, destroy should write tfvars and pass -var-file."""
         from ngfw.terraform_runner import destroy_ngfw
@@ -43,7 +42,7 @@ class TestDestroyNgfw:
         assert not (workspace_root / "req-123").exists()
 
     @patch.dict(os.environ, {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"}, clear=True)
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_destroy_without_variables_no_var_file(self, mock_run, tmp_path, monkeypatch):
         """When no variables provided, destroy should not pass -var-file."""
         from ngfw.terraform_runner import destroy_ngfw
@@ -75,7 +74,7 @@ class TestDestroyNgfw:
         monkeypatch.setenv("TF_STATE_BUCKET", "shifter-dev-pulumi-state")
 
         with (
-            patch("terraform_base.run_terraform", side_effect=RuntimeError("destroy failed")),
+            patch("terraform_base._run.run_terraform", side_effect=RuntimeError("destroy failed")),
             pytest.raises(RuntimeError, match="destroy failed"),
         ):
             destroy_ngfw("req-123", source, variables={"name_prefix": "ngfw-user-1"})
@@ -173,7 +172,7 @@ class TestCleanupNgfwBootstrapObjects:
         },
         clear=False,
     )
-    @patch("cloud.get_object_storage")
+    @patch("ngfw.deprovision.get_object_storage")
     def test_deletes_sensitive_bootstrap_objects(self, mock_get_object_storage):
         """Cleanup removes init-cfg.txt and authcodes from the instance bootstrap prefix."""
         from ngfw.provisioning import _cleanup_ngfw_bootstrap_objects
@@ -188,7 +187,7 @@ class TestCleanupNgfwBootstrapObjects:
         ]
 
     @patch.dict("os.environ", {"CLOUD_PROVIDER": "gcp", "NGFW_BOOTSTRAP_BUCKET": "bootstrap-bucket"}, clear=False)
-    @patch("cloud.get_object_storage")
+    @patch("ngfw.deprovision.get_object_storage")
     def test_skips_non_aws_provider(self, mock_get_object_storage):
         """Cleanup is S3-specific and should not run for GCP VM-Series provisioning."""
         from ngfw.provisioning import _cleanup_ngfw_bootstrap_objects
@@ -205,7 +204,7 @@ class TestCleanupNgfwBootstrapObjects:
         },
         clear=False,
     )
-    @patch("cloud.get_object_storage")
+    @patch("ngfw.deprovision.get_object_storage")
     def test_attempts_all_sensitive_bootstrap_objects_before_raising(self, mock_get_object_storage):
         """Cleanup should try every sensitive key even when one delete fails."""
         from ngfw.provisioning import _cleanup_ngfw_bootstrap_objects
@@ -328,8 +327,7 @@ class TestNgfwTerraformOrchestrationHelpers:
         monkeypatch.setattr(
             "ngfw.provisioning.get_ngfw_data_by_request_id", MagicMock(return_value={"state": fake_state})
         )
-        monkeypatch.setitem(sys.modules, "gdc.vmseries.lifecycle", fake_gdc)
-        monkeypatch.setattr("gdc.vmseries.lifecycle", fake_gdc, raising=False)
+        monkeypatch.setattr("ngfw.provisioning.vmseries_lifecycle", fake_gdc)
 
         _cleanup_failed_ngfw_provision("req-1", "inst-1", {})
 
@@ -484,8 +482,7 @@ class TestNgfwTerraformOrchestrationHelpers:
         mock_post_provision = MagicMock()
         mock_update_instance_state = MagicMock()
         monkeypatch.setattr("ngfw.provisioning.update_instance_state", mock_update_instance_state)
-        monkeypatch.setitem(sys.modules, "gdc.vmseries.lifecycle", fake_gdc)
-        monkeypatch.setattr("gdc.vmseries.lifecycle", fake_gdc, raising=False)
+        monkeypatch.setattr("ngfw.provisioning.vmseries_lifecycle", fake_gdc)
 
         _run_gdc_provision("req-1", "inst-1", {"user_id": 7}, "americas", post_provision=mock_post_provision)
 
@@ -524,7 +521,7 @@ class TestNgfwTerraformCleanupHelpers:
     """Test NGFW Terraform cleanup and deprovision helper paths."""
 
     @patch("ngfw.deprovision.NGFWExecutor")
-    @patch("cloud.get_secrets_store")
+    @patch("ngfw.deprovision.get_secrets_store")
     def test_deactivate_vmseries_license_fetches_secret_and_runs_command(
         self,
         mock_get_secrets_store,
@@ -613,8 +610,7 @@ class TestNgfwTerraformCleanupHelpers:
         )
         mock_update_instance_state = MagicMock()
         monkeypatch.setattr("ngfw.deprovision.update_instance_state", mock_update_instance_state)
-        monkeypatch.setitem(sys.modules, "gdc.vmseries.lifecycle", fake_gdc)
-        monkeypatch.setattr("gdc.vmseries.lifecycle", fake_gdc, raising=False)
+        monkeypatch.setattr("ngfw.deprovision.vmseries_lifecycle", fake_gdc)
 
         _run_gdc_deprovision("req-1")
 
@@ -716,7 +712,7 @@ class TestRunPanOsPostProvision:
     @patch("ngfw.provisioning.time.sleep")
     @patch("ngfw.provisioning.SetupOrchestrator")
     @patch("ngfw.provisioning.NGFWExecutor")
-    @patch("cloud.get_secrets_store")
+    @patch("ngfw.provisioning.get_secrets_store")
     def test_cleanup_failure_does_not_skip_auto_stop(
         self,
         mock_get_secrets_store,

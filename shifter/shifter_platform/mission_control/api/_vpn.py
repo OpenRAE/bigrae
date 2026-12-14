@@ -14,11 +14,22 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from cms.services import get_mission_control_openvpn_profile
+from cms.services import (
+    OpenVpnProfileConflict,
+    OpenVpnProfileNotFound,
+    OpenVpnProfilePending,
+    OpenVpnProfileUnavailable,
+    get_mission_control_openvpn_profile,
+)
 from mission_control.api._base import MissionControlAPIView
 from shared.api.permissions import IsAuthenticatedSessionOrApiToken
 from shared.api.principals import authenticated_credential
 from shared.api.schema import ApiErrorSerializer
+from shared.credential_delivery import (
+    audit_openvpn_profile_download,
+    credential_delivery_allowed,
+    credential_delivery_available,
+)
 from shared.credentials import CredentialContext
 from shared.remote_access import OPENVPN_PROFILE_MEDIA_TYPE, OpenVpnProfile
 
@@ -37,8 +48,6 @@ def _credential_delivery_error(
     view: MissionControlAPIView, actor: CredentialContext, *, consume: bool
 ) -> Response | None:
     """Return a fail-closed delivery response, consuming only for a ready profile."""
-    from shared.credential_delivery import credential_delivery_allowed, credential_delivery_available
-
     actor_key = actor.principal.uuid
     try:
         allowed = credential_delivery_allowed(actor_key) if consume else credential_delivery_available(actor_key)
@@ -68,13 +77,6 @@ def _mission_control_profile_result(
     request_id: UUID | None = None,
 ) -> tuple[OpenVpnProfile, int] | Response:
     """Resolve a profile or translate the CMS failure into its API response."""
-    from cms.services import (
-        OpenVpnProfileConflict,
-        OpenVpnProfileNotFound,
-        OpenVpnProfilePending,
-        OpenVpnProfileUnavailable,
-    )
-
     result: tuple[OpenVpnProfile, int] | Response
     try:
         result = (
@@ -106,8 +108,6 @@ def _vpn_profile_download_response(
     actor: CredentialContext, profile: OpenVpnProfile, range_instance_id: int
 ) -> HttpResponse:
     """Audit and build the non-cacheable OpenVPN credential response."""
-    from shared.credential_delivery import audit_openvpn_profile_download
-
     audit_openvpn_profile_download(
         actor_id=None,
         principal=actor.principal,

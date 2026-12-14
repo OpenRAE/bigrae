@@ -5,16 +5,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from realization.backend_interface import (
+    PrepareCloudPlan,
+    ProvisionedRange,
+    RangeBackend,
+    refuse_unimplemented,
+    refuse_worker_targets,
+)
+from realization.ec2.runtime import destroy_ec2_run, provision_ec2_run
 from realization.errors import RaesRealizationError
-from realization.range.backend import PrepareCloudPlan, ProvisionedRange, RangeBackend, refuse_worker_targets
-from realization.range.contract import refuse_unimplemented
 
 if TYPE_CHECKING:
     from shared.contracts.raes.operation_input import RaesOperationInput
 
     from db import RaesOperationRun
     from db.operation_input import ActivationRun
-    from realization.range.backend import ActivatedRange
+    from realization.backend_interface import ActivatedRange
     from runtime_plugin.execution import GuestPluginPlans
 
 
@@ -32,8 +38,6 @@ class Ec2RangeBackend(RangeBackend):
         self, run: RaesOperationRun, effective_run: RaesOperationRun, plugin_plans: GuestPluginPlans | None
     ) -> ProvisionedRange:
         """Provision the native EC2 range; its runtime releases its own failed reservation."""
-        from realization.ec2.runtime import provision_ec2_run
-
         self.prepare(run, effective_run)
         if effective_run.input.remote_access is not None:
             # The EC2 shared pool is #2481; never launch without it silently.
@@ -45,8 +49,6 @@ class Ec2RangeBackend(RangeBackend):
 
     def destroy(self, run: RaesOperationRun, effective_run: RaesOperationRun) -> dict[str, Any]:
         """Remove the original generation's EC2 resources and return their inventory."""
-        from realization.ec2.runtime import destroy_ec2_run
-
         self.prepare(run, effective_run, cleanup_only=True)
         return destroy_ec2_run(effective_run)
 

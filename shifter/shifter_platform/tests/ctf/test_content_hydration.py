@@ -177,7 +177,7 @@ def stored_content(monkeypatch, settings):
     settings.CTF_CONTENT_BUCKET = "synthetic-content"
     settings.CTF_CONTENT_MAX_BYTES = 1024 * 1024
     settings.CTF_CONTENT_REFERENCES = _references(raw)
-    monkeypatch.setattr("shared.cloud.aws.storage.AWSObjectStorage", lambda *_args, **_kwargs: storage)
+    monkeypatch.setattr("shared.cloud.AWSObjectStorage", lambda *_args, **_kwargs: storage)
     return storage
 
 

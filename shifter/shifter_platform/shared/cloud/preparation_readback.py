@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
 from typing import Any, Protocol
 from uuid import UUID
+
+from google import auth
+from google.auth.transport import requests as transport
 
 from shared.artifact_preparation import BuildEvidence, InputEvidence, OutputEvidence, RawDiskObservation
 from shared.preparation_grant import PreparationGrantConfiguration
@@ -21,10 +25,6 @@ class ComputeReader:
     """Only bounded GETs to the configured Compute API; never provider mutations."""
 
     def __init__(self, project: str) -> None:
-        from shared.cloud.gcp.base import import_google_module
-
-        auth = import_google_module("google.auth")
-        transport = import_google_module("google.auth.transport.requests")
         credentials, _ = auth.default(scopes=["https://www.googleapis.com/auth/compute.readonly"])
         self.session = transport.AuthorizedSession(credentials)
         self.project = project
@@ -52,7 +52,6 @@ class ComputeReader:
                 payload.extend(chunk)
                 if len(payload) > 2 * 1024**2:
                     raise ValueError("preparation provider readback exceeds its bound")
-            import json
 
             value = json.loads(payload)
             if not isinstance(value, dict):

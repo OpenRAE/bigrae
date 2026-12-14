@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from components.network import (
+from components.network._db import (
     _get_db_connection,
     _get_existing_subnets,
     _publish_subnet_exhaustion_alarm,
@@ -29,7 +29,7 @@ def mock_network_inventory():
     """Mock the provider network inventory adapter."""
     inventory = MagicMock()
     inventory.list_subnet_cidrs.return_value = []
-    with patch("components.network._get_network_inventory", return_value=inventory):
+    with patch("components.network._db._get_network_inventory", return_value=inventory):
         yield inventory
 
 
@@ -152,16 +152,16 @@ class TestDBConnectionSeam:
         GCP deployments set CLOUD_REGION and never AWS_REGION, so requiring the
         AWS spelling would break subnet reservation there.
         """
-        from db import core
+        from db import connection
 
         mock_auth = MagicMock()
         mock_auth.generate_auth_token.return_value = "gcp-auth-token"
 
         with (
-            patch("cloud.get_db_auth", return_value=mock_auth),
+            patch("db.connection.get_db_auth", return_value=mock_auth),
             patch("psycopg.connect", return_value=MagicMock()) as mock_connect,
         ):
-            core.get_db_connection()
+            connection.get_db_connection()
 
         mock_auth.generate_auth_token.assert_called_once_with(
             hostname="db.internal",

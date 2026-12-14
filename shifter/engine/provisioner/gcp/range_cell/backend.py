@@ -39,8 +39,8 @@ from gcp.range_cell.resources import (
 )
 from gcp.range_cell.shared_nat import assert_shared_nat_capacity, ensure_shared_nat
 from gcp.range_cell.types import FirewallPlan, InstancePlan, RangeCellPlan, ResourceDict, SubnetPlan
-from log_redact import safe_log_fingerprint
 from utils.crypto import generate_ssh_host_keypair
+from utils.log_redact import safe_log_fingerprint
 
 __all__ = [
     "GCEGuestSecretOps",

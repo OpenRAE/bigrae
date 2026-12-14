@@ -19,6 +19,7 @@ import copy
 import logging
 from typing import Any
 
+from components.network._allocate import read_range_subnets, release_range_subnets, reserve_range_subnets
 from config import load_range_network_config
 from db import OperationRef, mark_range_instances_destroyed
 
@@ -92,8 +93,6 @@ def _reserve_range_subnet_cidrs(
     if not range_spec.get("subnets"):
         return range_spec
 
-    from components.network import reserve_range_subnets
-
     range_network = load_range_network_config()
     reserved = reserve_range_subnets(
         operation_id=operation_id,
@@ -120,8 +119,6 @@ def _realized_range_spec_for_destroy(
     if not range_spec.get("subnets"):
         return range_spec
 
-    from components.network import read_range_subnets
-
     reserved = read_range_subnets(operation_id=operation_id, request_id=request_id)
     if not reserved:
         logger.warning("No subnet reservation found for request %s; destroying from authored spec", request_id)
@@ -142,8 +139,6 @@ def _release_subnet_allocations_best_effort(request_id: str, *, operation_id: st
     # enough for an operator to act on a leaked reservation.
     failure: str | None = None
     try:
-        from components.network import release_range_subnets
-
         release_range_subnets(operation_id=operation_id, request_id=request_id)
     except Exception as e:  # noqa: BLE001  # best-effort release; the class name is logged below (ADR-043-R5)
         failure = type(e).__name__

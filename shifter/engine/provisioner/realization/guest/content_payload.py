@@ -22,9 +22,9 @@ from shared.contracts.raes.content_delivery import ContentDeliveryError
 from cloud.exceptions import CloudError
 from cloud.types import ObjectStorage
 from config import RaesContentDeliveryConfig
-from log_redact import safe_log_value
 from plans.raes import RaesContentPayload
 from realization.guest.delivery_contract import validated_binding
+from utils.log_redact import safe_log_value
 
 __all__ = [
     "RaesContentDeliveryError",

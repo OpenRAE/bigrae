@@ -23,7 +23,7 @@ access-kind dispatch, and the enqueue glue.
 The service is HTTP-neutral: it never builds a ``JsonResponse``, reverses a
 URL, or re-parses a response body. Synchronous configuration/readiness failures
 and worker-side orchestration failures both surface as
-:class:`~mission_control.guacamole_bootstrap.BootstrapFailure` (a safe message
+:class:`~mission_control._guacamole_bootstrap_failure.BootstrapFailure` (a safe message
 plus an HTTP status code) -- the DRF adapter renders the former and the
 bootstrap worker persists the latter, so there is no separate exception
 hierarchy. This keeps each view a thin HTTP adapter (authenticate, validate,
@@ -39,13 +39,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
+from cms.services import admit_device_remote_authority, admit_range_remote_authority
+from mission_control._guacamole_bootstrap_failure import BootstrapFailure
+from mission_control._guacamole_client_binding import _bind_guacamole_client
 from mission_control._guacamole_session_builders import (
     _actor_log_ref,
     _build_ngfw_ssh_url,
     _build_range_ssh_url,
     _build_rdp_url,
 )
-from mission_control.guacamole_bootstrap import BootstrapFailure, BootstrapQueueFull, enqueue_guacamole_bootstrap
+from mission_control.guacamole_bootstrap import BootstrapQueueFull, enqueue_guacamole_bootstrap
 from mission_control.models import GuacamoleBootstrapRequest
 from shared.credentials import CredentialContext
 from shared.exceptions import CMSError
@@ -57,35 +60,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _PERMISSION_DENIED = "Permission denied"
-
-_GUAC_AUTH_NOT_CONFIGURED = "Guacamole JSON auth is not configured"
-_GUACAMOLE_BASE_PATH = "/guacamole"
-
-
-def _bind_guacamole_client(service_name: str, *, require_signing_key: bool = True) -> GuacamoleClient:
-    """Bind Guacamole runtime configuration into a client, or raise a 503.
-
-    Runs synchronously on the request thread so a missing signing secret fails
-    closed before any bootstrap is enqueued (matching the prior view behaviour).
-    Reads the existing ``GUACAMOLE_*`` settings once at this application-service
-    edge; the client and its retry loop never read Django settings (issue #993).
-    """
-    from django.conf import settings
-
-    from mission_control.guacamole import GuacamoleClientConfig, get_guacamole_client
-
-    signing_secret = getattr(settings, "GUACAMOLE_JSON_AUTH_SECRET", "")
-    if require_signing_key and not signing_secret:
-        logger.error("Guacamole JSON auth is not configured")
-        raise BootstrapFailure(f"{service_name} service not configured", status_code=503)
-    config = GuacamoleClientConfig(
-        base_url=getattr(settings, "GUACAMOLE_BASE_URL", _GUACAMOLE_BASE_PATH),
-        secret_key=signing_secret,
-        api_base_url=getattr(settings, "GUACAMOLE_API_BASE_URL", None),
-        retry_attempts=getattr(settings, "GUACAMOLE_TOKEN_RETRY_ATTEMPTS", 3),
-        retry_base_delay_ms=getattr(settings, "GUACAMOLE_TOKEN_RETRY_BASE_DELAY_MS", 200),
-    )
-    return get_guacamole_client(config)
 
 
 @dataclass(frozen=True)
@@ -142,8 +116,6 @@ def _bootstrap_authority(
     user: CredentialContext, protocol: str, target_id: str, range_uuid: UUID | None
 ) -> tuple[dict[str, object], UUID]:
     """Authorize the exact session target before allocating its queue identity."""
-    from cms.services import admit_device_remote_authority, admit_range_remote_authority
-
     try:
         if protocol == GuacamoleBootstrapRequest.Protocol.NGFW_SSH:
             authority = admit_device_remote_authority(user, target_id)
@@ -168,7 +140,7 @@ def launch_guacamole_session(
     ``guacamole_client`` — the explicit, keyword-only test seam, issue #993),
     enqueues the bounded async bootstrap (#929), and returns the HTTP-neutral
     :class:`GuacamoleSessionLaunch`. Raises
-    :class:`~mission_control.guacamole_bootstrap.BootstrapFailure` for a
+    :class:`~mission_control._guacamole_bootstrap_failure.BootstrapFailure` for a
     synchronous readiness/config failure (e.g. missing signing secret -> 503)
     and :class:`~mission_control.guacamole_bootstrap.BootstrapQueueFull` when
     the worker pool is saturated; the launch adapter renders both. Worker-side

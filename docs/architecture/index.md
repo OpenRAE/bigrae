@@ -104,6 +104,9 @@ The [Engine import structure](engine-import-design-2865.md) design replaces that
 The [CMS import preflight](cms-imports-preflight-2867.md) records the startup and lint boundaries for issue #2867.
 The [CMS import design](cms-import-design-2867.md) records the layers and cycle removal for issue #2867.
 
+The [remaining package imports preflight](remaining-package-imports-preflight-2868.md) records the startup, SDK, and enforcement boundaries for issue #2868.
+The [remaining package imports design](remaining-package-imports-design-2868.md) records the cycle removal and enforcement for the other platform packages and the provisioner.
+
 The [Django-free contracts preflight (#2869)](django-free-contracts-preflight-2869.md) records package, image, and cross-cutting validation boundaries before extraction.
 The [Django-free contracts design (#2869)](django-free-contracts-design-2869.md) records the `shared.contracts` boundary, lock hygiene, and Import Linter rules.
 

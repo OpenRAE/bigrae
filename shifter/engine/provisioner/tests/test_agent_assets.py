@@ -43,7 +43,7 @@ def test_agent_presigned_url_uses_configured_storage_bucket(monkeypatch) -> None
 
     cloud = ModuleType("cloud")
     cloud.get_object_storage = lambda: Storage()  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "cloud", cloud)
+    monkeypatch.setattr("instances.agent_assets.get_object_storage", cloud.get_object_storage)
     monkeypatch.setenv("AGENT_STORAGE_BUCKET", "agent-assets")
 
     result = get_agent_presigned_url(
@@ -64,7 +64,7 @@ def test_agent_presigned_url_falls_back_to_legacy_bucket_name(monkeypatch) -> No
 
     cloud = ModuleType("cloud")
     cloud.get_object_storage = lambda: Storage()  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "cloud", cloud)
+    monkeypatch.setattr("instances.agent_assets.get_object_storage", cloud.get_object_storage)
     monkeypatch.delenv("AGENT_STORAGE_BUCKET", raising=False)
     monkeypatch.setenv("AGENT_S3_BUCKET", "legacy-assets")
 
@@ -83,7 +83,7 @@ def test_agent_presigned_url_returns_none_when_storage_errors(monkeypatch) -> No
 
     cloud = ModuleType("cloud")
     cloud.get_object_storage = raise_storage_error  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "cloud", cloud)
+    monkeypatch.setattr("instances.agent_assets.get_object_storage", cloud.get_object_storage)
     monkeypatch.setenv("AGENT_STORAGE_BUCKET", "agent-assets")
 
     assert (
@@ -97,4 +97,4 @@ def test_agent_presigned_url_returns_none_when_storage_errors(monkeypatch) -> No
 def _install_storage(monkeypatch, storage) -> None:
     cloud = ModuleType("cloud")
     cloud.get_object_storage = lambda: storage  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "cloud", cloud)
+    monkeypatch.setattr("instances.agent_assets.get_object_storage", cloud.get_object_storage)

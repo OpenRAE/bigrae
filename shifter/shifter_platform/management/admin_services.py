@@ -17,16 +17,16 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 
+from management.models import UserProfile
 from management.policy import fence_principal_administration, require_principal_administration
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log
 from shared.authorization import AuthorizationProvider
 from shared.credentials import CredentialContext
+from shared.principal_port import principal_identity_for_user
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
     from django.db.models import QuerySet
-
-    from management.models import UserProfile
 
 # Bounded length for the Administer user-search input (defence in depth; the API
 # query serializer also enforces it).
@@ -55,8 +55,6 @@ def _apply_metadata_changes(user: User, changes: Mapping[str, str]) -> list[str]
 
 def _require_recovery_email_owner(actor: CredentialContext, user: User, changes: Mapping[str, str]) -> None:
     """Administration of identity metadata never grants another user's recovery."""
-    from shared.principal_port import principal_identity_for_user
-
     if (
         "email" in changes
         and changes["email"] != user.email
@@ -80,8 +78,6 @@ def update_policy_user_metadata(
     attribution = audit or RequestAudit()
     with transaction.atomic():
         user = get_user_model().objects.select_for_update().get(pk=user_id)
-        from management.models import UserProfile
-
         profile = UserProfile.objects.select_for_update().filter(user=user).first()
         fence_principal_administration(actor)
         if profile is not None and (profile.is_ctf_account or profile.deleted_at or profile.anonymized_at):

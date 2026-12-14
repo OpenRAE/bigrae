@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -251,13 +250,13 @@ class TestBuildGuestExecutionContext:
         kubernetes_module = ModuleType("kubernetes")
         kubernetes_module.client = client_module
         kubernetes_module.config = config_module
-        monkeypatch.setitem(sys.modules, "kubernetes", kubernetes_module)
-        monkeypatch.setitem(sys.modules, "kubernetes.client", client_module)
-        monkeypatch.setitem(sys.modules, "kubernetes.client.exceptions", exceptions_module)
-        monkeypatch.setitem(sys.modules, "kubernetes.config", config_module)
-        monkeypatch.setitem(sys.modules, "google", ModuleType("google"))
-        monkeypatch.setitem(sys.modules, "google.cloud", ModuleType("google.cloud"))
-        monkeypatch.setitem(sys.modules, "google.cloud.secretmanager", secretmanager_module)
+        # gdc.networks binds the kubernetes SDK at import; replace it where gdc.networks looks it up.
+        monkeypatch.setattr("gdc.networks.kubernetes", kubernetes_module)
+        monkeypatch.setattr("gdc.networks.kube_client", client_module)
+        monkeypatch.setattr("gdc.networks.kube_config", config_module)
+        monkeypatch.setattr("gdc.networks.ApiException", exceptions_module.ApiException)
+        # The shared Secret Manager adapter binds the SDK at import; replace it where the adapter looks it up.
+        monkeypatch.setattr("shared.contracts.cloud.gcp.secrets.secretmanager", secretmanager_module)
 
         context = build_guest_execution_context(self._gcp_instance(os="ubuntu"))
 

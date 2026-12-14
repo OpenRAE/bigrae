@@ -19,7 +19,11 @@ from uuid import UUID
 from shared.contracts.warm_pool.activation_input import ActivationInput
 
 from config import GCERangeCellConfig
-from realization.gcp.activation.activate import ActivationResult
+from gcp.guest_secrets import delete_raes_account_secret, delete_raes_ssh_secret
+from realization.gcp.activation.activate import ActivationOps, ActivationResult
+from realization.gcp.activation.claimant_access import realize_claimant_access_on_cell
+from realization.plan.reader import parse_plan
+from vpn.secret_store import GCPVpnSecretOps
 
 if TYPE_CHECKING:
     from realization.gcp.apply_types import RaesGceOpenVpn
@@ -49,10 +53,6 @@ class GceActivationOps:
         so pre-claim credentials no longer authenticate. Idempotent -- a missing
         secret is a no-op, so a retried activation is safe.
         """
-        from gcp.guest_secrets import delete_raes_account_secret, delete_raes_ssh_secret
-        from realization.plan.reader import parse_plan
-        from vpn.secret_store import GCPVpnSecretOps
-
         range_id = activation.legacy_range_id
         plan = parse_plan(activation.raes_input.plan)
         # Every host in the realized plan, not just those with a participant binding.
@@ -76,8 +76,6 @@ class GceActivationOps:
         authored-account credentials on each guest. Returns the bounded member/access
         projection the Engine applier persists (secret *references* only).
         """
-        from realization.gcp.activation.claimant_access import realize_claimant_access_on_cell
-
         return realize_claimant_access_on_cell(
             activation,
             activate_generation,
@@ -110,8 +108,6 @@ class GceActivationOps:
         generation that is not the range's current one. A live negative-authentication probe
         against the guests is the stronger complement verified on a real range.
         """
-        from vpn.secret_store import GCPVpnSecretOps
-
         range_id = activation.legacy_range_id
         try:
             ops = GCPVpnSecretOps()
@@ -131,3 +127,13 @@ class GceActivationOps:
             )
             return False
         return True
+
+
+def default_activation_ops(
+    *,
+    config: GCERangeCellConfig | None = None,
+    allocated_network_cidrs: Sequence[tuple[str, str]] | None = None,
+    openvpn: RaesGceOpenVpn | None = None,
+) -> ActivationOps:
+    """Return the production :class:`ActivationOps` wired to real GCE primitives."""
+    return GceActivationOps(config=config, allocated_network_cidrs=allocated_network_cidrs, openvpn=openvpn)

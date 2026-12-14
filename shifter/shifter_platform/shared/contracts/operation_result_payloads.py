@@ -24,10 +24,14 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, field_val
 
 from shared.contracts.enums import ResourceStatus
 from shared.contracts.exceptions import ValidationError as OperationResultError
+from shared.contracts.gcp_project_registration import GcpProjectRegistrationReceipt
 from shared.contracts.model_validation import CLOSED_STRICT, NotNull, UuidText, one_of, validate_contract
 from shared.contracts.operation_result_members import _parse_private_host_results, _parse_raes_members
+from shared.contracts.raes.completion_evidence import validate_completion_evidence
 from shared.contracts.raes.status import RAES_OPERATION_STATES, RAES_STATE_SUCCEEDED
 from shared.contracts.range_credentials import parse_rotation_result
+from shared.contracts.remote_access import OpenVpnBindingError, parse_openvpn_realization
+from shared.contracts.vpn_pki import parse_vpn_pki_receipt
 from shared.contracts.worker_trial import parse_worker_trial_result
 
 __all__ = [
@@ -407,8 +411,6 @@ def _parse_raes_ready(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]
     members = _parse_raes_members(payload["members"], limit=MAX_RAES_MEMBERS, field=_PAYLOAD_FIELD)
     result = {**operation, "members": members, **_parse_private_host_results(payload)}
     if "completion" in payload:
-        from shared.contracts.raes.completion_evidence import validate_completion_evidence
-
         try:
             result["completion"] = validate_completion_evidence(payload["completion"])
         except ValueError:
@@ -416,8 +418,6 @@ def _parse_raes_ready(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]
     if "vpn_access" in payload:
         # The owner-free OpenVPN access realization (#2030, #2480); the Engine binds
         # the owner from its locked range row before persisting it.
-        from shared.contracts.remote_access import OpenVpnBindingError, parse_openvpn_realization
-
         try:
             result["vpn_access"] = parse_openvpn_realization(payload["vpn_access"])
         except OpenVpnBindingError:
@@ -427,8 +427,6 @@ def _parse_raes_ready(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]
 
 def _parse_vpn_pki(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
     """Validate the closed public PKI receipt for this operation result."""
-    from shared.contracts.vpn_pki import parse_vpn_pki_receipt
-
     try:
         return parse_vpn_pki_receipt(payload)
     except ValueError:
@@ -437,8 +435,6 @@ def _parse_vpn_pki(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
 
 def _parse_gcp_project(payload: dict[str, Any], _spec: StepSpec) -> dict[str, Any]:
     """Validate a reference-only project capture without leaking provider metadata."""
-    from shared.contracts.gcp_project_registration import GcpProjectRegistrationReceipt
-
     try:
         return GcpProjectRegistrationReceipt.model_validate(payload).model_dump(mode="json")
     except ValueError:

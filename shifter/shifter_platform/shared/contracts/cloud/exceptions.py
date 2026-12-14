@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from installation.registry import KNOWN_BACKENDS
+
 
 class CloudError(Exception):
     """Base exception for all cloud provider operations.
@@ -25,8 +27,6 @@ class CloudProviderNotImplementedError(CloudError):
     """
 
     def __init__(self, provider: str, capability: object | None = None) -> None:
-        from installation.registry import KNOWN_BACKENDS
-
         supported = ", ".join(sorted(KNOWN_BACKENDS))
         scope = f" for capability '{getattr(capability, 'name', capability)}'" if capability is not None else ""
         super().__init__(f"Cloud provider '{provider}' is not implemented{scope}. Supported providers: {supported}")

@@ -1,23 +1,16 @@
-"""Range/instance dataclasses, provider-neutral range-network contract, and DB loading.
+"""Range/instance dataclasses and the provider-neutral range-network contract.
 
-Depends on the ``_env`` leaf, the ``_gcp_backend`` leaf, ``_gdc`` (for the GDC
-network-access loader used by ``load_range_network_config``), and ``_ngfw``
-(for NGFW attachment resolution used by ``get_range_from_db``).
+Depends on the ``_env`` leaf, the ``_gcp_backend`` leaf, and ``_gdc`` (for the GDC
+network-access loader used by ``load_range_network_config``).
 """
 
 import logging
 import os
 from dataclasses import dataclass, field
-from typing import Any
-
-from shared.contracts.enums import ResourceStatus
-
-from log_redact import safe_log_fingerprint
 
 from ._env import _parse_csv_env
 from ._gcp_backend import _is_active_gdc_range_plane, is_gce_range_cell_backend
 from ._gdc import load_gdc_network_access_config
-from ._ngfw import resolve_ngfw_attachment_config
 
 logger = logging.getLogger(__name__)
 
@@ -227,119 +220,3 @@ def get_range_availability_zone(default: str = "us-east-2b") -> str:
         or os.environ.get("AVAILABILITY_ZONE")
         or default
     )
-
-
-def get_range_from_db(range_id: int) -> dict[str, Any]:
-    """Load range configuration from database.
-
-    Returns range data with the new schema where range_config contains
-    the full RangeSpec (scenario_id, user_id, subnets with instances).
-    Also resolves provider-neutral NGFW attachment details from the user's
-    active NGFW if the scenario has ngfw: true.
-
-    Args:
-        range_id: Database ID of the range.
-
-    Returns:
-        Dict with keys: id, user_id, request_uuid, range_config, ngfw_enabled,
-        ngfw_data_eni_id, ngfw_instance_id, and ngfw_attachment.
-
-    Raises:
-        ValueError: If range not found.
-    """
-    logger.debug("Loading range %d from database", range_id)
-
-    from db.core import get_db_connection
-
-    with get_db_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-                SELECT
-                    r.id,
-                    r.user_id,
-                    r.uuid,
-                    r.range_config
-                FROM mission_control_range r
-                WHERE r.id = %s
-                """,
-            (range_id,),
-        )
-        row = cur.fetchone()
-        if not row:
-            logger.error("Range %d not found in database", range_id)
-            raise ValueError(f"Range {range_id} not found")
-
-        user_id = row[1]
-        from shared.contracts.persisted_envelope import unwrap_persisted_spec
-
-        range_config = unwrap_persisted_spec(row[3] or {})
-
-        # Check if scenario requires NGFW (ngfw: true in range_config)
-        ngfw_enabled = range_config.get("ngfw", False)
-
-        # Look up provider-neutral NGFW attachment data from the user's NGFW.
-        ngfw_data_eni_id = ""
-        ngfw_instance_id = None
-        ngfw_attachment: dict[str, Any] = {}
-        if ngfw_enabled:
-            cur.execute(
-                """
-                SELECT ei.state, ei.id
-                FROM engine_instance ei
-                JOIN engine_request er ON ei.request_id = er.id
-                WHERE er.user_id = %s
-                  AND ei.role = 'ngfw'
-                  AND ei.status IN (%s, %s, %s, %s)
-                ORDER BY ei.created_at DESC
-                LIMIT 1
-                """,
-                (
-                    user_id,
-                    ResourceStatus.READY.value,
-                    ResourceStatus.PAUSED.value,
-                    ResourceStatus.PAUSING.value,
-                    ResourceStatus.RESUMING.value,
-                ),
-            )
-            ngfw_row = cur.fetchone()
-            if ngfw_row:
-                resolved_attachment = resolve_ngfw_attachment_config(ngfw_row[0] or {})
-                if resolved_attachment.is_attachable:
-                    ngfw_data_eni_id = resolved_attachment.data_attachment_id
-                    ngfw_instance_id = ngfw_row[1]
-                    ngfw_attachment = {
-                        "cloud_provider": resolved_attachment.cloud_provider,
-                        "management_ip": resolved_attachment.management_ip,
-                        "ssh_key_secret_ref": resolved_attachment.ssh_key_secret_ref,
-                        "dataplane_ip": resolved_attachment.dataplane_ip,
-                        "route_next_hop_ip": resolved_attachment.route_next_hop_ip,
-                        "data_attachment_id": resolved_attachment.data_attachment_id,
-                        "attachment_mode": resolved_attachment.attachment_mode,
-                        "provider_metadata": resolved_attachment.provider_metadata,
-                    }
-                    logger.debug(
-                        "Found NGFW attachment mode=%s instance_id=%s for user %d",
-                        resolved_attachment.attachment_mode,
-                        ngfw_instance_id,
-                        user_id,
-                    )
-
-        result = {
-            "id": row[0],
-            "user_id": user_id,
-            "request_uuid": str(row[2]) if row[2] else "",
-            "range_config": range_config,
-            "ngfw_enabled": ngfw_enabled,
-            "ngfw_data_eni_id": ngfw_data_eni_id,
-            "ngfw_instance_id": ngfw_instance_id,
-            "ngfw_attachment": ngfw_attachment,
-        }
-
-        logger.debug(
-            "Loaded range range_fp=%s: ngfw_enabled=%s, ngfw_attachment=%s",
-            safe_log_fingerprint(range_id),
-            result["ngfw_enabled"],
-            "present" if result["ngfw_attachment"] else "none",
-        )
-
-        return result

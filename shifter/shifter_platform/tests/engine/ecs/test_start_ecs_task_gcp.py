@@ -9,7 +9,6 @@ the real logic.
 """
 
 import os
-import sys
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import UUID
@@ -110,7 +109,7 @@ def _install_fake_kubernetes(monkeypatch):
     kubernetes = ModuleType("kubernetes")
     kubernetes.client = client
     kubernetes.config = config
-    monkeypatch.setitem(sys.modules, "kubernetes", kubernetes)
+    monkeypatch.setattr("shared.cloud.kubernetes._client.kubernetes", kubernetes)
     return batch_api, core_api
 
 
