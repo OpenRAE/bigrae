@@ -133,7 +133,7 @@ def archive_bytes(*, extra=None, omit=(), change=None, record_change=None, media
 
 
 def expected(**overrides):
-    from shared.raes.trial_archive import TrialArchiveIdentity
+    from shared.raes.trial_archive_identity import TrialArchiveIdentity
 
     plan, run = records()
     return TrialArchiveIdentity(
@@ -322,9 +322,10 @@ def test_run_capture_loss_cannot_be_hidden_by_complete_seal(tmp_path):
 
 
 def test_large_trace_is_streamed_without_requiring_one_large_json_document(tmp_path, monkeypatch):
-    from shared.raes import trial_archive
+    from shared.raes import trial_archive, trial_archive_identity
 
     monkeypatch.setattr(trial_archive, "MAX_JSON_BYTES", 32768)
+    monkeypatch.setattr(trial_archive_identity, "MAX_JSON_BYTES", 32768)
     trace = (b'{"synthetic_trace":"' + b"a" * 100 + b'"}\n') * 2000
     path = tmp_path / "archive.tar.gz"
     path.write_bytes(archive_bytes(extra={"traces/full.jsonl": trace}))
@@ -333,9 +334,10 @@ def test_large_trace_is_streamed_without_requiring_one_large_json_document(tmp_p
 
 @pytest.mark.parametrize("fault", ["foreign-record", "foreign-attempt", "missing-byte", "bad-json", "oversized-line"])
 def test_json_lines_are_validated_incrementally(tmp_path, monkeypatch, fault):
-    from shared.raes import trial_archive
+    from shared.raes import trial_archive, trial_archive_identity
 
     monkeypatch.setattr(trial_archive, "MAX_JSON_BYTES", 32768)
+    monkeypatch.setattr(trial_archive_identity, "MAX_JSON_BYTES", 32768)
     rows = {
         "foreign-attempt": b'{"execution_attempt_id":"foreign-attempt"}\n',
         "foreign-record": encoded(evidence_record("foreign-run", checksum="0" * 64)) + b"\n",
@@ -368,9 +370,10 @@ def test_json_lines_scientific_records_resolve_run_evidence_references(tmp_path)
 
 
 def test_oversized_json_cannot_bypass_record_validation(tmp_path, monkeypatch):
-    from shared.raes import trial_archive
+    from shared.raes import trial_archive, trial_archive_identity
 
     monkeypatch.setattr(trial_archive, "MAX_JSON_BYTES", 32768)
+    monkeypatch.setattr(trial_archive_identity, "MAX_JSON_BYTES", 32768)
     path = tmp_path / "archive.tar.gz"
     body = b'{"schema_version":"experiment-evidence-record/v1","invalid":true}'
     path.write_bytes(archive_bytes(extra={"evidence/oversized.json": body + b" " * 40000}))

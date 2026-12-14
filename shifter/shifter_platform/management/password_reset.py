@@ -32,7 +32,7 @@ from django.core.validators import validate_email
 from django.db import transaction
 from django.template import loader
 
-from management import admin_services, services
+from management import admin_services, user_profiles
 from management.policy import fence_principal_administration, require_principal_administration
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.authorization import AuthorizationProvider
@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import User
     from django.http import HttpRequest
 
-    from management.services import AuditContext
+    from management.audit_context import AuditContext
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +145,7 @@ def reset_eligibility(user: User) -> tuple[bool, str]:
     and a valid email that is not soft-deleted. ``reason`` is a stable, safe code
     for an ineligible account and empty when eligible.
     """
-    profile = services.safe_user_profile(user)
+    profile = user_profiles.safe_user_profile(user)
     origin = admin_services.classify_account_origin(profile)
     failures = [
         (profile is not None and profile.deleted_at is not None, "account_deleted"),

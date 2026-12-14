@@ -79,13 +79,17 @@ def image_requirement_pins(python_full_version: str = "3.12.0") -> dict[str, str
 
 
 class TestDockerfilePythonDependencies:
-    """The image installs one hash-pinned export of the root workspace uv.lock, GCP extra included (#3060)."""
+    """The image installs one hash-pinned export of the root workspace uv.lock (#3060).
 
-    def test_exports_frozen_lock_with_gcp_extra_and_no_dev_groups(self):
+    The GCP SDKs are base dependencies, so the export selects no extra (#2868).
+    """
+
+    def test_exports_frozen_lock_without_extras_or_dev_groups(self):
         argv = _dockerfile_export_argv()
         assert {"--frozen", "--no-dev", "--no-default-groups", "--no-emit-workspace"} <= set(argv)
         assert argv[argv.index("--package") + 1] == "provisioner"
-        assert argv[argv.index("--extra") + 1] == "gcp"
+        assert "--extra" not in argv
+        assert "--all-extras" not in argv
         assert "--no-hashes" not in argv
 
     def test_export_stage_reads_the_root_workspace_lock(self):

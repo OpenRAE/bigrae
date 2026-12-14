@@ -378,9 +378,10 @@ def test_json_lines_cannot_hide_foreign_records_or_missing_bytes(custody, record
 
 
 def test_valid_large_json_lines_trace_remains_collectible(custody, monkeypatch):
-    from shared.raes import trial_archive
+    from shared.raes import trial_archive, trial_archive_identity
 
     monkeypatch.setattr(trial_archive, "MAX_JSON_BYTES", 32768)
+    monkeypatch.setattr(trial_archive_identity, "MAX_JSON_BYTES", 32768)
     trace = (b'{"participant":"synthetic","output":"' + b"x" * 200 + b'"}\n') * 10000
     raw = archive_bytes(extra={"traces/full.jsonl": trace})
     receipt = collect(custody, raw)

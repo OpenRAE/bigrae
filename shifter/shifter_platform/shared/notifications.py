@@ -13,6 +13,7 @@ from typing import Any
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -118,8 +119,6 @@ def _browser_credential(credential: CredentialContext) -> CredentialContext:
 
 def notification_user_id(credential: CredentialContext, user: object) -> int | None:
     """Bind a browser socket to its actual human identity, never a service contact."""
-    from django.contrib.auth.models import User
-
     try:
         current = _browser_credential(credential)
         if isinstance(user, User) and principal_for_user(user) == current.principal:

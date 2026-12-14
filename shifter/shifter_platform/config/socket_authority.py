@@ -4,6 +4,9 @@ import re
 
 from django.contrib.auth.models import User
 
+from cms.services import authorize_device_status, authorize_range_status, authorize_range_terminal
+from ctf.services.participant.queries import live_participant_for_user
+from management.services import is_ctf_password_change_required, is_temporary_ctf_account
 from shared.credentials import CredentialContext
 from shared.remote_access import TERMINAL_TARGET_PATH_RE
 
@@ -20,9 +23,6 @@ def ctf_account_socket_standing(user: User) -> bool:
     check runs on every socket revalidation, so a ban or the event end closes an
     open terminal instead of only refusing the next connection (#2617).
     """
-    from ctf.services.participant.queries import live_participant_for_user
-    from management.services import is_ctf_password_change_required, is_temporary_ctf_account
-
     if not is_temporary_ctf_account(user):
         return True
     return live_participant_for_user(user) is not None and not is_ctf_password_change_required(user)
@@ -63,8 +63,6 @@ def _is_resource_status_path(path: str) -> bool:
 
 def _authorize_terminal_scope(scope: dict[str, object], path: str, credential: CredentialContext | None) -> bool:
     """Authorize the actual terminal route through the owning CMS boundary."""
-    from cms.services import authorize_range_terminal
-
     browser = scope.get("user")
     actor = browser if isinstance(browser, User) else credential
     if actor is None:
@@ -80,15 +78,12 @@ def _authorize_terminal_scope(scope: dict[str, object], path: str, credential: C
 def _authorize_resource_status(browser: User | None, credential: CredentialContext | None, path: str) -> bool:
     """Recheck the exact range or device behind a status stream through the owning CMS service."""
     if status := _RANGE_STATUS.fullmatch(path):
-        from cms.services import authorize_range_status
-
         authorize_range_status(browser, status.group("request_id"), credential=credential)
         return True
     ngfw = _NGFW_STATUS.fullmatch(path)
     actor = credential if credential is not None else browser
     if ngfw is None or actor is None:
         return False
-    from cms.services import authorize_device_status
 
     authorize_device_status(actor, ngfw.group("app_id"))
     return True

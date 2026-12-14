@@ -18,7 +18,7 @@ from gcp.dynamic_secrets import (
     dynamic_secret_project_id,
     secret_locations,
 )
-from log_redact import safe_log_fingerprint
+from utils.log_redact import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
 

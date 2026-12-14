@@ -847,7 +847,7 @@ def test_ec2_provision_dispatches_from_immutable_backend_without_reading_gce_con
     from unittest.mock import Mock
 
     native = Mock(return_value=patched.apply.return_value)
-    monkeypatch.setattr("realization.ec2.runtime.provision_ec2_run", native)
+    monkeypatch.setattr("realization.range.ops.provision_ec2_run", native)
     patched.read_input.side_effect = lambda *args, **kwargs: _run(
         range_backend="ec2", resource_generation=_OPERATION_ID
     )
@@ -860,7 +860,7 @@ def test_ec2_destroy_dispatches_without_loading_plugin_or_gce_configuration(patc
     from unittest.mock import Mock
 
     native = Mock(return_value={"outcome": "VERIFIED_ABSENT", "residual_categories": [], "scope": {}})
-    monkeypatch.setattr("realization.ec2.runtime.destroy_ec2_run", native)
+    monkeypatch.setattr("realization.range.ops.destroy_ec2_run", native)
     patched.read_input.side_effect = lambda *args, **kwargs: _run(
         range_backend="ec2", resource_generation=_OPERATION_ID
     )
@@ -932,7 +932,7 @@ class TestOpenVpnOrchestration:
 
     def test_the_ec2_backend_fails_closed_before_provisioning(self, monkeypatch, patched, vpn):
         ec2 = MagicMock()
-        monkeypatch.setattr("realization.ec2.runtime.provision_ec2_run", ec2)
+        monkeypatch.setattr("realization.range.ops.provision_ec2_run", ec2)
         patched.read_input.side_effect = lambda *a, **k: _run(
             remote_access=vpn.remote, range_backend="ec2", resource_generation=_OPERATION_ID
         )
@@ -954,14 +954,12 @@ class TestOpenVpnOrchestration:
 
 
 def test_worker_observation_refuses_unsupported_backend_before_guest_effects(patched, monkeypatch):
-    from realization.ec2 import runtime
-
     patched.read_input.side_effect = lambda *args, **kwargs: _run(range_backend="ec2", management_targets=("node.web",))
 
     def forbidden(*args, **kwargs):
         raise AssertionError("Unsupported worker must not provision any guests")
 
-    monkeypatch.setattr(runtime, "provision_ec2_run", forbidden)
+    monkeypatch.setattr(ops, "provision_ec2_run", forbidden)
     with pytest.raises(ValueError, match="Worker host observation backend is unsupported"):
         ops.run_raes_range_provision("req-1", operation_id=_OPERATION_ID)
     assert not patched.apply.called

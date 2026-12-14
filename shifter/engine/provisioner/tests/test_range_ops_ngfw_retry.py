@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from db.appends import OperationRef
-from range_ops import NGFW_START_MAX_RETRIES, ensure_ngfw_running, pause_ngfw_for_range
+from range_ops._ngfw import NGFW_START_MAX_RETRIES, ensure_ngfw_running, pause_ngfw_for_range
 
 # ---------------------------------------------------------------------------
 # Shared fixtures
@@ -51,12 +51,12 @@ def _mock_ngfw_deps():
     can configure them further.
     """
     with (
-        patch("range_ops.get_range_ngfw_info") as mock_get_info,
-        patch("range_ops._update_ngfw_status") as mock_update,
-        patch("range_ops.AWSExecutor") as mock_executor_cls,
-        patch("range_ops.OpsOrchestrator") as mock_orch_cls,
-        patch("range_ops.NGFWStartPlan") as mock_plan_cls,
-        patch("range_ops.time") as mock_time,
+        patch("range_ops._ngfw.get_range_ngfw_info") as mock_get_info,
+        patch("range_ops._ngfw._update_ngfw_status") as mock_update,
+        patch("range_ops._ngfw.AWSExecutor") as mock_executor_cls,
+        patch("range_ops._ngfw.OpsOrchestrator") as mock_orch_cls,
+        patch("range_ops._ngfw.NGFWStartPlan") as mock_plan_cls,
+        patch("range_ops._ngfw.time") as mock_time,
     ):
         # Default: return paused NGFW info
         mock_get_info.return_value = dict(SAMPLE_NGFW_INFO)
@@ -189,7 +189,7 @@ def test_pause_ngfw_for_range_happy_path(mock_psycopg_connect, mock_env_vars_min
 
     Covers should_pause_ngfw's no-other-ranges branch plus the pausing/paused
     write+publish path, asserting the ResourceStatus-derived values that issue
-    #424 wires through the events.py STATUS_* aliases. Only genuine external
+    #424 wires through the db/status.py STATUS_* aliases. Only genuine external
     boundaries are faked (ADR-019): the psycopg DB connection and the boto3 AWS
     session. get_range_ngfw_info, should_pause_ngfw, _update_ngfw_status, the
     stop orchestration, and the outbox publish all run for real, so the

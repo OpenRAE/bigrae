@@ -18,11 +18,10 @@ from shared.api_tokens.authentication import ApiTokenAuthentication
 from shared.audit import (
     AuditAction,
     AuditEntityType,
-    AuditReadDenied,
     AuditTarget,
     audit_log_from_request,
-    authorized_audit_events,
 )
+from shared.audit.query import AuditReadDenied, authorized_audit_events
 from shared.authorization import AuthorizationProviderBindingError, configured_authorization_provider
 from shared.models import AuditLog
 

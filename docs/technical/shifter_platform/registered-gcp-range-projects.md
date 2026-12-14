@@ -147,6 +147,7 @@ is tracked in OpenRAE/rae#1885.
 `shared.contracts.gcp_runtime_plan` explicitly exports the existing compilation, payload
 selection and node-projection entry points. Node helpers live in
 `shared.contracts.gcp_runtime_nodes`; compatibility re-exports under `shared` remain valid for portal callers.
+The plan module imports secret compilation from `shared.contracts.gcp_runtime_secrets` at module level.
 
 RAE 11.0.1 admits full-size native cloud authorities and preserves scalar-only
 project delegation. Adapter preparation evaluates those authorities with the

@@ -94,6 +94,8 @@ quality_units:
     paths:
       - shifter/engine/provisioner/**
       - shifter/shifter_platform/shared/contracts/**
+      # The provisioner import check uses this contract type (#2868).
+      - shifter/shifter_platform/scripts/import_contracts.py
       # The provisioner operating-system tests read this pack's SDL (#2550).
       - shifter/environment-packs/shifter-raes-validation/**
     sonar: true

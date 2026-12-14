@@ -552,6 +552,8 @@ backed by `.importlinter` and model-boundary checks. The following is its reader
 Inside `engine`, imports are at module level and the package has no import cycle (ADR-001-R5).
 
 Inside `cms`, imports are at module level and the package has no import cycle (ADR-001-R6).
+The same rule applies to `shared`, `config`, `mission_control`, `workspaces`, `management` and the provisioner (ADR-001-R6).
+Django `apps.py` startup imports that load models are the recorded exceptions.
 
 | Package/root | Owns | Supported dependency seam |
 | --- | --- | --- |

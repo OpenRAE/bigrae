@@ -12,11 +12,11 @@ from cloud import (
     get_config_store,
     get_db_auth,
     get_event_bus,
-    get_network_inventory,
     get_object_storage,
     get_secrets_store,
 )
 from cloud.exceptions import CloudProviderNotImplementedError
+from cloud.network_inventory import get_network_inventory
 from cloud.types import ConfigStore, DBAuth, EventBus, NetworkInventory, ObjectStorage, SecretsStore
 
 

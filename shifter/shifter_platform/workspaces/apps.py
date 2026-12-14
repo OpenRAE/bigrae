@@ -11,6 +11,7 @@ class WorkspacesConfig(AppConfig):
     verbose_name = "Workspaces"
 
     def ready(self) -> None:
+        # This import loads workspaces.models, so it waits for the model registry (ADR-001-R6 exception).
         from workspaces.invitation_adapter import register_workspace_invitation_acceptor
 
         register_workspace_invitation_acceptor()

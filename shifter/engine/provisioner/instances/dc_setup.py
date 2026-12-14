@@ -13,15 +13,31 @@ import logging
 import os
 from typing import Any
 
+from db.state import _get_cloud_provider
 from executors.base import CommandExecutor
 from executors.factory import GuestExecutionContext, build_guest_execution_context
-from log_redact import safe_log_fingerprint, safe_log_value
 from orchestrators.setup import SetupError, SetupOrchestrator
 from plans.dc_setup import DCSetupPlan
 from plans.xdr_agent_install import XDRAgentInstallPlan
-from state_helpers import _get_cloud_provider, _should_promote_dc_at_runtime
+from utils.log_redact import safe_log_fingerprint, safe_log_value
 
 logger = logging.getLogger(__name__)
+
+
+def _should_promote_dc_at_runtime(provider: str | None = None) -> bool:
+    """Runtime DC promotion is intentionally disabled and unreachable.
+
+    Domain controllers must be pre-promoted at bake time (promotion takes
+    ~15-20 minutes and would dominate time-to-serve, and unattended runtime
+    promotion of a live-fire range guest is not an approved behaviour). The
+    runtime-promotion code path (``DCSetupPlan(runtime_promotion=True)`` and its
+    templates) is retained for a future, explicitly-authorized decision, but
+    nothing may select it: this gate always returns ``False`` regardless of
+    provider or environment, and there is deliberately no enable path (no
+    provider default, no ``DC_RUNTIME_PROMOTION`` env escape hatch). Re-enabling
+    runtime promotion is a future work item that requires an explicit decision.
+    """
+    return False
 
 
 class _DCPromoteConfig:

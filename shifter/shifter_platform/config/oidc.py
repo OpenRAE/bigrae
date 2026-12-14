@@ -17,10 +17,12 @@ from config.bootstrap_admin import apply_bootstrap_admin_flags
 from config.cognito_groups import sync_cognito_groups_from_claims
 from config.organizer_authority import reconcile_provider_privileged_groups
 from config.user_type_sync import sync_user_type
+from config.workspace_invitation_auth import attach_fresh_verified_identity
 from management.services import (
     BindingConflictError,
     BindOutcome,
     bind_provider_identity,
+    is_temporary_ctf_account,
     resolve_user_by_provider_identity,
 )
 from shared.audit import (
@@ -263,8 +265,6 @@ class ShifterOIDCBackend(OIDCAuthenticationBackend):
         ``transaction.atomic()`` so a binding conflict or strict-audit failure
         leaves no partial mutation on the existing account (issue #1521).
         """
-        from management.services import is_temporary_ctf_account
-
         if is_temporary_ctf_account(user):
             raise SuspiciousOperation("Temporary CTF accounts cannot use platform authentication")
         identity = self._verified_identity(claims)
@@ -323,8 +323,6 @@ class ShifterOIDCBackend(OIDCAuthenticationBackend):
             return None
 
         if user:
-            from config.workspace_invitation_auth import attach_fresh_verified_identity
-
             if self._last_verified_identity is not None:
                 attach_fresh_verified_identity(request, self._last_verified_identity)
             if request is not None and self._verified_auth_time is not None:

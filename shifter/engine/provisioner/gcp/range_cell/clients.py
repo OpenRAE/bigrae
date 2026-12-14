@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, cast
 
-from cloud.gcp.base import import_google_module
-
-_COMPUTE_MODULE = "google.cloud.compute_v1"
-_GOOGLE_EXCEPTIONS_MODULE = "google.api_core.exceptions"
+from google.api_core import exceptions as google_api_exceptions
+from google.cloud import compute_v1
 
 
 class ComputeCollectionClient(Protocol):
@@ -94,20 +92,22 @@ class GCEClients:
 
 
 def _build_clients() -> GCEClients:
-    """Build production Compute Engine clients lazily."""
-    compute = import_google_module(_COMPUTE_MODULE)
-    google_exceptions = import_google_module(_GOOGLE_EXCEPTIONS_MODULE)
+    """Build production Compute Engine clients.
+
+    The protocols above name only the keyword calls this backend makes, so each
+    SDK client is cast to the protocol it is used through.
+    """
     return GCEClients(
-        networks=compute.NetworksClient(),
-        subnetworks=compute.SubnetworksClient(),
-        firewalls=compute.FirewallsClient(),
-        addresses=compute.AddressesClient(),
-        routers=compute.RoutersClient(),
-        instances=compute.InstancesClient(),
-        global_operations=compute.GlobalOperationsClient(),
-        region_operations=compute.RegionOperationsClient(),
-        zone_operations=compute.ZoneOperationsClient(),
-        google_exceptions=google_exceptions,
-        disks=compute.DisksClient(),
-        images=compute.ImagesClient(),
+        networks=cast(ComputeCollectionClient, compute_v1.NetworksClient()),
+        subnetworks=cast(SubnetworksCollectionClient, compute_v1.SubnetworksClient()),
+        firewalls=cast(FirewallsCollectionClient, compute_v1.FirewallsClient()),
+        addresses=cast(ComputeCollectionClient, compute_v1.AddressesClient()),
+        routers=cast(RoutersCollectionClient, compute_v1.RoutersClient()),
+        instances=cast(ComputeInstancesClient, compute_v1.InstancesClient()),
+        global_operations=cast(OperationWaitClient, compute_v1.GlobalOperationsClient()),
+        region_operations=cast(OperationWaitClient, compute_v1.RegionOperationsClient()),
+        zone_operations=cast(OperationWaitClient, compute_v1.ZoneOperationsClient()),
+        google_exceptions=cast(GoogleExceptions, google_api_exceptions),
+        disks=cast(ComputeCollectionClient, compute_v1.DisksClient()),
+        images=cast(ComputeCollectionClient, compute_v1.ImagesClient()),
     )

@@ -20,7 +20,11 @@ from shared.authorization import (
     resolve_authorization_event_scope,
     resolve_authorization_nonworkspace_events,
 )
-from shared.authorization.inventory import resolve_authorization_event_ranges, resolve_authorization_range_binding
+from shared.authorization.inventory import (
+    resolve_authorization_event_ranges,
+    resolve_authorization_range_binding,
+    resolve_event_authority_plan,
+)
 from shared.identity_scope import PrincipalRef, ResourceScope
 from shared.principal_port import principal_identity_for_uuid, resolve_principal
 from shared.principal_port import resolve_principal_uuid as directory_resolve_principal_uuid
@@ -309,8 +313,6 @@ def _resolve_native_change(
     """Re-resolve durable identities and exact SQL-owned metadata ancestry."""
     resolve_principal(request.actor)
     if isinstance(request, RetainedEventOwnershipTransferMutationRequest):
-        from shared.authorization.inventory import resolve_event_authority_plan
-
         if request.plan != resolve_event_authority_plan(request.plan.transition_uuid):
             raise AuthorizationMutationConflict("Retained event ownership transfer changed")
         admitted_subject = True
@@ -381,8 +383,6 @@ def _resolve_policy_change(request: PolicyMutationRequest, *, admitted_subject: 
     if isinstance(request, EventOwnershipHandoffPolicyMutationRequest) and not admitted_subject:
         raise AuthorizationMutationConflict("legacy ownership handoff cannot admit new effects")
     if isinstance(request, RetainedEventAuthorityPolicyMutationRequest):
-        from shared.authorization.inventory import resolve_event_authority_plan
-
         if request.plan != resolve_event_authority_plan(request.plan.transition_uuid):
             raise AuthorizationMutationConflict("Retained event authority plan changed")
         admitted_subject = True

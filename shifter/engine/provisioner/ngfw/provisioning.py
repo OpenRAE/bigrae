@@ -13,16 +13,18 @@ from typing import Any, cast
 
 from shared.contracts.operation_results import ResultStep
 
+from cloud import get_secrets_store
 from cloud.exceptions import CloudProviderNotImplementedError
 from config import resolve_cloud_provider
 from db import get_ngfw_data_by_request_id
-from events import (
+from db.state import _authored_failure_message
+from db.status import (
     STATUS_FAILED,
     STATUS_PROVISIONING,
     STATUS_READY,
 )
 from executors.ngfw_executor import NGFWExecutor
-from log_redact import safe_log_fingerprint, safe_log_value
+from gdc.vmseries import lifecycle as vmseries_lifecycle
 from ngfw import terraform_runner
 from ngfw.deprovision import _cleanup_ngfw_bootstrap_objects, _run_deprovision, _run_gdc_deprovision
 from ngfw.polling import NGFW_SSH_WAIT_TIMEOUT_DEFAULT, poll_for_serial_and_cert, poll_for_serial_number
@@ -33,7 +35,7 @@ from ngfw.runtime_ops import run_ngfw_operation
 from orchestrators.setup import SetupOrchestrator
 from plans.base import SetupPlan
 from plans.ngfw import NGFWProvisionPlan
-from state_helpers import _authored_failure_message
+from utils.log_redact import safe_log_fingerprint, safe_log_value
 
 logger = logging.getLogger(__name__)
 
@@ -109,8 +111,6 @@ def _cleanup_failed_ngfw_provision(request_id: str, instance_id: str, app_spec: 
     if provider == "gcp":
         gdc_state = get_ngfw_data_by_request_id(request_id).get("state", {})
         if gdc_state:
-            from gdc.vmseries import lifecycle as vmseries_lifecycle
-
             vmseries_lifecycle.destroy_ngfw(gdc_state)
         return
 
@@ -208,8 +208,6 @@ def _build_ngfw_ssh_executor_from_output(output_data: dict[str, Any]) -> tuple[s
         raise RuntimeError("NGFW provisioning output missing ssh_key_secret_arn")
     if not management_ip:
         raise RuntimeError("NGFW provisioning output missing management_ip")
-
-    from cloud import get_secrets_store
 
     try:
         private_key = get_secrets_store().get_secret(ssh_key_secret_arn)
@@ -447,8 +445,6 @@ def _run_gdc_provision(
     operation_id: str | None = None,
 ) -> None:
     """Create a Palo Alto VM-Series firewall on GDC VM Runtime, then run post-provision."""
-    from gdc.vmseries import lifecycle as vmseries_lifecycle
-
     update_instance_state(
         request_id,
         STATUS_PROVISIONING,

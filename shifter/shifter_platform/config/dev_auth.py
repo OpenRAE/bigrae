@@ -8,7 +8,7 @@ import ipaddress
 import logging
 
 from django.conf import settings
-from django.contrib.auth import get_user_model, login
+from django.contrib.auth import get_user_model, login, logout
 from django.http import HttpRequest, HttpResponse, HttpResponseForbidden, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -16,6 +16,7 @@ from django.views.decorators.http import require_http_methods
 
 from config.organizer_authority import grant_local_organizer
 from config.user_type_sync import sync_user_type
+from management.services import is_temporary_ctf_account
 from shared.log_sanitize import safe_log_value
 
 # SonarCloud S1192: extracted duplicated string literals.
@@ -108,7 +109,6 @@ def _handle_dev_login_post(request: HttpRequest) -> HttpResponse:
         user_type = "standard"
 
     user, _created = User.objects.get_or_create(username=email, defaults={"email": email, "is_active": True})
-    from management.services import is_temporary_ctf_account
 
     if is_temporary_ctf_account(user):
         return HttpResponseForbidden("Temporary CTF accounts cannot use platform authentication")
@@ -168,8 +168,6 @@ def dev_logout(request: HttpRequest) -> HttpResponse:
     guard = _dev_auth_guard(request)
     if guard is not None:
         return guard
-
-    from django.contrib.auth import logout
 
     logout(request)
     return HttpResponseRedirect("/")

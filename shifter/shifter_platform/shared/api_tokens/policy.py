@@ -4,16 +4,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from shared.authorization import AuthorizationRequest, CredentialCeiling, TargetRef, configured_authorization_provider
+from django.utils import timezone
+
+from shared.api_tokens.models import ApiToken
+from shared.api_tokens.scopes import credential_ceiling
+from shared.authorization import (
+    AuthorizationRequest,
+    CredentialCeiling,
+    DecisionKind,
+    TargetRef,
+    configured_authorization_provider,
+)
+from shared.credentials import CredentialContext, CredentialRevoked, CredentialUnavailable
 from shared.identity_scope import PrincipalRef, ResourceScope
-from shared.principal_port import resolve_principal
+from shared.principal_port import principal_for_user, resolve_principal
 
 if TYPE_CHECKING:
     from uuid import UUID
-
-    from shared.api_tokens.models import ApiToken
-    from shared.credentials import CredentialContext
-    from shared.identity_scope import ResourceScope
 
 
 _CREDENTIAL_UNAVAILABLE = "Credential unavailable"
@@ -21,12 +28,6 @@ _CREDENTIAL_UNAVAILABLE = "Credential unavailable"
 
 def personal_credential_for_token(token: ApiToken, *, provider_check: bool = True) -> CredentialContext:
     """Reconstruct admitted personal limits from the one native metadata owner."""
-    from django.utils import timezone
-
-    from shared.api_tokens.scopes import credential_ceiling
-    from shared.credentials import CredentialContext, CredentialRevoked
-    from shared.principal_port import principal_for_user
-
     if (
         token.knox_token is None
         or token.created_by is None
@@ -52,9 +53,6 @@ def personal_credential_for_token(token: ApiToken, *, provider_check: bool = Tru
 
 def resolve_personal_credential_reference(credential_uuid: UUID, *, provider_check: bool = True) -> CredentialContext:
     """Reference lookup never accepts or retains the Knox bearer secret."""
-    from shared.api_tokens.models import ApiToken
-    from shared.credentials import CredentialRevoked
-
     token = (
         ApiToken.objects.select_related("created_by__profile", "knox_token")
         .filter(credential_uuid=credential_uuid)
@@ -71,9 +69,6 @@ PERSONAL_TOKEN_GRANT = "installation" + ".use_personal_tokens"
 
 def require_personal_token_grant(principal: PrincipalRef) -> None:
     """Keep explicit revocation distinct from an unavailable policy dependency."""
-    from shared.authorization import DecisionKind
-    from shared.credentials import CredentialRevoked, CredentialUnavailable
-
     resolve_principal(principal)
     if principal.kind != "human":
         raise CredentialRevoked("Personal credential use denied")

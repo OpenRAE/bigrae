@@ -9,8 +9,11 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+import cms.services as cms_services_mod
 from cms.services import (
     AccountScopeError,
+    RangeLeaseConflict,
+    RangeLeaseNotFound,
     get_active_range,
     get_mission_control_range_lease,
     has_mission_control_openvpn_profile,
@@ -58,6 +61,7 @@ from shared.api.permissions import IsAuthenticatedSessionOrApiToken
 from shared.api.principals import authenticated_credential
 from shared.api.schema import ApiErrorSerializer
 from shared.audit import AuditAction
+from shared.authorization import configured_authorization_provider
 from shared.authorization.operations import scope_actions
 from shared.credentials import CredentialContext
 from shared.errors import classify_user_message
@@ -142,8 +146,6 @@ class ExtendRangeLeaseView(MissionControlAPIView):
                 status_code=400,
             )
         else:
-            from cms.services import RangeLeaseConflict, RangeLeaseNotFound
-
             try:
                 lease = cms_extend_mission_control_range(authenticated_credential(request))
             except RangeLeaseNotFound:
@@ -176,8 +178,6 @@ class RangeLifecycleView(MissionControlAPIView):
 
     def post(self, request: Request) -> Response:
         """Run the configured range lifecycle service method."""
-        import cms.services as cms_services_mod
-
         data, error = _validated(self, RangeLifecycleSerializer, request.data)
         if error is not None:
             return error
@@ -332,8 +332,6 @@ class LaunchWorkspaceListView(MissionControlReadAPIView):
     )
     def get(self, request: Request) -> Response:
         """Return active workspaces admitted by exact launch-range policy."""
-        from shared.authorization import configured_authorization_provider
-
         query = LaunchWorkspacePageQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         try:

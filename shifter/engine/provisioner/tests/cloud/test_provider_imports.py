@@ -1,4 +1,9 @@
-"""Provider resolution imports remain acyclic and have no SDK side effects."""
+"""Provider resolution imports stay acyclic and keep one resolver.
+
+A fresh process imports the provisioner ``config`` and ``cloud`` packages in both
+orders. Both packages expose the same ``resolve_cloud_provider`` object. Provider
+SDKs are base dependencies, so these imports can load them (#2868).
+"""
 
 import os
 import subprocess
@@ -12,12 +17,9 @@ def test_fresh_import_order_preserves_one_resolver(order):
     script = (
         order
         + """
-import sys
 from cloud.provider import resolve_cloud_provider
 assert config.resolve_cloud_provider is resolve_cloud_provider
 assert cloud.resolve_cloud_provider is resolve_cloud_provider
-assert 'google.cloud.secretmanager' not in sys.modules
-assert 'boto3' not in sys.modules
 """
     )
     result = subprocess.run(  # noqa: S603 - fixed interpreter and parametrized literal import statements

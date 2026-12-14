@@ -31,7 +31,7 @@ dependencies = [
     "firebase-admin",
     "google-auth>=2.40,<3",
     # GCP Cloud Monitoring publisher for the portal capacity emitter (PLAT-002);
-    # AWS uses boto3/CloudWatch. Lazy-imported so AWS flows never load it.
+    # AWS uses boto3/CloudWatch.
     "google-cloud-monitoring",
     "gunicorn",
     "idna>=3.18",
@@ -41,6 +41,8 @@ dependencies = [
     "psycopg[binary]",
     "pycurl>=7.45.7",
     "pydantic>=2.13.4",
+    # shared.aws_web_identity imports jwt directly.
+    "pyjwt>=2.13.0",
     "python-dotenv>=1.2.2",
     # Promoted from a transitive dep (via channels-redis) to a direct dep so the
     # built-in Django RedisCache backend for launch-endpoint rate limiting (#322)
@@ -82,12 +84,8 @@ dependencies = [
     "defusedxml>=0.7.1",
     "openfga-sdk==0.10.4",
     "markdown-it-py>=4.0.0",
-]
-
-[project.optional-dependencies]
-# GCP runtime SDKs. The portal image installs this extra (Dockerfile `uv export
-# --extra gcp`); `google-auth` is a base dependency above.
-gcp = [
+    # GCP runtime SDKs. Base dependencies, so CI and every image install one set
+    # and provider adapters import them at module level (#2868).
     "google-cloud-pubsub>=2.38.0",
     "google-cloud-secret-manager>=2.28.0",
     "google-cloud-storage>=2.18.0",
@@ -209,7 +207,7 @@ extend-exclude = ["migrations", "staticfiles"]
 [tool.ruff.lint]
 extend-select = [
     "DJ",      # flake8-django
-    "PLC0415", # import-outside-top-level; scoped to cms below (ADR-001-R6, #2867)
+    "PLC0415", # import-outside-top-level; scoped below (ADR-001-R6, #2867, #2868)
 ]
 ignore = [
     "S105",   # hardcoded password - false positives on empty strings
@@ -218,8 +216,10 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# ADR-001-R6 (#2867): cms imports are module-level. Other apps are not yet in scope.
-"!cms/**" = ["PLC0415"]
+# ADR-001-R6 (#2867, #2868): imports in these packages are module-level. Engine and
+# CTF use the isolated CI check only. Each excepted apps.py is in docs/adr/exceptions.yaml.
+"!{cms,shared,config,mission_control,workspaces,management}/**" = ["PLC0415"]
+"{config,management,shared,workspaces}/apps.py" = ["PLC0415"]
 "tests/**/*.py" = ["S106"] # hardcoded passwords in test fixtures OK
 "config/settings.py" = [
     "F403",   # ``from config._<topic> import *`` re-exports Django settings
@@ -289,7 +289,7 @@ constraint-dependencies = [
     "pygments>=2.20.0",
     "requests>=2.33.0",
     "pyjwt>=2.13.0",
-    # Transitive via kubernetes -> requests-oauthlib (gcp extra). oauthlib < 4.0.1 is
+    # Transitive via kubernetes -> requests-oauthlib. oauthlib < 4.0.1 is
     # vulnerable to CVE-2026-49264 (JSONP reflection XSS) and CVE-2026-49265 (PKCE
     # timing side-channel).
     "oauthlib>=4.0.1",

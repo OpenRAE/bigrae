@@ -6,6 +6,8 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Protocol
 
+from google.oauth2.id_token import verify_oauth2_token
+
 if TYPE_CHECKING:
     from google.auth.transport import Response
 
@@ -36,8 +38,6 @@ def verify_google_control_assertion(
     assertion: str, *, audience: str, expected_subject: str, expected_subject_id: str, request: GoogleRequest
 ) -> None:
     """Bind the verified email and immutable Google subject to applied identity."""
-    from google.oauth2.id_token import verify_oauth2_token
-
     try:
         if (
             not assertion.startswith("Bearer ")

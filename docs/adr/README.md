@@ -416,7 +416,9 @@ Current mechanisms:
   statically resolvable `patch.object(imported_module_or_class, ...)`
   calls. Targets rooted in first-party Python modules are rejected unless
   their `(test file, target)` count is already present in
-  `scripts/adr_guard/boundary_mock_baseline.json`. Patches against real
+  `scripts/adr_guard/boundary_mock_baseline.json`.
+  A first-party root is a package or module whose directory is not a package.
+  A nested name, such as `shared.cloud.kubernetes`, does not make the external `kubernetes` library first-party. Patches against real
   process/network/cloud/framework transport boundaries, such as
   `subprocess`, `boto3`, HTTP clients, SMTP/socket/SSL, and channel-layer
   transports, remain allowed. The baseline is a ratchet: reduce counts when rewriting legacy mock-coupled tests.

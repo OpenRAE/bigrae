@@ -6,6 +6,7 @@ from uuid import UUID
 
 from django.conf import settings
 from drf_spectacular.utils import extend_schema
+from google.auth.transport.requests import Request as GoogleTransport
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.parsers import JSONParser
@@ -61,8 +62,6 @@ class GatewayAuthentication(BaseAuthentication):
 
     @staticmethod
     def _verify_google(assertion: str, audience: str, email: str, subject: str) -> None:
-        from google.auth.transport.requests import Request as GoogleTransport
-
         verify_google_control_assertion(
             assertion,
             audience=audience,

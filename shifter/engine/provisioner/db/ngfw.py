@@ -5,14 +5,16 @@ Owns the NGFW range-attachment read/write helpers.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from shared.contracts.enums import ResourceStatus
+from shared.contracts.persisted_envelope import unwrap_persisted_spec
 
 from config import resolve_ngfw_attachment_config
 from config._crypto import decrypt_provisioning_spec
-from db.core import get_db_connection
-from state_helpers import _get_cloud_provider
+from db.connection import get_db_connection
+from db.state import _get_cloud_provider
 
 
 def get_user_ngfw_data(user_id: int) -> dict[str, Any] | None:
@@ -94,14 +96,51 @@ def _build_ngfw_range_attachment_record(
     }
 
 
+def update_ngfw_attachment_state(request_id: str, attached_ranges: list[dict[str, Any]]) -> None:
+    """Merge the range-attachment list into the NGFW Instance state.
+
+    Attachment bookkeeping is not a lifecycle transition: it records which ranges
+    currently use a shared NGFW. It therefore stays a direct write (it carries no
+    operation generation) but is now scoped to ``engine_instance.state`` only.
+    The previous path routed through ``update_instance_state`` and re-wrote the
+    NGFW's *current* status onto both the Instance and its App -- a no-op status
+    write whose only real effect was to require an ``engine_app`` UPDATE grant.
+    """
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT i.id, i.state
+                FROM engine_request r
+                JOIN engine_instance i ON i.request_id = r.id
+                WHERE r.request_id = %s
+                  AND i.role = 'ngfw'
+                """,
+                (request_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise ValueError(f"NGFW instance not found for request: {request_id}")
+            instance_id = row[0]
+            state = row[1] if row[1] else {}
+            state["attached_ranges"] = attached_ranges
+            cur.execute(
+                """
+                UPDATE engine_instance
+                SET state = %s, updated_at = NOW()
+                WHERE id = %s
+                """,
+                (json.dumps(state), instance_id),
+            )
+        conn.commit()
+
+
 def _record_ngfw_range_attachment(
     *,
     ngfw_request_id: str,
     attachment_record: dict[str, Any],
 ) -> None:
     """Merge the current range attachment into the NGFW instance state."""
-    from ngfw.runtime import update_ngfw_attachment_state
-
     ngfw_data = get_ngfw_data_by_request_id(ngfw_request_id)
     current_state = ngfw_data.get("state") or {}
     current_attachments = list(current_state.get("attached_ranges") or [])
@@ -120,8 +159,6 @@ def _remove_ngfw_range_attachment(
     range_id: int,
 ) -> None:
     """Remove a range attachment from the NGFW instance state."""
-    from ngfw.runtime import update_ngfw_attachment_state
-
     ngfw_data = get_ngfw_data_by_request_id(ngfw_request_id)
     current_state = ngfw_data.get("state") or {}
     current_attachments = list(current_state.get("attached_ranges") or [])
@@ -153,8 +190,6 @@ def get_ngfw_data_by_request_id(request_id: str) -> dict[str, Any]:
         row = cur.fetchone()
         if not row:
             raise ValueError(f"NGFW request not found: {request_id}")
-        from shared.contracts.persisted_envelope import unwrap_persisted_spec
-
         return {
             "request_id": str(row[0]),
             "instance_id": str(row[1]),

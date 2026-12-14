@@ -2,7 +2,7 @@
 
 import pytest
 
-from range_ops import _build_range_lifecycle_entry
+from range_ops._classify import _build_range_lifecycle_entry
 
 
 def test_aws_entry_with_instance_id():

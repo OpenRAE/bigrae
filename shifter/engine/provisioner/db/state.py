@@ -13,7 +13,12 @@ import logging
 import os
 from typing import Any
 
-from config import resolve_cloud_provider
+from shared.contracts.range_cells import RangeCellContractError
+
+from cloud.exceptions import CloudError
+from cloud.provider import resolve_cloud_provider
+from executors.base import GuestReadinessTimeoutError
+from terraform_base._run import TerraformCommandError
 
 logger = logging.getLogger(__name__)
 
@@ -80,13 +85,6 @@ def _authored_failure_message(exc: BaseException, stage: str) -> str:
     class name only, and the provisioner log keeps the detail.
     ``realization.range.contract._classify_failure`` applies the same rule to the RAES path.
     """
-    # Function-local imports keep this module light; this runs only on a failure.
-    from shared.contracts.range_cells import RangeCellContractError
-
-    from cloud.exceptions import CloudError
-    from executors.base import GuestReadinessTimeoutError
-    from terraform_base import TerraformCommandError
-
     if isinstance(exc, RangeCellContractError):
         return "Range-cell contract validation failed"
     classified = isinstance(exc, CloudError) and bool(exc.code)
@@ -112,22 +110,6 @@ def _get_bool_env(name: str) -> bool | None:
     if normalized in {"0", "false", "no", "off"}:
         return False
     raise ValueError(f"{name} must be a boolean-like value, got: {raw_value!r}")
-
-
-def _should_promote_dc_at_runtime(provider: str | None = None) -> bool:
-    """Runtime DC promotion is intentionally disabled and unreachable.
-
-    Domain controllers must be pre-promoted at bake time (promotion takes
-    ~15-20 minutes and would dominate time-to-serve, and unattended runtime
-    promotion of a live-fire range guest is not an approved behaviour). The
-    runtime-promotion code path (``DCSetupPlan(runtime_promotion=True)`` and its
-    templates) is retained for a future, explicitly-authorized decision, but
-    nothing may select it: this gate always returns ``False`` regardless of
-    provider or environment, and there is deliberately no enable path (no
-    provider default, no ``DC_RUNTIME_PROMOTION`` env escape hatch). Re-enabling
-    runtime promotion is a future work item that requires an explicit decision.
-    """
-    return False
 
 
 def _compact_state_fields(fields: dict[str, Any]) -> dict[str, Any]:

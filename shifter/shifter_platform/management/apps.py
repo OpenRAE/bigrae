@@ -10,6 +10,9 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models.signals import post_save
 
+from shared.credentials import bind_credential_principal_resolver
+from shared.principal_port import bind_principal_directory
+
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
@@ -24,9 +27,7 @@ class ManagementConfig(AppConfig):
 
     def ready(self) -> None:
         """Register user-profile signal handlers on app startup."""
-        from shared.credentials import bind_credential_principal_resolver
-        from shared.principal_port import bind_principal_directory
-
+        # This import loads management.models, so it waits for the model registry (ADR-001-R6 exception).
         from . import services
 
         bind_principal_directory(

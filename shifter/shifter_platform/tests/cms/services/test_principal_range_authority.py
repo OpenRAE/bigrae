@@ -484,7 +484,7 @@ async def test_revocation_during_terminal_connect_cancels_work_and_releases_capa
     ]
     await database_sync_to_async(fixture.realized.save)(update_fields=["provisioned_instances"])
     monkeypatch.setattr("engine.services._terminal.get_ssh_key", lambda reference: "SYNTHETIC_TEST_KEY")
-    monkeypatch.setattr("config.session_credentials.validate_socket_session", lambda scope, **kwargs: True)
+    monkeypatch.setattr("config.websocket_auth.validate_socket_session", lambda scope, **kwargs: True)
 
     class Terminal:
         def __init__(self):

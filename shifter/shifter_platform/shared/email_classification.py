@@ -12,6 +12,16 @@ import smtplib
 from collections.abc import Iterable
 from enum import StrEnum
 
+from anymail.exceptions import (
+    AnymailAPIError,
+    AnymailConfigurationError,
+    AnymailError,
+    AnymailInvalidAddress,
+    AnymailRecipientsRefused,
+)
+from botocore.exceptions import BotoCoreError, ClientError
+from django.core.exceptions import ImproperlyConfigured
+
 
 class EmailOutcome(StrEnum):
     """Closed classification of one send attempt.
@@ -69,14 +79,6 @@ def _classify_http_status(status_code: int | None) -> Classification:
 
 def _classify_anymail(exc: BaseException) -> Classification | None:
     """Classify django-anymail exceptions (GCP SendGrid/Mailgun path)."""
-    from anymail.exceptions import (
-        AnymailAPIError,
-        AnymailConfigurationError,
-        AnymailError,
-        AnymailInvalidAddress,
-        AnymailRecipientsRefused,
-    )
-
     api_error = isinstance(exc, AnymailAPIError)
     return first_match(
         [
@@ -91,8 +93,6 @@ def _classify_anymail(exc: BaseException) -> Classification | None:
 
 def _classify_ses(exc: BaseException) -> Classification | None:
     """Classify botocore exceptions (AWS django-ses path)."""
-    from botocore.exceptions import BotoCoreError, ClientError
-
     code = exc.response.get("Error", {}).get("Code", "") if isinstance(exc, ClientError) else ""
     return first_match(
         [
@@ -127,8 +127,6 @@ def _classify_smtp(exc: BaseException) -> Classification | None:
 
 def _classify_generic(exc: BaseException) -> Classification | None:
     """Classify network, configuration, and message-construction errors."""
-    from django.core.exceptions import ImproperlyConfigured
-
     return first_match(
         [
             (isinstance(exc, OSError), _RETRY_PROVIDER),

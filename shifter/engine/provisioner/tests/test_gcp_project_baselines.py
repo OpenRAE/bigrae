@@ -132,13 +132,12 @@ def test_changed_or_transplanted_baseline_never_authorizes_cleanup(capture, chan
 
 @pytest.fixture
 def sdk_errors(monkeypatch):
-    import sys
     from types import ModuleType
 
     errors = ModuleType("google.api_core.exceptions")
     errors.NotFound = type("NotFound", (Exception,), {})
     errors.PreconditionFailed = type("PreconditionFailed", (Exception,), {})
-    monkeypatch.setitem(sys.modules, "google.api_core.exceptions", errors)
+    monkeypatch.setattr("gcp.project.baselines.google_api_exceptions", errors)
     return errors
 
 

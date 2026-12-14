@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 
+from config._channels import log_channel_layer_posture
 from shared.log_sanitize import safe_log_value
 
 __all__ = [
@@ -69,8 +70,6 @@ def describe_deploy_posture(env: Mapping[str, str]) -> dict[str, object]:
 
 def log_settings_posture(env: Mapping[str, str], *, logger: logging.Logger | None = None) -> None:
     """Emit non-secret resolved posture for each subsystem at boot (#948 AC2)."""
-    from config._channels import log_channel_layer_posture
-
     log = logger or _logger
     env_posture = describe_environment_posture(env)
     auth_posture = describe_auth_posture(env)

@@ -25,7 +25,7 @@ from shared.contracts.warm_pool.activation_input import (
 )
 
 from cloud.gcp.secrets import GCPSecretsStore
-from realization.gcp.activation import claimant_access
+from realization.gcp.activation import claimant_access, gce_ops
 from realization.gcp.activation.gce_ops import GceActivationOps
 from realization.gcp.network_allocation import GceNetworkAllocation
 from realization.range import ops as range_ops
@@ -76,7 +76,7 @@ class _FakeVpnOps:
 def _install_fake_vpn(monkeypatch, *, present=False):
     """Install a per-test fake ``GCPVpnSecretOps`` and return the recorder list."""
     created: list = []
-    monkeypatch.setattr("vpn.secret_store.GCPVpnSecretOps", lambda: _FakeVpnOps(present, created))
+    monkeypatch.setattr("realization.gcp.activation.gce_ops.GCPVpnSecretOps", lambda: _FakeVpnOps(present, created))
     return created
 
 
@@ -90,12 +90,14 @@ class TestScrubPreClaimAccess:
                 SimpleNamespace(target_address="n2", username="bob", auth_method=""),
             ],
         )
-        monkeypatch.setattr("realization.plan.reader.parse_plan", lambda serialized: plan)
+        monkeypatch.setattr("realization.gcp.activation.gce_ops.parse_plan", lambda serialized: plan)
         ssh: list = []
         acct: list = []
-        monkeypatch.setattr("gcp.guest_secrets.delete_raes_ssh_secret", lambda rid, key: ssh.append((rid, key)))
         monkeypatch.setattr(
-            "gcp.guest_secrets.delete_raes_account_secret",
+            "realization.gcp.activation.gce_ops.delete_raes_ssh_secret", lambda rid, key: ssh.append((rid, key))
+        )
+        monkeypatch.setattr(
+            "realization.gcp.activation.gce_ops.delete_raes_account_secret",
             lambda rid, key, username, auth_method: acct.append((rid, key, username, auth_method)),
         )
         vpn_ops = _install_fake_vpn(monkeypatch)
@@ -113,7 +115,7 @@ class TestRealizeClaimantAccess:
         members = [{"target_address": "n1", "channel": "ssh"}]
         seen: list = []
         monkeypatch.setattr(
-            claimant_access,
+            gce_ops,
             "realize_claimant_access_on_cell",
             lambda activation, activate_generation, **kwargs: seen.append((activate_generation, kwargs)) or members,
         )
@@ -282,7 +284,7 @@ class TestRunRaesRangeActivate:
         activation = _activation()
         reports: list = []
         _patch_activate_orchestration(monkeypatch, reports=reports, activation=activation)
-        monkeypatch.setattr("realization.gcp.activation.activate.default_activation_ops", lambda **_: object())
+        monkeypatch.setattr("realization.range.ops.default_activation_ops", lambda **_: object())
         monkeypatch.setattr(
             range_ops,
             "_allocated_networks_for_destroy",
@@ -294,7 +296,7 @@ class TestRunRaesRangeActivate:
         members = [{"target_address": "n1", "channel": "ssh"}]
         completion = {"resources": []}
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.activate_raes_range_cell",
+            "realization.range.ops.activate_raes_range_cell",
             lambda **kwargs: SimpleNamespace(members=members, completion=completion, vpn_access=None),
         )
         range_ops.run_raes_range_activate("rid")
@@ -317,7 +319,7 @@ class TestRunRaesRangeActivate:
         monkeypatch.setattr(range_ops, "prepare_raes_openvpn", lambda *args: prepared.append(args) or session)
         ops_kwargs: list = []
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.default_activation_ops",
+            "realization.range.ops.default_activation_ops",
             lambda **kwargs: ops_kwargs.append(kwargs) or object(),
         )
         monkeypatch.setattr(
@@ -330,7 +332,7 @@ class TestRunRaesRangeActivate:
         monkeypatch.setattr(range_ops, "_config_for_range_placement", lambda request_id, config: config)
         realization = {"generation": "rid", "target_ref": "n1#0", "endpoint": "e", "port": 1194, "secret_ref": "s"}
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.activate_raes_range_cell",
+            "realization.range.ops.activate_raes_range_cell",
             lambda **kwargs: SimpleNamespace(members=[], completion={"resources": []}, vpn_access=realization),
         )
 
@@ -362,7 +364,7 @@ class TestRunRaesRangeActivate:
         activation = _activation()
         reports: list = []
         _patch_activate_orchestration(monkeypatch, reports=reports, activation=activation)
-        monkeypatch.setattr("realization.gcp.activation.activate.default_activation_ops", lambda **_: object())
+        monkeypatch.setattr("realization.range.ops.default_activation_ops", lambda **_: object())
         monkeypatch.setattr(
             range_ops,
             "_allocated_networks_for_destroy",
@@ -375,7 +377,7 @@ class TestRunRaesRangeActivate:
         def _boom(**kwargs):
             raise RuntimeError("activation blew up")
 
-        monkeypatch.setattr("realization.gcp.activation.activate.activate_raes_range_cell", _boom)
+        monkeypatch.setattr("realization.range.ops.activate_raes_range_cell", _boom)
         with pytest.raises(RuntimeError):
             range_ops.run_raes_range_activate("rid")
         assert reports[0][0] == ResultStep.RAES_ACTIVATE_RUNNING
@@ -403,11 +405,11 @@ class TestRunRaesRangeActivate:
         )
         created = []
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.default_activation_ops",
+            "realization.range.ops.default_activation_ops",
             lambda **kwargs: created.append(kwargs) or object(),
         )
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.activate_raes_range_cell",
+            "realization.range.ops.activate_raes_range_cell",
             lambda **kwargs: SimpleNamespace(members=[], completion={"resources": []}, vpn_access=None),
         )
 
@@ -435,11 +437,11 @@ class TestRunRaesRangeActivate:
             lambda *args: GceNetworkAllocation(required=True),
         )
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.default_activation_ops",
+            "realization.range.ops.default_activation_ops",
             lambda **kwargs: pytest.fail("missing allocation reached credential scrubbing"),
         )
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.activate_raes_range_cell",
+            "realization.range.ops.activate_raes_range_cell",
             lambda **kwargs: pytest.fail("missing allocation reached credential scrubbing"),
         )
 

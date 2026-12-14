@@ -1,9 +1,8 @@
 """Database access helpers for the Shifter Engine provisioner.
 
-Owns the psycopg connection
-factory, the range/instance state writers, and the range lookup helpers
+Owns the range/instance state writers and the range lookup helpers
 that the rest of the provisioner needs to translate request IDs into
-Range metadata.
+Range metadata. The psycopg connection factory lives in ``db/connection.py``.
 
 The NGFW-specific read/write helpers (``get_user_ngfw_data``,
 ``get_ngfw_data_by_request_id``, and the range-attachment record helpers)
@@ -16,167 +15,25 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import re
 from typing import Any
 
 import psycopg
 from psycopg import sql
-from shared.contracts.aws_database_duties import rds_ca_path
 from shared.contracts.enums import ResourceStatus
+from shared.contracts.persisted_envelope import unwrap_persisted_spec
 
-from cloud.provider import resolve_cloud_provider, runtime_allows_dev_defaults
-from config import has_ngfw_attachment_state
+from config import has_ngfw_attachment_state, resolve_ngfw_attachment_config
 from db.appends import OperationRef, append_range_destroy_result, append_range_provision_result
-from log_redact import safe_log_fingerprint
-from state_helpers import (
+from db.connection import get_db_connection
+from db.state import (
     _build_instance_state,
     _build_provisioned_instance_payload,
     _build_subnet_state,
     _get_cloud_provider,
 )
+from utils.log_redact import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
-
-
-def _connect_cloud_sql_proxy(
-    db_host: str | None,
-    db_port: int,
-    db_user: str | None,
-    db_name: str | None,
-    db_password: str | None,
-) -> psycopg.Connection:
-    """Use only the attached native connector and its normalized IAM login."""
-    if (
-        resolve_cloud_provider() != "gcp"
-        or db_host != "127.0.0.1"
-        or not db_name
-        or not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam", db_user or "")
-        or db_password
-        or os.environ.get("DB_IAM_AUTH", "false").lower() == "true"
-    ):
-        raise RuntimeError("DB_AUTH_MODE cloud-sql-proxy requires GCP, loopback and its normalized IAM login")
-    # This loopback connector owns native IAM authentication; the driver supplies no password.
-    connector_password: str = ""
-    return psycopg.connect(
-        host=db_host,
-        port=db_port,
-        dbname=db_name,
-        user=db_user,
-        password=connector_password,
-        sslmode="disable",
-        connect_timeout=10,
-    )
-
-
-def _rds_tls_options() -> dict[str, str]:
-    """Return verify-full TLS options with the deployment-supplied RDS CA bundle.
-
-    The renderer publishes the region's public RDS CA bundle as base64 runtime
-    configuration. Encryption without certificate and host-name checks does not
-    prove the server identity, so a missing or malformed bundle refuses (#2313).
-    """
-    if os.environ.get("DB_SSLMODE", "").strip() != "verify-full":
-        raise RuntimeError("RDS connections require verify-full TLS and the RDS CA bundle")
-    try:
-        return {"sslmode": "verify-full", "sslrootcert": rds_ca_path()}
-    except ValueError as invalid:
-        raise RuntimeError(str(invalid)) from None
-
-
-def _password_tls_options(db_host: str) -> dict[str, str]:
-    """Apply authenticated transport before sending a database password."""
-    provider = resolve_cloud_provider()
-    if db_host in {"127.0.0.1", "::1", "localhost"} and runtime_allows_dev_defaults():
-        return {"sslmode": "disable"}
-    if provider == "aws":
-        return _rds_tls_options()
-    raise RuntimeError("GCP password connections require DB_AUTH_MODE cloud-sql-proxy and its IAM login")
-
-
-def get_db_connection() -> psycopg.Connection:
-    """Get database connection.
-
-    Explicit GCP native mode connects through the attached local IAM proxy.
-    Otherwise, a configured password requires authenticated transport and the existing
-    password-free AWS path uses RDS IAM authentication.
-    """
-    db_host = os.environ.get("DB_HOST")
-    db_port = int(os.environ.get("DB_PORT", 5432))
-    db_user = os.environ.get("DB_USER")
-    db_name = os.environ.get("DB_NAME")
-    db_password = os.environ.get("DB_PASSWORD")
-    mode = os.environ.get("DB_AUTH_MODE", "password").strip().lower()
-    if mode not in {"password", "cloud-sql-proxy"}:
-        raise RuntimeError("Unsupported DB_AUTH_MODE")
-    if mode == "cloud-sql-proxy":
-        return _connect_cloud_sql_proxy(db_host, db_port, db_user, db_name, db_password)
-
-    if db_password:
-        if not all([db_host, db_user, db_name]):
-            missing = [
-                k
-                for k, v in [
-                    ("DB_HOST", db_host),
-                    ("DB_USER", db_user),
-                    ("DB_NAME", db_name),
-                ]
-                if not v
-            ]
-            raise RuntimeError(f"Missing env vars: {', '.join(missing)}")
-
-        logger.debug("get_db_connection: password auth to %s:%s/%s", db_host, db_port, db_name)
-        # Validated above.
-        assert db_host is not None
-        tls = _password_tls_options(db_host)
-        return psycopg.connect(
-            host=db_host,
-            port=db_port,
-            dbname=db_name,
-            user=db_user,
-            password=db_password,
-            sslmode=tls["sslmode"],
-            sslrootcert=tls.get("sslrootcert"),
-        )
-
-    cloud_region = os.environ.get("CLOUD_REGION") or os.environ.get("AWS_REGION")
-    if not all([db_host, db_user, db_name, cloud_region]):
-        missing = [
-            k
-            for k, v in [
-                ("DB_HOST", db_host),
-                ("DB_USER", db_user),
-                ("DB_NAME", db_name),
-                ("CLOUD_REGION", cloud_region),
-            ]
-            if not v
-        ]
-        raise RuntimeError(f"Missing env vars: {', '.join(missing)}")
-
-    logger.debug("get_db_connection: cloud IAM auth to %s:%s/%s", db_host, db_port, db_name)
-    # validated above
-    assert db_host is not None
-    # validated above
-    assert db_user is not None
-    from cloud import get_db_auth
-
-    # AWS RDS verifies the server identity with the published RDS CA bundle.
-    tls = _rds_tls_options() if resolve_cloud_provider() == "aws" else {"sslmode": "require"}
-    auth = get_db_auth()
-    token = auth.generate_auth_token(
-        hostname=db_host,
-        port=db_port,
-        username=db_user,
-    )
-    return psycopg.connect(
-        host=db_host,
-        port=db_port,
-        dbname=db_name,
-        user=db_user,
-        password=token,
-        sslmode=tls["sslmode"],
-        sslrootcert=tls.get("sslrootcert"),
-    )
 
 
 def _append_kwarg_assignment(assignments: list[Any], values: list[Any], key: str, value: str | int | None) -> None:
@@ -454,8 +311,6 @@ def get_range_data_by_request_id(request_id: str) -> dict[str, Any]:
             raise ValueError(f"Range request not found: {request_id}")
 
         range_config_raw = row[3] if row[3] else {}
-        from shared.contracts.persisted_envelope import unwrap_persisted_spec
-
         range_config = unwrap_persisted_spec(range_config_raw)
         user_id = row[2]
         ngfw_instance_id = None
@@ -508,3 +363,115 @@ def get_range_data_by_request_id(request_id: str) -> dict[str, Any]:
             # the exact zone apply selected.
             "placement_zone": row[9],
         }
+
+
+def get_range_from_db(range_id: int) -> dict[str, Any]:
+    """Load range configuration from database.
+
+    Returns range data with the new schema where range_config contains
+    the full RangeSpec (scenario_id, user_id, subnets with instances).
+    Also resolves provider-neutral NGFW attachment details from the user's
+    active NGFW if the scenario has ngfw: true.
+
+    Args:
+        range_id: Database ID of the range.
+
+    Returns:
+        Dict with keys: id, user_id, request_uuid, range_config, ngfw_enabled,
+        ngfw_data_eni_id, ngfw_instance_id, and ngfw_attachment.
+
+    Raises:
+        ValueError: If range not found.
+    """
+    logger.debug("Loading range %d from database", range_id)
+
+    with get_db_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+                SELECT
+                    r.id,
+                    r.user_id,
+                    r.uuid,
+                    r.range_config
+                FROM mission_control_range r
+                WHERE r.id = %s
+                """,
+            (range_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            logger.error("Range %d not found in database", range_id)
+            raise ValueError(f"Range {range_id} not found")
+
+        user_id = row[1]
+        range_config = unwrap_persisted_spec(row[3] or {})
+
+        # Check if scenario requires NGFW (ngfw: true in range_config)
+        ngfw_enabled = range_config.get("ngfw", False)
+
+        # Look up provider-neutral NGFW attachment data from the user's NGFW.
+        ngfw_data_eni_id = ""
+        ngfw_instance_id = None
+        ngfw_attachment: dict[str, Any] = {}
+        if ngfw_enabled:
+            cur.execute(
+                """
+                SELECT ei.state, ei.id
+                FROM engine_instance ei
+                JOIN engine_request er ON ei.request_id = er.id
+                WHERE er.user_id = %s
+                  AND ei.role = 'ngfw'
+                  AND ei.status IN (%s, %s, %s, %s)
+                ORDER BY ei.created_at DESC
+                LIMIT 1
+                """,
+                (
+                    user_id,
+                    ResourceStatus.READY.value,
+                    ResourceStatus.PAUSED.value,
+                    ResourceStatus.PAUSING.value,
+                    ResourceStatus.RESUMING.value,
+                ),
+            )
+            ngfw_row = cur.fetchone()
+            if ngfw_row:
+                resolved_attachment = resolve_ngfw_attachment_config(ngfw_row[0] or {})
+                if resolved_attachment.is_attachable:
+                    ngfw_data_eni_id = resolved_attachment.data_attachment_id
+                    ngfw_instance_id = ngfw_row[1]
+                    ngfw_attachment = {
+                        "cloud_provider": resolved_attachment.cloud_provider,
+                        "management_ip": resolved_attachment.management_ip,
+                        "ssh_key_secret_ref": resolved_attachment.ssh_key_secret_ref,
+                        "dataplane_ip": resolved_attachment.dataplane_ip,
+                        "route_next_hop_ip": resolved_attachment.route_next_hop_ip,
+                        "data_attachment_id": resolved_attachment.data_attachment_id,
+                        "attachment_mode": resolved_attachment.attachment_mode,
+                        "provider_metadata": resolved_attachment.provider_metadata,
+                    }
+                    logger.debug(
+                        "Found NGFW attachment mode=%s instance_id=%s for user %d",
+                        resolved_attachment.attachment_mode,
+                        ngfw_instance_id,
+                        user_id,
+                    )
+
+        result = {
+            "id": row[0],
+            "user_id": user_id,
+            "request_uuid": str(row[2]) if row[2] else "",
+            "range_config": range_config,
+            "ngfw_enabled": ngfw_enabled,
+            "ngfw_data_eni_id": ngfw_data_eni_id,
+            "ngfw_instance_id": ngfw_instance_id,
+            "ngfw_attachment": ngfw_attachment,
+        }
+
+        logger.debug(
+            "Loaded range range_fp=%s: ngfw_enabled=%s, ngfw_attachment=%s",
+            safe_log_fingerprint(range_id),
+            result["ngfw_enabled"],
+            "present" if result["ngfw_attachment"] else "none",
+        )
+
+        return result

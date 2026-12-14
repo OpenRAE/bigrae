@@ -2,23 +2,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from django.db.models import QuerySet
 
 from shared.authorization import AuthorizationProvider, AuthorizationRequest, TargetRef
 from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
+from shared.models import AuditLog
 from shared.principal_port import resolve_principal
-
-if TYPE_CHECKING:
-    from shared.models import AuditLog
 
 
 def retained_audit_event_count() -> int:
     """Count retained audit rows for bounded cutover planning."""
-    from shared.models import AuditLog
-
     return AuditLog.objects.count()
 
 
@@ -50,6 +44,4 @@ def authorized_audit_events(actor: CredentialContext, provider: AuthorizationPro
             raise AuditReadDenied(_DENIED)
     except Exception as exc:
         raise AuditReadDenied(_DENIED) from exc
-    from shared.models import AuditLog
-
     return AuditLog.objects.all()

@@ -10,7 +10,7 @@ from django.db import transaction
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, RequestAudit, audit_log
 from shared.authorization import AuthorizationProvider, TargetRef
 from shared.credentials import CredentialContext
-from workspaces.models import Account
+from workspaces.models import Account, Organization, Workspace
 
 from ._account import AccountScopeError, hierarchy_target_scope
 from ._account_policy_admin import AccountAdminView, _fence_actor, _require_action
@@ -76,8 +76,6 @@ def admin_get_organization_profile(
     if scope.account_uuid != account_uuid:
         raise AccountScopeError(_SCOPE_UNAVAILABLE)
     actor = _require_action(actor, provider, "organization.read", TargetRef("organization", organization_uuid), scope)
-    from workspaces.models import Organization
-
     return _profile_from(Organization.objects.get(uuid=organization_uuid, account__uuid=account_uuid))
 
 
@@ -129,7 +127,5 @@ def admin_workspace_quota_usage(
     """Read exactly one workspace's quota under its registered read action."""
     scope = hierarchy_target_scope("workspace", workspace_uuid)
     actor = _require_action(actor, provider, "workspace.read", TargetRef("workspace", workspace_uuid), scope)
-    from workspaces.models import Workspace
-
     workspace = Workspace.objects.get(uuid=workspace_uuid)
     return _workspace_quota_projection(workspace.pk, workspace.uuid)

@@ -29,11 +29,11 @@ from shared.raes.trial_archive import (
     CHUNK_BYTES,
     MAX_ARCHIVE_BYTES,
     TrialArchiveError,
-    TrialArchiveIdentity,
     VerifiedTrialArchive,
     safe_archive_path,
     validate_trial_archive,
 )
+from shared.raes.trial_archive_identity import TrialArchiveIdentity
 from shared.raes.trial_archive_run_record import validate_trial_run_record
 from workspaces.services import OrganizationAuthorizationError
 

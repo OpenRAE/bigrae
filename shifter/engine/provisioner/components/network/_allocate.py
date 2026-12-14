@@ -30,6 +30,8 @@ from shared.contracts.subnet_coordination import (
     reason_for_sqlstate,
 )
 
+from components.network._db import _get_db_connection, _get_existing_subnets, _publish_subnet_exhaustion_alarm
+
 logger = logging.getLogger(__name__)
 
 
@@ -87,10 +89,7 @@ def reserve_range_subnets(
             routine refused it (conflicting retry, exhausted network, stale
             generation, unknown request).
     """
-    # Late-bound so package-level test patches still apply.
-    from components import network as _net
-
-    observed = _net._get_existing_subnets(network_id)
+    observed = _get_existing_subnets(network_id)
     request = build_reservation_request(
         operation_id=operation_id,
         request_id=request_id,
@@ -110,7 +109,7 @@ def reserve_range_subnets(
     )
 
     try:
-        with _net._get_db_connection() as conn, conn.cursor() as cur:
+        with _get_db_connection() as conn, conn.cursor() as cur:
             cur.execute(
                 RESERVE_SQL,
                 (
@@ -136,7 +135,7 @@ def reserve_range_subnets(
         if reason == REASON_EXHAUSTED:
             # Nobody can launch a range without free subnets, so this is an
             # infrastructure alert and not merely a failed provision.
-            _net._publish_subnet_exhaustion_alarm(network_id, network_cidr, prefix_length)
+            _publish_subnet_exhaustion_alarm(network_id, network_cidr, prefix_length)
         raise SubnetCoordinationError(f"subnet reservation failed: {reason}") from None
 
     reserved = parse_reservation_result(rows, expected_count=request.subnet_count)
@@ -152,10 +151,8 @@ def read_range_subnets(*, operation_id: str | None, request_id: str) -> tuple[st
     closed for the same reason reservation does.
     """
     _require_generation(operation_id)
-    from components import network as _net
-
     try:
-        with _net._get_db_connection() as conn, conn.cursor() as cur:
+        with _get_db_connection() as conn, conn.cursor() as cur:
             cur.execute(READ_SQL, (COORDINATION_CONTRACT_VERSION, str(operation_id), str(request_id)))
             rows = cur.fetchall()
     except Exception as exc:
@@ -177,10 +174,8 @@ def release_range_subnets(*, operation_id: str | None, request_id: str) -> int:
     ``operation_id`` fails closed.
     """
     _require_generation(operation_id)
-    from components import network as _net
-
     try:
-        with _net._get_db_connection() as conn, conn.cursor() as cur:
+        with _get_db_connection() as conn, conn.cursor() as cur:
             cur.execute(RELEASE_SQL, (COORDINATION_CONTRACT_VERSION, str(operation_id), str(request_id)))
             row = cur.fetchone()
             conn.commit()

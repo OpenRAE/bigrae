@@ -1,14 +1,12 @@
 """Tests for the provisioner-side GCS storage adapter.
 
 Per ADR-019-R1 these tests mock only true process/network/cloud boundaries:
-the Google Cloud SDK is injected via ``sys.modules`` (the import boundary,
-since it is an optional dependency absent from the base provisioner venv).
+fake Google Cloud SDK modules replace the names that the adapter module looks up.
 """
 
 from __future__ import annotations
 
 import logging
-import sys
 import traceback
 from types import ModuleType
 from unittest.mock import MagicMock, patch
@@ -16,35 +14,22 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from shared.contracts.cloud.exceptions import CloudStorageError, ObjectPreconditionError
+from shared.contracts.cloud.gcp import storage as gcs_adapter
 from shared.contracts.cloud.gcp.storage import GCPObjectStorage
 
 
 def _install_fake_google(storage_client, auth_default):
-    """Inject fake google SDK modules into sys.modules (the import boundary).
-
-    Returns ``(patch_context, generate_signed_url_mock)``. The adapter resolves
-    the SDK only through ``import_google_module`` -> ``importlib.import_module``,
-    so populating sys.modules patches the real cloud boundary.
-    """
+    """Replace the Google SDK modules where the adapter looks them up."""
     storage_module = ModuleType("google.cloud.storage")
     storage_module.Client = MagicMock(return_value=storage_client)
 
     auth_module = ModuleType("google.auth")
     auth_module.default = auth_default
 
-    transport_module = ModuleType("google.auth.transport")
     requests_module = ModuleType("google.auth.transport.requests")
     requests_module.Request = MagicMock()
 
-    fake_modules = {
-        "google": ModuleType("google"),
-        "google.cloud": ModuleType("google.cloud"),
-        "google.cloud.storage": storage_module,
-        "google.auth": auth_module,
-        "google.auth.transport": transport_module,
-        "google.auth.transport.requests": requests_module,
-    }
-    return patch.dict(sys.modules, fake_modules)
+    return patch.multiple(gcs_adapter, storage=storage_module, google_auth=auth_module, auth_requests=requests_module)
 
 
 def _client_returning(url):
@@ -68,31 +53,16 @@ class _FakeForbidden(Exception):
 
 
 def _install_fake_google_storage(storage_client):
-    """Inject fake ``google.cloud.storage`` + ``google.api_core.exceptions`` modules.
-
-    Used by head_object/download_object tests: the adapter resolves both SDK
-    surfaces only through ``import_google_module`` -> ``importlib.import_module``,
-    so populating sys.modules patches the real cloud boundary (google-cloud-storage
-    and google-api-core are optional dependencies absent from the base provisioner
-    venv, same as the presigned-URL tests above).
-    """
+    """Replace ``google.cloud.storage`` and ``google.api_core.exceptions`` where the adapter looks them up."""
     storage_module = ModuleType("google.cloud.storage")
     storage_module.Client = MagicMock(return_value=storage_client)
 
-    api_core_module = ModuleType("google.api_core")
     exceptions_module = ModuleType("google.api_core.exceptions")
     exceptions_module.PreconditionFailed = _FakePreconditionFailed
     exceptions_module.NotFound = _FakeNotFound
     exceptions_module.Forbidden = _FakeForbidden
 
-    fake_modules = {
-        "google": ModuleType("google"),
-        "google.cloud": ModuleType("google.cloud"),
-        "google.cloud.storage": storage_module,
-        "google.api_core": api_core_module,
-        "google.api_core.exceptions": exceptions_module,
-    }
-    return patch.dict(sys.modules, fake_modules)
+    return patch.multiple(gcs_adapter, storage=storage_module, api_exceptions=exceptions_module)
 
 
 class TestPresignedDownloadUrlIamSigning:

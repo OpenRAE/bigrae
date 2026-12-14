@@ -11,7 +11,7 @@ import pytest
 from django.core.management import CommandError, call_command
 
 from shared.exceptions import CMSError
-from shared.raes.trial_archive import TrialArchiveIdentity
+from shared.raes.trial_archive_identity import TrialArchiveIdentity
 from tests.cms.experiment_admission_fixtures import FIXTURE, admit, write_experiment_content_manifest
 from tests.cms.experiment_admission_fixtures import experiment_inputs as experiment_inputs
 from tests.cms.test_runtime_plugins import tenant as tenant

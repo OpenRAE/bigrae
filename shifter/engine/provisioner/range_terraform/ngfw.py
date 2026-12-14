@@ -10,10 +10,11 @@ from typing import Any
 from config import resolve_ngfw_attachment_config
 from db import get_user_ngfw_data
 from db.ngfw import _build_ngfw_range_attachment_record, _record_ngfw_range_attachment, _remove_ngfw_range_attachment
-from events import STATUS_PAUSED, STATUS_PAUSING, STATUS_READY, STATUS_RESUMING
+from db.state import _get_cloud_provider
+from db.status import STATUS_PAUSED, STATUS_PAUSING, STATUS_READY, STATUS_RESUMING
 from executors.aws import AWSExecutor
-from ngfw import configure_ngfw_subnets, remove_ngfw_subnets, run_ngfw_operation, user_has_active_ranges
-from state_helpers import _get_cloud_provider
+from ngfw.runtime import configure_ngfw_subnets, remove_ngfw_subnets, user_has_active_ranges
+from ngfw.runtime_ops import run_ngfw_operation
 
 logger = logging.getLogger(__name__)
 

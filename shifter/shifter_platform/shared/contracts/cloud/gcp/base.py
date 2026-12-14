@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
-from types import ModuleType
 from typing import Protocol
 
 _PROJECTS_PREFIX = "projects/"
@@ -23,11 +21,6 @@ class _SubscriptionPathClient(Protocol):
     def subscription_path(self, project: str, subscription: str) -> str:
         """Return the fully-qualified path for ``subscription`` in ``project``."""
         ...
-
-
-def import_google_module(module_name: str) -> ModuleType:
-    """Import a Google Cloud module lazily."""
-    return importlib.import_module(module_name)
 
 
 def build_topic_path(topic_id: str, publisher_client: _TopicPathClient, *, project_id: str = "") -> str:

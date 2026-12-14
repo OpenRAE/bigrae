@@ -7,6 +7,10 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from installation.registry import KNOWN_BACKENDS, get_backend_bundle
+
+from cloud.exceptions import CloudProviderNotImplementedError
+
 # Invocation names that signal a dev/test/build tooling context (mirrors
 # ``config._runtime_env._TOOLING_INVOKERS`` on the Django side).
 _DEV_DEFAULT_TOOLING_INVOKERS = frozenset({"pytest", "mypy", "dmypy"})
@@ -49,11 +53,6 @@ def resolve_cloud_provider(env: Mapping[str, str] | None = None) -> str:
     only under ``runtime_allows_dev_defaults``) or names an unsupported backend, so a
     misconfigured deploy cannot silently behave as AWS.
     """
-    # Keep registry loading lazy and provider selection free of import-time effects.
-    from installation.registry import KNOWN_BACKENDS, get_backend_bundle
-
-    from cloud.exceptions import CloudProviderNotImplementedError
-
     source = env if env is not None else os.environ
     raw = source.get("CLOUD_PROVIDER", "").strip().lower()
     if not raw:

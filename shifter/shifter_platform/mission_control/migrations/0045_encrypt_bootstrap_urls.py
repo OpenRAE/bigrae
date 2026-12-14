@@ -2,10 +2,10 @@
 
 from django.db import migrations
 
+from shared.field_encryption import encrypt_value
+
 
 def encrypt_existing_urls(apps, schema_editor):
-    from shared.field_encryption import encrypt_value
-
     Bootstrap = apps.get_model("mission_control", "GuacamoleBootstrapRequest")
     for row in Bootstrap.objects.exclude(result_url="").only("id", "result_url").iterator(chunk_size=200):
         Bootstrap.objects.filter(pk=row.pk).update(result_url=encrypt_value(row.result_url))

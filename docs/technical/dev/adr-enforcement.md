@@ -289,7 +289,8 @@ The first slice intentionally stays small:
   tracked test files for `patch()` / mock `.patch()` string targets and
   statically resolvable `patch.object(imported_module_or_class, ...)`
   calls, then compares `(test file, target)` counts against
-  `scripts/adr_guard/boundary_mock_baseline.json`. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded. Issue #2866 replaced CTF facade patches with behavioral and stdlib-boundary tests and lowered the baseline from 407 to 339.
+  `scripts/adr_guard/boundary_mock_baseline.json`.
+  A first-party root is a package or module whose directory is not a package, so a nested name does not make an external library first-party. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded. Issue #2866 replaced CTF facade patches with behavioral and stdlib-boundary tests and lowered the baseline from 407 to 339.
 
 - `documentation-coverage`
   Enforces ADR-022-R1 (GEN-001): every major platform feature listed in
@@ -335,11 +336,14 @@ The first slice intentionally stays small:
   The exhaustive layer contracts reject unclassified children and upward imports in `engine` and `engine.services` (ADR-001-R5).
   Forbidden contracts reject imports of the engine root and of a module's own service, model, ECS, or handler facade.
   The [engine import design (#2865)](../../architecture/engine-import-design-2865.md) describes the layers.
-  One `acyclic_runtime_imports` contract rejects runtime import cycles in `engine` (ADR-001-R5) and in `ctf` and `cms` (ADR-001-R6).
+  One `acyclic_runtime_imports` contract rejects runtime import cycles in `engine` (ADR-001-R5) and in `ctf`, `cms`, `shared`, `config`, `mission_control`, `workspaces`, and `management` (ADR-001-R6).
   It rejects direct self-imports.
   It counts the ancestor package initializers that Python runs before a submodule and excludes `TYPE_CHECKING` imports.
   CMS forbidden contracts also reject imports from within the `cms`, `cms.services`, `cms.models`, and `cms.handlers` packages to their own initializers.
   The [CMS import design (#2867)](../../architecture/cms-import-design-2867.md) describes the layers.
+  The provisioner `.importlinter` applies the same contract type to every provisioner package and forbids imports of the `main.py` entry point (ADR-001-R6).
+  A provisioner test requires `main.py` to be the only flat module and the contract lists to name every package.
+  The [remaining package imports design (#2868)](../../architecture/remaining-package-imports-design-2868.md) describes both checks.
   The `shared-contracts-django-free` forbidden contract rejects direct and indirect imports of `django` and `rest_framework` from `shared.contracts` (ADR-001-R7, #2869).
   The [Django-free contracts design (#2869)](../../architecture/django-free-contracts-design-2869.md) defines the package and provisioner image boundaries.
 
@@ -354,9 +358,11 @@ The first slice intentionally stays small:
   `engine/apps.py` is the only engine exception, recorded in `docs/adr/exceptions.yaml`.
 
 - Ruff `PLC0415`
-  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf cms`.
-  It fails on a function-local import in either package, including migrations (ADR-001-R6).
-  The platform `pyproject.toml` also selects the rule for CMS during general lint.
+  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa` on `ctf`, `cms`, `shared`, `config`, `mission_control`, `workspaces`, and `management`.
+  It fails on a function-local import in these packages, including migrations (ADR-001-R6).
+  The `apps.py` files recorded in `docs/adr/exceptions.yaml` are the only exceptions.
+  The provisioner lint job runs the same check on every provisioner module outside `tests/`.
+  The platform and provisioner `pyproject.toml` files also select the rule for these scopes during general lint.
 
 - `makemigrations --check --dry-run`
   Fails when a model or field-choices change ships without its migration. Runs in the Quality workflow. The old `missing-migrations-shifter-platform` hook is no longer configured. Adding a `TextChoices` member alters the field, so enum

@@ -34,6 +34,7 @@ import logging
 from typing import Any
 
 from django.conf import settings
+from django.core.cache import caches
 from django.core.cache.backends.base import BaseCache
 from rest_framework import status
 from rest_framework.exceptions import APIException
@@ -136,8 +137,6 @@ class _LaunchRateThrottle(BaseThrottle):
 
     @staticmethod
     def _cache() -> BaseCache:
-        from django.core.cache import caches
-
         return caches[LAUNCH_RATE_LIMIT_CACHE_ALIAS]
 
     def _actor_key(self, actor_pk: object) -> str:

@@ -21,15 +21,16 @@ from shared.contracts.range_instantiation_policy import (
 
 from cloud.aws.secrets import AWSSecretsStore
 from cloud.provider import resolve_cloud_provider
+from components.network.subnet_allocation import _release_subnet_allocations_best_effort, _reserve_range_subnet_cidrs
 from db import RaesOperationRun
 from realization.ec2.apply import RaesEc2ApplyOptions, apply_raes_ec2_range, delete_ec2_guest_credentials
 from realization.ec2.cleanup import Ec2CleanupScope, destroy_ec2_resources, inventory_ec2_resources
 from realization.ec2.guest_secrets import Ec2GuestSecrets
 from realization.ec2.image import Ec2ImageProfile, resolve_ec2_image
 from realization.ec2.network import Ec2NetworkConfig, allocation_networks
+from realization.ec2.rotation import Ec2RotationOptions, rotate_ec2_range_credentials
 from realization.plan import RaesPlan, RaesPlanNode, parse_plan
 from runtime_plugin import GuestPluginPlans
-from subnet_allocation import _release_subnet_allocations_best_effort, _reserve_range_subnet_cidrs
 
 logger = logging.getLogger(__name__)
 
@@ -176,8 +177,6 @@ def destroy_ec2_run(run: RaesOperationRun) -> dict[str, Any]:
 
 def rotate_ec2_run(run: RaesOperationRun, operation_id: str) -> int:
     """Rotate every per-range access credential of one ready native EC2 range."""
-    from realization.ec2.rotation import Ec2RotationOptions, rotate_ec2_range_credentials
-
     scope = _scope(run)
     plan = parse_plan(run.input.plan)
     with _clients(scope) as (ec2, secrets):

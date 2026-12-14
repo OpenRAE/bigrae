@@ -105,7 +105,7 @@ class TestGCPEventBusPublish:
         bus = GCPEventBus(project_id="proj")
         fake_pubsub, _client, fake_future = self._make_fake_pubsub()
 
-        with patch.dict("sys.modules", {"google.cloud.pubsub_v1": fake_pubsub}):
+        with patch("google.cloud.pubsub_v1.PublisherClient", fake_pubsub.PublisherClient):
             bus.publish("test-topic", "hello", attributes={"event_type": "range.ready"})
 
         fake_future.result.assert_called_once()
@@ -116,7 +116,7 @@ class TestGCPEventBusPublish:
         bus = GCPEventBus(project_id="proj")
         fake_pubsub, fake_client, _future = self._make_fake_pubsub()
 
-        with patch.dict("sys.modules", {"google.cloud.pubsub_v1": fake_pubsub}):
+        with patch("google.cloud.pubsub_v1.PublisherClient", fake_pubsub.PublisherClient):
             bus.publish("test-topic", "hello")
 
         call_args = fake_client.publish.call_args
@@ -133,18 +133,7 @@ class TestGCPEventBusPublish:
         fake_client.publish.side_effect = RuntimeError("Pub/Sub failure")
 
         with (
-            patch.dict("sys.modules", {"google.cloud.pubsub_v1": fake_pubsub}),
-            pytest.raises(CloudEventBusError),
-        ):
-            bus.publish("test-topic", "hello")
-
-    def test_import_error_raises_cloud_event_bus_error(self):
-        from shared.cloud.gcp.event_bus import GCPEventBus
-
-        bus = GCPEventBus(project_id="proj")
-
-        with (
-            patch.dict("sys.modules", {"google.cloud.pubsub_v1": None}),
+            patch("google.cloud.pubsub_v1.PublisherClient", fake_pubsub.PublisherClient),
             pytest.raises(CloudEventBusError),
         ):
             bus.publish("test-topic", "hello")

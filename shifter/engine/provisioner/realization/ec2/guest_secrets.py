@@ -10,15 +10,12 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
 from cloud.aws.secrets import AWSOwnedSecretsStore, AWSSecretsStore, OwnedSecretContext
 from cloud.aws.secrets import Ec2SecretError as Ec2SecretError
+from realization.guest.account_credentials import RaesAccountCredentialOps
+from realization.guest.active_directory import RaesDirectorySecretOps
 from utils.crypto import derive_ssh_public_key, generate_rdp_password, generate_ssh_host_keypair, generate_ssh_keypair
-
-if TYPE_CHECKING:
-    from realization.guest.account_credentials import RaesAccountCredentialOps
-    from realization.guest.active_directory import RaesDirectorySecretOps
 
 _KINDS = frozenset(
     {
@@ -140,14 +137,10 @@ class Ec2GuestSecrets:
 
     def account_ops(self) -> RaesAccountCredentialOps:
         """Bind the existing provider-neutral account realizer to AWS storage."""
-        from realization.guest.account_credentials import RaesAccountCredentialOps
-
         return RaesAccountCredentialOps(self.account_password, self.account_key, self.delete_account)
 
     def directory_ops(self) -> RaesDirectorySecretOps:
         """Bind the existing provider-neutral directory realizer to AWS storage."""
-        from realization.guest.active_directory import RaesDirectorySecretOps
-
         return RaesDirectorySecretOps(
             self.domain_dsrm,
             self.domain_authority,

@@ -45,6 +45,9 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 
+from django.core.exceptions import ImproperlyConfigured
+
+from config._redis import redis_tls_ssl_kwargs, redis_tls_url, resolve_redis_connection
 from shared.log_sanitize import safe_log_value
 
 __all__ = ["_build_channel_layers"]
@@ -65,8 +68,6 @@ def _resolve_backend(env: Mapping[str, str]) -> str:
     is unset (local dev / pytest), the legacy ``REDIS_HOST``-presence
     heuristic decides so those environments need no opt-in.
     """
-    from django.core.exceptions import ImproperlyConfigured
-
     backend = env.get("CHANNEL_LAYER_BACKEND", "").strip().lower()
     host = env.get("REDIS_HOST", "").strip()
 
@@ -99,8 +100,6 @@ def _build_redis_layer(env: Mapping[str, str]) -> dict[str, dict[str, object]]:
     channels_redis/utils.py::create_pool), so redis-py's SSL kwargs flow
     through; the channels layer uses logical DB 0.
     """
-    from config._redis import redis_tls_ssl_kwargs, redis_tls_url, resolve_redis_connection
-
     conn = resolve_redis_connection(env)
     if conn.tls:
         host_entry: dict[str, object] = {"address": redis_tls_url(conn, 0), **redis_tls_ssl_kwargs(conn)}

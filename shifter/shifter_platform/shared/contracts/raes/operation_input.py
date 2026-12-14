@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
+from shifter_adapter_sdk.runtime import canonical_digest
+
 from shared.contracts.gcp_cloud_content import CloudContentEnvelope
 from shared.contracts.gcp_range_projects import GcpProjectLease
 from shared.contracts.raes.artifact_binding import MAX_ARTIFACT_BINDINGS, ArtifactBinding, ArtifactBindingError
@@ -44,6 +46,7 @@ from shared.contracts.raes.participant_access import (
     ParticipantAccessBinding,
     ParticipantAccessError,
 )
+from shared.contracts.range_management import validate_management_targets
 from shared.contracts.runtime_plugin_binding import RuntimePin, parse_runtime_pin
 from shared.contracts.runtime_plugin_preparation import RuntimePreparation
 
@@ -361,7 +364,6 @@ def _validated_preparation(obj: Mapping[str, Any], plugin: RuntimePin | None) ->
             preparation = RuntimePreparation.model_validate(obj["runtime_preparation"])
             if plugin is None or "provision.prepare" not in plugin.manifest.capabilities:
                 raise ValueError("Missing preparation capability")
-            from shifter_adapter_sdk.runtime import canonical_digest
 
             if preparation.pin_digest != plugin.digest or preparation.plan_digest != canonical_digest(obj["plan"]):
                 raise ValueError("Preparation identity changed")
@@ -402,7 +404,6 @@ def parse_raes_operation_input(payload: object) -> RaesOperationInput:
         or set(remote_access.target_refs) <= {f"{binding.target_address}#0" for binding in access_bindings},
         "raes operation input remote access targets are not declared participant-access targets",
     )
-    from shared.contracts.range_management import validate_management_targets
 
     management_targets = validate_management_targets(obj.get("management_targets", []), obj["plan"])
     return RaesOperationInput(
@@ -443,8 +444,6 @@ def build_raes_operation_input(
     range egress posture pinned at create (PLAT-238); a newer producer always emits
     it so the provisioner realizes it from the input rather than the deployment env.
     """
-    from shared.contracts.range_management import validate_management_targets
-
     payload: dict[str, Any] = {
         "plan": dict(plan),
         "delivery_bindings": [binding.to_transport() for binding in bindings.delivery],

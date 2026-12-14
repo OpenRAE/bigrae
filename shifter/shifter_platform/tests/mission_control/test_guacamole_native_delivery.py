@@ -8,7 +8,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def test_direct_guacamole_launch_requires_native_proof(native_guacamole):
-    from mission_control.guacamole_bootstrap import BootstrapFailure
+    from mission_control._guacamole_bootstrap_failure import BootstrapFailure
     from mission_control.guacamole_session import launch_guacamole_session
     from mission_control.models import GuacamoleBootstrapRequest
 
@@ -27,7 +27,7 @@ def test_direct_guacamole_launch_requires_native_proof(native_guacamole):
 
 def test_direct_guacamole_launch_rejects_revoked_native_proof(native_guacamole):
     from management.models import PrincipalSession
-    from mission_control.guacamole_bootstrap import BootstrapFailure
+    from mission_control._guacamole_bootstrap_failure import BootstrapFailure
     from mission_control.guacamole_session import launch_guacamole_session
     from mission_control.models import GuacamoleBootstrapRequest
 

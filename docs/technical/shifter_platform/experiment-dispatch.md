@@ -60,7 +60,7 @@ The provisioner copies the objects to the worker's fixed trial input directory.
 
 ## Provisioner operations
 
-The provisioner `worker_trial` package runs these operations.
+The provisioner `worker_trial` package runs these operations. Its modules import their dependencies at module level (ADR-001-R6).
 The `restrict-provisioner-jobs` admission policy admits only the dispatched `worker-trial` argument form.
 That form is `run` or `collect` with UUID `--request-id`, `--trial-id`, and `--operation-id` values.
 Engine validates the same form in `engine.launch_commands` before it records a launch intent.

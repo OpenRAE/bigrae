@@ -1,4 +1,8 @@
-"""Scoped read-only workspace inspection; all authoring uses policy service commands."""
+"""Scoped read-only workspace inspection; all authoring uses policy service commands.
+
+The service facade returns these registrations through ``policy_admin_registrations``.
+The module is in the service package, so its service imports do not run the facade again.
+"""
 
 from __future__ import annotations
 
@@ -10,14 +14,17 @@ from django.core.exceptions import PermissionDenied
 from shared.admin_policy import EXPECTED_ADMIN_DENIALS, PolicyReadOnlyAdmin
 from shared.authorization import configured_authorization_provider
 from workspaces.models import WorkspaceInvitation, WorkspaceQuotaPolicy
-from workspaces.services._account_policy_admin import _active_actor
-from workspaces.services._account_policy_reads import _allowed_batch
+
+from ._account_policy_admin import _active_actor
+from ._account_policy_reads import _allowed_batch
 
 if TYPE_CHECKING:
+    from django.contrib.admin import ModelAdmin
     from django.db.models import Model, QuerySet
     from django.http import HttpRequest
 
-logger = logging.getLogger(__name__)
+# The module moved from ``workspaces.policy_admin`` and keeps its logger name.
+logger = logging.getLogger("workspaces.policy_admin")
 
 
 class _ScopedReadOnlyAdmin(PolicyReadOnlyAdmin):
@@ -92,3 +99,11 @@ class PolicyWorkspaceInvitationAdmin(_ScopedReadOnlyAdmin):
     policy_action = "workspace.manage_invitations"
     fields = ("public_id", "workspace", "email", "expires_at", "accepted_at", "revoked_at")
     readonly_fields = fields
+
+
+def policy_admin_registrations() -> tuple[tuple[type[Model], type[ModelAdmin]], ...]:
+    """Return tenancy-owned read-only admin registrations to the composition root."""
+    return (
+        (WorkspaceInvitation, PolicyWorkspaceInvitationAdmin),
+        (WorkspaceQuotaPolicy, PolicyWorkspaceQuotaAdmin),
+    )

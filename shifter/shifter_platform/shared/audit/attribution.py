@@ -18,15 +18,14 @@ from uuid import UUID
 
 from django.conf import settings
 
+from shared.audit.events import RequestAudit
 from shared.audit.integrity import MAX_REQUEST_ID_LENGTH
 from shared.audit.vocabulary import AuditActorType
+from shared.credentials import CredentialContext
+from shared.identity_scope import PrincipalRef
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
-
-    from shared.audit.events import RequestAudit
-    from shared.credentials import CredentialContext
-    from shared.identity_scope import PrincipalRef
 
 
 # Accepted shape of a client-supplied ``X-Request-ID``: a bounded correlation
@@ -52,8 +51,6 @@ class PrincipalActorFields(TypedDict):
 
 def principal_actor_fields(principal: PrincipalRef) -> PrincipalActorFields:
     """Canonical attribution for an already-authorized neutral principal."""
-    from shared.identity_scope import PrincipalRef
-
     if not isinstance(principal, PrincipalRef):
         raise ValueError("Invalid audit principal")
     return {"actor_type": AuditActorType.PRINCIPAL, "actor_id": None, "actor_principal_uuid": principal.uuid}
@@ -66,9 +63,6 @@ def request_audit(request: HttpRequest, *, credential: CredentialContext | None 
     the durable principal. Native services have no integer actor and use the
     principal form exclusively.
     """
-    from shared.audit.events import RequestAudit
-    from shared.credentials import CredentialContext
-
     if credential is None:
         candidate = getattr(request, "credential_context", None)
         if isinstance(candidate, CredentialContext):

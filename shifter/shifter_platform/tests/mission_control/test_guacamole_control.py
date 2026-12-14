@@ -24,7 +24,7 @@ def gateway_claims(settings, monkeypatch):
             raise ValueError("Signature invalid")
         return dict(claims)
 
-    monkeypatch.setattr("google.oauth2.id_token.verify_oauth2_token", verify)
+    monkeypatch.setattr("shared.control_identity.verify_oauth2_token", verify)
     return claims
 
 

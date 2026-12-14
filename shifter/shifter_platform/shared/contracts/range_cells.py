@@ -20,6 +20,7 @@ from typing import Any
 
 from shared.contracts.exceptions import ValidationError as RangeCellContractError
 from shared.contracts.persisted_envelope import PAYLOAD_KEY, SPEC_SCHEMA_KEY, SPEC_VERSION, SPEC_VERSION_KEY
+from shared.contracts.schemas.persistence import validate_persisted_spec
 
 CONTRACT_KEY = "shifter.gcp-vm-range-cell"
 CONTRACT_VERSION = "1"
@@ -130,8 +131,6 @@ def build_scenario_artifact(envelope: dict[str, object], *, expected_schema: str
         raise RangeCellContractError(f"Unsupported spec_version: {version}")
     _require_dict(source[PAYLOAD_KEY], f"{_PERSISTED_ENVELOPE_FIELD}.{PAYLOAD_KEY}")
     try:
-        from shared.contracts.schemas.persistence import validate_persisted_spec
-
         validated = validate_persisted_spec(source, expected_schema)
     except (LookupError, TypeError, ValueError) as exc:
         raise RangeCellContractError("persisted scenario envelope failed canonical validation") from exc

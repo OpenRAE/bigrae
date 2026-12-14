@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from uuid import UUID
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 
@@ -94,8 +95,6 @@ def _issue_validation(
     principal: PrincipalRef, permissions: dict[TargetRef, frozenset[str]]
 ) -> tuple[list[ApiToken], dict[TargetRef, str]]:
     """Commit all exact native issues and strict audit records atomically."""
-    from django.contrib.auth import get_user_model
-
     user = get_user_model().objects.get(pk=human_principal_user_id(principal))
     with transaction.atomic():
         pending = []

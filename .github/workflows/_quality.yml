@@ -785,8 +785,12 @@ jobs:
           uv run ruff format --check .
           # ADR-001-R5: include engine migrations and retain the Django startup exception.
           uv run ruff check --isolated --select PLC0415 --ignore-noqa --per-file-ignores 'engine/apps.py:PLC0415' engine
-          # ADR-001-R6: check imports in both packages, including migrations and noqa lines.
+          # ADR-001-R6: check imports in these packages, including migrations and noqa lines.
+          # Each excepted apps.py is recorded in docs/adr/exceptions.yaml (#2868).
           uv run ruff check --isolated --select PLC0415 --ignore-noqa ctf cms
+          uv run ruff check --isolated --select PLC0415 --ignore-noqa \
+            --per-file-ignores 'config/apps.py:PLC0415,management/apps.py:PLC0415,shared/apps.py:PLC0415,workspaces/apps.py:PLC0415' \
+            shared config mission_control workspaces management
 
       - name: Lint adapter SDK
         working-directory: shifter/shifter_adapter_sdk
@@ -1025,6 +1029,15 @@ jobs:
           uv sync --locked --group dev
           uv run ruff check .
           uv run ruff format --check .
+          # ADR-001-R6 (#2868): every import outside tests is at module level, including noqa lines.
+          uv run ruff check --isolated --select PLC0415 --ignore-noqa --exclude tests .
+
+      # ADR-001-R6 (#2868): the contract type is the platform runtime-cycle contract.
+      - name: Check import contracts
+        working-directory: shifter/engine/provisioner
+        env:
+          PYTHONPATH: ../../shifter_platform/scripts
+        run: uv run lint-imports --config .importlinter
 
   packer-lint:
     permissions:

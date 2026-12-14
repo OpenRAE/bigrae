@@ -8,13 +8,13 @@ status to the database and event bus.
 from __future__ import annotations
 
 import logging
-from types import ModuleType
+import time
 from typing import Any
 
 from shared.contracts.operation_results import ResultStep
 
-from db import OperationRef, append_operation_step_result
-from events import (
+from db import OperationRef, append_operation_step_result, get_db_connection
+from db.status import (
     STATUS_DESTROYED,
     STATUS_FAILED,
     STATUS_PAUSED,
@@ -22,7 +22,9 @@ from events import (
     STATUS_READY,
     STATUS_RESUMING,
 )
-from plans.ngfw import NGFWStopPlan
+from executors.aws import AWSExecutor
+from orchestrators.ops_orchestrator import OpsOrchestrator
+from plans.ngfw import NGFWStartPlan, NGFWStopPlan
 
 logger = logging.getLogger(__name__)
 
@@ -63,11 +65,7 @@ def get_range_ngfw_info(request_id: str) -> dict | None:
     """
     logger.debug("get_range_ngfw_info: request_id=%s", request_id)
 
-    # Late-bound call to ``range_ops.get_db_connection`` so test patches
-    # applied at the package level still apply here.
-    import range_ops as _pkg
-
-    with _pkg.get_db_connection() as conn, conn.cursor() as cur:
+    with get_db_connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
             SELECT
@@ -141,11 +139,7 @@ def should_pause_ngfw(ngfw_instance_id: int, exclude_range_id: int) -> bool:
         exclude_range_id,
     )
 
-    # Late-bound call to ``range_ops.get_db_connection`` so test patches
-    # applied at the package level still apply here.
-    import range_ops as _pkg
-
-    with _pkg.get_db_connection() as conn, conn.cursor() as cur:
+    with get_db_connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
             SELECT status, COUNT(*) as count
@@ -243,12 +237,8 @@ def pause_ngfw_for_range(request_id: str, *, ref: OperationRef | None = None) ->
     """
     logger.info("pause_ngfw_for_range: starting request_id=%s", request_id)
 
-    # Late-bound calls to package-level names so test patches applied at
-    # the package level still apply here.
-    import range_ops as _pkg
-
     # Get NGFW info
-    ngfw_info = _pkg.get_range_ngfw_info(request_id)
+    ngfw_info = get_range_ngfw_info(request_id)
     if not ngfw_info:
         logger.info("pause_ngfw_for_range: no NGFW attached, skipping")
         return
@@ -270,11 +260,11 @@ def pause_ngfw_for_range(request_id: str, *, ref: OperationRef | None = None) ->
     _require_aws_ngfw_cascade(ngfw_info)
 
     # Report the cascade transition; the applier owns the write and the event.
-    _report_cascade(_pkg, ngfw_info, STATUS_PAUSING, ref=ref, operation="pause")
+    _report_cascade(ngfw_info, STATUS_PAUSING, ref=ref, operation="pause")
 
     # Execute stop plan
-    executor = _pkg.AWSExecutor()
-    orchestrator = _pkg.OpsOrchestrator(executor)
+    executor = AWSExecutor()
+    orchestrator = OpsOrchestrator(executor)
     plan = NGFWStopPlan()
 
     # Create a simple object with instance_id attribute for get_context
@@ -291,10 +281,10 @@ def pause_ngfw_for_range(request_id: str, *, ref: OperationRef | None = None) ->
         # Provider stderr stays out of logs and error text (see OpsOrchestrator);
         # the executor already logged the provider error code.
         logger.error("pause_ngfw_for_range: NGFW stop failed request_id=%s", request_id)
-        _report_cascade(_pkg, ngfw_info, STATUS_FAILED, ref=ref, operation="pause")
+        _report_cascade(ngfw_info, STATUS_FAILED, ref=ref, operation="pause")
         raise RuntimeError("NGFW stop failed")
 
-    _report_cascade(_pkg, ngfw_info, STATUS_PAUSED, ref=ref, operation="pause")
+    _report_cascade(ngfw_info, STATUS_PAUSED, ref=ref, operation="pause")
 
     logger.info(
         "pause_ngfw_for_range: NGFW paused ec2=%s request_id=%s",
@@ -307,11 +297,7 @@ def _wait_for_ngfw_pause_to_complete(ngfw_info: dict[str, Any]) -> None:
     """If the NGFW is mid-`pausing`, block until EC2 reports stopped before resuming."""
     logger.info("ensure_ngfw_running: NGFW is pausing, waiting for paused...")
 
-    # Late-bound call to ``range_ops.AWSExecutor`` so test patches applied
-    # at the package level still apply here.
-    import range_ops as _pkg
-
-    executor = _pkg.AWSExecutor()
+    executor = AWSExecutor()
     wait_result = executor.wait_for_stopped(ngfw_info["ec2_instance_id"])
     if not wait_result.success:
         # Provider stderr stays out of error text; the executor logged the failure.
@@ -320,7 +306,6 @@ def _wait_for_ngfw_pause_to_complete(ngfw_info: dict[str, Any]) -> None:
 
 
 def _report_cascade(
-    _pkg: ModuleType,
     ngfw_info: dict[str, Any],
     status: str,
     *,
@@ -328,7 +313,7 @@ def _report_cascade(
     operation: str,
 ) -> None:
     """Report one NGFW cascade transition under the owning Range generation."""
-    _pkg._update_ngfw_status(
+    _update_ngfw_status(
         ngfw_info["ngfw_instance_id"],
         status,
         instance_uuid=ngfw_info["instance_uuid"],
@@ -339,11 +324,7 @@ def _report_cascade(
 
 def _publish_ngfw_status(ngfw_info: dict[str, Any], status: str, *, ref: OperationRef | None = None) -> None:
     """Report an NGFW lifecycle transition for a Range resume cascade."""
-    # Late-bound calls to package-level names so test patches applied at
-    # the package level still apply here.
-    import range_ops as _pkg
-
-    _report_cascade(_pkg, ngfw_info, status, ref=ref, operation="resume")
+    _report_cascade(ngfw_info, status, ref=ref, operation="resume")
 
 
 def _run_ngfw_start_with_retry(ngfw_info: dict[str, Any], request_id: str, *, ref: OperationRef | None = None) -> None:
@@ -352,13 +333,9 @@ def _run_ngfw_start_with_retry(ngfw_info: dict[str, Any], request_id: str, *, re
     Returns early without raising if a parallel resume marks the NGFW ready
     between attempts.
     """
-    # Late-bound calls to package-level names so test patches applied at
-    # the package level still apply here.
-    import range_ops as _pkg
-
-    executor = _pkg.AWSExecutor()
-    orchestrator = _pkg.OpsOrchestrator(executor)
-    plan = _pkg.NGFWStartPlan()
+    executor = AWSExecutor()
+    orchestrator = OpsOrchestrator(executor)
+    plan = NGFWStartPlan()
 
     class _InstanceRef:
         """Minimal instance_id holder satisfying the NGFWStartPlan.get_context contract."""
@@ -392,9 +369,9 @@ def _run_ngfw_start_with_retry(ngfw_info: dict[str, Any], request_id: str, *, re
             delay,
             request_id,
         )
-        _pkg.time.sleep(delay)
+        time.sleep(delay)
 
-        refreshed = _pkg.get_range_ngfw_info(request_id)
+        refreshed = get_range_ngfw_info(request_id)
         if refreshed and refreshed["status"] == STATUS_READY:
             logger.info(
                 "ensure_ngfw_running: NGFW became ready during retry wait, request_id=%s",
@@ -419,11 +396,7 @@ def ensure_ngfw_running(request_id: str, *, ref: OperationRef | None = None) -> 
     """
     logger.info("ensure_ngfw_running: starting request_id=%s", request_id)
 
-    # Late-bound call to ``range_ops.get_range_ngfw_info`` so test patches
-    # applied at the package level still apply here.
-    import range_ops as _pkg
-
-    ngfw_info = _pkg.get_range_ngfw_info(request_id)
+    ngfw_info = get_range_ngfw_info(request_id)
     if not ngfw_info:
         logger.info("ensure_ngfw_running: no NGFW attached, skipping")
         return

@@ -6,7 +6,8 @@ from typing import Any, cast
 
 from raes_contracts.contracts import ExperimentRunModel
 
-from shared.raes.trial_archive import TrialArchiveIdentity, VerifiedTrialArchive, _validated_archive
+from shared.raes.trial_archive import VerifiedTrialArchive, _validated_archive
+from shared.raes.trial_archive_identity import TrialArchiveIdentity
 from shared.raes.trial_archive_jsonl import USAGE_FIELDS
 from shared.raes.trial_archive_records import _retained_plan, _structured_document
 

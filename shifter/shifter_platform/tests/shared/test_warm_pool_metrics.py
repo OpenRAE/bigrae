@@ -165,7 +165,7 @@ class TestGcpPublisher:
         monkeypatch.setattr(monitoring, "MetricServiceClient", _FakeMonitoringClient)
         monkeypatch.setattr(monitoring, "TimeSeries", _FakeTimeSeries)
         monkeypatch.setattr(monitoring, "Point", lambda payload: payload)
-        monkeypatch.setattr("shared.cloud.gcp.base.get_project_id", lambda: "proj-1", raising=False)
+        monkeypatch.setattr("shared.warm_pool.metrics.get_project_id", lambda: "proj-1")
         monkeypatch.setattr(_FakeMonitoringClient, "created", None)
 
         publisher = _GcpMonitoringPublisher()

@@ -5,7 +5,16 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from ._kube import _apply_pod, _is_pod_ready
+from config import load_gdc_network_access_config, load_gdc_scenario_pod_config
+
+from ._kube import (
+    _apply_pod,
+    _build_kube_api_client,
+    _import_kubernetes_modules,
+    _is_pod_ready,
+    _wait_for_pod_deleted,
+    _wait_for_pod_ready,
+)
 from ._manifest import (
     _MANAGED_BY_LABEL,
     _assignment_key,
@@ -120,11 +129,7 @@ def _create_scenario_pod_asset(
     )
     _apply_pod(core_api, namespace, pod_manifest, api_exception)
 
-    # Late-bound call to ``gdc.scenario_pods._wait_for_pod_ready`` so test
-    # patches applied at the package level still apply here.
-    from gdc import scenario_pods as _pkg
-
-    _pkg._wait_for_pod_ready(core_api, namespace, pod_name, static_ip, network_name, api_exception)
+    _wait_for_pod_ready(core_api, namespace, pod_name, static_ip, network_name, api_exception)
 
     return {
         "uuid": str(instance.get("uuid", "")),
@@ -160,12 +165,8 @@ def _delete_scenario_pod_asset(
             raise
         return
 
-    # Late-bound call to ``gdc.scenario_pods._wait_for_pod_deleted`` so test
-    # patches applied at the package level still apply here.
-    from gdc import scenario_pods as _pkg
-
     try:
-        _pkg._wait_for_pod_deleted(core_api, namespace, pod_name, api_exception)
+        _wait_for_pod_deleted(core_api, namespace, pod_name, api_exception)
     except RuntimeError:
         logger.warning("Timed out waiting for scenario Pod %s/%s to delete", namespace, pod_name)
 
@@ -175,18 +176,14 @@ def run_power_operation(operation: str, instance: dict[str, Any]) -> None:
     if operation not in {"start", "stop"}:
         raise ValueError(f"Unknown scenario Pod operation: {operation}")
 
-    # Late-bound calls to package-level names so test patches applied at
-    # the package level still apply here.
-    from gdc import scenario_pods as _pkg
-
-    access = _pkg.load_gdc_network_access_config()
+    access = load_gdc_network_access_config()
     if access is None:
         raise RuntimeError("GDC range plane requires GDC_ACCESS_SECRET_ID for scenario Pod power operations")
 
     target = _resolve_power_target(instance)
-    pod_config = _pkg.load_gdc_scenario_pod_config()
-    client, _, api_exception = _pkg._import_kubernetes_modules()
-    api_client = _pkg._build_kube_api_client(access.kubeconfig)
+    pod_config = load_gdc_scenario_pod_config()
+    client, _, api_exception = _import_kubernetes_modules()
+    api_client = _build_kube_api_client(access.kubeconfig)
     core_api = client.CoreV1Api(api_client)
 
     namespace = target["namespace"]
@@ -201,7 +198,7 @@ def run_power_operation(operation: str, instance: dict[str, Any]) -> None:
                 logger.info("Scenario Pod %s/%s already absent during stop", namespace, pod_name)
                 return
             raise
-        _pkg._wait_for_pod_deleted(core_api, namespace, pod_name, api_exception)
+        _wait_for_pod_deleted(core_api, namespace, pod_name, api_exception)
         return
 
     if _is_pod_ready(
@@ -217,7 +214,7 @@ def run_power_operation(operation: str, instance: dict[str, Any]) -> None:
 
     try:
         core_api.delete_namespaced_pod(name=pod_name, namespace=namespace)
-        _pkg._wait_for_pod_deleted(core_api, namespace, pod_name, api_exception)
+        _wait_for_pod_deleted(core_api, namespace, pod_name, api_exception)
     except api_exception as exc:
         if exc.status != 404:
             raise
@@ -234,7 +231,7 @@ def run_power_operation(operation: str, instance: dict[str, Any]) -> None:
     )
     core_api.create_namespaced_pod(namespace=namespace, body=pod_manifest)
     logger.info("Started scenario Pod %s/%s", namespace, pod_name)
-    _pkg._wait_for_pod_ready(
+    _wait_for_pod_ready(
         core_api,
         namespace,
         pod_name,
@@ -250,17 +247,13 @@ def apply_range_assets(
     subnet_outputs: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Create or reconcile pod-backed scenario assets on shared GDC L2 networks."""
-    # Late-bound calls to package-level names so test patches applied at
-    # the package level still apply here.
-    from gdc import scenario_pods as _pkg
-
-    access = _pkg.load_gdc_network_access_config()
+    access = load_gdc_network_access_config()
     if access is None:
         raise RuntimeError("GDC range plane requires GDC_ACCESS_SECRET_ID to provision scenario Pods")
 
-    pod_config = _pkg.load_gdc_scenario_pod_config()
-    client, _, api_exception = _pkg._import_kubernetes_modules()
-    api_client = _pkg._build_kube_api_client(access.kubeconfig)
+    pod_config = load_gdc_scenario_pod_config()
+    client, _, api_exception = _import_kubernetes_modules()
+    api_client = _build_kube_api_client(access.kubeconfig)
     core_api = client.CoreV1Api(api_client)
 
     range_id = int(variables["range_id"])
@@ -304,16 +297,12 @@ def destroy_range_assets(
     if not variables:
         return
 
-    # Late-bound calls to package-level names so test patches applied at
-    # the package level still apply here.
-    from gdc import scenario_pods as _pkg
-
-    access = _pkg.load_gdc_network_access_config()
+    access = load_gdc_network_access_config()
     if access is None:
         raise RuntimeError("GDC range plane requires GDC_ACCESS_SECRET_ID to destroy scenario Pods")
 
-    client, _, api_exception = _pkg._import_kubernetes_modules()
-    api_client = _pkg._build_kube_api_client(access.kubeconfig)
+    client, _, api_exception = _import_kubernetes_modules()
+    api_client = _build_kube_api_client(access.kubeconfig)
     core_api = client.CoreV1Api(api_client)
 
     range_id = int(variables["range_id"])

@@ -15,9 +15,6 @@ from shared.contracts.cloud.gcp.base import (
 from shared.contracts.cloud.gcp.base import (
     build_topic_path as _build_topic_path,
 )
-from shared.contracts.cloud.gcp.base import (
-    import_google_module,
-)
 
 __all__ = [
     "build_secret_version_name",
@@ -25,7 +22,6 @@ __all__ = [
     "build_topic_path",
     "get_project_id",
     "get_region",
-    "import_google_module",
 ]
 
 

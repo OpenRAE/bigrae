@@ -19,6 +19,7 @@ from config.identity_cutover import (
     build_identity_cutover_plan,
     load_identity_cutover_facts,
 )
+from config.identity_runtime import IdentityRuntimeNotReady, require_identity_runtime_ready
 from config.openfga_authorization import configured_authorization_provider
 from ctf.services import (
     apply_identity_cutover_resources as apply_ctf_cutover_resources,
@@ -219,8 +220,6 @@ def _status_result(probe: bool) -> dict[str, object]:
         # Only a count: the deploy generates fresh-install facts for an empty installation (#2679).
         result["users"] = installation_user_count()
     if probe and result["state"] == "activated":
-        from config.identity_runtime import IdentityRuntimeNotReady, require_identity_runtime_ready
-
         try:
             require_identity_runtime_ready()
         except IdentityRuntimeNotReady:

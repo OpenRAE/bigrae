@@ -59,7 +59,7 @@ class TestBuildRangeTerraformVariablesProviderDispatch:
         )
         monkeypatch.setattr(range_terraform_variables, "get_range_availability_zone", lambda: "us-east-2a")
         # The provider check at the end of _build_range_terraform_variables reads
-        # state_helpers._get_cloud_provider (imported into range_terraform.variables); patch
+        # db.state._get_cloud_provider (imported into range_terraform.variables); patch
         # that reference so no subnets/instances need to exist to reach it.
         monkeypatch.setattr(range_terraform_variables, "_get_cloud_provider", lambda: "azure")
 

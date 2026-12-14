@@ -17,33 +17,28 @@ from shared.contracts.range_lifecycle_capability import (
     range_pause_resume_capability,
 )
 
-from db import OperationRef, append_operation_step_result
-from events import (
+from db import OperationRef, append_operation_step_result, get_range_data_by_request_id
+from db.state import _authored_failure_message
+from db.status import (
     STATUS_PAUSED,
     STATUS_READY,
 )
 from executors.aws import AWSExecutor
+from gcp.range_cell import power as range_cell_power
+from gdc.vm_runtime import assets as vm_runtime_assets
 from orchestrators.ops_orchestrator import OpsOrchestrator
 from plans.range_pause import RangePausePlan
 from plans.range_resume import RangeResumePlan
-from state_helpers import _authored_failure_message
-
-# Classification lives in a sibling module so orchestration stays small; re-import
-# here so ``range_ops.<name>`` re-exports and existing patch targets resolve.
-from ._classify import (
+from range_ops._classify import (
     _GCP_RANGE_LIFECYCLE_NOT_IMPLEMENTED,
-    _build_aws_lifecycle_entry,
-    _build_range_lifecycle_entry,
     get_range_instance_ids,
 )
+from range_ops._ngfw import ensure_ngfw_running, pause_ngfw_for_range
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "UnsupportedRangeLifecycleError",
-    "_build_aws_lifecycle_entry",
-    "_build_range_lifecycle_entry",
-    "get_range_instance_ids",
     "run_range_pause",
     "run_range_resume",
 ]
@@ -161,12 +156,8 @@ def _run_gcp_power_operation(mode: str, operation: str, instance: dict[str, Any]
         raise UnsupportedRangeLifecycleError(_GCP_RANGE_LIFECYCLE_NOT_IMPLEMENTED)
     verb = _POWER_VERB_BY_OPERATION[operation]
     if mode == "gdc_vm_runtime":
-        from gdc.vm_runtime import assets as vm_runtime_assets
-
         vm_runtime_assets.run_power_operation(verb, instance["state"])
     else:  # gce_vm
-        from gcp.range_cell import power as range_cell_power
-
         range_cell_power.run_power_operation(verb, instance["state"])
 
 
@@ -236,12 +227,8 @@ def run_range_pause(request_id: str, *, operation_id: str | None = None) -> None
     ref = OperationRef(request_id=request_id, operation_id=operation_id)
     logger.info("run_range_pause: starting request_id=%s", request_id)
 
-    # Late-bound calls to package-level names so test patches applied at
-    # the package level still apply here.
-    import range_ops as _pkg
-
     # Get range data for status updates and events
-    range_data = _pkg.get_range_data_by_request_id(request_id)
+    range_data = get_range_data_by_request_id(request_id)
     current_status = range_data["status"]
 
     # Idempotent: if already paused, return success
@@ -250,7 +237,7 @@ def run_range_pause(request_id: str, *, operation_id: str | None = None) -> None
         return
 
     # Get all instances to pause
-    instances = _pkg.get_range_instance_ids(request_id)
+    instances = get_range_instance_ids(request_id)
 
     # Fail closed before any mutation when the realized asset mix cannot be
     # losslessly paused (ADR-039). This is defense in depth behind the CMS
@@ -265,8 +252,8 @@ def run_range_pause(request_id: str, *, operation_id: str | None = None) -> None
 
     # Create AWS lifecycle helpers lazily; GCP-only ranges do not need them.
     has_aws_assets = any(instance["operation_mode"] == "aws" for instance in instances)
-    executor = _pkg.AWSExecutor() if has_aws_assets else None
-    orchestrator = _pkg.OpsOrchestrator(executor) if executor is not None else None
+    executor = AWSExecutor() if has_aws_assets else None
+    orchestrator = OpsOrchestrator(executor) if executor is not None else None
     plan = RangePausePlan() if executor is not None else None
 
     # Execute stop operations in parallel
@@ -306,11 +293,11 @@ def run_range_pause(request_id: str, *, operation_id: str | None = None) -> None
         raise RuntimeError(error_msg)
 
     # Report instance outcomes for the closed set this operation handled.
-    _pkg._update_instance_statuses(request_id, STATUS_PAUSED, instances=instances, ref=ref)
+    _update_instance_statuses(request_id, STATUS_PAUSED, instances=instances, ref=ref)
 
     # Cascade: pause NGFW if no other ranges need it (before reporting paused)
     try:
-        _pkg.pause_ngfw_for_range(request_id, ref=ref)
+        pause_ngfw_for_range(request_id, ref=ref)
     except Exception as e:  # noqa: BLE001  # non-fatal NGFW cascade; the range instances are already paused
         # Non-fatal: log and continue - range instances are already paused
         logger.warning(
@@ -343,14 +330,10 @@ def run_range_resume(request_id: str, *, operation_id: str | None = None) -> Non
     """
     logger.info("run_range_resume: starting request_id=%s", request_id)
 
-    # Late-bound calls to package-level names so test patches applied at
-    # the package level still apply here.
-    import range_ops as _pkg
-
     ref = OperationRef(request_id=request_id, operation_id=operation_id)
 
     # Get range data for status updates and events
-    range_data = _pkg.get_range_data_by_request_id(request_id)
+    range_data = get_range_data_by_request_id(request_id)
     current_status = range_data["status"]
 
     # Idempotent: if already ready, return success
@@ -361,7 +344,7 @@ def run_range_resume(request_id: str, *, operation_id: str | None = None) -> Non
     # Get all instances to resume, and fail closed before any mutation when the
     # realized asset mix cannot be losslessly resumed (ADR-039). This runs before
     # the NGFW cascade so an unsupported range never starts the shared NGFW.
-    instances = _pkg.get_range_instance_ids(request_id)
+    instances = get_range_instance_ids(request_id)
     try:
         _assert_range_pause_resume_supported(range_data.get("range_backend"), instances)
     except UnsupportedRangeLifecycleError as exc:
@@ -371,7 +354,7 @@ def run_range_resume(request_id: str, *, operation_id: str | None = None) -> Non
 
     # Cascade: ensure NGFW is running before resuming range instances
     try:
-        _pkg.ensure_ngfw_running(request_id, ref=ref)
+        ensure_ngfw_running(request_id, ref=ref)
     except Exception as e:
         # Fatal: range cannot resume without NGFW. The diagnostic is durable:
         # authored text only (ADR-043-R5). The log keeps the detail.
@@ -381,8 +364,8 @@ def run_range_resume(request_id: str, *, operation_id: str | None = None) -> Non
         raise RuntimeError(error_msg) from e
 
     has_aws_assets = any(instance["operation_mode"] == "aws" for instance in instances)
-    executor = _pkg.AWSExecutor() if has_aws_assets else None
-    orchestrator = _pkg.OpsOrchestrator(executor) if executor is not None else None
+    executor = AWSExecutor() if has_aws_assets else None
+    orchestrator = OpsOrchestrator(executor) if executor is not None else None
     plan = RangeResumePlan() if executor is not None else None
 
     # Execute start operations in parallel
@@ -422,7 +405,7 @@ def run_range_resume(request_id: str, *, operation_id: str | None = None) -> Non
         raise RuntimeError(error_msg)
 
     # Report instance outcomes for the closed set this operation handled.
-    _pkg._update_instance_statuses(request_id, STATUS_READY, instances=instances, ref=ref)
+    _update_instance_statuses(request_id, STATUS_READY, instances=instances, ref=ref)
 
     _report_terminal_success(ref, "resume")
 

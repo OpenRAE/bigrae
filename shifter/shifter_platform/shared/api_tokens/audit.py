@@ -15,6 +15,16 @@ from __future__ import annotations
 from enum import Enum
 from typing import TYPE_CHECKING
 
+from shared.audit import (
+    AuditAction,
+    AuditActorType,
+    AuditEntityType,
+    AuditEvent,
+    audit_log,
+    get_client_ip,
+    get_request_id,
+)
+
 if TYPE_CHECKING:
     from uuid import UUID
 
@@ -45,18 +55,6 @@ def record_token_event(
     never passed here. Lifecycle writes are strict and transactional; failed
     authentication is best-effort to avoid coupling rejection to audit health.
     """
-    # Call-local import avoids loading the audit policy while token models are
-    # being registered by Django.
-    from shared.audit import (
-        AuditAction,
-        AuditActorType,
-        AuditEntityType,
-        AuditEvent,
-        audit_log,
-        get_client_ip,
-        get_request_id,
-    )
-
     action_by_event = {
         TokenEvent.CREATED: AuditAction.CREATE,
         TokenEvent.REVOKED: AuditAction.DELETE,

@@ -3,9 +3,7 @@
 Maps a range's ``engine_instance`` rows onto per-instance lifecycle-execution
 entries (AWS EC2, GDC VM Runtime, GDC scenario Pod, or GCE VM) for the
 pause/resume orchestrator. Split out of ``_pause_resume`` so orchestration and
-classification stay small and separately testable; the entries and
-``get_range_instance_ids`` are re-exported through the ``range_ops`` package so
-existing callers and test patches resolve unchanged.
+classification stay small and separately testable.
 """
 
 from __future__ import annotations
@@ -13,7 +11,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from events import STATUS_PAUSED, STATUS_READY
+from db import get_db_connection
+from db.status import STATUS_PAUSED, STATUS_READY
 
 logger = logging.getLogger(__name__)
 
@@ -106,11 +105,7 @@ def get_range_instance_ids(request_id: str) -> list[dict[str, Any]]:
     """
     logger.info("get_range_instance_ids: request_id=%s", request_id)
 
-    # Late-bound call to ``range_ops.get_db_connection`` so test patches
-    # applied at the package level still apply here.
-    import range_ops as _pkg
-
-    with _pkg.get_db_connection() as conn, conn.cursor() as cur:
+    with get_db_connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
             SELECT i.uuid, i.state, i.role, i.name

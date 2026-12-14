@@ -12,6 +12,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from mission_control._guacamole_bootstrap_failure import BootstrapFailure
 from mission_control.api._base import MissionControlReadAPIView, _validated
 from mission_control.api.permissions import HasMissionControlActor
 from mission_control.api.serializers import (
@@ -20,7 +21,7 @@ from mission_control.api.serializers import (
     GuacamoleInstanceSerializer,
 )
 from mission_control.guacamole_authority import authorize_bootstrap
-from mission_control.guacamole_bootstrap import BootstrapFailure, BootstrapQueueFull, consume_ready_url
+from mission_control.guacamole_bootstrap import BootstrapQueueFull, consume_ready_url
 from mission_control.guacamole_session import launch_guacamole_session
 from mission_control.models import GuacamoleBootstrapRequest
 from mission_control.views._guacamole_bootstrap import (

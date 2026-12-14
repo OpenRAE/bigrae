@@ -24,8 +24,8 @@ from gcp import (
     secret_locations,
 )
 from gdc.vm_runtime._naming import _build_instance_secret_name
-from log_redact import safe_log_fingerprint
 from utils.crypto import derive_ssh_public_key, generate_rdp_password, generate_ssh_keypair
+from utils.log_redact import safe_log_fingerprint
 
 if TYPE_CHECKING:
     from kubernetes.client import CoreV1Api

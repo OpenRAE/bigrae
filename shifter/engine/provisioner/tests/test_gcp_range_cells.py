@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import ipaddress
-import sys
 from copy import deepcopy
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, call
@@ -26,6 +25,7 @@ from config import (
     GCERangeCellConfig,
     GCERangeImageProfile,
 )
+from db.state import _build_instance_state
 from gcp.range_cell.backend import (
     GCEGuestSecretOps,
     GCEVertexCredentialOps,
@@ -42,7 +42,6 @@ from gcp.range_cell.backend import (
 from gcp.range_cell.firewall import build_firewall_plan
 from gcp.range_cell.host_identity import gcp_range_host_pool_service_account_email
 from gcp.range_cell.outputs import InstanceCredentials, instance_output
-from state_helpers import _build_instance_state
 
 
 @pytest.fixture(autouse=True)
@@ -1800,11 +1799,8 @@ def test_build_clients_uses_google_compute_default_classes(mocker, monkeypatch):
     compute_module.ZoneOperationsClient = mocker.Mock(return_value=zone_operations)
     exceptions_module = ModuleType("google.api_core.exceptions")
     exceptions_module.NotFound = NotFound
-    monkeypatch.setitem(sys.modules, "google", ModuleType("google"))
-    monkeypatch.setitem(sys.modules, "google.cloud", ModuleType("google.cloud"))
-    monkeypatch.setitem(sys.modules, "google.cloud.compute_v1", compute_module)
-    monkeypatch.setitem(sys.modules, "google.api_core", ModuleType("google.api_core"))
-    monkeypatch.setitem(sys.modules, "google.api_core.exceptions", exceptions_module)
+    monkeypatch.setattr("gcp.range_cell.clients.compute_v1", compute_module)
+    monkeypatch.setattr("gcp.range_cell.clients.google_api_exceptions", exceptions_module)
 
     clients = _build_clients()
 

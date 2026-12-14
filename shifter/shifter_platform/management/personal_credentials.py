@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, TypedDict, Unpack
 from uuid import UUID
 
@@ -28,7 +28,8 @@ from shared.credentials import (
 )
 from shared.identity_scope import ResourceScope
 
-from .principals import principal_for_user
+from .credential_pagination import credential_page
+from .models import Principal, principal_for_user
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
@@ -60,8 +61,6 @@ def admin_list_personal_tokens(
     actor: CredentialContext, provider: AuthorizationProvider, principal_uuid: UUID, *, offset: int = 0, limit: int = 50
 ) -> dict[str, object]:
     """List safe metadata for one human, authorized before count and pagination."""
-    from .credential_pagination import credential_page
-
     actor = _authorize_token_administration(actor, provider)
     if not isinstance(principal_uuid, UUID):
         raise ValueError(_CREDENTIAL_OPERATION_DENIED)
@@ -186,8 +185,6 @@ def _persist_issue(
     with transaction.atomic():
         # Serialize local lifecycle with the credential mutation. External policy
         # reads above intentionally do not run while holding SQL locks.
-        from .models import Principal
-
         owner = User.objects.select_for_update(of=("self",)).select_related("profile").get(pk=user.pk)
         Principal.objects.select_for_update().get(uuid=actor.principal.uuid, is_active=True)
         actor = _session_owner(actor, owner, local=True)
@@ -207,8 +204,6 @@ def _persist_issue(
 def list_own_tokens(actor: CredentialContext, user: User, *, offset: int = 0, limit: int = 50) -> dict[str, object]:
     """Listing safe metadata remains available without an issuance grant."""
     actor = _session_owner(actor, user)
-    from .credential_pagination import credential_page
-
     return credential_page(
         ApiToken.objects.filter(created_by=user, principal_uuid=actor.principal.uuid).order_by("-created_at", "-pk"),
         offset=offset,
@@ -293,10 +288,6 @@ _CATALOG_CREDENTIAL_MINUTES = 15
 
 def issue_installation_catalog_credential(principal_uuid: UUID) -> tuple[ApiToken, str]:
     """Issue a short-lived installation content credential for the bootstrap administrator."""
-    from datetime import timedelta
-
-    from .models import Principal
-
     principal = (
         Principal.objects.select_related("user")
         .filter(uuid=principal_uuid, is_active=True, kind=Principal.Kind.HUMAN, user__is_active=True)

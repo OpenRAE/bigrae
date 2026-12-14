@@ -8,12 +8,14 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from shared.contracts.gcp_range_projects import GcpProjectState
 from shared.contracts.operation_results import MAX_DIAGNOSTIC_CHARS, ResultStep
 from shared.contracts.raes.completion_evidence import build_completion_evidence
 from shared.contracts.raes.operation_input import RaesOperationInput
 
+from components.network.subnet_allocation import _release_subnet_allocations_best_effort
 from config import GCERangeCellConfig, load_gce_range_cell_config
 from db import (
     OperationRef,
@@ -23,6 +25,7 @@ from db import (
     get_raes_operation_input,
 )
 from gcp.range_cell import resolve_range_cell_placement
+from realization.ec2.runtime import destroy_ec2_run, provision_ec2_run
 from realization.gcp import (
     VERIFIED_ABSENT,
     GceNetworkAllocation,
@@ -41,13 +44,15 @@ from realization.gcp import (
 )
 from realization.gcp import allocated_networks_for_destroy as _allocated_networks_for_destroy
 from realization.gcp import allocated_networks_for_provision as _allocated_networks_for_provision
+from realization.gcp.activation.activate import activate_raes_range_cell
+from realization.gcp.activation.gce_ops import default_activation_ops
+from realization.members import realized_members as _realized_members
 from realization.plan import RaesPlan, parse_plan, snapshot_resources
 from realization.range.cloud import cloud_completion, prepare_cloud_plan, realize_cloud_projects, restore_cloud_projects
 from realization.range.contract import _classify_failure, _require_gce_live_fire_binding, verified_composition_addresses
-from realization.range.members import realized_members as _realized_members
 from realization.range.worker_observation import worker_observations_fragment
 from runtime_plugin import cleanup_preparation
-from subnet_allocation import _release_subnet_allocations_best_effort
+from runtime_plugin.execution import load_prepared_plugin_run
 
 if TYPE_CHECKING:
     from gcp.project.runtime import RegisteredProjectRuntime
@@ -144,15 +149,11 @@ def run_raes_range_provision(request_id: str, *, operation_id: str | None = None
     pre_mutation_release_attempted = False
     preparation_ready = False
     try:
-        from runtime_plugin.execution import load_prepared_plugin_run
-
         effective_run, plugin_plans = load_prepared_plugin_run(run)
         operation_input = effective_run.input
         preparation_ready = True
         raes_plan, cloud = prepare_cloud_plan(run, effective_run)
         if operation_input.range_backend == "ec2":
-            from realization.ec2.runtime import provision_ec2_run
-
             if operation_input.remote_access is not None:
                 # The EC2 shared pool is #2481; never launch without it silently.
                 raise RaesRealizationError("OpenVPN access is not realized by the EC2 range backend")
@@ -321,10 +322,6 @@ def run_raes_range_activate(request_id: str, *, operation_id: str | None = None)
 
     A failed generation terminates and retains its normal destroy authority.
     """
-    from uuid import UUID
-
-    from realization.gcp.activation.activate import activate_raes_range_cell, default_activation_ops
-
     operation = "activate"
     provisional_ref, generation = _require_generation(request_id, operation_id, operation)
     try:
@@ -440,8 +437,6 @@ def run_raes_range_destroy(request_id: str, *, operation_id: str | None = None) 
             return
         raes_plan, cloud = prepare_cloud_plan(run, effective_run, cleanup_only=True)
         if operation_input.range_backend == "ec2":
-            from realization.ec2.runtime import destroy_ec2_run
-
             cleanup_inventory = destroy_ec2_run(effective_run)
             _report(
                 ref,

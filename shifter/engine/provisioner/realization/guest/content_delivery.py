@@ -29,7 +29,7 @@ No payload bytes, storage key, sha256 source value, or content path ever
 reaches a log line or exception message here: every raised error is a
 bounded, value-free ``RaesContentDeliveryError``, and the one place an
 underlying provider exception is logged (``realization.guest.content_payload.download_and_verify``) logs only
-its bounded class name via ``log_redact.safe_log_value`` and a plain
+its bounded class name via ``utils.log_redact.safe_log_value`` and a plain
 (no ``exc_info``) call -- deliberately not ``logger.exception``, which would
 attach the provider exception's own traceback (and therefore its message,
 which AWS/GCS adapters render with the bucket/key baked in) to the log record

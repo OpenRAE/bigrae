@@ -7,14 +7,19 @@ from typing import TYPE_CHECKING, cast
 
 from asgiref.sync import iscoroutinefunction, markcoroutinefunction
 from django.conf import settings
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import redirect
 
 from config.capacity_metrics import inflight_requests
+from ctf.services.participant.queries import live_participant_for_user
+from management.services import is_ctf_password_change_required, is_temporary_ctf_account
+from shared.api.errors import api_error_response
 from shared.audit import accepted_request_id
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from django.http import HttpRequest, HttpResponse
+    from django.http import HttpRequest
 
 # Paths that bypass ``ALLOWED_HOSTS`` enforcement so AWS ALB / GCP ingress
 # health probes (which arrive with the load balancer's internal IP as the
@@ -109,17 +114,11 @@ class CTFAccountBoundaryMiddleware:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
-        from django.http import HttpResponse
-        from django.shortcuts import redirect
-
-        from management.services import is_ctf_password_change_required, is_temporary_ctf_account
-
         user = request.user
         if not is_temporary_ctf_account(user):
             response = self.get_response(request)
         else:
             path = request.path
-            from ctf.services.participant.queries import live_participant_for_user
 
             participant_surface = _is_ctf_participant_surface(path)
             forbidden = (path != "/logout/" and live_participant_for_user(user) is None) or (
@@ -127,10 +126,6 @@ class CTFAccountBoundaryMiddleware:
             )
             if forbidden:
                 if path.startswith("/api/"):
-                    from django.http import JsonResponse
-
-                    from shared.api.errors import api_error_response
-
                     error = api_error_response(
                         code="permission_denied", message="Permission denied", status_code=403, request=request
                     )

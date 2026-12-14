@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from realization.gcp import RaesRealizationError
+from shared.contracts.range_management import validate_management_access
+
+from realization.gcp.network_allocation import RaesRealizationError
 
 
 def realized_members(apply_result: dict[str, object]) -> list[dict[str, object]]:
@@ -62,8 +64,6 @@ def _copy_optional_text(
 
 def realized_management(apply_result: dict[str, object], targets: tuple[str, ...]) -> dict[str, dict[str, object]]:
     """Project only the host access explicitly admitted by immutable input."""
-    from shared.contracts.range_management import validate_management_access
-
     if not targets:
         return {}
     expected = {f"{target}#0" for target in targets}

@@ -6,6 +6,7 @@ from time import monotonic
 import pytest
 from channels.testing import ApplicationCommunicator
 
+from config import websocket_auth
 from config.websocket_auth import CredentialSessionWebSocketBoundary
 
 
@@ -14,7 +15,7 @@ async def test_idle_logout_closes_default_boundary_without_a_client_message(monk
     """Regression against the existing default session boundary, with no new port."""
     live = True
     settings.IDENTITY_SESSION_RECHECK_SECONDS = 0.02
-    monkeypatch.setattr("config.session_credentials.validate_socket_session", lambda scope, **kwargs: live)
+    monkeypatch.setattr("config.websocket_auth.validate_socket_session", lambda scope, **kwargs: live)
     cleaned_up = asyncio.Event()
 
     async def application(scope, receive, send):
@@ -40,9 +41,7 @@ async def test_idle_logout_closes_default_boundary_without_a_client_message(monk
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["deny", "outage", "timeout"])
 async def test_idle_socket_revocation_disconnects_consumer_and_cancels_watcher(monkeypatch, failure):
-    from config import session_credentials
-
-    monkeypatch.setattr(session_credentials, "validate_socket_session", lambda scope, **kwargs: True)
+    monkeypatch.setattr(websocket_auth, "validate_socket_session", lambda scope, **kwargs: True)
     revoked = asyncio.Event()
     cleanup = asyncio.Event()
     checks = []
@@ -85,9 +84,7 @@ async def test_idle_socket_revocation_disconnects_consumer_and_cancels_watcher(m
 
 @pytest.mark.asyncio
 async def test_protected_output_and_privileged_input_recheck_before_delivery(monkeypatch):
-    from config import session_credentials
-
-    monkeypatch.setattr(session_credentials, "validate_socket_session", lambda scope, **kwargs: True)
+    monkeypatch.setattr(websocket_auth, "validate_socket_session", lambda scope, **kwargs: True)
     live = True
     received = []
 
@@ -124,7 +121,7 @@ async def test_protected_output_and_privileged_input_recheck_before_delivery(mon
 async def test_complete_authority_checks_use_the_route_budget_for_open_input_and_output(
     monkeypatch, path, override, expected
 ):
-    monkeypatch.setattr("config.session_credentials.validate_socket_session", lambda scope, **kwargs: True)
+    monkeypatch.setattr("config.websocket_auth.validate_socket_session", lambda scope, **kwargs: True)
     deadlines = []
     real_timeout = asyncio.timeout
 

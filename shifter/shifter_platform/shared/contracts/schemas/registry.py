@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .app import NGFWAppSpec
+from .credentials import DeploymentProfileSpec, SCMCredentialSpec
+from .range import InstanceSpec, RangeSpec
+from .subnet import SubnetSpec
+
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
@@ -13,12 +18,7 @@ class UnknownSpecSlugError(LookupError):
 
 
 def _build_registry() -> dict[str, type[BaseModel]]:
-    """Build the schema registry after imports can no longer form a cycle."""
-    from .app import NGFWAppSpec
-    from .credentials import DeploymentProfileSpec, SCMCredentialSpec
-    from .range import InstanceSpec, RangeSpec
-    from .subnet import SubnetSpec
-
+    """Build the schema registry."""
     return {
         "credential.scm": SCMCredentialSpec,
         "credential.deployment_profile": DeploymentProfileSpec,

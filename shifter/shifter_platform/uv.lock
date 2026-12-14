@@ -2730,9 +2730,13 @@ dependencies = [
     { name = "firebase-admin" },
     { name = "google-auth" },
     { name = "google-cloud-monitoring" },
+    { name = "google-cloud-pubsub" },
+    { name = "google-cloud-secret-manager" },
+    { name = "google-cloud-storage" },
     { name = "gunicorn" },
     { name = "httpx" },
     { name = "idna" },
+    { name = "kubernetes" },
     { name = "markdown" },
     { name = "markdown-it-py" },
     { name = "mozilla-django-oidc" },
@@ -2741,6 +2745,7 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "pycurl" },
     { name = "pydantic" },
+    { name = "pyjwt" },
     { name = "python-dotenv" },
     { name = "raes" },
     { name = "raes-env-packs" },
@@ -2750,14 +2755,6 @@ dependencies = [
     { name = "uvicorn-worker" },
     { name = "websockets" },
     { name = "whitenoise" },
-]
-
-[package.optional-dependencies]
-gcp = [
-    { name = "google-cloud-pubsub" },
-    { name = "google-cloud-secret-manager" },
-    { name = "google-cloud-storage" },
-    { name = "kubernetes" },
 ]
 
 [package.dev-dependencies]
@@ -2803,13 +2800,13 @@ requires-dist = [
     { name = "firebase-admin" },
     { name = "google-auth", specifier = ">=2.40,<3" },
     { name = "google-cloud-monitoring" },
-    { name = "google-cloud-pubsub", marker = "extra == 'gcp'", specifier = ">=2.38.0" },
-    { name = "google-cloud-secret-manager", marker = "extra == 'gcp'", specifier = ">=2.28.0" },
-    { name = "google-cloud-storage", marker = "extra == 'gcp'", specifier = ">=2.18.0" },
+    { name = "google-cloud-pubsub", specifier = ">=2.38.0" },
+    { name = "google-cloud-secret-manager", specifier = ">=2.28.0" },
+    { name = "google-cloud-storage", specifier = ">=2.18.0" },
     { name = "gunicorn" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "idna", specifier = ">=3.18" },
-    { name = "kubernetes", marker = "extra == 'gcp'", specifier = ">=35.0.0" },
+    { name = "kubernetes", specifier = ">=35.0.0" },
     { name = "markdown" },
     { name = "markdown-it-py", specifier = ">=4.0.0" },
     { name = "mozilla-django-oidc" },
@@ -2818,6 +2815,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"] },
     { name = "pycurl", specifier = ">=7.45.7" },
     { name = "pydantic", specifier = ">=2.13.4" },
+    { name = "pyjwt", specifier = ">=2.13.0" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "raes", specifier = "==12.0.0" },
     { name = "raes-env-packs", specifier = "==7.2.3" },
@@ -2828,7 +2826,6 @@ requires-dist = [
     { name = "websockets" },
     { name = "whitenoise" },
 ]
-provides-extras = ["gcp"]
 
 [package.metadata.requires-dev]
 dev = [

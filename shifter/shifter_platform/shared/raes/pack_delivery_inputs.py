@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from raes_env_packs import PackDigestError, validate_pack_content_manifest
+
 from shared.log_sanitize import safe_log_value
 from shared.raes.content_delivery import ContentDeliveryError, DeliveryProjection, parse_delivery_projection, sha256_hex
 
@@ -176,8 +178,6 @@ def build_inventory_index(pack_root: Path) -> dict[str, InventoryEntry]:
     real, digest-bound payload file (path + sha256 + size). Fails closed on an
     invalid manifest or an unsupported checksum algorithm.
     """
-    from raes_env_packs import PackDigestError, validate_pack_content_manifest
-
     try:
         manifest = validate_pack_content_manifest(pack_root)
     except PackDigestError as exc:

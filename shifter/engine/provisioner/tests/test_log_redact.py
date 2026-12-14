@@ -1,9 +1,9 @@
-"""Tests for log_redact.safe_log_value, safe_log_id, and safe_log_fingerprint."""
+"""Tests for utils.log_redact.safe_log_value, safe_log_id, and safe_log_fingerprint."""
 
 from __future__ import annotations
 
-import log_redact
-from log_redact import safe_log_fingerprint, safe_log_id, safe_log_value
+from utils import log_redact
+from utils.log_redact import safe_log_fingerprint, safe_log_id, safe_log_value
 
 
 class TestSafeLogValue:

@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from raes.instantiate import instantiate_scenario
 from raes.scenarios import load_scenario
 from raes_runtime import RuntimeManager
 
@@ -48,8 +49,6 @@ def validate_pack_contract(
     """Compile the real SDL and validate backend structure without asserting supply."""
     scenario = load_scenario(scenario_path)
     if parameters:
-        from raes.instantiate import instantiate_scenario
-
         scenario = instantiate_scenario(scenario, parameters=dict(parameters))
     target = create_shifter_backend_target(port=ContractValidationPort(request_id), scenario=scenario)
     execution = RuntimeManager(target).plan(scenario)

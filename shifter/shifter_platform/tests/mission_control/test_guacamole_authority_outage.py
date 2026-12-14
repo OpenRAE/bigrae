@@ -124,7 +124,7 @@ def test_revalidation_keeps_native_session_during_evaluator_outage(device_sessio
 
 
 def test_session_creation_refuses_during_evaluator_outage(provisioned_device, settings, monkeypatch):
-    from mission_control.guacamole_bootstrap import BootstrapFailure
+    from mission_control._guacamole_bootstrap_failure import BootstrapFailure
     from mission_control.guacamole_session import launch_guacamole_session
     from mission_control.models import GuacamoleBootstrapRequest
 

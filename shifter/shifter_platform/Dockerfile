@@ -14,7 +14,7 @@ WORKDIR /app
 # Copy dependency files. uv.lock is the only dependency lock (#3060).
 COPY shifter_platform/pyproject.toml shifter_platform/uv.lock ./
 
-# Export the platform's frozen lock, with the `gcp` extra, to a hashed requirements.txt
+# Export the platform's frozen lock to a hashed requirements.txt
 # and install every third-party dependency with hashes enforced and wheels only — no
 # source builds, so no setup scripts execute at install time (docker:S8541) and every
 # version is locked and integrity-checked (docker:S8544).
@@ -30,12 +30,12 @@ COPY shifter_platform/pyproject.toml shifter_platform/uv.lock ./
 # in the production stage instead of through a pip install.
 # --no-default-groups and --no-dev exclude the [dependency-groups] from the export:
 # dev/test tooling (ruff, pytest, mypy, ...) has no place in the production image.
-# Runtime deps live in [project].dependencies and the `gcp` extra. `raes` is a
+# Runtime deps live in [project].dependencies. `raes` is a
 # runtime dependency (issue #1262: shared.raes.runtime_target imports it) and is
 # installed from its published PyPI wheel, so uv emits a hash for it and the
 # --require-hashes install succeeds; it was previously a git source, which uv
 # cannot hash, and that broke this build when it was promoted to runtime (#1445).
-RUN uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gcp \
+RUN uv export --no-emit-project --frozen --no-default-groups --no-dev \
         --output-file requirements.txt && \
     uv pip install --system --no-cache --no-config \
         --require-hashes --only-binary :all: --no-binary py-ubjson \

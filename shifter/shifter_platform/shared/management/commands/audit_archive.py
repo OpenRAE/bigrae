@@ -10,6 +10,8 @@ import os
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+import boto3
+from botocore.exceptions import ClientError
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandParser
 from django.utils import timezone
@@ -86,8 +88,6 @@ class Command(BaseCommand):
         if expected_bucket_owner:
             return expected_bucket_owner
         try:
-            import boto3
-
             sts_client = boto3.client("sts")
             return sts_client.get_caller_identity()["Account"]
         except Exception:  # noqa: BLE001  # optional owner check; the command reports the skip and continues
@@ -149,8 +149,6 @@ class Command(BaseCommand):
         Returns (archived, deleted, ok). `ok=False` signals the caller should
         break out of the loop because S3 upload failed.
         """
-        from botocore.exceptions import ClientError
-
         first = batch[0]
         last = batch[-1]
         s3_key = (
@@ -210,8 +208,6 @@ class Command(BaseCommand):
         batch_num: int,
     ) -> bool:
         """Verify that an immutable pre-existing object has the expected bytes."""
-        from botocore.exceptions import ClientError
-
         head_kwargs = {"Bucket": bucket_name, "Key": s3_key, "ChecksumMode": "ENABLED"}
         if expected_bucket_owner:
             head_kwargs["ExpectedBucketOwner"] = expected_bucket_owner
@@ -226,20 +222,15 @@ class Command(BaseCommand):
         return matches
 
     def _prepare_upload(self) -> tuple[BaseClient, str, str] | None:
-        """Resolve the bucket, import boto3, and build the S3 client + owner check.
+        """Resolve the bucket and build the S3 client + owner check.
 
         Returns ``(s3_client, bucket_name, expected_bucket_owner)`` or ``None`` when
-        the archive cannot proceed (bucket unset or boto3 unavailable).
+        the archive cannot proceed (bucket unset).
         """
         bucket_name = self._resolve_archive_bucket()
         if not bucket_name:
             return None
 
-        try:
-            import boto3
-        except ImportError:
-            self.stdout.write(self.style.ERROR("boto3 not installed. Install with: pip install boto3"))
-            return None
         s3_client = boto3.client("s3")
         expected_bucket_owner = self._resolve_expected_bucket_owner()
         return s3_client, bucket_name, expected_bucket_owner

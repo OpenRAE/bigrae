@@ -5,7 +5,7 @@ boto3 (``config/capacity_metrics.py``). GCP has no CloudWatch, so this module
 gives a ``put_metric_data``-compatible adapter that translates the same
 provider-neutral MetricData into Cloud Monitoring TimeSeries and writes them with
 ``create_time_series`` — the emitter (``PortalCapacityEmitter``) stays
-provider-agnostic and the AWS path keeps no dependency on google libraries.
+provider-agnostic.
 
 The CloudWatch namespace ``Shifter/PortalCapacity`` maps onto the custom metric
 type prefix ``custom.googleapis.com/shifter/portal_capacity/<MetricName>``; the
@@ -22,6 +22,10 @@ import re
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
+
+from google.cloud import monitoring_v3
+
+from shared.cloud.gcp.base import get_project_id
 
 if TYPE_CHECKING:
     from google.cloud.monitoring_v3 import MetricServiceClient
@@ -99,8 +103,6 @@ class GCPMonitoringClient:
         accepted for signature parity but unused — the namespace is encoded in
         the metric type prefix.
         """
-        from google.cloud import monitoring_v3
-
         metric_data = cast("list[dict[str, Any]]", kwargs["MetricData"])
         mappings = build_time_series(metric_data, project_id=self._project_id, timestamp_seconds=int(self._now()))
         time_series = [monitoring_v3.TimeSeries(mapping) for mapping in mappings]
@@ -117,10 +119,6 @@ def build_gcp_client_factory() -> Callable[[], GCPMonitoringClient]:
 
     def _factory() -> GCPMonitoringClient:
         """Construct a Cloud Monitoring-backed capacity client for this worker."""
-        from google.cloud import monitoring_v3
-
-        from shared.cloud.gcp.base import get_project_id
-
         project_id = get_project_id()
         if not project_id:
             raise ValueError("GCP project ID is required to publish portal capacity metrics")

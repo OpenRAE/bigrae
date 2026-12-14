@@ -1,8 +1,8 @@
 """Provisioner database access: connection, range state, operation input, and result appends."""
 
 from db.appends import OperationRef, append_operation_step_result
+from db.connection import get_db_connection
 from db.core import (
-    get_db_connection,
     get_range_data_by_request_id,
     mark_range_instances_destroyed,
     update_range_status,

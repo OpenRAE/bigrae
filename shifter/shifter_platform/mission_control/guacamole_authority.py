@@ -15,9 +15,11 @@ from shared.credentials import CredentialContext
 from shared.exceptions import CMSError
 from shared.operation_authority import credential_reference_from_record
 
+from ._guacamole_client_binding import _bind_guacamole_client
+from .models import GuacamoleBootstrapRequest
+
 if TYPE_CHECKING:
     from .guacamole import GuacamoleClient
-    from .models import GuacamoleBootstrapRequest
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +34,6 @@ def renew_gateway_authority(bootstrap_id: object) -> bool:
     decide. The gateway then keeps its local lease deadline and retries, so an
     outage does not revoke an active session at once.
     """
-    from .models import GuacamoleBootstrapRequest
-
     identifier = _bootstrap_reference(bootstrap_id)
     if identifier is None:
         return False
@@ -103,8 +103,6 @@ def terminate_bootstrap(
     row: GuacamoleBootstrapRequest, client: GuacamoleClient, *, only_undelivered: bool = False
 ) -> bool:
     """Cleanup is restricted to the native session recorded on this operation."""
-    from .models import GuacamoleBootstrapRequest
-
     if row.native_terminated_at is not None or not row.native_session_token:
         return False
     candidates = GuacamoleBootstrapRequest.objects.filter(pk=row.pk, native_terminated_at__isnull=True)
@@ -135,9 +133,6 @@ def revalidate_guacamole_sessions(
     ``progress`` runs after each row so a caller can report liveness during a
     long cycle; each reauthorization can take most of a second under load.
     """
-    from .guacamole_session import _bind_guacamole_client
-    from .models import GuacamoleBootstrapRequest
-
     rows = (
         GuacamoleBootstrapRequest.objects.filter(authority_kind="principal", native_terminated_at__isnull=True)
         # nosec B106

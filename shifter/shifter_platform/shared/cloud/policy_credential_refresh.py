@@ -25,7 +25,12 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+import boto3
 from botocore.exceptions import BotoCoreError, ClientError
+from kubernetes import client, config
+from kubernetes.client.exceptions import OpenApiException
+from kubernetes.config import ConfigException
+from urllib3.exceptions import HTTPError
 
 logger = logging.getLogger(__name__)
 
@@ -132,12 +137,6 @@ def refresh(
 
 def main() -> int:
     """Run one refresh with the native SDK credential chain and in-cluster RBAC."""
-    import boto3
-    from kubernetes import client, config
-    from kubernetes.client.exceptions import OpenApiException
-    from kubernetes.config import ConfigException
-    from urllib3.exceptions import HTTPError
-
     try:
         references = parse_references(os.environ.get("OPENFGA_DATASTORE_LOGIN_ARNS", ""))
         config.load_incluster_config()

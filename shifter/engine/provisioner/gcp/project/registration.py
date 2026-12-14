@@ -13,16 +13,16 @@ from shared.contracts.gcp_project_registration import (
     configured_project_ids,
 )
 
+from config import resolve_cloud_provider
+from config._gce.image_keys import _load_gce_image_key_profiles
+from db.appends import OperationRef, append_operation_step_result
+from db.operation_input import get_operation_input
+from gcp.project.baselines import GcsBaselineStore, capture_project_baseline, verify_project_baseline
+from gcp.project.inventory import GcpProjectInventory
+
 
 def run_project_registration(request_id: str, operation_id: str, *, operation: str = "register") -> None:
     """Inventory metadata and retain encrypted evidence; never grant roles or create projects."""
-    from config import resolve_cloud_provider
-    from config._gce.image_keys import _load_gce_image_key_profiles
-    from db.appends import OperationRef, append_operation_step_result
-    from db.operation_input import get_operation_input
-    from gcp.project.baselines import GcsBaselineStore, capture_project_baseline, verify_project_baseline
-    from gcp.project.inventory import GcpProjectInventory
-
     if operation not in {"register", "verify"}:
         raise ValueError("Registered project operation unavailable")
     validated = get_operation_input(

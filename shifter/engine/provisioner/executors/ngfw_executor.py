@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from executors.base import CommandResult, ExecutorConnectionError, ExecutorError, ExecutorTimeoutError
-from log_redact import safe_log_fingerprint
+from utils.log_redact import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ thread (#929); the session module keeps the HTTP-neutral entry point, the
 closed access-kind dispatch, and the enqueue glue.
 
 All resolution/generation failures are raised as
-:class:`~mission_control.guacamole_bootstrap.BootstrapFailure` (a safe message +
+:class:`~mission_control._guacamole_bootstrap_failure.BootstrapFailure` (a safe message +
 HTTP status code); the bootstrap worker persists them and the status endpoint
 surfaces them. There is no presentation coupling here — no ``JsonResponse``, no
 response-body re-parsing, and only the ADR-001-R4 allowlisted ``engine.services``
@@ -25,7 +25,10 @@ from uuid import UUID
 
 from django.conf import settings
 
-from mission_control.guacamole_bootstrap import BootstrapFailure
+from cms.services import get_range_rdp_connection_info, get_range_ssh_connection_info
+from engine.services import connect_ngfw_terminal
+from mission_control._guacamole_bootstrap_failure import BootstrapFailure
+from mission_control.guacamole import GuacRDPUrlRequest, GuacSSHUrlRequest
 from shared.credentials import CredentialContext
 from shared.errors import classify_user_message
 from shared.log_sanitize import safe_log_fingerprint, safe_log_value
@@ -91,8 +94,6 @@ _RDP_SECURITY_MODE = "any"
 
 def _resolve_rdp_conn(user: CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None) -> dict[str, Any]:
     """Resolve the RDP connection info or raise ``BootstrapFailure``."""
-    from cms.services import get_range_rdp_connection_info
-
     try:
         return get_range_rdp_connection_info(user, instance_uuid, **({"range_uuid": range_uuid} if range_uuid else {}))
     except (PermissionError, ValueError) as e:
@@ -114,8 +115,6 @@ def _generate_rdp_url(
     guac_client: GuacamoleClient,
 ) -> str:
     """Generate the Guacamole RDP URL or raise ``BootstrapFailure``."""
-    from mission_control.guacamole import GuacRDPUrlRequest
-
     # The SFTP root is realized per-image metadata resolved by the engine (#375);
     # Mission Control consumes it and never derives it from ``os_type``. SFTP
     # requires a pinned root: when the realized instance carries none (an older
@@ -191,8 +190,6 @@ def _build_rdp_url(
 
 def _resolve_ngfw_ssh(user: CredentialContext, app_id: str) -> _SSHConn:
     """Look up the NGFW SSH connection details or raise ``BootstrapFailure``."""
-    from engine.services import connect_ngfw_terminal
-
     try:
         return connect_ngfw_terminal(user, app_id)
     except ValueError as e:
@@ -233,8 +230,6 @@ def _generate_ngfw_ssh_url(
     guac_client: GuacamoleClient,
 ) -> str:
     """Generate the Guacamole NGFW SSH URL or raise ``BootstrapFailure``."""
-    from mission_control.guacamole import GuacSSHUrlRequest
-
     try:
         return guac_client.create_ssh_url(
             GuacSSHUrlRequest(
@@ -292,8 +287,6 @@ def _resolve_range_ssh(
     user: CredentialContext, instance_uuid: str, *, range_uuid: UUID | None = None
 ) -> dict[str, Any]:
     """Look up the range SSH connection info or raise ``BootstrapFailure``."""
-    from cms.services import get_range_ssh_connection_info
-
     try:
         return get_range_ssh_connection_info(user, instance_uuid, **({"range_uuid": range_uuid} if range_uuid else {}))
     except ValueError as e:
@@ -334,8 +327,6 @@ def _generate_range_ssh_url(
     guac_client: GuacamoleClient,
 ) -> str:
     """Generate the Guacamole range SSH URL or raise ``BootstrapFailure``."""
-    from mission_control.guacamole import GuacSSHUrlRequest
-
     try:
         return guac_client.create_ssh_url(
             GuacSSHUrlRequest(

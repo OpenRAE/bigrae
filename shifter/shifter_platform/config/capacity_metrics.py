@@ -47,6 +47,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+import boto3
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+
+from config.capacity_metrics_gcp import build_gcp_client_factory
+from mission_control.terminal_sessions import session_registry
 from shared.log_sanitize import safe_log_value
 
 _logger = logging.getLogger(__name__)
@@ -127,14 +133,7 @@ def compute_snapshot(
 
 
 def collect_snapshot(soft_concurrency: int, terminal_max_sessions: int) -> CapacitySnapshot:
-    """Read this process's live gauges and compute the capacity snapshot.
-
-    ``session_registry`` is imported lazily so importing this module (done at
-    middleware-stack build time) never forces the mission_control app to load
-    earlier than Django arranges it.
-    """
-    from mission_control.terminal_sessions import session_registry
-
+    """Read this process's live gauges and compute the capacity snapshot."""
     terminal = session_registry.snapshot().get("active_sessions", 0)
     return compute_snapshot(
         in_flight=inflight_requests.current(),
@@ -254,10 +253,7 @@ class PortalCapacityEmitter:
 
 
 def _default_client_factory() -> _CloudWatchClient:
-    """Construct the real CloudWatch client. boto3 is lazy so non-AWS runtimes
-    (local dev, pytest) never import it."""
-    import boto3
-
+    """Construct the real CloudWatch client."""
     return boto3.client("cloudwatch")
 
 
@@ -265,20 +261,14 @@ def _resolve_default_client_factory() -> Callable[[], _CloudWatchClient]:
     """Pick the per-provider metrics client factory from ``CLOUD_PROVIDER`` (PLAT-002, #671).
 
     GCP publishes the same gauges to Cloud Monitoring through a
-    ``put_metric_data``-compatible adapter; google libs are imported lazily by
-    the factory so the AWS path never loads them. AWS keeps the CloudWatch
+    ``put_metric_data``-compatible adapter. AWS keeps the CloudWatch
     (boto3) factory. Any other provider is a configuration error: an optional
     observability signal must never silently publish through the wrong
     provider's client (docs/architecture/root-configured-backend-bundles.md,
     "Do not fall through to AWS for an unknown provider").
     """
-    from django.conf import settings
-    from django.core.exceptions import ImproperlyConfigured
-
     provider = str(settings.CLOUD_PROVIDER).lower()
     if provider == "gcp":
-        from config.capacity_metrics_gcp import build_gcp_client_factory
-
         return build_gcp_client_factory()
     if provider == "aws":
         return _default_client_factory

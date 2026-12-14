@@ -18,11 +18,15 @@ project identifiers (preflight #28).
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+import boto3
 from django.conf import settings
+from google.cloud import monitoring_v3
 
+from shared.cloud.gcp.base import get_project_id
 from shared.log_sanitize import safe_log_value
 
 logger = logging.getLogger(__name__)
@@ -89,8 +93,6 @@ def _resolve_client() -> MetricPublisher:
     """Return the provider-selected metric publisher (fail-closed on unknown provider)."""
     provider = str(getattr(settings, "CLOUD_PROVIDER", "")).lower()
     if provider == "aws":
-        import boto3
-
         return boto3.client("cloudwatch")
     if provider == "gcp":
         return _GcpMonitoringPublisher()
@@ -147,17 +149,11 @@ class _GcpMonitoringPublisher:
 
     Mirrors the portal-capacity GCP adapter's surface: it writes one gauge point per
     ``MetricData`` entry to a Cloud Monitoring custom metric type under the warm-pool
-    namespace. google libs are imported lazily so the AWS path never loads them.
+    namespace.
     """
 
     @staticmethod
     def put_metric_data(**kwargs: object) -> None:
-        import time
-
-        from google.cloud import monitoring_v3
-
-        from shared.cloud.gcp.base import get_project_id
-
         project_id = get_project_id()
         project_name = f"projects/{project_id}"
         namespace = str(kwargs.get("Namespace", "Shifter/WarmPool")).strip("/").replace("/", ".").lower()

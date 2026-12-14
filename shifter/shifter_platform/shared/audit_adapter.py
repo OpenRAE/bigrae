@@ -13,8 +13,11 @@ from shared.audit.integrity import (
     CANONICALIZATION_VERSION,
     CHAIN_GENERATION,
     CHAIN_HEAD_SINGLETON,
+    SUPPORTED_CANONICALIZATION_VERSIONS,
     AuditIntegrityError,
+    AuditVerificationResult,
     canonical_record_digest,
+    digest_for_row,
     validate_audit_event,
 )
 from shared.deployment import resolve_audit_deployment_scope
@@ -130,6 +133,72 @@ def append_audit_event(
         head.last_digest = record_digest
         head.save(update_fields=["last_sequence", "last_digest", "updated_at"])
         return row
+
+
+def _verify_row(
+    row: AuditLog,
+    head: AuditChainHead,
+    *,
+    expected_sequence: int,
+    expected_previous: str,
+) -> None:
+    """Verify one row against its chain position and locked head metadata."""
+    if row.sequence != expected_sequence:
+        raise AuditIntegrityError(f"expected sequence {expected_sequence}, observed {row.sequence}")
+    if row.deployment_scope != head.deployment_scope:
+        raise AuditIntegrityError(f"deployment scope mismatch at sequence {row.sequence}")
+    if row.chain_generation != head.chain_generation:
+        raise AuditIntegrityError(f"chain generation mismatch at sequence {row.sequence}")
+    if (
+        row.canonicalization_version not in SUPPORTED_CANONICALIZATION_VERSIONS
+        or row.canonicalization_version > head.canonicalization_version
+    ):
+        raise AuditIntegrityError(f"canonicalization version mismatch at sequence {row.sequence}")
+    if row.previous_digest != expected_previous:
+        raise AuditIntegrityError(f"predecessor mismatch at sequence {row.sequence}")
+    if digest_for_row(row) != row.record_digest:
+        raise AuditIntegrityError(f"digest mismatch at sequence {row.sequence}")
+
+
+def verify_audit_chain() -> AuditVerificationResult:
+    """Verify the complete hot ledger without changing any record."""
+    with transaction.atomic():
+        try:
+            head = AuditChainHead.objects.select_for_update().get(singleton=CHAIN_HEAD_SINGLETON)
+        except AuditChainHead.DoesNotExist as exc:
+            raise AuditIntegrityError("audit chain head is missing") from exc
+
+        expected_sequence = 1
+        expected_previous = ""
+        count = 0
+        previous_version = 1
+        if head.canonicalization_version not in SUPPORTED_CANONICALIZATION_VERSIONS:
+            raise AuditIntegrityError("unsupported audit head canonicalization version")
+        for row in AuditLog.objects.order_by("sequence").iterator():
+            if row.canonicalization_version < previous_version:
+                raise AuditIntegrityError(f"canonicalization version regressed at sequence {row.sequence}")
+            _verify_row(
+                row,
+                head,
+                expected_sequence=expected_sequence,
+                expected_previous=expected_previous,
+            )
+            expected_previous = row.record_digest
+            previous_version = row.canonicalization_version
+            expected_sequence += 1
+            count += 1
+
+        if head.last_sequence != count:
+            raise AuditIntegrityError(f"chain head sequence mismatch: head={head.last_sequence} records={count}")
+        if head.last_digest != expected_previous:
+            raise AuditIntegrityError("chain head digest mismatch")
+        return AuditVerificationResult(
+            record_count=count,
+            terminal_digest=expected_previous,
+            deployment_scope=head.deployment_scope,
+            chain_generation=head.chain_generation,
+            canonicalization_version=head.canonicalization_version,
+        )
 
 
 audit_log_writer = DjangoAuditLogWriter()

@@ -17,8 +17,8 @@ from django.test import override_settings
 
 from ctf.services.audit import audit_public_registration_publication
 from shared.audit import AuditAction, AuditActorType, AuditEntityType, AuditEvent
-from shared.audit.integrity import AuditIntegrityError, verify_audit_chain
-from shared.audit_adapter import DjangoAuditLogWriter
+from shared.audit.integrity import AuditIntegrityError
+from shared.audit_adapter import DjangoAuditLogWriter, verify_audit_chain
 from shared.models import AuditChainHead, AuditLog
 
 pytestmark = pytest.mark.django_db

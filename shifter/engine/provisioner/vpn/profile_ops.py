@@ -11,7 +11,10 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.x509.oid import NameOID
 from shared.contracts.vpn_pki import VpnPkiInput, parse_vpn_pki_input, parse_vpn_pki_receipt
 
+from db.appends import OperationRef, append_operation_step_result
+from db.operation_input import get_operation_input
 from vpn.profiles import OpenVpnIssuer, build_signed_crl, load_issuer, mint_individual_profile, openvpn_pool_endpoint
+from vpn.secret_store import get_vpn_secret_ops
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -62,10 +65,6 @@ def execute_vpn_profile_operation(
 
 def run_vpn_profile_operation(request_id: str, profile_id: str, operation: str, operation_id: str) -> None:
     """Load one immutable PKI input and execute its recorded native operation."""
-    from db.appends import OperationRef, append_operation_step_result
-    from db.operation_input import get_operation_input
-    from vpn.secret_store import get_vpn_secret_ops
-
     validated = get_operation_input(
         operation_id=operation_id, request_id=request_id, resource="vpn-profile", operation=operation
     )

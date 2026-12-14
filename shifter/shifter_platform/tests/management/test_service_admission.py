@@ -50,7 +50,7 @@ def test_service_administration_audits_the_authorizing_principal(actor_kind, dja
     from types import SimpleNamespace
 
     from management import service_credentials
-    from shared.audit.integrity import verify_audit_chain
+    from shared.audit_adapter import verify_audit_chain
     from shared.authorization import AuthorizationDecision, CredentialCeiling, DecisionKind, port
     from shared.credentials import CredentialContext
     from shared.models import AuditLog

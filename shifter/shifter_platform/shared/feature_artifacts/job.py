@@ -23,6 +23,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+import boto3
+from google.api_core.exceptions import PreconditionFailed
+from google.cloud import storage
+
 from shared.feature_artifacts.npm import FetchedFile, NpmAcquisitionError, clear_workdir, fetch_file
 from shared.feature_artifacts.recipes import RecipeError, recipe_for
 
@@ -61,9 +65,6 @@ class S3ArtifactStore:
     """Minimal S3 writer for the content-addressed prefix (no Django settings)."""
 
     def __init__(self, bucket: str, region: str, client: Any | None = None) -> None:
-        # Local import keeps the module importable without boto3 in tests.
-        import boto3
-
         self._bucket = bucket
         self._client = client or boto3.client("s3", region_name=region)
 
@@ -81,16 +82,11 @@ class GcsArtifactStore:
     """
 
     def __init__(self, bucket: str, client: Any | None = None) -> None:
-        # Local import keeps the module importable without the GCS client in tests.
         if client is None:
-            from google.cloud import storage
-
             client = storage.Client()
         self._bucket = client.bucket(bucket)
 
     def put(self, path: Path, key: str) -> None:
-        from google.api_core.exceptions import PreconditionFailed
-
         try:
             self._bucket.blob(key).upload_from_filename(str(path), content_type=_OCTET_STREAM, if_generation_match=0)
         except PreconditionFailed:

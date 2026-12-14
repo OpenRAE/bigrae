@@ -7,13 +7,15 @@ from typing import Any
 import boto3
 from shared.contracts.operation_results import ResultStep
 
+from cloud import get_object_storage, get_secrets_store
 from config import resolve_cloud_provider
 from db import get_ngfw_data_by_request_id
-from events import (
+from db.status import (
     STATUS_DESTROYED,
     STATUS_DESTROYING,
 )
 from executors.ngfw_executor import NGFWExecutor
+from gdc.vmseries import lifecycle as vmseries_lifecycle
 from ngfw import terraform_runner
 from ngfw.provider_state import _build_tf_variables
 from ngfw.runtime import update_instance_state
@@ -29,8 +31,6 @@ def _cleanup_ngfw_bootstrap_objects(instance_id: str) -> None:
     bootstrap_bucket = os.environ.get("NGFW_BOOTSTRAP_BUCKET", "").strip()
     if not bootstrap_bucket:
         raise RuntimeError("NGFW_BOOTSTRAP_BUCKET is required for bootstrap object cleanup")
-
-    from cloud import get_object_storage
 
     storage = get_object_storage()
     bootstrap_prefix = f"bootstrap/ngfw/{instance_id}"
@@ -61,8 +61,6 @@ def _deactivate_vmseries_license(
     ssh_key_secret_arn: str,
 ) -> None:
     """Best-effort VM-Series license deactivation over PAN-OS SSH."""
-    from cloud import get_secrets_store
-
     private_key = get_secrets_store().get_secret(ssh_key_secret_arn)
     ssh_executor = NGFWExecutor(private_key=private_key)
     logger.info("Waiting for SSH availability before license deactivation...")
@@ -83,8 +81,6 @@ def _run_gdc_deprovision(
     operation_id: str | None = None,
 ) -> None:
     """Deactivate and destroy a Palo Alto VM-Series firewall on GDC VM Runtime."""
-    from gdc.vmseries import lifecycle as vmseries_lifecycle
-
     update_instance_state(
         request_id,
         STATUS_DESTROYING,

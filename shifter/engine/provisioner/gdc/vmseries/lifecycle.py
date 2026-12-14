@@ -64,7 +64,7 @@ from gdc.vmseries.common import (
     _vm_name,
     _VMSeriesNames,
 )
-from ngfw import native_owner_key
+from ngfw.native_identity import native_owner_key
 
 logger = logging.getLogger(__name__)
 

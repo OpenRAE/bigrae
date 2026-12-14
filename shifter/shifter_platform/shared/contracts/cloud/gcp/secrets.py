@@ -6,15 +6,16 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
+
+from google.api_core import exceptions as api_exceptions
+from google.cloud import secretmanager
 
 from shared.contracts.cloud.exceptions import CloudSecretsError
-from shared.contracts.cloud.gcp.base import build_secret_version_name, import_google_module
+from shared.contracts.cloud.gcp.base import build_secret_version_name
 from shared.contracts.log_sanitize import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
-
-CLIENT_MODULE = "google.cloud.secretmanager"
 
 
 class GCPSecretsStore:
@@ -35,12 +36,12 @@ class GCPSecretsStore:
 
     def _get_client(self) -> SecretManagerClient:
         if self._client is None:
-            self._client = import_google_module(CLIENT_MODULE).SecretManagerServiceClient()
+            self._client = secretmanager.SecretManagerServiceClient()
         return self._client
 
     def _get_exceptions(self) -> GoogleSecretExceptions:
         if self._exceptions is None:
-            self._exceptions = import_google_module("google.api_core.exceptions")
+            self._exceptions = cast("GoogleSecretExceptions", api_exceptions)
         return self._exceptions
 
     def _access_secret_version(self, client: SecretManagerClient, version_name: str) -> _SecretVersion:
@@ -96,8 +97,6 @@ class GCPSecretsStore:
             version_name = build_secret_version_name(secret_id, project_id=self._project_id)
             response = self._access_secret_version(client, version_name)
             return response.payload.data.decode("utf-8")
-        except ImportError as e:
-            raise CloudSecretsError("GCP secrets support requires google-cloud-secret-manager") from e
         except Exception as exc:  # noqa: BLE001  # provider text can carry the secret path; log the class only
             logger.error(
                 "get_secret: failed secret_id_fp=%s exc_type=%s",

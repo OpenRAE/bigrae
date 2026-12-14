@@ -8,6 +8,8 @@ import os
 import re
 from typing import TYPE_CHECKING
 
+import boto3
+from botocore.config import Config
 from django.conf import settings
 
 if TYPE_CHECKING:
@@ -23,9 +25,6 @@ def get_s3_client() -> "BaseClient":
         New code should use ``shared.cloud.get_object_storage()`` instead.
         Kept for backward compatibility with code that needs the raw boto3 client.
     """
-    import boto3
-    from botocore.config import Config
-
     endpoint_url = os.environ.get("AWS_ENDPOINT_URL")
     if not endpoint_url:
         endpoint_url = f"https://s3.{settings.AWS_S3_REGION}.amazonaws.com"

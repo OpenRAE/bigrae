@@ -48,11 +48,12 @@ def _image_requirements() -> list[Requirement]:
     return [Requirement(line.split(" --hash=")[0]) for line in pins]
 
 
-def test_image_export_is_frozen_hashed_and_selects_the_gcp_extra() -> None:
-    """The image installs one hash-pinned export of uv.lock, GCP extra included (#3060)."""
+def test_image_export_is_frozen_hashed_and_selects_no_extra() -> None:
+    """The image installs one hash-pinned export of uv.lock (#3060); GCP SDKs are base dependencies (#2868)."""
     argv = _dockerfile_export_argv()
     assert {"--frozen", "--no-dev", "--no-default-groups", "--no-emit-project"} <= set(argv)
-    assert argv[argv.index("--extra") + 1] == "gcp"
+    assert "--extra" not in argv
+    assert "--all-extras" not in argv
     assert "--no-hashes" not in argv
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     assert "--require-hashes" in dockerfile

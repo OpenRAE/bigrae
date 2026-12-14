@@ -13,6 +13,8 @@ from typing import Any
 
 from shared.contracts.sftp_root import DEFAULT_SFTP_ROOT_BY_OS, SftpRootError, normalize_sftp_root_directory
 
+from cloud import get_secrets_store
+
 from ._env import _get_int_env, _parse_csv_env
 from ._gcp_backend import _is_active_gdc_range_plane
 
@@ -255,8 +257,6 @@ def load_gdc_network_access_config() -> GDCNetworkAccessConfig | None:
     secret_id = os.environ.get("GDC_ACCESS_SECRET_ID", "").strip()
     if not secret_id:
         return None
-
-    from cloud import get_secrets_store
 
     raw_secret = get_secrets_store().get_secret(secret_id)
     payload, kubeconfig = _decode_gdc_access_secret(raw_secret)

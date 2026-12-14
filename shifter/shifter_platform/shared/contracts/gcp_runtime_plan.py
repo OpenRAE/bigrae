@@ -13,6 +13,7 @@ from shifter_adapter_sdk.runtime import RuntimePlan
 
 from shared.contracts.gcp_range_projects import GcpProjectLease
 from shared.contracts.gcp_runtime_nodes import cloud_only_node_addresses, native_cloud_nodes
+from shared.contracts.gcp_runtime_secrets import compile_secret_application
 from shared.contracts.gcp_runtime_types import (
     UNSUPPORTED,
     GcpProjectWork,
@@ -36,8 +37,6 @@ def compile_cloud_work(
     plan: Mapping[str, Any], leases: Sequence[GcpProjectLease], contents: Mapping[str, bytes]
 ) -> tuple[GcpProjectWork, ...]:
     """Validate the complete supported graph before a provider or guest effect."""
-    from shared.contracts.gcp_runtime_secrets import compile_secret_application
-
     work = {lease.project_id: GcpProjectWork(lease) for lease in leases}
     if len(work) != len(leases):
         raise ValueError(UNSUPPORTED)

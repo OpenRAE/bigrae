@@ -29,7 +29,6 @@ from executors.base import (
     ExecutorTimeoutError,
     StreamingCommandExecutor,
 )
-from log_redact import safe_log_value
 from orchestrators.setup._logging import SETUP_LOGGER_NAME, _SetupOrchestratorLoggingMixin
 from orchestrators.setup._panos import _SetupOrchestratorPanOSMixin
 from orchestrators.setup._types import (
@@ -43,6 +42,7 @@ from orchestrators.setup._types import (
     _StepAttemptContext,
 )
 from plans.base import SetupPlan, SetupStep
+from utils.log_redact import safe_log_value
 
 logger = logging.getLogger(SETUP_LOGGER_NAME)
 

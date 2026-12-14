@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from management.services import get_user_profile
+
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
     from django.http import HttpRequest
@@ -24,8 +26,6 @@ def normalize_cognito_groups(raw: object) -> list[str]:
 
 def persist_cognito_groups(user: User, groups: list[str], request: HttpRequest | None = None) -> None:
     """Persist Cognito groups on the user profile and mirror them in session."""
-    from management.services import get_user_profile
-
     profile = get_user_profile(user)
     if profile.cognito_groups != groups:
         profile.cognito_groups = groups

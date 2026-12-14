@@ -7,7 +7,8 @@ import os
 import re
 from typing import Any
 
-from log_redact import safe_log_value
+from cloud import get_object_storage
+from utils.log_redact import safe_log_value
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +32,6 @@ def get_agent_presigned_url(inst_config: dict[str, Any]) -> str | None:
     presigned_url: str | None = None
     if bucket:
         try:
-            from cloud import get_object_storage
-
             storage = get_object_storage()
             presigned_url = storage.generate_presigned_download_url(
                 bucket=bucket,

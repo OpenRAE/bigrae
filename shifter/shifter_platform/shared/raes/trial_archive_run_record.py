@@ -12,17 +12,15 @@ from pathlib import Path
 from raes_contracts.contracts import ExperimentRunModel
 
 from shared.raes.trial_archive import (
-    LILRAE_SEAL,
     MANIFEST_NAME,
     MAX_ARCHIVE_BYTES,
     SEAL_NAME,
     TrialArchiveError,
-    TrialArchiveIdentity,
     VerifiedTrialArchive,
     _inventory,
-    _json,
     _scan,
 )
+from shared.raes.trial_archive_identity import LILRAE_SEAL, TrialArchiveIdentity, _json
 from shared.raes.trial_archive_paths import RECORD_ERRORS
 
 

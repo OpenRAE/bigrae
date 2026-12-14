@@ -20,6 +20,7 @@ from config.bootstrap_admin import apply_bootstrap_admin_flags
 from config.cognito_groups import sync_cognito_groups_from_claims
 from config.organizer_authority import reconcile_provider_privileged_groups
 from config.user_type_sync import sync_user_type
+from config.workspace_invitation_auth import attach_fresh_verified_identity
 from management.services import (
     BindingConflictError,
     BindOutcome,
@@ -331,8 +332,6 @@ class IdentityPlatformBackend(BaseBackend):
             user_agent=user_agent,
             context="Identity Platform login" if not created else "User created via Identity Platform first login",
         )
-
-        from config.workspace_invitation_auth import attach_fresh_verified_identity
 
         attach_fresh_verified_identity(request, identity)
 

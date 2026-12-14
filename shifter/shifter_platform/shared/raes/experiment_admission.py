@@ -53,7 +53,8 @@ from shared.raes.participant_owner_replay import (
     ReplayedConfigurationValidator,
 )
 from shared.raes.participant_owner_replay import validation_requests as _validation_requests
-from shared.raes.trial_archive import TrialArchiveIdentity, safe_archive_path
+from shared.raes.trial_archive import safe_archive_path
+from shared.raes.trial_archive_identity import TrialArchiveIdentity
 from shared.raes.worker_apparatus import (
     ApparatusDeclaration,
     require_worker_scenario,

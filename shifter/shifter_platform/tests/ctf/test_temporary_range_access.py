@@ -167,7 +167,7 @@ def test_normal_participant_can_queue_browser_ssh(participant_remote, settings, 
     case = participant_remote
     settings.GUACAMOLE_JSON_AUTH_SECRET = "0" * 32
     gateway = Gateway()
-    monkeypatch.setattr("mission_control.guacamole.get_guacamole_client", lambda _config: gateway)
+    monkeypatch.setattr("mission_control._guacamole_client_binding.get_guacamole_client", lambda _config: gateway)
     response = case.client.post(
         "/api/v1/mission-control/guacamole/ssh-url/", {"instance_uuid": case.guest}, content_type="application/json"
     )

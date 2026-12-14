@@ -6,26 +6,28 @@ Diataxis purpose: explanation for contributors.
 This design applies the [architecture preflight](uv-image-dependencies-preflight-3060.md) for [issue #3060](https://github.com/OpenRAE/bigrae/issues/3060).
 ADR-037-R2 and ADR-037-R4 govern it. No new ADR is necessary.
 
+Issue #2868 moved the GCP SDKs from the `gcp` extra into the base dependencies, so the exports select no extra.
+This design shows the current state.
+
 ## Architecture
 
 | Component | Decision |
 | --- | --- |
-| `shifter/shifter_platform/pyproject.toml` | The `gcp` extra declares Pub/Sub, Secret Manager, Storage, and Kubernetes. `google-auth` stays a base dependency. |
-| `shifter/engine/provisioner/pyproject.toml` | The `gcp` extra declares `google-auth`, Compute, IAM, Pub/Sub, Secret Manager, Storage, and `pycdlib`. |
+| `shifter/shifter_platform/pyproject.toml` | The base dependencies include `google-auth`, Pub/Sub, Secret Manager, Storage, and Kubernetes. |
+| `shifter/engine/provisioner/pyproject.toml` | The base dependencies include `google-auth`, Compute, IAM, Pub/Sub, Secret Manager, Storage, and `pycdlib`. |
 | `[tool.uv].constraint-dependencies` | The platform `pyproject.toml` and the root workspace `pyproject.toml` set the `oauthlib>=4.0.1` security floor. uv reads this setting only from the workspace root, so the provisioner floor is at the root (#3061). |
-| `uv.lock` | The platform has its own lock. The provisioner is a member of the root workspace and uses the root `uv.lock`. Each lock resolves the base dependencies, the `gcp` extra, and the `dev` group together. |
+| `uv.lock` | The platform has its own lock. The provisioner is a member of the root workspace and uses the root `uv.lock`. Each lock resolves the base dependencies and the `dev` group together. |
 | Portal Dockerfile | The builder stage exports the lock and installs it in one hash-enforced call. |
 | Provisioner Dockerfile | The build context is the repository root, limited by `Dockerfile.dockerignore`. A digest-pinned uv stage exports the provisioner member from the root lock. Only the requirements file goes into the runtime stage. pip installs it with `--require-hashes`. |
 | CI lint jobs | `uv sync --locked` fails when the lock is stale against a `pyproject.toml`. |
 
-An extra is the standard way to declare an optional runtime capability of a package.
 Dependency groups are for development tools.
-The images select the extra explicitly, so a future extra does not enter an image by default.
+The images select no extra, so a future extra does not enter an image by default.
 
 The portal export command:
 
 ```sh
-uv export --no-emit-project --frozen --no-default-groups --no-dev --extra gcp \
+uv export --no-emit-project --frozen --no-default-groups --no-dev \
   --output-file requirements.txt
 ```
 
@@ -33,7 +35,7 @@ The provisioner export command selects the workspace member and omits the worksp
 
 ```sh
 uv export --package provisioner --frozen --no-emit-workspace --no-default-groups \
-  --no-dev --extra gcp --output-file requirements.txt
+  --no-dev --output-file requirements.txt
 ```
 
 A frozen export reads the lock and does not resolve.

@@ -5,29 +5,32 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from django.contrib.auth.models import User as DjangoUser
 from django.db import IntegrityError, transaction
-from django.db.models import Q, QuerySet
 
+from shared.api_tokens.models import ApiToken
 from shared.api_tokens.scopes import credential_ceiling, validate_scopes
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log, principal_actor_fields
-from shared.credentials import CredentialContext
+from shared.credentials import CredentialContext, CredentialRevoked
 from shared.identity_scope import PrincipalRef
 from shared.verified_identity import VerifiedIdentity
 
 from .models import (
+    _PRINCIPAL_UNAVAILABLE,
     PROVIDER_SUBJECT_MAX_LENGTH,
     Principal,
     PrincipalConflictError,
     ProviderBinding,
     ServiceCredentialAdmission,
     UserProfile,
+    _active_principals,
+    _principal_ref,
+    principal_for_user,
 )
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
-
-_PRINCIPAL_UNAVAILABLE = "Principal unavailable"
 _PROVIDER_IDENTITY_UNAVAILABLE = "Provider identity unavailable"
 
 
@@ -47,15 +50,6 @@ def _audit(
         actor_principal_uuid=actor_fields["actor_principal_uuid"] if actor_fields is not None else None,
     )
     audit_log(event, strict=True)
-
-
-def _principal_ref(principal: Principal) -> PrincipalRef:
-    """Translate a persisted principal to its closed public reference."""
-    if principal.kind == Principal.Kind.HUMAN:
-        return PrincipalRef(uuid=principal.uuid, kind="human")
-    if principal.kind == Principal.Kind.SERVICE:
-        return PrincipalRef(uuid=principal.uuid, kind="service")
-    raise PrincipalConflictError("Principal identity conflict")
 
 
 def ensure_human_principal(user: User) -> PrincipalRef:
@@ -95,24 +89,12 @@ def human_principal_identity_user_id(principal_ref: PrincipalRef) -> int:
     return principal.user_id
 
 
-def principal_for_user(user: User) -> PrincipalRef:
-    """Resolve a pre-existing human identity without creating one on a read."""
-    if user is None or user.pk is None:
-        raise PrincipalConflictError(_PRINCIPAL_UNAVAILABLE)
-    principal = _active_principals().filter(user=user, kind=Principal.Kind.HUMAN).first()
-    if principal is None:
-        raise PrincipalConflictError(_PRINCIPAL_UNAVAILABLE)
-    return _principal_ref(principal)
-
-
 def delete_managed_pool_user(user: User, *, domain: str) -> None:
     """Remove an uncredentialed, inactive pool placeholder and its principal.
 
     This is deliberately not a general account-deletion path: real human
     principals remain protected even when their Django account is inactive.
     """
-    from django.contrib.auth.models import User as DjangoUser
-
     if domain not in {"ctf-spare.invalid", "warm-pool.invalid"} or user.pk is None:
         raise PrincipalConflictError(_PRINCIPAL_UNAVAILABLE)
     with transaction.atomic():
@@ -128,21 +110,11 @@ def delete_managed_pool_user(user: User, *, domain: str) -> None:
         principal = Principal.objects.select_for_update().get(user=account, kind=Principal.Kind.HUMAN)
         if principal.provider_bindings.exists():
             raise PrincipalConflictError(_PRINCIPAL_UNAVAILABLE)
-        from shared.api_tokens.models import ApiToken
-
         if ApiToken.objects.filter(principal_uuid=principal.uuid).exists():
             raise PrincipalConflictError(_PRINCIPAL_UNAVAILABLE)
         _audit(AuditEntityType.PRINCIPAL, principal.pk, AuditAction.DELETE, {"managed_pool": domain})
         principal.delete()
         account.delete()
-
-
-def _active_principals() -> QuerySet[Principal]:
-    """Limit resolution to active services and active human user accounts."""
-    return Principal.objects.filter(is_active=True).filter(
-        Q(kind=Principal.Kind.SERVICE)
-        | Q(kind=Principal.Kind.HUMAN, user__is_active=True, user__profile__deleted_at__isnull=True)
-    )
 
 
 def resolve_principal(principal_ref: PrincipalRef) -> PrincipalRef:
@@ -258,8 +230,6 @@ def resolve_service_credential(*, issuer: str, subject: str, audience: str) -> C
 
 def resolve_service_credential_reference(credential_uuid: UUID, *, audience: str) -> CredentialContext:
     """Revalidate an admitted workload's exact immutable lifecycle reference."""
-    from shared.credentials import CredentialRevoked
-
     admission = (
         ServiceCredentialAdmission.objects.select_related("binding__principal")
         .filter(uuid=credential_uuid, audience=audience, is_active=True, binding__principal__is_active=True)

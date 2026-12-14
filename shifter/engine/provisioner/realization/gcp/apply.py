@@ -489,20 +489,3 @@ def apply_raes_range_cell(
         **verified_observations,
         **vpn_access,
     }
-
-
-def realize_access_on_existing_cell(
-    request_uuid: str,
-    range_id: int,
-    raes_plan: RaesPlan,
-    resolve_image: Callable[[RaesPlanNode], GCERangeImageProfile],
-    options: RaesGceApplyOptions | None = None,
-    access_bindings: list[dict[str, Any]] | None = None,
-    delivery_bindings: list[dict[str, Any]] | None = None,
-) -> ResourceDict:
-    """Rotate credentials and return fresh observations for an existing cell."""
-    from realization.gcp.activation.existing_cell import realize_existing_cell
-
-    return realize_existing_cell(
-        request_uuid, range_id, raes_plan, resolve_image, options, access_bindings, delivery_bindings
-    )

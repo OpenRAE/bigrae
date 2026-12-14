@@ -19,7 +19,7 @@ from typing import Any, Protocol
 
 from shared.contracts.operation_results import ResultStep
 
-from events import STATUS_PAUSED, STATUS_READY
+from db.status import STATUS_PAUSED, STATUS_READY
 from ngfw.provider_state import _build_provider_state
 from ngfw.runtime import update_instance_state
 

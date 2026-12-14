@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
+import redis
 from django.conf import settings
 from health_check.backends import HealthCheck as HealthCheckPluginBase
 from health_check.exceptions import ServiceUnavailable
 from health_check.plugins import plugin_dir
 
-if TYPE_CHECKING:
-    import redis
+from shared.audit import get_audit_health_snapshot
 
 __all__ = [
     "AuditLogDegradedHealthCheck",
@@ -58,8 +58,6 @@ class AuditLogDegradedHealthCheck(HealthCheckPluginBase):
     """Report whether this worker has observed an audit write failure."""
 
     def check_status(self) -> None:
-        from shared.audit import get_audit_health_snapshot
-
         snapshot = get_audit_health_snapshot()
         if snapshot.degraded:
             self.add_error(ServiceUnavailable("Audit logging degraded"))
@@ -113,8 +111,6 @@ def _first_channel_layer_host() -> object:
 
 def _build_redis_client(host: object) -> redis.Redis:
     """Build a redis-py client for one channels_redis host entry."""
-    import redis
-
     timeout = _PROBE_TIMEOUT_SECONDS
     if isinstance(host, dict):
         options = {key: value for key, value in host.items() if key != "address"}

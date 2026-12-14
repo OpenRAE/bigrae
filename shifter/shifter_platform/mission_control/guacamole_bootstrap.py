@@ -19,10 +19,18 @@ from django.db import close_old_connections, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from cms.services import assert_remote_authority_binding
+from mission_control._guacamole_bootstrap_failure import (
+    _GENERIC_BOOTSTRAP_FAILURE,
+    BootstrapFailure,
+    _normalise_status_code,
+)
+from mission_control._guacamole_client_binding import _bind_guacamole_client
+from mission_control.guacamole_authority import authorize_bootstrap, terminate_bootstrap
 from mission_control.models import GuacamoleBootstrapRequest
 from shared.credentials import CredentialContext, resolve_current_credential, resolve_local_credential
-from shared.errors import classify_user_message
 from shared.log_sanitize import safe_log_fingerprint, safe_log_value
+from shared.operation_authority import credential_reference_from_record
 
 if TYPE_CHECKING:
     from .guacamole import GuacamoleClient
@@ -32,7 +40,6 @@ logger = logging.getLogger(__name__)
 _DEFAULT_WORKERS = 4
 _DEFAULT_TTL_SECONDS = 300
 _DEFAULT_PRUNE_BATCH_SIZE = 500
-_GENERIC_BOOTSTRAP_FAILURE = "Guacamole session bootstrap failed"
 
 _slot_limit: int | None = None
 _slots: BoundedSemaphore | None = None
@@ -41,28 +48,6 @@ _executor: ThreadPoolExecutor | None = None
 
 class BootstrapQueueFull(Exception):
     """Raised when Guacamole bootstrap workers are already occupied."""
-
-
-class BootstrapFailure(Exception):
-    """Raised by a bootstrap builder for an expected user-facing failure."""
-
-    def __init__(self, message: str, *, status_code: int = 500) -> None:
-        super().__init__(message)
-        self.status_code = _normalise_status_code(status_code)
-        # Select from authored messages before anything is persisted or reaches
-        # an API response. Exact established messages are retained by the
-        # classifier; an unexpected caller-provided value becomes generic.
-        self.user_message = classify_user_message(
-            message,
-            default=_GENERIC_BOOTSTRAP_FAILURE,
-        )
-
-
-def _normalise_status_code(status_code: int) -> int:
-    """Clamp persisted failure codes to HTTP error statuses."""
-    if 400 <= status_code <= 599:
-        return status_code
-    return 500
 
 
 def _clean_error_message(message: str) -> str:
@@ -163,12 +148,9 @@ def _run_bootstrap(
     started = time.perf_counter()
     try:
         bootstrap = GuacamoleBootstrapRequest.objects.get(pk=request_id)
-        if bootstrap.authority_kind:
-            from .guacamole_authority import authorize_bootstrap
-
-            if not authorize_bootstrap(bootstrap):
-                _finish_failure(bootstrap, started, "Permission denied", 403)
-                return
+        if bootstrap.authority_kind and not authorize_bootstrap(bootstrap):
+            _finish_failure(bootstrap, started, "Permission denied", 403)
+            return
         bootstrap.status = GuacamoleBootstrapRequest.Status.RUNNING
         bootstrap.save(update_fields=("status", "updated_at"))
 
@@ -310,8 +292,6 @@ def end_previous_rdp_sessions(request_id: UUID) -> int:
     try:
         previous = _previous_rdp_sessions(request_id)
         if previous:
-            from .guacamole_session import _bind_guacamole_client
-
             client = _bind_guacamole_client("Remote access", require_signing_key=False)
     # best effort after delivery; the new session must not fail here, and errors can carry endpoints
     except Exception as exc:  # noqa: BLE001
@@ -319,8 +299,6 @@ def end_previous_rdp_sessions(request_id: UUID) -> int:
         previous = []
     if not previous:
         return 0
-
-    from .guacamole_authority import terminate_bootstrap
 
     ended = 0
     for row in previous:
@@ -419,8 +397,6 @@ def _retain_native_bootstrap(
     guacamole_client: GuacamoleClient | None,
 ) -> bool:
     """Persist the minted token before reauthorization so failed handoffs remain independently terminable."""
-    from .guacamole_authority import authorize_bootstrap
-
     # Retain the native credential before checking authority again. If
     # revoke/cancel races token creation, independent cleanup can close
     # that session without delivering it to the browser.
@@ -432,8 +408,6 @@ def _retain_native_bootstrap(
     bootstrap.native_session_token = tokens[0]
     bootstrap.save(update_fields=("native_session_token", "updated_at"))
     if bootstrap.is_expired or not authorize_bootstrap(bootstrap):
-        from .guacamole_authority import terminate_bootstrap
-
         bootstrap.termination_pending = True
         bootstrap.save(update_fields=("termination_pending", "updated_at"))
         if guacamole_client is not None:
@@ -465,10 +439,6 @@ def _delivery_binding(row: GuacamoleBootstrapRequest) -> tuple[tuple[str, object
 
 def _delivery_actor(request_id: UUID, credential: CredentialContext | None) -> _DeliveryAdmission | None:
     """Reauthorize the original principal proof before entering the browser handoff transaction."""
-    from shared.operation_authority import credential_reference_from_record
-
-    from .guacamole_authority import authorize_bootstrap
-
     if not isinstance(credential, CredentialContext):
         return None
     admitted: _DeliveryAdmission | None
@@ -507,8 +477,6 @@ def _consume_locked_url(row: GuacamoleBootstrapRequest, credential: CredentialCo
 def _consume_admitted_url(request_id: UUID, admitted: _DeliveryAdmission) -> str | None:
     """Fence CMS then native custody before locking and consuming the exact Guacamole receipt."""
     with transaction.atomic():
-        from cms.services import assert_remote_authority_binding
-
         fields = dict(admitted.binding)
         try:
             assert_remote_authority_binding(fields, str(fields["protocol"]), str(fields["target_id"]))

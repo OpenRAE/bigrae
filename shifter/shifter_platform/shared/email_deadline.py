@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import requests
 import urllib3
+from botocore.awsrequest import AWSResponse
+from django.core.mail.backends.smtp import EmailBackend
 from requests.adapters import HTTPAdapter
 
 if TYPE_CHECKING:
@@ -123,7 +125,6 @@ def deadline_smtp_class(base: type[smtplib.SMTP], deadline: Deadline, opened: li
 
 def deadline_smtp_backend(deadline: Deadline, opened: list[smtplib.SMTP]) -> BaseEmailBackend:
     """Return Django's SMTP backend with deadline-bound connections."""
-    from django.core.mail.backends.smtp import EmailBackend
 
     class DeadlineSMTPBackend(EmailBackend):
         """Django SMTP backend that opens deadline-bound connections."""
@@ -218,8 +219,6 @@ def send_signed_request(session: requests.Session, request: AWSPreparedRequest, 
     so the SES client keeps its signing, parsing, and error handling while the
     HTTP exchange shares the attempt deadline.
     """
-    from botocore.awsrequest import AWSResponse
-
     prepared = requests.Request(
         request.method, request.url, headers=dict(request.headers.items()), data=request.body
     ).prepare()
