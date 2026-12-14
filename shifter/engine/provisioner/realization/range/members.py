@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from realization.gcp import RaesRealizationError
+from realization.errors import RaesRealizationError
 
 
 def realized_members(apply_result: dict[str, object]) -> list[dict[str, object]]:

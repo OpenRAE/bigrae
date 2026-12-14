@@ -61,7 +61,12 @@ from realization.gcp.apply_types import RaesGceApplyOptions, RaesGceApplyRuntime
 from realization.gcp.attempt_cleanup import _cleanup_created_resources
 from realization.gcp.destroy import RaesGceDestroyOptions, destroy_raes_range_cell
 from realization.gcp.plan import RaesGcePlanOptions, build_raes_range_cell_plan
-from realization.gcp.secret_ops import RaesGceSecretOps, _default_secret_ops
+from realization.gcp.secret_ops import (
+    RaesGceSecretOps,
+    _default_secret_ops,
+    default_account_credential_ops,
+    default_directory_secret_ops,
+)
 from realization.gcp.substrate_observation import verify_prepared_source
 from realization.gcp.verification import _verify_raes_apply
 from realization.gcp.vpn_apply import publish_vpn_access, vpn_access_plan
@@ -69,8 +74,6 @@ from realization.guest import (
     assert_composition_is_verifiable,
     assert_content_delivery_bindings_complete,
     assert_management_login_separate,
-    default_account_credential_ops,
-    default_directory_secret_ops,
 )
 from realization.guest.targets import (
     _access_by_node,

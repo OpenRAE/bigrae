@@ -346,6 +346,7 @@
         "shifter/shifter_platform/shared/contracts/gcp_range_projects.py",
         "shifter/shifter_platform/shared/contracts/gcp_project_registration.py",
         "shifter/shifter_platform/shared/contracts/gcp_runtime_plan.py",
+        "shifter/shifter_platform/shared/contracts/native_cloud_plan.py",
         "shifter/shifter_platform/shared/contracts/gcp_cloud_content.py",
         "shifter/shifter_platform/shared/contracts/gcp_project_completion.py",
         "shifter/shifter_platform/shared/raes/cloud_*.py",

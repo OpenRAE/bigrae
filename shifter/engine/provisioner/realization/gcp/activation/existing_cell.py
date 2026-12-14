@@ -1,6 +1,8 @@
 """Warm GCE activation realization and fresh completion observations."""
 
 from collections.abc import Callable
+from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from config import GCERangeImageProfile
@@ -16,17 +18,16 @@ from realization.gcp.apply import (
     _provision_raes_resources,
 )
 from realization.gcp.plan import RaesGcePlanOptions, build_raes_range_cell_plan
-from realization.gcp.verification import _realize_directory
+from realization.gcp.verification import guest_verification_ops
 from realization.gcp.vpn_apply import publish_vpn_access, vpn_access_plan
 from realization.guest import (
     RaesContentDeliveryOps,
     assert_composition_is_verifiable,
     assert_management_login_separate,
-    observe_participant_host_keys,
     realize_raes_content_delivery,
-    validate_operating_systems,
+    verify_realized_guests,
 )
-from realization.plan import RaesPlan, RaesPlanNode, join_participant_access, snapshot_resources
+from realization.plan import RaesPlan, RaesPlanNode, join_participant_access
 
 
 def realize_existing_cell(
@@ -67,26 +68,16 @@ def realize_existing_cell(
         _accounts_by_node(raes_plan),
         _access_by_node(realized_access),
     )
-    verified = set(_realize_directory(plan, raes_plan, outputs, runtime))
-    realize_raes_content_delivery(
-        raes_plan=raes_plan,
-        instance_outputs=outputs,
-        delivery_bindings=delivery_bindings,
-        ops=RaesContentDeliveryOps(verify_only=True),
+    # Warm content is already present: delivery only verifies it, and no plugin runs.
+    verification = replace(
+        guest_verification_ops(
+            plan,
+            runtime,
+            content_delivery_realizer=partial(
+                realize_raes_content_delivery, ops=RaesContentDeliveryOps(verify_only=True)
+            ),
+        ),
+        runtime_plugin=None,
     )
-    verified.update(item.address for item in raes_plan.content if item.source_name)
-    verified.update(feature.address for feature in raes_plan.features)
-    runtime.host_readiness_verifier(outputs)
-    observe_participant_host_keys(outputs)
-    verified.update(runtime.composition_verifier(raes_plan, outputs))
-    operating_systems = runtime.operating_system_observer(raes_plan, outputs)
-    validate_operating_systems(raes_plan, operating_systems)
-    compute_substrates = runtime.substrate_observer(plan, runtime.clients)
-    snapshot_resources(raes_plan, verified)
-    return {
-        "instances": outputs,
-        "composition_verified_addresses": sorted(verified),
-        "operating_systems": operating_systems,
-        "compute_substrates": compute_substrates,
-        **publish_vpn_access(runtime),
-    }
+    observations = verify_realized_guests(plan["range_id"], raes_plan, outputs, delivery_bindings, verification)
+    return {"instances": outputs, **observations, **publish_vpn_access(runtime)}

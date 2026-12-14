@@ -24,9 +24,9 @@ from realization.gcp import (
     build_raes_range_cell_plan,
     registry_image_resolver,
 )
+from realization.gcp.cloud_projects import prepare_cloud_plan
+from realization.gcp.range_backend import require_gce_live_fire_binding
 from realization.gcp.secret_ops import _default_secret_ops
-from realization.range import prepare_cloud_plan
-from realization.range.contract import _require_gce_live_fire_binding
 
 
 def trial_instance(instances: list[InstancePlan], trial_host: str) -> InstancePlan:
@@ -44,7 +44,7 @@ def _worker_plan(value: WorkerTrialInput) -> RangeCellPlan:
     operation_input = run.input
     raes_plan, _cloud = prepare_cloud_plan(run, run, cleanup_only=True)
     config = resolve_range_cell_placement(
-        request_id, load_gce_range_cell_config(backend=_require_gce_live_fire_binding(operation_input))
+        request_id, load_gce_range_cell_config(backend=require_gce_live_fire_binding(operation_input))
     )
     allocation = allocated_networks_for_destroy(request_id, run.operation_id, raes_plan, config)
     return build_raes_range_cell_plan(

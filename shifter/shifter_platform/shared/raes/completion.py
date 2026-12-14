@@ -20,7 +20,8 @@ from raes_contracts.runtime_state import RealizationObservationDisclosure, Runti
 from raes_contracts.vocabulary import ObservationStrength, RealizationVerificationScope
 from raes_processor.planner import realization_authority_disclosure
 
-from shared.gcp_runtime_plan import GcpProjectWork, cloud_only_node_addresses
+from shared.contracts.native_cloud_plan import cloud_only_node_addresses
+from shared.gcp_runtime_plan import GcpProjectWork
 from shared.raes.completion_evidence import plan_digest, validate_completion_evidence
 
 

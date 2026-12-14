@@ -93,7 +93,7 @@ The issue's historical filenames and module counts are not the current edit inve
 | `vpn/secret_store.py` | Separates static issuer reads from generation and individual participant profiles. Individual operations accept recorded storage project, environment, and issuer coordinates. |
 | `gcp/range_cell/vertex_creds.py` | Deletes exact legacy credential copies only. It never reads their payload or manages service-account keys. |
 | `realization/ec2/guest_secrets.py`, `realization/ec2/runtime.py` | Own AWS credential checks, first creation, readback, staging, promotion, deletion, and bounded client lifetime. These paths also need the storage boundary. |
-| `realization/range/worker_observation.py` | Calls the existing GCP adapter's static `get_secret` directly for a fixed private management probe. Preserve this caller when changing adapter construction. |
+| `realization/gcp/worker_observation.py` | Calls the existing GCP adapter's static `get_secret` directly for a fixed private management probe. Preserve this caller when changing adapter construction. |
 
 `gcp/project/inventory.py` separately uses bounded authenticated REST calls for registered-project metadata and exact owned-version reads.
 It is not a Secret Manager SDK bypass, nor permission to broaden the credential port into project administration.
