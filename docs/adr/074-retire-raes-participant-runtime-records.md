@@ -67,3 +67,38 @@ and operation API tests cover the retained behavior.
 
 This change adds no runtime dependency, configuration, policy action, or service.
 A future participant-runtime store needs a production writer and a separate decision.
+
+## Summary
+
+Under ADR-040-R2, issue #3044 retires the complete RAES participant-runtime
+record surface: the Shared model and table, the write helpers, validators, and
+projections, the two Mission Control list routes, and the current-range response
+property. The participant-runtime capability declarations do not change. The
+retained operation-status and current-range projections omit provider-supplied
+status_reason.
+
+## Scope
+
+`shifter_platform`
+
+## Rules
+
+### ADR-074-R1
+
+No code, route, serializer, schema, or frontend type restores the retired
+participant-runtime record surface. openapi/v1.retirements.json records the
+retired paths and property for issue #3044.
+
+## Enforcement
+
+- ci
+- agent-policy
+
+## Evidence
+
+- `https://github.com/OpenRAE/bigrae/issues/3044`
+- `docs/adr/074-retire-raes-participant-runtime-records.md`
+- `docs/architecture/raes-participant-control-realization-envelope-1967.md`
+- `shifter/shifter_platform/openapi/v1.retirements.json`
+- `shifter/shifter_platform/tests/contracts/test_identity_authorization_surfaces.py`
+- `shifter/shifter_platform/tests/shared/test_api_contract.py`

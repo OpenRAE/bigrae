@@ -856,3 +856,250 @@ The v1 offset routes stay available under ADR-040.
 Pages and parent labels contain admitted events only; exact parent placement does
 not include descendants. The [#3076 design](../architecture/communication-target-discovery-design-3076.md)
 records the decision and the rejected provider shortlist.
+
+## Summary
+
+The workspaces domain owns stable typed Account hierarchy and customer
+membership; management owns independent human/service Principal records and
+immutable provider bindings; shared owns the dependency-neutral
+principal-reference and explicit ResourceScope shapes. Individual accounts have
+no fabricated organization/workspace. Team and enterprise accounts have
+idempotent default structure without implicit grants. Deterministic mapping
+preserves valid durable IDs, blocks ambiguity, and does not activate a mixed
+authority model before the S8 hard cut. This supersedes the personal-workspace
+default and one-customer-per-deployment decisions while retaining the named
+service, least-privilege, fail-closed, and evidence controls.
+
+## Scope
+
+`repository`
+
+## Rules
+
+### ADR-066-R1
+
+workspaces owns one stable Account root with a closed individual, team, or
+enterprise type. Individuals have no organization/workspace; team and enterprise
+accounts have one default organization and one active default workspace per
+retained organization, with additional subdivisions allowed. Default creation is
+atomic and idempotent and grants no membership, ownership, role, policy, or
+cloud authority. S8 verifies existence and correct account type as well as the
+at-most-one guarantee of partial unique indexes.
+
+### ADR-066-R2
+
+management owns stable human/service Principal records. Human principals
+preserve their Django user; service principals remain independent of
+creator/contact lifecycle. Provider bindings use one immutable unique
+issuer/subject tuple and collisions fail closed; email-free temporary CTF humans
+require no provider binding.
+
+### ADR-066-R3
+
+Account, organization, and workspace membership targets a principal and remains
+explicit at its own scope. workspaces.services owns SQL resource-ancestry
+resolution; cross-domain consumers use validated scalar projections. Delegation
+proofs enumerate a bounded complete descendant set through SQL-owning domain
+service boundaries before OpenFGA evaluates it; provider graph discovery is
+never authoritative ancestry. At S8, OpenFGA is authoritative for application
+permission relationships while SQL owns identities, resource state/ancestry, and
+display metadata. Engine-owned workers publish their exact native range parent
+through the existing hierarchy relationship port, retain the provider
+store/model, and require primary readback before dispatch; uncertain publication
+retains custody without cloud effects. SQL does not mirror or evaluate OpenFGA
+relationships. Provider groups, Django groups, token scopes, CTF roles, cloud
+IAM, and UI capabilities are not alternate application permission stores or
+implicit grants. A blocking quality job runs released OpenFGA/PostgreSQL
+conformance for platform changes and fails when the harness is not configured.
+
+### ADR-066-R4
+
+shared owns one closed dependency-neutral principal reference and ResourceScope.
+Installation scope is explicit and has no customer IDs; account scope requires
+an account and allows organization/workspace only with valid ancestry. Missing
+IDs never imply installation. workspaces.services resolves lifecycle and
+ancestry; owning domains persist validated scalar scope facts without
+cross-layer foreign keys, JSON scope bags, copied hierarchy, or local
+validators. Final constraints are conditional on scope kind and
+resource-specific placement rules; account-only resources pass canonical
+operation parsers and complete SQL-owned descendant inventories without
+placeholder workspaces or users.
+
+### ADR-066-R5
+
+Mapping uses durable user, provider tuple, membership, ownership, and scope
+facts; preserves compatible organization/workspace identities; and stops on
+ambiguity or contradiction without deletion, silent reassignment, guessed
+account type, guessed issuer, or fabricated grant. Legacy membership rows remain
+intact before S8; conversion explicitly reconciles their identity constraints
+and overlapping prepared facts without losing valid durable row identities or
+conflating membership, ownership and policy grants. Source schema may precede
+S8, but runtime authority has no dual-write, read fallback, customer-specific
+fork, rollback model, or partial production cutover. Cutover readiness must
+allow deployment-owned migrations and bootstrap before schema/policy
+availability, reuse the existing authorization journal, domain outbox/inbox,
+strict audit and bounded cleanup, and preserve the parent source-authorization
+gate and outstanding live acceptance evidence.
+
+### ADR-066-R6
+
+One deployment may host unrelated B2C/B2B accounts, but account scope does not
+claim separate data, key, project, network, secret, workload identity, or
+incident boundaries. Application and cloud authority are separate explicit
+grants. Later integration uses provider-native GCP identity/IAM/renewal,
+OpenFGA, Django, and django-rest-knox; no custom authentication protocol, policy
+engine, token format, secret broker, mandatory JIT/Vault product, or extra
+approval workflow is authorized. S7 (#2320) preserves explicitly chosen
+project-admin operator authority and separate full application grants to the
+same service, protects effective impersonation/attachment and workload/guest
+boundaries, and supports explicit single-project deployment, superseding
+ADR-008-R7 mandatory dynamic-secret project separation for that slice. Native
+renewal must be proved in the actual supported source/client/database runtime
+arrangement. S7 uses separately authenticated private OpenFGA runtime/admin
+listeners and native PostgreSQL duties to deny runtime model/store/assertion
+administration; tuple-writing clients remain trusted and no experimental HTTP
+access-control feature is used. Configuration, secret matrices, admission and
+enforcement remain canonical and must be reconciled without blanket exemptions.
+The owner approved the custom integration source and S8 application cutover for #2321
+on 2026-10-25; this does not authorize deployment or waive first-deployment
+qualification.
+
+### ADR-066-R7
+
+At S8, HTTP admits a valid credential and the owning service enforces
+application administration through the shared principal, registered action,
+resolved target/scope, live OpenFGA decision, and credential ceiling for HTTP
+and direct callers alike. Human and service application administrators have the
+same valid application operations when credentials permit. This supersedes
+ADR-045-R3's staff-session-only audit read, ADR-046-R13's Django-superuser-only
+transfer override, ADR-046-R10's superuser-only quota authoring, and
+ADR-048-R2/R3's organization overrides for integrated operations; earlier
+production gates remain until S8. PLAT-232 retains one UUID-only
+profile/PATCH/validation/strict-audit contract; organization.read and
+organization.update replace legacy role/override admission without a second
+veto. Profile reads do not authorize pack, adapter, model-source or workspace
+effects that previously borrowed the org-admin helper; each uses its registered
+action. Browser profile discovery distinguishes read/edit authority without
+staff or workspace-membership prerequisites. PLAT-233 activates the prepared
+workspace commands under exact registered actions; membership and multiple-owner
+facts remain separate from grants, and transfer neither grants policy nor
+requires a legacy owner-role veto. Preserve active defaults, ownerless creation,
+last-owner protection, authorized archive/restore no-ops, strict audit and
+model-access invalidation without deleting or rehoming bound ranges. Creation
+requires confirmed SQL-owned parent projection through the incumbent
+authorization boundary; parent relations are not grants and SQL/OpenFGA writes
+are not atomic. The deployment-global audit ledger is read only with
+installation.read_audit; customer audit access cannot be inferred from unscoped
+historical rows. Retained Django-admin and legacy browser writes use authorized
+services or lose their write path, and transfers resolve both source and
+destination authority without fabricating grants or changing cloud authority.
+Human-user lifecycle, customer Account lifecycle, and deployment settings remain
+distinct. Coverage must distinguish prepared adapters from mounted operations;
+provider failure is not an empty authorized result, and transfer summaries
+preserve blocked outcomes without claiming cross-resource atomicity.
+
+### ADR-066-R8
+
+S6 extends existing CMS/Engine/Mission Control service, operation and channel
+contracts. Engine may consume exact scalar ancestry and optional owner
+membership through the read-only workspaces.services.resolve_range_scope_binding
+facade; it performs no tenancy mutation or policy grant, and CMS retains
+transfer orchestration. Customer content, credentials, installations and
+preparation carry resolved account scope; operator-shared catalog access does
+not expose private assets. Account-level ranges extend the canonical
+action/model/ancestry and descendant contracts without fabricated workspaces.
+Durable operations preserve initiating principal, separate executing workload,
+non-secret credential reference, original exact ceiling, admitted
+action/target/scope and generation; dispatch/retry reauthorize without widening
+intent or rehoming work. Required cleanup uses explicit bounded system
+authority, never a missing-actor fallback, and preserves existing idempotency,
+outbox/inbox, cancellation and cleanup evidence. Continuing access requires
+credential and resource checks, revocation notification/revalidation and
+documented tested finite data-plane termination bounds per transport, including
+idle connections and dependency failure. Preserve the isolated plugin
+worker/public SDK boundary and S8 activation; no new job framework or capability
+protocol without separate gap justification. Principal RAES creation stages
+policy before native SQL locks and commits public/runtime linkage, original
+authority, operation input, queue and strict audit together. NGFW request
+custody is scalar and immutable through bulk writes; native registration specs
+reuse field encryption. Device SSH uses the existing recorded Guacamole
+renewal/termination boundary, and callbacks mirror accepted native
+scope/generation evidence. Accepted device teardown permits bounded explicit
+system cleanup only after dispatch suppression and native task-absence
+verification, without borrowing a revoked credential. Launch intents separately
+pin immutable provisioner namespace, service account, image, command and
+deterministic Job identity; delivery success is not task-completion evidence.
+
+### ADR-066-R9
+
+The fixed server-only worker qualification workflow selects the activated
+cutover bootstrap administrator from exact private provider facts. It creates no
+identity or policy grant. Native Knox credentials have fixed actions, exact
+installation/parent/worker targets, at most 35 minutes of lifetime, strict
+audit, in-process proof only, and revocation on every handled exit; expiry
+bounds abandoned proof after uncatchable process death. Durable exact-generation
+system cleanup survives proof expiry/revocation without borrowing or renewing
+it. Existing personal-token eligibility, application policy, membership, scope
+and ceiling checks remain mandatory. The catalog-only credential remains
+unchanged; no general operator issuance API is introduced. Host qualification
+preserves ADR-008-R7: only the existing provisioner reads management secrets and
+runs the fixed bounded private SSH probe; Engine validates exact-generation host
+observations through the native closed result contract without portal IAM
+expansion or management access projection. Target-resolution, file-input,
+observation compatibility and output constraints are documented in
+docs/architecture/disposable-trial-workers-boundary-2741.md.
+
+## Enforcement
+
+- agent-policy
+- ci
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/2308`
+- `https://github.com/Brad-Edwards/bigrae/issues/2314`
+- `https://github.com/Brad-Edwards/bigrae/issues/2315`
+- `https://github.com/Brad-Edwards/bigrae/issues/2316`
+- `https://github.com/Brad-Edwards/bigrae/issues/2321`
+- `docs/adr/066-account-principal-resource-scope.md`
+- `docs/architecture/communication-target-discovery-design-3076.md`
+- `docs/_deprecated/architecture/account-principal-scope-preflight-2314.md`
+- `docs/_deprecated/architecture/workspace-lifecycle-preflight-1940.md`
+- `docs/architecture/integrated-identity-cutover-preflight-2321.md`
+- `docs/design/identity-cutover-2321-proposal.md`
+- `docs/_deprecated/architecture/openfga-authorization-preflight-2315.md`
+- `docs/_deprecated/architecture/unified-credential-auth-preflight-2316.md`
+- `docs/architecture/aws-identity-conformance-preflight-2313.md`
+- `docs/design/aws-native-identity-integration-2313.md`
+- `https://github.com/Brad-Edwards/bigrae/issues/2313`
+- `docs/_deprecated/architecture/gcp-native-identity-authority-preflight-2320.md`
+- `https://github.com/Brad-Edwards/bigrae/issues/2320`
+- `docs/_deprecated/architecture/account-administration-preflight-2317.md`
+- `docs/architecture/account-administration-coverage-2317.md`
+- `docs/_deprecated/architecture/content-range-authority-preflight-2319.md`
+- `docs/technical/shifter_platform/content-range-authority.md`
+- `shifter/shifter_platform/tests/cms/services/test_principal_ingestion.py`
+- `shifter/shifter_platform/tests/cms/test_principal_preparation.py`
+- `shifter/shifter_platform/tests/engine/services/test_inventory_scope.py`
+- `shifter/shifter_platform/tests/cms/services/test_principal_uploads.py`
+- `shifter/shifter_platform/tests/cms/services/test_principal_agents.py`
+- `shifter/shifter_platform/tests/cms/services/test_principal_devices.py`
+- `docs/features/account-administration.md`
+- `docs/technical/shifter_platform/account-administration.md`
+- `shifter/shifter_platform/tests/integration/authorization/test_openfga_released_server.py`
+- `docs/technical/shifter_platform/access-credentials.md`
+- `shifter/shifter_platform/tests/shared/test_credential_db_guards.py`
+- `shifter/shifter_platform/tests/shared/test_principal_audit.py`
+- `.github/workflows/_quality.yml`
+- `shifter/shifter_platform/scripts/run_openfga_integration.sh`
+- `shifter/shifter_platform/workspaces`
+- `shifter/shifter_platform/management`
+- `shifter/shifter_platform/shared/verified_identity.py`
+- `shifter/shifter_platform/shared/api/principals.py`
+- `scripts/check_layer_imports/layer_imports.yaml`
+- `shifter/shifter_platform/management/management/commands/check_model_fks.py`
+- `docs/features/content-range-authority.md`
+- `shifter/shifter_platform/tests/cms/services/test_principal_range_launch.py`
+- `shifter/shifter_platform/engine/field_encryption.py`
+- `shifter/shifter_platform/engine/migrations/0124_worker_creation_intent.py`
+- `shifter/shifter_platform/tests/engine/services/test_worker_creation_intent.py`

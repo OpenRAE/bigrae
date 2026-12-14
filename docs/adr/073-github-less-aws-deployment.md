@@ -83,3 +83,105 @@ GCP.
 - A rotation interrupted after a guest change and before promotion leaves one
   credential that does not match the guest until the next pass.
 - GCP range credentials do not rotate.
+
+## Summary
+
+An AWS deployment runs from a published release and a deployment input bundle,
+not from committed environment roots or GitHub. Four parameterized roots under
+platform/terraform/environments/aws take every value from the bundle. deploy.py
+aws-foundation creates the state and config buckets and a deploy role that only
+named operator principals can assume. deploy.py aws-deploy verifies, scans, and
+copies the release images into ECR by digest, applies each root from a saved
+plan, and rolls out the Helm chart; deploy.py aws-destroy tears the deployment
+down. Every Secrets Manager secret that the product Terraform creates rotates,
+and the provisioner rotates each ready native EC2 range's per-range credentials
+through a range-credentials rotate operation. GitHub Actions cross-account AMI
+promotion is retired: #3047 removes the build_ami and promote_ami MCP ops tools
+and the promote_ami approval rule. Operator image inputs, runtime SSM pointers,
+and GCE image builds stay.
+
+## Scope
+
+`aws`
+
+## Rules
+
+### ADR-073-R1
+
+AWS Terraform roots live under
+platform/terraform/environments/aws/{core,range,portal,eks}. Each root takes
+environment and aws_region as inputs and has a partial S3 backend whose key is
+\<environment>/\<root>/terraform.tfstate. No AWS tfvars, backend values, account
+IDs, or deployment names are committed; deploy.py writes them from the
+deployment input bundle.
+
+### ADR-073-R2
+
+The AWS deploy role shifter-\<environment>-deploy in
+platform/terraform/global/iam/deploy-role.tf trusts only the exact IAM user or
+role ARNs in operator_principal_arns. An IAM user needs
+aws:MultiFactorAuthPresent and a source identity equal to its user name. The
+role has no GitHub OIDC trust, and operator_principal_arns has no default and
+must not be empty. Native test:
+platform/terraform/global/iam/tests/deploy-trust.tftest.hcl.
+
+### ADR-073-R3
+
+deploy.py aws-deploy is the only AWS install and update path. It reads the
+bundle from the S3 deployment config bucket or a local directory, takes the
+per-deployment lock with a conditional put, verifies release provenance through
+settings.release_trust, scans each exact image digest, copies each image into
+ECR by digest, plans each root to a saved plan and applies that exact plan, and
+rolls out the Helm chart. Before the first full EKS apply, the deployment
+applies and checks the scoped primary group rules and removes the EKS
+unrestricted defaults. It checks the group again after each full apply. ECR and
+regional S3 use VPC endpoints. deploy.py aws-destroy requires --confirm equal to
+the deployment name.
+
+### ADR-073-R4
+
+Every aws_secretsmanager_secret that platform/terraform creates has an
+aws_secretsmanager_secret_rotation that references it directly, or RDS manages
+the value. The database login rotations become active when the first install has
+created the logins (openfga_rotation_schedule). Each value has one canonical
+secret; no root copies another root's secret. The CKV2_AWS_57 skip stays absent
+from platform/terraform/.checkov.yaml.
+
+### ADR-073-R5
+
+The launcher loop queues a range-credentials rotate operation for each ready
+native EC2 RAES range whose credentials are older than
+shared.range_credentials.ROTATION_INTERVAL. The launch intent records a
+maintenance authority copied from the range's current admission evidence;
+dispatch rechecks it against unchanged range custody, and a range without
+principal custody records no authority. The operation never changes the range's
+lifecycle state.
+
+### ADR-073-R6
+
+Range credential rotation stages each new value as AWSPENDING, applies it on the
+guest over the pinned management channel, and only then makes it AWSCURRENT. The
+management key stays authorized beside the new key until the new key is proven
+and current. Credential values never appear in a command line, a log, or a
+result payload. The Windows startup script keeps a provisioner-owned management
+key set across reboots. Guest SSH host keys do not rotate.
+
+## Enforcement
+
+- ci
+- agent-policy
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/2573`
+- `docs/adr/073-github-less-aws-deployment.md`
+- `docs/architecture/github-less-aws-deployment-design-2573.md`
+- `docs/architecture/aws-ami-promotion-retirement-3047.md`
+- `https://github.com/OpenRAE/bigrae/issues/2672`
+- `https://github.com/OpenRAE/bigrae/issues/3047`
+- `scripts/bootstrap/aws_deploy.py`
+- `scripts/bootstrap/aws_foundation.py`
+- `platform/terraform/global/iam/operator-access.tf`
+- `platform/terraform/modules/portal/secret-rotation/main.tf`
+- `shifter/shifter_platform/engine/services/_range_credentials.py`
+- `shifter/engine/provisioner/realization/ec2/rotation.py`

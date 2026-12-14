@@ -91,3 +91,109 @@ retired and removed. Both retired paths are recorded as whole-path retirements
 in `openapi/v1.retirements.json`. `CTFWebhook`, `CTFScheduledTask`, live
 `ctf/services/notification/` ledger/realtime/reminder helpers, and
 `WebSocketNotification` remain active.
+
+## Summary
+
+The maintainer explicitly accepted retirement of the complete legacy CTF
+notification write capability on 2026-09-19 for #2100. Legacy notification
+creation, dispatch, schedule cancellation and bulk invitation writes return
+bounded 410 responses. New authoring uses exact communication scopes and ledger
+acceptance semantics. Historical notification reads remain legacy aggregate
+evidence. This is the separately accepted ADR-040 retirement exception, not a
+parallel-major migration.
+
+## Scope
+
+`shifter_platform`
+
+## Rules
+
+### ADR-065-R1
+
+All legacy HTTP, HTML, service and scheduler notification writers MUST be
+fenced. The exact retired write methods are enumerated in
+openapi/v1.retirements.json; the compatibility projection MUST retain checks for
+every non-retired method and reject reintroduced retired writes. No broad event
+scope dispatch compatibility remains.
+
+### ADR-065-R2
+
+Cutover MUST occur in maintenance mode after all old web, scheduler and
+email-dispatch processes are stopped and drained. RUNNING/SENDING ambiguity
+blocks fencing. PostgreSQL fences prevent legacy notification writes and task
+claims after the maintenance marker. Conversion is bounded, restart-safe and
+atomic with task cancellation, preserving historical aggregate evidence without
+invented recipient outcomes. Unsupported/orphaned work requires explicit
+reconciliation. Never roll back to an old sender; forward recovery retains the
+fence.
+
+### ADR-065-R3
+
+Email availability follows ADR-071 and the #1525 transport contract. Migrated
+declarations preserve the email channel, scope, author and due time without
+runnable delivery work while unavailable. Credential passwords/tokens and
+volatile issuance objects never enter retained content. Lifecycle notifications
+use scoped ledger declarations. The CTF-706 cancellation notice follows
+ADR-065-R6. Organizer-only alerts follow ADR-065-R4.
+
+### ADR-065-R4
+
+Organizer alerts use an explicit organizer recipient kind in the existing
+ledger: principal identity, recipient-kind constraints, the event owner and live
+co-organizers as candidates only, and current native policy at release, delivery
+and inbox read. Channels are the organizer in-app inbox and email when
+available. Organizer rows never reach the participant inbox, the communications
+console or campaign reports. Only the system origin can select organizer
+recipients.
+
+### ADR-065-R5
+
+Participant registration, range-ready and range-failure notices are durable
+ledger declarations in the transaction that causes them: one system campaign for
+one participant occurrence, with a stable identity, and a scheduled intent with
+its release task. Every seat-creation path declares a registration confirmation
+for a seat with a delivery email. These declarations skip the shared system
+authoring rate budget; release-time admission backpressure still applies. A
+communication refusal never fails the causing change.
+
+### ADR-065-R6
+
+The CTF-706 participant cancellation notice is a durable ledger declaration made
+in the cancel transaction, after event task cancellation and the communication
+fence, and released by a scheduled RELEASE_COMMUNICATION task with backpressure
+retry. It is the only exception to the ADR-051-R6 cancelled-event release and
+delivery fence. The exception requires the system_milestone origin, the
+immutable cancellation notice kind and exactly one cancelled target event; only
+the system campaign factory sets that kind, and only for a cancelled event.
+Campaign and intent cancellation, recipient revocation, tenancy and retention
+still apply. A notice failure never blocks cancellation or range cleanup, and
+transport failure never becomes successful delivery.
+
+### ADR-065-R7
+
+Issue #3059 retires the remaining legacy CTFNotification model and tables,
+PostgreSQL fence triggers and function, cutover models/service/command, retired
+write stubs, legacy read endpoints (/api/v1/ctf/events/{event_id}/notifications/
+and /api/v1/ctf/me/announcements/), and legacy SPA hooks/views after maintainer
+confirmation that no live tenant retained legacy rows or an unactivated cutover.
+Both retired paths are recorded as whole-path retirements in
+openapi/v1.retirements.json. CTFWebhook, CTFScheduledTask, live
+ctf/services/notification/ helpers, and WebSocketNotification remain active.
+
+## Enforcement
+
+- agent-policy
+- ci
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/2100`
+- `docs/adr/065-retire-legacy-ctf-notification-writes.md`
+- `docs/architecture/ctf-organizer-alerts-preflight-528.md`
+- `docs/architecture/ctf-organizer-alerts-design-528.md`
+- `docs/design/ctf-event-cancellation-preflight-706.md`
+- `docs/architecture/ctf-cancellation-notice-design-662.md`
+- `docs/architecture/ctf-participant-notices-design-664.md`
+- `docs/architecture/ctf-communication-migration-decision-2100.md`
+- `shifter/shifter_platform/tests/ctf/test_communication_cutover.py`
+- `shifter/shifter_platform/tests/shared/test_api_operation_retirement.py`

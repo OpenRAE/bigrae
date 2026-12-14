@@ -52,3 +52,77 @@ claimed critical delivery.
 - Deployments that render a console backend report email as unavailable.
 - Organizer-only alerts stay unavailable. The participant ledger has no
   organizer recipient contract (ADR-065).
+
+## Summary
+
+Email success is a backend acceptance observed by one bounded send attempt,
+never a dispatch, a thread submission, or a release. CTF email is a
+ChannelAdapter on the ADR-051 communication ledger: the DeliveryAttempt row is
+the durable command and the existing worker is the only retry owner. Workspace
+invitation and administrator password-reset messages use one bounded synchronous
+attempt after commit; the invitation persists its delivery status for the
+current generation and the reset API reports a non-accepted send. Resend is
+their retry, and no second email outbox exists. shared.email.attempt_email is
+the single transport seam: it enforces one wall-clock deadline on every socket
+read and write of the attempt (SMTP, the requests-based Anymail ESPs, and SES
+through a botocore before-send hook), disables SDK retries and django-ses
+throttling sleeps, and returns a closed outcome, closed reason, and validated
+optional receipt. Console, file, and dummy backends are unavailable outside
+development and test runtimes. Idempotency is ledger-level: one command per
+recipient and channel with a stable Message-ID; the crash window after provider
+acceptance and before settlement is a documented at-least-once limit.
+
+## Scope
+
+`shifter_platform`
+
+## Rules
+
+### ADR-071-R1
+
+CTF email delivery runs only through the communication ChannelAdapter seam and
+the existing DeliveryAttempt worker. The worker enforces the attempt and elapsed
+ceilings before transport I/O and after a retriable result, releases unattempted
+claims on graceful shutdown, and persists CommunicationIntent.delivery_state
+through one locked derivation from committed rows. In-app success is the
+committed inbox receipt, not the wake-up command.
+
+### ADR-071-R2
+
+Workspace invitation and administrator password-reset email use one bounded
+synchronous shared.email attempt after the triggering transaction commits. The
+invitation records pending, accepted, failed, or unavailable for its current
+generation only, and a later resend or revoke fences an earlier send. A
+non-accepted reset send returns reset_delivery_failed. Neither path adds an
+outbox, scheduler row, retry loop, or thread pool.
+
+### ADR-071-R3
+
+shared.email.attempt_email makes exactly one backend call that stops at one
+wall-clock deadline, because each blocking socket operation gets only the
+remaining time, returns a closed outcome and reason, and never logs a recipient,
+body, provider text, or traceback. EMAIL_DELIVERY_AVAILABLE is false for
+console, file, and dummy backends outside development and test runtimes; an
+unavailable backend sends nothing and is never reported as accepted.
+
+## Enforcement
+
+- ci
+- agent-policy
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/1525`
+- `docs/adr/071-observed-email-delivery-outcomes.md`
+- `docs/architecture/email-delivery-design-1525.md`
+- `docs/architecture/ctf-email-durable-delivery-preflight-1525.md`
+- `shifter/shifter_platform/shared/email.py`
+- `shifter/shifter_platform/shared/email_classification.py`
+- `shifter/shifter_platform/shared/email_deadline.py`
+- `shifter/shifter_platform/config/_email.py`
+- `shifter/shifter_platform/ctf/services/communication/adapters/email.py`
+- `shifter/shifter_platform/ctf/services/communication/delivery.py`
+- `shifter/shifter_platform/ctf/services/communication/disposition.py`
+- `shifter/shifter_platform/workspaces/services/_invitations.py`
+- `shifter/shifter_platform/workspaces/services/_invitation_delivery.py`
+- `shifter/shifter_platform/management/password_reset.py`

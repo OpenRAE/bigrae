@@ -114,4 +114,4 @@ RAES backend validation, register a `gce` mapping for `source_name=alpine`,
 `source_version=3.19` pointing at a concrete Alpine-compatible GCE image or
 image family. See
 [scenario verification](../technical/shifter_platform/scenario-verification.md) for admission checks.
-The [architecture registry](https://github.com/OpenRAE/bigrae/blob/dev/docs/adr/index.yaml) records the validation evidence contract.
+The [ADR records](https://github.com/OpenRAE/bigrae/tree/dev/docs/adr) record the validation evidence contract.

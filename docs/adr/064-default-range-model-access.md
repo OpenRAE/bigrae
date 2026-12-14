@@ -98,3 +98,61 @@ access, and does not enforce spending or identify a human behind a shared guest
 principal. Cloud Logging routing/retention remains project-operator policy.
 The broker stays parked under ADR-068. This clarification is design guidance;
 rendered configuration and live record evidence remain #2535 delivery work.
+
+## Summary
+
+Restores default-on, keyless range model access removed by the ADR-059 direct
+guest-credential retirement, without reintroducing guest-held keys. GCP range
+guests receive a predict-only Vertex invocation identity
+(aiplatform.endpoints.predict) in the platform project attached via Workload
+Identity with no key material, decoupled from whether a scenario declares a
+model need; aiplatform.googleapis.com is enabled by default and per-model
+provider-console enablement is the only manual step. AWS mirrors this with
+default-on Bedrock invoke on the range instance role, delivered separately.
+Direct default-on access and the ADR-059 broker are mutually exclusive per
+range: when MODEL_BROKER_GUEST_VIP is set guests stay identity-less and model
+access crosses the broker only. This supersedes ADR-059-R3's no-service-account
+guest default for GCP. Direct-path invocations are not subject to broker
+request/spend/rate enforcement, which remains the reason to enable the broker.
+
+## Scope
+
+`shifter_platform`
+
+## Rules
+
+### ADR-064-R1
+
+Range guests receive a keyless model-invocation identity by default, independent
+of scenario model-need. On GCP the range host service account carries a
+predict-only Vertex custom role (aiplatform.endpoints.predict) in the platform
+project and is attached to guests via Workload Identity with no key material
+minted or delivered; aiplatform.googleapis.com is enabled by default. On AWS the
+range instance role carries default-on Bedrock invoke. Only per-model
+provider-console enablement remains manual. The identity is least privilege: it
+never grants cloud management, project storage, secrets, another range, or the
+portal API.
+
+### ADR-064-R2
+
+Direct default-on model access and the ADR-059 broker were mutually exclusive
+per range. Issue #2909 removed the broker, so every range uses the keyless guest
+identity and no broker guest path exists. Direct-path invocations are not
+metered or limited.
+
+## Enforcement
+
+- agent-policy
+- ci
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/2275`
+- `docs/adr/064-default-range-model-access.md`
+- `docs/_deprecated/architecture/gcp-range-audit-telemetry-preflight-2535.md`
+- `platform/terraform/gcp/modules/portal/iam/main.tf`
+- `platform/terraform/gcp/modules/platform-core/main.tf`
+- `shifter/engine/provisioner/realization/gcp/plan.py`
+- `shifter/engine/provisioner/gcp/range_cell/scenario.py`
+- `shifter/engine/provisioner/tests/test_raes_gcp_plan.py`
+- `scripts/check_tf_gcp_iam_resource_scope/check_tf_gcp_iam_resource_scope.py`

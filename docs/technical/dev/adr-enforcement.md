@@ -10,8 +10,9 @@ Issue #2909 removed the model-access broker and its control subsystem (ADR-068);
 
 The current enforcement stack has six parts:
 
-1. `docs/adr/index.yaml`
-   Machine-readable ADR registry. Each accepted ADR lists the rules and the checks that enforce them.
+1. `docs/adr/index.yaml` and the ADR records `docs/adr/<NNN>-<slug>.md`
+   The index is the machine-readable ADR registry. Each entry holds the ADR identifier, the status, and the rule identifiers with their check identifiers.
+   Each ADR has one Markdown record. The record holds the decision and the rule text, with one `### <rule-id>` heading for each rule.
 
 2. `docs/adr/exceptions.yaml`
    Explicit exceptions. If a rule needs a temporary waiver, record it here with an owner and expiry. Do not leave the exception implicit.
@@ -229,15 +230,22 @@ Migration state (CI gate):
 The first slice intentionally stays small:
 
 - `adr-registry`
-  Validates the ADR registry and exception files. It also validates the closed
+  Validates the ADR registry and exception files. The index entries must hold
+  only identifiers, statuses, and check identifiers. Each index entry must have
+  exactly one ADR record, and the rule headings in the record must equal the
+  rule identifiers in the index. The guard rejects a duplicate key in the
+  index, the exceptions, the repository identity, the dev ruleset, the
+  coverage manifest, and the interface contracts. A record outside `docs/adr`, an unreadable record, and a record
+  without an index entry fail the check. It also validates the closed
   typed interface contracts required by ADR-032, ADR-039, ADR-051, ADR-054, and
-  ADR-055. The `raes-plan-accessor-boundary/v1` contract pins the RAES-free standalone consumer, ownership, and validation boundaries. It requires rejection before mutation, full canonical address fallback, exact-pin compatibility evidence, and decision-only scope for #1937. The `dedicated-customer-authority/v1` contract protects ADR-054's customer boundary and authority separation. It also protects the event-migration gate, infrastructure ownership, outage behavior, and evidence classes. Removal or weakening fails locally and in CI. The `accessibility-enforcement/v1` contract pins the WCAG target, one axe/Playwright toolchain, and every-PR/nightly/deployed cadence. It also pins surface reconciliation, exact finding reduction, manual evidence, central waivers, and the security boundary. This is structural enforcement
+  ADR-055. Each contract is the `json` code block under the
+  `## Interface contract` heading of its ADR record. The `raes-plan-accessor-boundary/v1` contract pins the RAES-free standalone consumer, ownership, and validation boundaries. It requires rejection before mutation, full canonical address fallback, exact-pin compatibility evidence, and decision-only scope for #1937. The `dedicated-customer-authority/v1` contract protects ADR-054's customer boundary and authority separation. It also protects the event-migration gate, infrastructure ownership, outage behavior, and evidence classes. Removal or weakening fails locally and in CI. The `accessibility-enforcement/v1` contract pins the WCAG target, one axe/Playwright toolchain, and every-PR/nightly/deployed cadence. It also pins surface reconciliation, exact finding reduction, manual evidence, central waivers, and the security boundary. This is structural enforcement
   of accepted decisions, not a substitute for their runtime, migration, IAM,
   network, browser, or manual-audit tests.
 
   ADR-055's exact section values live in `ACCESSIBILITY_FIXED_SECTIONS`, with
   closed string collections in `ACCESSIBILITY_STRING_SET_SECTIONS`. Extend the
-  contract table, registry entry, and mutation test together; do not add a new
+  contract table, ADR record contract, and mutation test together; do not add a new
   branch of repeated per-section validation.
 
   The registry check keeps contract support, specialized ADR contracts, and
@@ -965,7 +973,7 @@ Prose-check coverage does not change the published set.
 
 ## How To Add A Rule
 
-1. Add or update the ADR entry in `docs/adr/index.yaml`.
+1. Add or update the ADR record and write the rule text under a `### <rule-id>` heading. Add the rule identifier and its check identifiers to the ADR entry in `docs/adr/index.yaml`.
 2. Implement `check_<name>(repo_root, files) -> list[Violation]` in the appropriate `_guard/checks/<family>.py` module. Add a family module only when none fits. Reuse `_guard/_common.py` and `_guard/_workflow_model.py` helpers. Register the check in `_guard/_registry.py` under `CHECKS` and the relevant `CHECK_LEVELS` profiles.
 3. Decide where it belongs:
    - fast local gate

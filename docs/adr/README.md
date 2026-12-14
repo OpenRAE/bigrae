@@ -2,8 +2,14 @@
 
 This reference explains the ADR registry and its enforcement mechanisms.
 Decision rationale remains in the linked ADR explanations.
-The registry records each decision's status, rules, evidence, and supersession.
+Each ADR has one Markdown record, `<NNN>-<slug>.md`, in this directory.
+The record holds the title, status text, decision, rule text, evidence, and supersession links.
+The index holds the ADR identifiers, the statuses, the rule identifiers, and the check identifiers.
 An accepted decision defines policy; it does not prove implementation or live qualification.
+
+The [#2884 registry design](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/adr-markdown-registry-preflight-2884.md)
+defines the split between the index and the Markdown records, and the validators that enforce it.
+The split does not change accepted rules.
 
 The [#3053 migration squash preflight](../design/django-migration-squash-preflight-3053.md)
 applies existing persistence, audit, identity, import, and deployment boundaries.
@@ -64,11 +70,13 @@ no SDK publication.
 
 ## Files
 
-- `index.yaml`: ADRs, their status, and enforceable rules
+- `index.yaml`: ADR identifiers, statuses, rule identifiers, and check identifiers. It holds no prose.
+
+- `<NNN>-<slug>.md`: one record for each ADR in the index. A `### <rule-id>` heading starts the text of each rule. An executable interface contract is one `json` code block under the `## Interface contract` heading.
 
 - `exceptions.yaml`: time-bounded exceptions to specific rules
 
-The files use JSON syntax with a `.yaml` extension so they stay human-readable while remaining parseable by the standard library.
+The `.yaml` files use JSON syntax with a `.yaml` extension so they stay human-readable while remaining parseable by the standard library.
 
 The [#2555 rename preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/bigrae-product-repository-rename-preflight-2555.md)
 applies GEN-002 to repository identity, compatibility and future-deployment
@@ -702,10 +710,11 @@ boundary). The corresponding 11 `ctf.views.*` entries were removed from
 
 ## Adding A Rule
 
-1. Add or update the ADR in `index.yaml`.
-2. Implement or wire a check in `scripts/adr_guard/adr_guard.py`.
-3. Document the user-visible mechanism in `docs/technical/dev/adr-enforcement.md`.
-4. If the rule cannot be enforced yet, add a dated exception in `exceptions.yaml` instead of leaving it implicit.
+1. Add or update the ADR record. Write the rule text under a `### <rule-id>` heading.
+2. Add the rule identifier and its check identifiers to the ADR entry in `index.yaml`.
+3. Implement or wire a check in `scripts/adr_guard/adr_guard.py`.
+4. Document the user-visible mechanism in `docs/technical/dev/adr-enforcement.md`.
+5. If the rule cannot be enforced yet, add a dated exception in `exceptions.yaml` instead of leaving it implicit.
 
 ## Exception Format
 

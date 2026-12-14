@@ -106,3 +106,29 @@ It grants no runtime capabilities, lifecycle commands, identity bindings, or qua
 The [contract explanation](../architecture/on-prem-installation-contract.md) describes the implemented parsing and denial boundaries.
 The documentation coverage registry links its operator validation guide and technical reference.
 Frozen backend-contract snapshots and existing infrastructure admission policies remain unchanged.
+
+## Summary
+
+Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated
+RKE2 platform with installation-owned state, identity and secret services,
+separate Proxmox/KVM guest hardware, and a dedicated backup server. Reuse
+existing backend, release, domain and lifecycle contracts. Implementation
+qualification remains pending. No runtime backend, enforcement exception or live
+support is introduced.
+
+## Scope
+
+`onprem`
+
+## Rules
+
+## Enforcement
+
+- agent-policy
+
+## Evidence
+
+- `https://github.com/OpenRAE/bigrae/issues/3083`
+- `docs/adr/075-dedicated-on-premises-deployment.md`
+- `docs/architecture/on-prem-deployment-design-3083.md`
+- `docs/architecture/on-prem-deployment-delivery-3083.md`
