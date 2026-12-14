@@ -1,4 +1,4 @@
-"""Realize RAES composition (content/features/accounts) as GCE guest bootstrap (ADR-032).
+"""Realize RAES composition (content/features/accounts) as guest bootstrap (ADR-032).
 
 Genuine baked-image + inline delivery (the model chosen for the RAES cutover):
 

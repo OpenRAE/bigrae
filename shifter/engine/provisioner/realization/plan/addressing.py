@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import ipaddress
 from collections.abc import Mapping
-from typing import Any
 
 from realization.plan.types import RaesPlanError, RaesPlanNetwork
-from realization.plan.values import _infrastructure_spec
 
 
 def network_ip_assignments(
     node_address: str,
-    payload: Mapping[str, Any],
+    properties: tuple[dict[str, str], ...] | None,
     network_lookup: Mapping[str, str],
     network_by_address: Mapping[str, RaesPlanNetwork],
     resolved_networks: tuple[str, ...],
@@ -20,53 +18,40 @@ def network_ip_assignments(
 ) -> tuple[tuple[str, str], ...]:
     """Read the exact RAES 10.2 static-address property shape, fail closed."""
     assignments: list[tuple[str, str]] = []
-    raw = _infrastructure_spec(payload).get("properties")
-    if raw in (None, []):
-        return tuple(assignments)
-    entry = _single_property_entry(node_address, raw, count)
-    network_address, value = _resolved_property(
-        node_address,
-        entry,
-        network_lookup,
-        resolved_networks,
-    )
-    address = _ipv4_address(node_address, value)
-    authored = _authored_network(node_address, network_by_address[network_address])
-    _validate_assignable(node_address, address, authored)
-    assignments.append((network_address, str(address)))
+    if properties:
+        ref, value = _single_property_entry(node_address, properties, count)
+        network_address = _resolved_property(node_address, ref, network_lookup, resolved_networks)
+        address = _ipv4_address(node_address, value.strip())
+        authored = _authored_network(node_address, network_by_address[network_address])
+        _validate_assignable(node_address, address, authored)
+        assignments.append((network_address, str(address)))
     return tuple(assignments)
 
 
-def _single_property_entry(node_address: str, raw: object, count: int) -> Mapping[str, object]:
-    """Return one well-formed network property entry for a singleton node."""
-    if not isinstance(raw, list | tuple):
-        raise RaesPlanError(f"node {node_address} network properties must be a list")
+def _single_property_entry(node_address: str, properties: tuple[dict[str, str], ...], count: int) -> tuple[str, str]:
+    """Return the one network/address pair of a singleton node."""
     if count != 1:
         raise RaesPlanError(f"node {node_address} with a static network address must have count 1")
-    if len(raw) != 1:
+    if len(properties) != 1:
         raise RaesPlanError(f"node {node_address} static address must uniquely target its primary network")
-    entry = raw[0]
-    if not isinstance(entry, Mapping) or len(entry) != 1:
+    if len(properties[0]) != 1:
         raise RaesPlanError(f"node {node_address} network property must name one network and IPv4 address")
-    return entry
+    return next(iter(properties[0].items()))
 
 
 def _resolved_property(
     node_address: str,
-    entry: Mapping[str, object],
+    ref: str,
     network_lookup: Mapping[str, str],
     resolved_networks: tuple[str, ...],
-) -> tuple[str, str]:
+) -> str:
     """Resolve one property to the node's canonical primary network."""
-    ref, value = next(iter(entry.items()))
-    if not isinstance(ref, str) or not ref.strip() or not isinstance(value, str) or not value.strip():
-        raise RaesPlanError(f"node {node_address} network property must name one network and IPv4 address")
     network_address = network_lookup.get(ref)
     if network_address is None or network_address not in resolved_networks:
         raise RaesPlanError(f"node {node_address} static address references an unknown or unattached network")
-    if not resolved_networks or network_address != resolved_networks[0]:
+    if network_address != resolved_networks[0]:
         raise RaesPlanError(f"node {node_address} static address must target its primary network")
-    return network_address, value.strip()
+    return network_address
 
 
 def _ipv4_address(node_address: str, value: str) -> ipaddress.IPv4Address:

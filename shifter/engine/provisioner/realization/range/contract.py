@@ -1,56 +1,12 @@
-"""Closed backend admission and diagnostic classification for native lifecycle results."""
+"""Diagnostic classification and result fragments for native lifecycle results."""
 
-from shared.contracts.raes.operation_input import RaesOperationInput
-from shared.contracts.range_instantiation_policy import (
-    POLICY_DENIAL_CODE,
-    PREREQUISITE_DENIAL_CODE,
-    InstantiationPurpose,
-    evaluate_gcp_backend_admission,
-)
-
-from cloud.exceptions import CloudError
 from executors.base import GuestReadinessTimeoutError
-from realization.gcp import RaesRealizationError
+from realization.errors import RaesRealizationError
 from realization.guest import RaesContentDeliveryError
 
 _FAILURE_REASON_CODE = "cloud_operation_failed"
 _INVALID_STATE_REASON_CODE = "invalid_state"
 _TIMEOUT_REASON_CODE = "cloud_timeout"
-
-
-def _binding_error(message: str, code: str) -> CloudError:
-    """Return an authored lifecycle failure with a stable classification."""
-    error = CloudError(message)
-    error.code = code
-    return error
-
-
-def _require_gce_live_fire_binding(operation_input: RaesOperationInput) -> str:
-    """Validate the projected ownership/purpose pair for a normal RAES range."""
-    raw_backend = operation_input.range_backend
-    if not raw_backend:
-        raise _binding_error(
-            "RAES GCP range ownership binding is missing",
-            PREREQUISITE_DENIAL_CODE,
-        )
-    try:
-        purpose = InstantiationPurpose(operation_input.instantiation_purpose)
-    except (TypeError, ValueError):
-        raise _binding_error(
-            "RAES GCP range instantiation purpose is missing or invalid",
-            PREREQUISITE_DENIAL_CODE,
-        ) from None
-    if purpose is not InstantiationPurpose.LIVE_FIRE:
-        raise _binding_error(
-            "Normal RAES GCP ranges require the live_fire instantiation purpose",
-            POLICY_DENIAL_CODE,
-        )
-    admission = evaluate_gcp_backend_admission(raw_backend, None, purpose)
-    if not admission.admitted:
-        raise _binding_error(admission.reason, admission.code)
-    return admission.backend
-
-
 #: Failures whose messages are authored text, safe to report: RAES realization
 #: errors raised by this module, content-delivery errors, which carry only
 #: constant messages naming the failing step (enforced by
@@ -92,3 +48,8 @@ def verified_composition_addresses(value: object) -> set[str]:
     if not isinstance(value, list) or not all(isinstance(address, str) for address in value):
         raise RaesRealizationError("composition verification proof is invalid")
     return set(value)
+
+
+def vpn_access_fragment(vpn_access: object) -> dict[str, object]:
+    """Return the terminal-result ``vpn_access`` fragment when a realization exists."""
+    return {"vpn_access": vpn_access} if vpn_access is not None else {}

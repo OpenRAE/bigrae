@@ -12,10 +12,11 @@ from engine.models import GcpRangeProjectUse, OperationInput, Range
 from engine.services._gcp_project.bindings import allocate_gcp_projects
 from engine.services._range.authority import project_range_authority
 from engine.services._runtime_plugin.bindings import retained_runtime_plugin_pin
+from shared.contracts.native_cloud_plan import selected_secret_payloads
 from shared.field_encryption import decrypt_value
 from shared.gcp_cloud_content import CloudContentEnvelope, open_cloud_content
 from shared.gcp_range_projects import GcpProjectLease
-from shared.gcp_runtime_plan import compile_cloud_work, selected_secret_payloads
+from shared.gcp_runtime_plan import compile_cloud_work
 from shared.operation_envelope import validate_operation_envelope
 from shared.raes.gcp_project_demands import planned_gcp_project_demands
 from shared.raes.operation_input import parse_raes_operation_input

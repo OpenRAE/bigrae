@@ -1503,11 +1503,10 @@ class TestParticipantAccessRealization:
         context.executor.run_command.return_value = CommandResult(False, 1, "", "")
         from realization.guest.participant_host_keys import observe_participant_host_keys
 
-        def observe(instances):
+        def observe(instances, **_kwargs):
             observe_participant_host_keys(instances, execution_builder=lambda *_args, **_kwargs: context)
 
-        module = "realization.gcp.activation.existing_cell" if warm else "realization.gcp.verification"
-        monkeypatch.setattr(f"{module}.observe_participant_host_keys", observe, raising=False)
+        monkeypatch.setattr("realization.guest.verification.observe_participant_host_keys", observe)
         apply = realize_access_on_existing_cell if warm else apply_raes_range_cell
 
         def resolver(node):

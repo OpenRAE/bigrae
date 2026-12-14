@@ -23,6 +23,7 @@ from realization.ec2.image import (
 from realization.ec2.network import Ec2NetworkConfig, Ec2NetworkPlan, allocation_networks, plan_ec2_network
 from realization.ec2.network_apply import Ec2NetworkResources, ensure_ec2_network
 from realization.guest import (
+    GuestVerificationOps,
     assert_composition_is_verifiable,
     assert_content_delivery_bindings_complete,
     assert_management_login_separate,
@@ -30,12 +31,11 @@ from realization.guest import (
     delete_raes_directory_secrets,
     install_instance_account_credentials,
     observe_operating_systems,
-    observe_participant_host_keys,
     realize_raes_active_directory,
     realize_raes_content_delivery,
-    validate_operating_systems,
     verify_bootstrap_composition,
     verify_preconfigured_hosts,
+    verify_realized_guests,
 )
 from realization.guest.targets import (
     _access_by_node,
@@ -193,36 +193,27 @@ def _verify(
     range_id: int,
 ) -> dict[str, Any]:
     """Verify operating systems, participant access and compiled composition."""
-    verified: set[str] = set()
-    if plan.domains:
-        options.directory_realizer(
-            range_id=range_id, raes_plan=plan, instance_outputs=outputs, secret_ops=options.secrets.directory_ops()
-        )
-        verified.update(account.address for account in plan.accounts if account.domain_ref or account.domain_id)
-    if any(item.source_name for item in plan.content) or plan.features:
-        options.content_delivery_realizer(raes_plan=plan, instance_outputs=outputs, delivery_bindings=delivery_bindings)
-        verified.update(item.address for item in plan.content if item.source_name)
-        verified.update(feature.address for feature in plan.features)
-    if options.runtime_plugin:
-        options.runtime_plugin(plan, outputs)
-    # Preconfigured hosts become ready only once the runtime plugin has brought
-    # the participant container up; the canary then gates participant access.
-    options.host_readiness_verifier(outputs, execution_builder=options.execution_builder)
-    observe_participant_host_keys(outputs, execution_builder=options.execution_builder)
-    verified.update(options.composition_verifier(plan, outputs))
-    operating_systems = options.operating_system_observer(plan, outputs)
-    validate_operating_systems(plan, operating_systems)
-    substrates = []
-    for guest, output in zip(guests, outputs, strict=True):
-        observe_ec2_guest(guest, options.ec2, output["instance_id"])
-        substrates.append({"instance_key": guest.instance_key, "value": "virtual-machine"})
-    snapshot_resources(plan, verified)
-    return {
-        "instances": outputs,
-        "composition_verified_addresses": sorted(verified),
-        "operating_systems": operating_systems,
-        "compute_substrates": substrates,
-    }
+
+    def observe_substrates() -> list[dict[str, str]]:
+        """Read back each launched guest against the provider before claiming its substrate."""
+        substrates = []
+        for guest, output in zip(guests, outputs, strict=True):
+            observe_ec2_guest(guest, options.ec2, output["instance_id"])
+            substrates.append({"instance_key": guest.instance_key, "value": "virtual-machine"})
+        return substrates
+
+    verification = GuestVerificationOps(
+        directory_realizer=options.directory_realizer,
+        directory_secret_ops=options.secrets.directory_ops(),
+        content_delivery_realizer=options.content_delivery_realizer,
+        composition_verifier=options.composition_verifier,
+        operating_system_observer=options.operating_system_observer,
+        host_readiness_verifier=options.host_readiness_verifier,
+        observe_substrates=observe_substrates,
+        runtime_plugin=options.runtime_plugin,
+        execution_builder=options.execution_builder,
+    )
+    return {"instances": outputs, **verify_realized_guests(range_id, plan, outputs, delivery_bindings, verification)}
 
 
 def apply_raes_ec2_range(

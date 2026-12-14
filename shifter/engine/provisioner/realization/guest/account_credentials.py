@@ -9,7 +9,6 @@ from typing import Any, NoReturn
 
 from executors.base import CommandExecutor
 from executors.factory import GuestExecutionContext, build_guest_execution_context
-from gcp import delete_raes_account_secret, ensure_raes_account_password_secret, ensure_raes_account_public_key_secret
 from orchestrators.setup import SetupOrchestrator
 from plans.set_authorized_key import SetAuthorizedKeyPlan
 from plans.set_local_password import SetLocalPasswordPlan
@@ -65,22 +64,13 @@ def _fail_account_credential(
 
 @dataclass(frozen=True)
 class RaesAccountCredentialOps:
-    """Injectable Secret Manager operations for authored-account credentials."""
+    """Injectable secret-store operations for authored-account credentials."""
 
     ensure_password: Callable[[int, str, str, str], tuple[str, str]]
     ensure_public_key: Callable[[int, str, str], tuple[str, str]]
     delete: Callable[[int, str, str, str], None]
     execution_builder: Callable[..., GuestExecutionContext] = build_guest_execution_context
     orchestrator_factory: Callable[[CommandExecutor], SetupOrchestrator] = SetupOrchestrator
-
-
-def default_account_credential_ops() -> RaesAccountCredentialOps:
-    """Return the production authored-account Secret Manager bindings."""
-    return RaesAccountCredentialOps(
-        ensure_password=ensure_raes_account_password_secret,
-        ensure_public_key=ensure_raes_account_public_key_secret,
-        delete=delete_raes_account_secret,
-    )
 
 
 def _run_password_strategy(

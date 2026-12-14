@@ -67,6 +67,8 @@ The [Python workspace design (#3061)](python-workspace-design-3061.md) records t
 The [platform Node.js toolchain boundary (#3056)](node-toolchain-boundary-3056.md) records lint, test, coverage, and runtime constraints for consolidation.
 The [MCP npm workspace boundary (#3062)](mcp-workspace-boundary-3062.md) records dependency, quality-routing, and server-process constraints before consolidation.
 
+The [Packer behavior-test preflight (#3063)](packer-behavior-tests-preflight-3063.md) records native-tool ownership, script isolation, and security-coverage boundaries before replacement of source-text assertions.
+
 The [legacy CTF notification removal preflight (#3059)](legacy-ctf-notification-removal-preflight-3059.md)
 records data-retirement conditions, scheduler fences, and the retained communication ledger boundaries.
 
@@ -80,6 +82,12 @@ The [image dependency design (#3060)](uv-image-dependencies-design-3060.md) reco
 
 The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
 records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
+
+The [provisioner plan validation preflight (#2874)](raes-plan-pydantic-preflight-2874.md)
+records Pydantic validation ownership, wire compatibility, trusted execution context, and safe error boundaries before implementation.
+
+The [range backend interface preflight (#2870)](range-backend-interface-preflight-2870.md)
+records backend selection, shared verification, and cleanup constraints before implementation.
 
 The [unified cloud adapter preflight (#3058)](unified-cloud-adapters-preflight-3058.md)
 records shared adapter ownership, contract differences, configuration boundaries, and security constraints before consolidation.

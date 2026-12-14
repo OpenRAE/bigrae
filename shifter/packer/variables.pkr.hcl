@@ -54,6 +54,18 @@ variable "dc_dsrm_password" {
   default     = ""
 }
 
+variable "winrm_tls_pfx" {
+  type        = string
+  sensitive   = true
+  default     = ""
+  description = <<-DESC
+    Per-build WinRM server certificate and key for Windows builds: the base64
+    PKCS#12 file from scripts/bake/winrm-tls.sh, encrypted with
+    winrm_bootstrap_password. Run Packer with SSL_CERT_FILE set to the trust
+    bundle from the same run, so Packer verifies the builder.
+  DESC
+}
+
 variable "winrm_bootstrap_password" {
   type        = string
   sensitive   = true

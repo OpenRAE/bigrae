@@ -15,9 +15,10 @@ from shifter_adapter_sdk.runtime import RuntimePlan, canonical_digest
 from engine.models import RuntimePluginRangeBinding
 from engine.services._gcp_project.inputs import retained_project_leases
 from engine.services._runtime_plugin_operations.preparation import preparation_identity
+from shared.contracts.native_cloud_plan import native_cloud_nodes, selected_secret_payloads
 from shared.field_encryption import decrypt_value
 from shared.gcp_cloud_content import open_cloud_content
-from shared.gcp_runtime_plan import compile_cloud_work, native_cloud_nodes, selected_secret_payloads
+from shared.gcp_runtime_plan import compile_cloud_work
 from shared.raes.operation_input import RaesOperationInput, parse_raes_operation_input
 from shared.raes.runtime_preparation import validate_runtime_preparation
 from shared.runtime_plugin_binding import RuntimePin, runtime_plugin_requests

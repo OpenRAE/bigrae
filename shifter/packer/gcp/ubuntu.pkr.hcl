@@ -12,10 +12,13 @@ source "googlecompute" "ubuntu" {
   source_image_project_id = ["ubuntu-os-cloud"]
   ssh_username            = "packer"
 
-  network               = var.network
-  subnetwork            = var.subnetwork
-  service_account_email = var.service_account_email
-  scopes                = ["https://www.googleapis.com/auth/cloud-platform"]
+  network    = var.network
+  subnetwork = var.subnetwork
+  // The builder VM runs as a service account with no IAM role (#3063), so a
+  // metadata-server token reaches no Google Cloud resource. The image-build
+  // firewall rules select builder VMs by this identity.
+  service_account_email = var.builder_service_account_email
+  scopes                = ["https://www.googleapis.com/auth/userinfo.email"]
 
   use_internal_ip  = var.use_internal_ip
   omit_external_ip = var.use_internal_ip
@@ -39,6 +42,12 @@ source "googlecompute" "ubuntu" {
 
 build {
   sources = ["source.googlecompute.ubuntu"]
+
+  // The download helper that tools.sh sources: apt trusts only pinned keys.
+  provisioner "file" {
+    source      = "../scripts/common/verified-fetch.sh"
+    destination = "/tmp/shifter-verified-fetch.sh"
+  }
 
   provisioner "shell" {
     scripts = [

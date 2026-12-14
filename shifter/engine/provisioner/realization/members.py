@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from shared.contracts.range_management import validate_management_access
 
-from realization.gcp.network_allocation import RaesRealizationError
+from realization.errors import RaesRealizationError
 
 
 def realized_members(apply_result: dict[str, object]) -> list[dict[str, object]]:

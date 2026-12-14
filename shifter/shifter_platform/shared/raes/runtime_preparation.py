@@ -19,7 +19,7 @@ from raes_contracts.runtime_value_limits import PLAN_AUTHORITY_LIMITS
 from raes_processor.semantics.realization_concerns import project_realization_concern
 from shifter_adapter_sdk.runtime import RuntimePlan, canonical_digest
 
-from shared.gcp_runtime_plan import selected_secret_payloads
+from shared.contracts.native_cloud_plan import selected_secret_payloads
 from shared.runtime_plugin_binding import RuntimePin
 from shared.runtime_plugin_preparation import apply_prepared_values, governing_authorities, pointer_value
 

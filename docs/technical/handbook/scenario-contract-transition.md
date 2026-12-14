@@ -59,6 +59,11 @@ The 2026-12-12 image dependency change (#3060) moved the GCP SDKs into the
 package pins, the serialized plan versions, the ownership boundary, or the
 migration contract.
 
+The 2026-12-13 plan validation change (#2874) replaced the hand-written plan
+checks in the provisioner with Pydantic models. It rejects a wrong resource
+domain and malformed present values. It did not change the RAES package pins,
+the serialized plan versions, the wire format, or the ownership boundary.
+
 Only `shared.raes` and `shared.contracts.raes` import the released RAES module family. That boundary validates and
 compiles authored intent into the RAES ProvisioningPlan. The independent
 provisioner `realization.plan` package validates and reads plain serialized data,

@@ -1072,7 +1072,9 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 - **Node.js 24 (#3062)**: CI, package engines, the portal frontend build stage, and the Packer images use Node.js 24.
   Node.js 20 reached end of life on 2026-04-30.
 - **Packer installer downloads (#3062)**: Packer provisioning verifies each network download before it runs.
-  `TestVerifiedDownloads` in `shifter/packer/tests/test_packer.py` rejects an unverified download, a download piped into a shell, and an unpinned clone.
+  The `packer-lint` job runs `shifter/packer/lint/shell_downloads.py` on both shell script trees.
+  Its syntax-tree rules reject unverified downloads, downloads piped into a shell, and unpinned clones.
+  `test_shell_download_rules.py` supplies accepted and rejected examples for each rule.
 - **MCP policy contract comments (#2809)**: `.shifter.yaml` and `mcp/ops/policy.js` now describe the shipped plan/execute wrapper.
   Configuration values and JavaScript statements remain unchanged.
   The [operations security reference](https://github.com/OpenRAE/bigrae/blob/dev/mcp/ops/SECURITY.md) describes the current class-wide contract.
@@ -1307,7 +1309,10 @@ These guardrails changed with it:
   registry with the workflow token (#2659). Each token-creator or act-as grant
   outside the build self-grants must use the single `impersonation`
   resource. That resource grants each named principal access only to the
-  identity of its own purpose. `impersonation_principals` must admit only `release_scan`,
+  identity of its own purpose. The one other grant,
+  `packer_build_act_as_builder_vm`, gives only the build identity
+  `roles/iam.serviceAccountUser` on the role-less builder VM identity (#3063).
+  The resolved-plan verifier accepts this grant only in that shape. `impersonation_principals` must admit only `release_scan`,
   `deploy`, and `destroy`, with `user:`, `group:`, or `serviceAccount:`
   members. `github_repository_id`, `github_owner_id`, and `purpose_contexts`
   must have no default (ADR-069-R3). The resolved-plan verifier requires no WIF

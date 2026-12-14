@@ -139,6 +139,7 @@ Provisioner:
 | `ngfw/__init__.py` exports nothing; callers import `ngfw.provisioning`, `ngfw.runtime`, and `ngfw.runtime_ops` | The facade loaded NGFW lifecycle code on every `ngfw.*` import |
 | The NGFW operation plan loader maps names to imported plan classes | It used `importlib` |
 | `realize_access_on_existing_cell` moves to `realization.gcp.activation.existing_cell`; `default_activation_ops` moves to `activation.gce_ops`; `realization.range.members` moves to `realization.members` | Removes the realization cycles |
+| The range backend protocols and binding checks move from `realization.range` to `realization.backend_interface`; the composition root imports each backend at module level | The GCE and EC2 backends no longer import `realization.range`, whose package imports the lifecycle that selects them |
 | `terraform_base._run_init_in_staged_workspace` moves to `terraform_base._run` | It calls `run_terraform` |
 | The `range_ops`, `terraform_base`, `gdc.scenario_pods`, and `components.network` submodules import defining modules; the facades keep only names that callers use | The package initializers were in the cycles |
 | `cloud.gcp.base.import_google_module` is removed | Decision 4 |

@@ -2,7 +2,7 @@
 
 The frozen dataclasses the provisioner reconstructs from the serialized RAES
 ProvisioningPlan, plus the single ``RaesPlanError`` raised throughout parsing.
-Pure data (no ``raes_*`` SDL import, no Pydantic); the composition value objects
+Pure data (no ``raes_*`` SDL import); the composition value objects
 (``RaesPlanContent`` / ``RaesPlanAccount`` / ``RaesPlanFeature``) live in
 ``realization.plan.composition`` and are re-used by :class:`RaesPlan`.
 """

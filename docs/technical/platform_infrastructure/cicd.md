@@ -38,6 +38,7 @@ GitHub reaches only developer GCP guest-image build projects through OIDC federa
 | Secret | Purpose |
 |--------|---------|
 | `GCP_PACKER_BUILD_SERVICE_ACCOUNT` | Purpose-scoped GCE image build service account email (`gcp-image-build`) |
+| `GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT` | Service account with no IAM role that the GCE builder VM runs as (`gcp-image-build`) |
 | `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT` | Purpose-scoped GCE image validation service account email (`gcp-image-validate`) |
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | GCP Workload Identity Federation provider |
 

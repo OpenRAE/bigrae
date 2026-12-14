@@ -7,6 +7,8 @@ a platform-side drift test compares its extraction against raes_backend_libvirt.
 """
 
 import sys
+import traceback
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -80,7 +82,7 @@ def test_unimplemented_cloud_intent_cannot_be_dropped_by_plan_reader(field, valu
     payload = _node_payload(runtime={field: value})
     payload["spec"]["infrastructure"] = {}
     plan = _serialized(_resource("provision.node.web", "node", payload))
-    with pytest.raises(RaesPlanError, match="native cloud runtime realization is not available") as error:
+    with pytest.raises(RaesPlanError, match=f"native cloud runtime realization is not available|{field}") as error:
         parse_plan(plan, cleanup_only=cleanup)
     assert "PRIVATE_UNSUPPORTED_INTENT" not in str(error.value)
 
@@ -308,7 +310,7 @@ class TestParseValid:
     @pytest.mark.parametrize(
         "properties,count,message",
         [
-            ({"lan": "10.50.0.10"}, 1, "list"),
+            ({"lan": "10.50.0.10"}, 1, "properties"),
             ([{"lan": "10.50.0.10", "dmz": "10.51.0.10"}], 1, "one network"),
             ([{"lan": "not-an-ip"}], 1, "IPv4"),
             ([{"lan": "10.50.0.10"}], 2, "count"),
@@ -380,7 +382,7 @@ class TestAclExtraction:
         assert acl.name == "acl-0"
 
     def test_missing_action_fails_closed(self):
-        with pytest.raises(RaesPlanError, match="missing 'action'"):
+        with pytest.raises(RaesPlanError, match="action: missing"):
             self._node_with_acls({"direction": "in"})
 
     def test_ports_with_wildcard_protocol_fails_closed(self):
@@ -388,7 +390,7 @@ class TestAclExtraction:
             self._node_with_acls({"action": "allow", "protocol": "all", "ports": [22]})
 
     def test_invalid_port_fails_closed(self):
-        with pytest.raises(RaesPlanError, match="invalid port"):
+        with pytest.raises(RaesPlanError, match="ports"):
             self._node_with_acls({"action": "allow", "protocol": "tcp", "ports": [70000]})
 
     def test_no_acls_is_empty(self):
@@ -539,7 +541,7 @@ class TestCompositionExtraction:
         )
 
         serialized = _serialized(account_resource, self._target_node())
-        with pytest.raises(RaesPlanError, match="auth_method must be a canonical string"):
+        with pytest.raises(RaesPlanError, match=r"spec\.auth_method"):
             parse_plan(serialized)
 
     @pytest.mark.parametrize("password_strength", ["none", "extreme", "MEDIUM"])
@@ -575,7 +577,7 @@ class TestCompositionExtraction:
         )
 
         serialized = _serialized(account_resource, self._target_node())
-        with pytest.raises(RaesPlanError, match="password_strength must be a canonical string"):
+        with pytest.raises(RaesPlanError, match=r"spec\.password_strength"):
             parse_plan(serialized)
 
     @pytest.mark.parametrize("username", ["a;id", "a'lice", "a lice", "-root", "a" * 33])
@@ -720,7 +722,7 @@ class TestCompositionExtraction:
             {**controller["payload"], "domain_topology": "active_directory"},
         )
         serialized = _serialized(network, malformed_controller, member, authority, service, version="12.0.0")
-        with pytest.raises(RaesPlanError, match="domain topology must be an object"):
+        with pytest.raises(RaesPlanError, match="domain_topology: model_type"):
             parse_plan(serialized)
 
         colliding_service = _resource(
@@ -930,7 +932,7 @@ class TestCompositionExtraction:
         # ADR-032-R7: a content resource missing its type is a malformed payload
         # and aborts rather than being silently skipped.
         serialized = _serialized(self._content_resource(path="/srv/x"))
-        with pytest.raises(RaesPlanError, match="malformed content-placement"):
+        with pytest.raises(RaesPlanError, match=r"content-placement payload: spec\.type: missing"):
             parse_plan(serialized)
 
     def test_no_composition_is_empty(self):
@@ -998,17 +1000,17 @@ class TestVersionValidation:
 
     def test_prerelease_raes_version_fails_closed(self):
         serialized = _serialized(self._node(), version="10.2.0rc1")
-        with pytest.raises(RaesPlanError, match="not a valid release version"):
+        with pytest.raises(RaesPlanError, match="unsupported raes_version"):
             parse_plan(serialized)
 
     def test_trailing_garbage_raes_version_fails_closed(self):
         serialized = _serialized(self._node(), version="10.2.0garbage")
-        with pytest.raises(RaesPlanError, match="not a valid release version"):
+        with pytest.raises(RaesPlanError, match="unsupported raes_version"):
             parse_plan(serialized)
 
     def test_unparseable_raes_version_fails_closed(self):
         serialized = _serialized(self._node(), version="not-a-version")
-        with pytest.raises(RaesPlanError, match="not a valid release version"):
+        with pytest.raises(RaesPlanError, match="unsupported raes_version"):
             parse_plan(serialized)
 
     def test_exact_supported_raes_release_accepted(self):
@@ -1083,3 +1085,164 @@ class TestFailClosed:
         serialized = _serialized(bad)
         with pytest.raises(RaesPlanError, match="resource_type"):
             parse_plan(serialized)
+
+
+class TestWireValidation:
+    """#2874: Pydantic wire models reject malformed plans at the parser boundary."""
+
+    def test_wrong_resource_domain_fails_closed(self):
+        resource = _resource("node.a", "node", {"os_family": "linux"})
+        resource["domain"] = "orchestration"
+        with pytest.raises(RaesPlanError, match="domain"):
+            parse_plan(_serialized(resource))
+
+    def test_omitted_resource_domain_remains_provisioning(self):
+        resource = _resource("node.a", "node", {"os_family": "linux"})
+        del resource["domain"]
+        assert parse_plan(_serialized(resource)).nodes[0].address == "node.a"
+
+    @pytest.mark.parametrize("acls", ["allow-all", {"action": "allow"}, 3])
+    def test_malformed_acl_collection_fails_closed(self, acls):
+        payload = {"os_family": "linux", "spec": {"infrastructure": {"acls": acls}}}
+        with pytest.raises(RaesPlanError, match="acls"):
+            parse_plan(_serialized(_resource("node.a", "node", payload)))
+
+    @pytest.mark.parametrize("field", ["protocol", "direction", "name", "from_net"])
+    def test_non_string_acl_term_fails_closed(self, field):
+        acl = {"action": "allow", field: 5}
+        payload = {"os_family": "linux", "spec": {"infrastructure": {"acls": [acl]}}}
+        with pytest.raises(RaesPlanError, match=field):
+            parse_plan(_serialized(_resource("node.a", "node", payload)))
+
+    @pytest.mark.parametrize(
+        "spec,field",
+        [
+            ({"type": "file", "sensitive": "true"}, "sensitive"),
+            ({"type": "file", "text": 5}, "text"),
+            ({"type": "dataset", "items": [{"name": 5}]}, "items"),
+            ({"type": "file", "path": ["x"]}, "path"),
+        ],
+    )
+    def test_malformed_present_content_term_fails_closed(self, spec, field):
+        content = _resource(
+            "content.doc",
+            "content-placement",
+            {"content_name": "doc", "target_address": "node.a", "spec": spec},
+        )
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match=field):
+            parse_plan(_serialized(content, node))
+
+    @pytest.mark.parametrize(
+        "spec,field",
+        [
+            ({"username": "alice", "disabled": "false"}, "disabled"),
+            ({"username": "alice", "groups": "ops"}, "groups"),
+            ({"username": "alice", "groups": [5]}, "groups"),
+        ],
+    )
+    def test_malformed_present_account_term_fails_closed(self, spec, field):
+        account = _resource("account.alice", "account-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match=field):
+            parse_plan(_serialized(account, node))
+
+    @pytest.mark.parametrize(
+        "resources,field",
+        [
+            ({"cpu": True}, "cpu"),
+            ({"cpu": 2.5}, "cpu"),
+            ({"ram": float("inf")}, "ram"),
+            ({"ram": "2048"}, "ram"),
+        ],
+    )
+    def test_strict_sizing_scalars(self, resources, field):
+        payload = {"os_family": "linux", "spec": {"node": {"resources": resources}}}
+        with pytest.raises(RaesPlanError, match=field):
+            parse_plan(_serialized(_resource("node.a", "node", payload)))
+
+    def test_rejected_plan_errors_do_not_disclose_values_or_dynamic_keys(self):
+        sentinel = "CONFIDENTIAL-SENTINEL"
+        resource = _resource(f"node.{sentinel}", "node", {"os_family": "linux", "count": sentinel})
+        plan = _serialized(resource)
+        plan["resources"][f"node.{sentinel}"]["payload"][sentinel] = sentinel
+        with pytest.raises(RaesPlanError) as error:
+            parse_plan(plan)
+        rendered = "".join(traceback.format_exception(error.value))
+        assert sentinel not in rendered
+        assert error.value.__cause__ is None
+        assert error.value.__suppress_context__ is True
+
+    def test_rejected_unknown_envelope_key_is_masked(self):
+        sentinel = "CONFIDENTIAL-SENTINEL"
+        plan = _serialized(_resource("node.a", "node", {"os_family": "linux"}))
+        plan["realization_envelope"] = {sentinel: "x"}
+        with pytest.raises(RaesPlanError) as error:
+            parse_plan(plan)
+        assert sentinel not in "".join(traceback.format_exception(error.value))
+
+    def test_parse_does_not_change_the_input(self):
+        plan = _serialized(_resource("node.a", "node", _node_payload()), _resource("net.default", "network", {}))
+        before = deepcopy(plan)
+        parse_plan(plan)
+        assert plan == before
+
+
+class TestNestedIdentityPresence:
+    """core-F2: a present nested identity never disappears during projection."""
+
+    @pytest.mark.parametrize("source", [{}, {"name": None}, {"name": "  "}, "  ", ""])
+    def test_malformed_content_source_fails_closed(self, source):
+        spec = {"type": "directory", "destination": "/srv/data", "source": source}
+        content = _resource("content.doc", "content-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match="source"):
+            parse_plan(_serialized(content, node))
+
+    @pytest.mark.parametrize("item", [{}, {"name": None}, {"name": " "}])
+    def test_malformed_dataset_item_fails_closed(self, item):
+        spec = {"type": "dataset", "items": [{"name": "a.json"}, item]}
+        content = _resource("content.doc", "content-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match="items"):
+            parse_plan(_serialized(content, node))
+
+    @pytest.mark.parametrize("source", [{}, {"name": ""}, " "])
+    def test_malformed_feature_source_fails_closed(self, source):
+        template = {"type": "service", "source": source}
+        feature = _resource(
+            "feature.web",
+            "feature-binding",
+            {"feature_name": "web", "node_address": "node.a", "spec": {"template": template}},
+        )
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match="source"):
+            parse_plan(_serialized(feature, node))
+
+    def test_blank_account_group_fails_closed(self):
+        spec = {"username": "alice", "groups": ["ops", " "]}
+        account = _resource("account.alice", "account-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        with pytest.raises(RaesPlanError, match="groups"):
+            parse_plan(_serialized(account, node))
+
+    def test_omitted_source_remains_valid(self):
+        spec = {"type": "directory", "destination": "/srv/data"}
+        content = _resource("content.doc", "content-placement", {"target_address": "node.a", "spec": spec})
+        node = _resource("node.a", "node", {"os_family": "linux"})
+        assert parse_plan(_serialized(content, node)).content[0].source_name is None
+
+
+class TestWholeCpu:
+    """core-F3: CPU sizing is an exact whole number."""
+
+    @pytest.mark.parametrize("cpu", [1.99999999999, 2.0000000001, 0.5])
+    def test_near_whole_cpu_fails_closed(self, cpu):
+        payload = {"os_family": "linux", "spec": {"node": {"resources": {"cpu": cpu}}}}
+        with pytest.raises(RaesPlanError, match="cpu"):
+            parse_plan(_serialized(_resource("node.a", "node", payload)))
+
+    @pytest.mark.parametrize("cpu,expected", [(2.0, 2), (3, 3)])
+    def test_whole_cpu_is_accepted(self, cpu, expected):
+        payload = {"os_family": "linux", "spec": {"node": {"resources": {"cpu": cpu}}}}
+        assert parse_plan(_serialized(_resource("node.a", "node", payload))).nodes[0].vcpus == expected

@@ -1,4 +1,4 @@
-"""Keep native project realization on the existing range lifecycle path."""
+"""Realize registered GCP projects on the GCE range lifecycle path."""
 
 from __future__ import annotations
 

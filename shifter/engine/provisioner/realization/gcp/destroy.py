@@ -23,13 +23,16 @@ from gcp.range_cell.clients import _build_clients
 from gcp.range_cell.destroy import _mark_disks_auto_delete
 from gcp.range_cell.ops import _delete_resource
 from realization.gcp.plan import RaesGcePlanOptions, build_raes_range_cell_plan
-from realization.gcp.secret_ops import RaesGceSecretOps, _default_secret_ops
+from realization.gcp.secret_ops import (
+    RaesGceSecretOps,
+    _default_secret_ops,
+    default_account_credential_ops,
+    default_directory_secret_ops,
+)
 from realization.gcp.vpn_plan import RaesGceVpnAccess
 from realization.guest import (
     RaesAccountCredentialOps,
     RaesDirectorySecretOps,
-    default_account_credential_ops,
-    default_directory_secret_ops,
     delete_instance_account_credentials,
     delete_raes_directory_secrets,
 )

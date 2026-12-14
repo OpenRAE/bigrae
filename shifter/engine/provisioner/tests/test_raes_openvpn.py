@@ -15,8 +15,8 @@ import pytest
 from shared.contracts.raes.operation_input import RaesRemoteAccess
 from shared.contracts.remote_access import build_openvpn_capability
 
+from realization.errors import RaesRealizationError
 from realization.gcp import openvpn
-from realization.gcp.network_allocation import RaesRealizationError
 from realization.gcp.vpn_plan import RaesGceVpnAccess
 
 _REQUEST_ID = "11111111-2222-3333-4444-555555555555"
@@ -102,5 +102,7 @@ class TestCleanup:
         openvpn.cleanup_failed_provision_openvpn(_REQUEST_ID, 7, _remote())
 
     def test_result_fragment(self):
-        assert openvpn.vpn_access_fragment(None) == {}
-        assert openvpn.vpn_access_fragment({"a": 1}) == {"vpn_access": {"a": 1}}
+        from realization.range.contract import vpn_access_fragment
+
+        assert vpn_access_fragment(None) == {}
+        assert vpn_access_fragment({"a": 1}) == {"vpn_access": {"a": 1}}
