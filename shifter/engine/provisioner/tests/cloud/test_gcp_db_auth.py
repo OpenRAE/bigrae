@@ -1,7 +1,6 @@
 """Native database proof renewal and credential-safe failure reporting."""
 
 import logging
-import sys
 import traceback
 from types import ModuleType
 from unittest.mock import Mock
@@ -17,8 +16,8 @@ def _google_boundary(monkeypatch, credentials):
     auth.default = Mock(return_value=(credentials, "synthetic-project"))
     transport = ModuleType("google.auth.transport.requests")
     transport.Request = Mock()
-    monkeypatch.setitem(sys.modules, "google.auth", auth)
-    monkeypatch.setitem(sys.modules, "google.auth.transport.requests", transport)
+    monkeypatch.setattr("cloud.gcp.db_auth.google_auth", auth)
+    monkeypatch.setattr("cloud.gcp.db_auth.google_auth_transport", transport)
     return auth
 
 

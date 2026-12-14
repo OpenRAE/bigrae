@@ -14,6 +14,9 @@ import threading
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
 
+import jwt
+from jwt import PyJWKClient
+
 if TYPE_CHECKING:
     from jwt import PyJWK
 
@@ -70,8 +73,6 @@ def valid_role_arn(subject: object, *, account_id: str) -> bool:
 
 def _signing_keys(issuer: str) -> SigningKeySource:
     """Return one cached, bounded key-set client for the configured issuer."""
-    from jwt import PyJWKClient
-
     client = _jwks_clients.get(issuer)
     if client is None:
         with _jwks_lock:
@@ -127,8 +128,6 @@ def verify_aws_web_identity_token(
     keys: SigningKeySource | None = None,
 ) -> str:
     """Return the verified IAM role ARN, or raise ``ValueError`` without detail."""
-    import jwt
-
     try:
         if not _valid_request(token, issuer=issuer, audience=audience, account_id=account_id):
             raise ValueError(_DENIED)

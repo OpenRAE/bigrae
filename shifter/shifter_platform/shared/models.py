@@ -12,7 +12,8 @@ from django.utils import timezone
 # ``shared`` app; importing it here ensures Django discovers it and emits its
 # migration under shared/migrations/.
 from shared.api_tokens.models import ApiToken  # noqa: F401
-from shared.audit import AuditAction, AuditActorType, AuditEntityType
+from shared.audit.vocabulary import AuditAction, AuditActorType, AuditEntityType
+from shared.schemas.raes_operation import RaesOperationRecordData, validate_raes_operation_record
 
 
 class WebSocketNotification(models.Model):
@@ -126,8 +127,6 @@ class RaesOperationRecord(models.Model):
 
     def save(self, *args, **kwargs) -> None:
         """Persist after enforcing the sidecar validation contract."""
-        from shared.schemas.raes_operation import RaesOperationRecordData, validate_raes_operation_record
-
         result = validate_raes_operation_record(
             RaesOperationRecordData(
                 request_id=self.request_id,

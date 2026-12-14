@@ -14,7 +14,8 @@ from shared.contracts.operation_results import ResultStep
 
 from config import resolve_ngfw_attachment_config
 from db import get_ngfw_data_by_request_id
-from events import (
+from db.state import _authored_failure_message
+from db.status import (
     STATUS_FAILED,
     STATUS_PAUSED,
     STATUS_PAUSING,
@@ -22,10 +23,11 @@ from events import (
     STATUS_RESUMING,
 )
 from executors.aws import AWSExecutor
+from gdc.vmseries import lifecycle as vmseries_lifecycle
 from ngfw.runtime import update_instance_state
-from orchestrators.ops_orchestrator import OpsOrchestrator
-from plans.base import SetupPlan
-from state_helpers import _authored_failure_message
+from orchestrators.ops_orchestrator import OpsOrchestrator, OpsPlan
+from plans.ngfw.start import NGFWStartPlan
+from plans.ngfw.stop import NGFWStopPlan
 
 logger = logging.getLogger(__name__)
 
@@ -92,8 +94,6 @@ def _run_gcp_ngfw_operation(
     owning_operation: str | None = None,
 ) -> None:
     """Drive a start/stop power operation against a GCP VM-Series NGFW."""
-    from gdc.vmseries import lifecycle as vmseries_lifecycle
-
     in_progress_status, success_status = _validate_ngfw_operation(operation)
     _publish_ngfw_runtime_status(
         request_id,
@@ -125,17 +125,13 @@ def _run_gcp_ngfw_operation(
     )
 
 
-def _load_ngfw_ops_plan(operation: str) -> SetupPlan:
-    """Lazily import and instantiate the SetupPlan for the requested NGFW operation."""
-    import importlib
-
-    plan_map = {
-        "start": "plans.ngfw.start.NGFWStartPlan",
-        "stop": "plans.ngfw.stop.NGFWStopPlan",
+def _load_ngfw_ops_plan(operation: str) -> OpsPlan:
+    """Instantiate the operations plan for the requested NGFW operation."""
+    plan_map: dict[str, type[OpsPlan]] = {
+        "start": NGFWStartPlan,
+        "stop": NGFWStopPlan,
     }
-    module_path, class_name = plan_map[operation].rsplit(".", 1)
-    module = importlib.import_module(module_path)
-    return getattr(module, class_name)()
+    return plan_map[operation]()
 
 
 def _run_aws_ngfw_operation(

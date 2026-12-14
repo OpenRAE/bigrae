@@ -9,10 +9,12 @@ range namespace and attached to the range NAD (whereabouts auto-assigns it a
 non-reserved IP on the segment, giving it L2 reachability to the guests). The
 provisioner drives ssh via ``kubectl exec`` (the Kubernetes pod-exec stream).
 
-The per-instance private key and each command's script are delivered to the
-runner base64-encoded and decoded to runner-local files; ssh reads the script
-from a runner-local file (``ssh ... < file``) so the *guest* never sees script
-contents (which may carry secrets) on its argv. The runner is an ephemeral,
+The per-instance private key and each command's script travel on the exec
+stdin stream into private runner-local files. The exec command is fixed text
+that names only the file path and the byte count, so no secret is in the
+pod-exec request or the runner process arguments. ssh reads the script from the
+runner-local file (``ssh ... < file``) so the *guest* never sees script contents
+(which may carry secrets) on its argv. The runner is an ephemeral,
 single-tenant helper in the isolated range namespace, reclaimed with the range
 namespace on teardown.
 """
@@ -27,6 +29,11 @@ import time
 import uuid
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
+
+import google.auth
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from kubernetes.stream import stream
+from kubernetes.stream.ws_client import ERROR_CHANNEL
 
 from executors.base import ExecutorError
 from executors.guest_ssh.direct import GuestSSHConnectionError, GuestSSHExecutor, TimeoutError
@@ -51,6 +58,17 @@ _PULL_SECRET_NAME = "shifter-runner-pull"  # noqa: S105  # nosec B105 - k8s Secr
 # can pull public registries (e.g. docker.io) anonymously but has no native
 # identity for Artifact Registry / GCR, so those get a minted-token pull secret.
 _GCP_REGISTRY_SUFFIXES = ("docker.pkg.dev", "gcr.io")
+
+
+def _receive_file_command(path: str, size: int) -> str:
+    """Return a shell command that writes exactly ``size`` exec-stdin bytes to a private ``path``.
+
+    The command fails, and removes the partial file, when stdin ends early.
+    """
+    quoted = shlex.quote(path)
+    return (
+        f'umask 077; head -c {size} > {quoted} && [ "$(wc -c < {quoted})" -eq {size} ] || {{ rm -f {quoted}; false; }}'
+    )
 
 
 class RangePodSSHExecutor(GuestSSHExecutor):
@@ -184,9 +202,6 @@ class RangePodSSHExecutor(GuestSSHExecutor):
         token to Artifact Registry as the ``oauth2accesstoken`` user. Isolated as
         a seam so tests need not touch real Google credentials.
         """
-        import google.auth
-        from google.auth.transport.requests import Request as GoogleAuthRequest
-
         creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
         creds.refresh(GoogleAuthRequest())
         if not creds.token:
@@ -287,23 +302,20 @@ class RangePodSSHExecutor(GuestSSHExecutor):
     def _ensure_key_planted(self) -> None:
         if self._key_planted:
             return
-        key_b64 = base64.b64encode(self._private_key_material.encode()).decode("ascii")
-        # umask 077 so the decoded key is private; written via base64 so the key
-        # never appears verbatim in the pod filesystem write path.
-        script = f"umask 077; printf %s {shlex.quote(key_b64)} | base64 -d > {shlex.quote(self._key_path)}"
-        rc, _out, _err = self._exec([_SHELL, "-c", script], timeout_seconds=30)
+        key = self._private_key_material.encode()
+        script = _receive_file_command(self._key_path, len(key))
+        rc, _out, _err = self._exec([_SHELL, "-c", script], timeout_seconds=30, stdin_data=key)
         if rc != 0:
-            # The planting command carries the private key in its argv, so its
-            # stderr stays out of the error text.
+            # Runner stderr from the key write stays out of the error text.
             raise GuestSSHConnectionError(f"Failed to plant guest SSH key on runner pod (rc={rc})")
         self._key_planted = True
 
     def _ensure_known_hosts_planted(self) -> None:
         if self._known_hosts_planted or not self._known_hosts_path:
             return
-        kh_b64 = base64.b64encode(self._known_hosts_content.encode()).decode("ascii")
-        script = f"printf %s {shlex.quote(kh_b64)} | base64 -d > {shlex.quote(self._known_hosts_path)}"
-        rc, _out, err = self._exec([_SHELL, "-c", script], timeout_seconds=30)
+        known_hosts = self._known_hosts_content.encode()
+        script = _receive_file_command(self._known_hosts_path, len(known_hosts))
+        rc, _out, err = self._exec([_SHELL, "-c", script], timeout_seconds=30, stdin_data=known_hosts)
         if rc != 0:
             raise GuestSSHConnectionError(
                 f"Failed to plant known_hosts on runner pod (rc={rc}): {err.decode('utf-8', 'replace')}"
@@ -316,31 +328,31 @@ class RangePodSSHExecutor(GuestSSHExecutor):
         self._ensure_runner()
         self._ensure_key_planted()
         self._ensure_known_hosts_planted()
-        script_b64 = base64.b64encode(command_input).decode("ascii")
         # Path is inside the range runner pod's ephemeral filesystem, not the local host.
         script_path = f"/tmp/shifter-cmd-{uuid.uuid4().hex}"  # noqa: S108  # nosec  # NOSONAR
         ssh_cmd = " ".join(shlex.quote(arg) for arg in ssh_args)
-        # Deliver the command script to the guest via a runner-local file
-        # (ssh ... < file) so the guest never sees script contents on its argv.
+        # The script travels on exec stdin into a private runner-local file, and ssh
+        # reads that file, so neither the exec command nor the guest argv holds it.
         wrapper = (
-            f"printf %s {shlex.quote(script_b64)} | base64 -d > {shlex.quote(script_path)} || exit 250; "
+            f"{_receive_file_command(script_path, len(command_input))} || exit 250; "
             f"{ssh_cmd} < {shlex.quote(script_path)}; rc=$?; "
             f"rm -f {shlex.quote(script_path)}; exit $rc"
         )
-        return self._exec([_SHELL, "-c", wrapper], timeout_seconds=timeout_seconds)
+        return self._exec([_SHELL, "-c", wrapper], timeout_seconds=timeout_seconds, stdin_data=command_input)
 
     @staticmethod
     def _invoke_ssh_streaming(
         ssh_args: list[str], stdin_prefix: bytes, stdin_path: str, timeout_seconds: int
     ) -> tuple[int, bytes, bytes]:
         # The inherited implementation would run ssh from the provisioner, which has
-        # no route to pod-range guests, and the runner exec channel carries the
-        # whole command input in argv. Refuse rather than truncate or misroute.
+        # no route to pod-range guests, and this transport sends the whole command
+        # input in one bounded stdin write. Refuse rather than truncate or misroute.
         raise ExecutorError("the range pod transport cannot stream step input")
 
-    def _exec(self, command: list[str], timeout_seconds: int) -> tuple[int, bytes, bytes]:
-        from kubernetes.stream import stream
-
+    def _exec(
+        self, command: list[str], timeout_seconds: int, stdin_data: bytes | None = None
+    ) -> tuple[int, bytes, bytes]:
+        """Run ``command`` on the runner; send ``stdin_data`` on the exec stdin stream."""
         resp = stream(
             self._core_api.connect_get_namespaced_pod_exec,
             self._runner_pod_name,
@@ -348,7 +360,7 @@ class RangePodSSHExecutor(GuestSSHExecutor):
             command=command,
             container=_RUNNER_CONTAINER,
             stderr=True,
-            stdin=False,
+            stdin=stdin_data is not None,
             stdout=True,
             tty=False,
             _preload_content=False,
@@ -357,6 +369,8 @@ class RangePodSSHExecutor(GuestSSHExecutor):
         err = bytearray()
         deadline = time.monotonic() + timeout_seconds
         try:
+            if stdin_data:
+                resp.write_stdin(stdin_data)
             while resp.is_open():
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"runner exec timed out after {timeout_seconds}s")
@@ -377,8 +391,6 @@ class RangePodSSHExecutor(GuestSSHExecutor):
         if isinstance(rc, int):
             return rc
         try:
-            from kubernetes.stream.ws_client import ERROR_CHANNEL
-
             raw = resp.read_channel(ERROR_CHANNEL)
         except Exception as exc:  # noqa: BLE001  # an unreadable exec status fails closed as exit code 1
             logger.warning("runner exec status unreadable; reporting exit code 1 exc_type=%s", type(exc).__name__)

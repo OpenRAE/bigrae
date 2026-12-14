@@ -70,6 +70,10 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
     assert environment["OPENFGA_GRPC_ADDR"]["value"] == "127.0.0.1:8081"
     assert environment["OPENFGA_PLAYGROUND_ENABLED"]["value"] == "false"
     assert environment["OPENFGA_PROFILER_ENABLED"]["value"] == "false"
+    # The platform proves ListObjects completeness from these server settings.
+    assert environment["OPENFGA_LIST_OBJECTS_MAX_RESULTS"]["value"] == "0"
+    assert environment["OPENFGA_LIST_OBJECTS_DEADLINE"]["value"] == "3000ms"
+    assert environment["OPENFGA_REQUEST_TIMEOUT"]["value"] == "3000ms"
     assert environment["OPENFGA_DATASTORE_URI"]["valueFrom"]["secretKeyRef"]["key"] == "datastore-uri"
     assert by_identity["Service", "openfga"]["spec"]["type"] == "ClusterIP"
     assert ("Ingress", "openfga") not in by_identity
@@ -104,6 +108,7 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
     assert len(portal_env_names) == len(set(portal_env_names))
     assert portal_environment["OPENFGA_API_TOKEN_FILE"]["value"] == "/run/secrets/openfga/token"
     assert portal_environment["OPENFGA_CA_CERT_PATH"]["value"] == "/run/secrets/openfga-ca/ca.crt"
+    assert portal_environment["OPENFGA_LIST_OBJECTS_DEADLINE_MS"]["value"] == "3000"
     for workload in (
         "worker-cms",
         "worker-engine",
@@ -118,10 +123,23 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
         volumes = {item["name"] for item in pod["volumes"]}
         assert environment["OPENFGA_STORE_ID"]["value"] == "01J00000000000000000000001"
         assert environment["OPENFGA_MODEL_ID"]["value"] == "01J00000000000000000000000"
+        assert environment["OPENFGA_LIST_OBJECTS_DEADLINE_MS"]["value"] == "3000"
         assert {"openfga-token", "openfga-ca"} <= mounts
         assert {"openfga-token", "openfga-ca"} <= volumes
     assert ("NetworkPolicy", "allow-portal-to-openfga") in by_identity
     assert ("NetworkPolicy", "allow-openfga-postgres-egress") in by_identity
+
+
+@pytest.mark.parametrize(("deadline", "request_timeout"), [(1000, "3000ms"), (8000, "8000ms")])
+def test_request_timeout_is_never_shorter_than_the_list_objects_deadline(tmp_path, deadline, request_timeout) -> None:
+    result = _render(tmp_path, "values-aws-dev.yaml", {"listObjectsDeadlineMs": deadline})
+    assert result.returncode == 0, result.stderr
+    documents = [item for item in yaml.safe_load_all(result.stdout) if item]
+    by_identity = {(item["kind"], item["metadata"]["name"]): item for item in documents}
+    deployment = by_identity["Deployment", "openfga"]
+    environment = {item["name"]: item for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert environment["OPENFGA_LIST_OBJECTS_DEADLINE"]["value"] == f"{deadline}ms"
+    assert environment["OPENFGA_REQUEST_TIMEOUT"]["value"] == request_timeout
 
 
 @pytest.mark.parametrize(
@@ -130,6 +148,8 @@ def test_aws_and_gcp_render_the_same_private_server_contract(tmp_path, provider_
         {"image": "openfga/openfga:v1.20.0"},
         {"databaseCidrs": []},
         {"storeId": "latest"},
+        {"listObjectsDeadlineMs": 999},
+        {"listObjectsDeadlineMs": "3s"},
     ],
 )
 def test_enabled_contract_rejects_unpinned_or_incomplete_values(tmp_path, overrides) -> None:

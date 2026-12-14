@@ -51,6 +51,7 @@ from shared.raes._runtime_target_envelope import (
     _network_lookup,
     _network_refs,
 )
+from shared.raes.completion import completed_snapshot
 from shared.raes.composition_envelope import account_operation_diagnostics, feature_operation_diagnostics
 from shared.raes.contracts import RAES_PROVISIONING_PLAN_CONTRACT_VERSION, SHIFTER_BACKEND_NAME
 from shared.raes.dispatch_port import ShifterDispatchResult, ShifterProvisioningDispatchPort
@@ -390,8 +391,6 @@ def _completed_apply_result(
     result: ShifterDispatchResult,
 ) -> ApplyResult:
     """Handle completed apply result."""
-    from shared.raes.completion import completed_snapshot
-
     if not result.accepted or result.completion is None:
         pending = _diagnostic(
             "shifter-provisioner.completion-unavailable", "plan", "dispatch acceptance is not completed realization"

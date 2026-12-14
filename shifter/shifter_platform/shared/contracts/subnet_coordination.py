@@ -28,9 +28,12 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 from dataclasses import dataclass
-from uuid import UUID
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, TypeAdapter, model_validator
 
 from shared.contracts.exceptions import ValidationError as SubnetCoordinationError
+from shared.contracts.model_validation import CLOSED_STRICT, STRICT, UuidLikeText, validate_contract
 
 __all__ = [
     "ACCEPTED_COORDINATION_VERSIONS",
@@ -189,101 +192,97 @@ def reservation_shape_fingerprint(
     return _DIGEST_PREFIX + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _require_uuid(value: object, field: str) -> str:
-    """Return the canonical string form of a UUID or raise a contract error."""
-    if isinstance(value, UUID):
-        return str(value)
-    if not isinstance(value, str) or not value:
-        raise SubnetCoordinationError(f"{field} must be a UUID string")
-    try:
-        return str(UUID(value))
-    except (ValueError, AttributeError, TypeError) as exc:
-        raise SubnetCoordinationError(f"{field} must be a valid UUID") from exc
-
-
-def _require_network(value: object, field: str) -> ipaddress.IPv4Network:
+def _ipv4_network(value: str) -> str:
     """Return a canonical IPv4 network, rejecting host bits and non-IPv4 input."""
-    if not isinstance(value, str) or not value:
-        raise SubnetCoordinationError(f"{field} must be an IPv4 CIDR string")
     try:
         # strict=True rejects host bits: "10.1.0.1/16" names a host, not the
         # network the caller means, and letting it through would derive
         # candidates from a network nobody authorized.
         network = ipaddress.ip_network(value, strict=True)
-    except ValueError as exc:
-        raise SubnetCoordinationError(f"{field} must be a valid IPv4 CIDR") from exc
+    except ValueError:
+        raise ValueError("must be a valid IPv4 CIDR") from None
     if not isinstance(network, ipaddress.IPv4Network):
-        raise SubnetCoordinationError(f"{field} must be IPv4")
-    return network
+        raise ValueError("must be IPv4")
+    return str(network)
 
 
-def _require_bounded_int(value: object, field: str, minimum: int, maximum: int) -> int:
-    """Return an int within an inclusive range or raise a contract error."""
-    # bool is an int subclass; accepting it would let True mean 1.
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise SubnetCoordinationError(f"{field} must be an integer")
-    if value < minimum or value > maximum:
-        raise SubnetCoordinationError(f"{field} must be between {minimum} and {maximum}")
+def _sequence(value: object) -> object:
+    """Admit a list or tuple as a list; leave any other type for strict rejection."""
+    return list(value) if isinstance(value, tuple) else value
+
+
+def _subnet_label(value: str) -> str:
+    """Reject control characters, which would forge a field boundary in the fingerprint."""
+    if any(char < " " or char == "\x7f" for char in value):
+        raise ValueError("must not contain control characters")
     return value
 
 
-def _require_observations(value: object) -> tuple[str, ...]:
+def _supported_prefix(value: int) -> int:
+    """Require one of the prefix lengths the allocation policy supports."""
+    if value not in SUPPORTED_PREFIX_LENGTHS:
+        raise ValueError(f"must be one of: {', '.join(str(p) for p in sorted(SUPPORTED_PREFIX_LENGTHS))}")
+    return value
+
+
+def _pair(row: object) -> object:
+    """Admit an ``(ordinal, cidr)`` row given as a list or a tuple."""
+    return tuple(row) if isinstance(row, list) else row
+
+
+def _unique_labels(value: list[str]) -> list[str]:
+    """Require unique authored subnet identities within one reservation."""
+    if len(set(value)) != len(value):
+        raise ValueError("must be unique within a reservation")
+    return value
+
+
+def _observations(value: list[str]) -> list[str]:
     """Return canonical, de-duplicated observed CIDRs in stable order.
 
     Order is normalized (not caller-preserved) so an identical observation set
     produces an identical request regardless of the provider's listing order.
     """
-    if value is None:
-        return ()
-    if isinstance(value, str) or not isinstance(value, list | tuple):
-        raise SubnetCoordinationError("observed_cidrs must be a list of IPv4 CIDR strings")
-    if len(value) > MAX_OBSERVED_CIDRS:
-        raise SubnetCoordinationError(f"observed_cidrs must contain at most {MAX_OBSERVED_CIDRS} entries")
-
-    networks: set[ipaddress.IPv4Network] = set()
-    for entry in value:
-        networks.add(_require_network(entry, "observed_cidrs entry"))
-    return tuple(str(network) for network in sorted(networks))
+    return [str(network) for network in sorted({ipaddress.IPv4Network(cidr) for cidr in value})]
 
 
-def _require_subnet_label(value: object) -> str:
-    """Return one authored subnet identity, or raise a contract error."""
-    if not isinstance(value, str) or not value or len(value) > MAX_SUBNET_LABEL_LENGTH:
-        raise SubnetCoordinationError("each subnet identity must be a non-empty bounded string")
-    # Control characters would let one label forge a field boundary in the
-    # newline-separated fingerprint.
-    if any(char < " " or char == "\x7f" for char in value):
-        raise SubnetCoordinationError("subnet identities must not contain control characters")
-    return value
+_Cidr = Annotated[str, Field(min_length=1), AfterValidator(_ipv4_network)]
+_SubnetLabel = Annotated[str, Field(min_length=1, max_length=MAX_SUBNET_LABEL_LENGTH), AfterValidator(_subnet_label)]
 
 
-def _require_subnets(value: object) -> tuple[str, ...]:
-    """Return the ordered authored subnet identities, or raise a contract error.
+class _ReservationInput(BaseModel):
+    """The caller-supplied fields of one reservation request; every one is untrusted."""
 
-    Order is preserved exactly: the reservation result is bound to these
-    positionally, so reordering them describes a different realization.
-    """
-    if isinstance(value, str) or not isinstance(value, list | tuple):
-        raise SubnetCoordinationError("subnets must be a list of authored subnet identities")
-    if not value or len(value) > MAX_SUBNET_COUNT:
-        raise SubnetCoordinationError(f"subnets must contain between 1 and {MAX_SUBNET_COUNT} entries")
+    model_config = CLOSED_STRICT
 
-    labels = tuple(_require_subnet_label(entry) for entry in value)
-    if len(set(labels)) != len(labels):
-        raise SubnetCoordinationError("subnet identities must be unique within a reservation")
-    return labels
+    operation_id: UuidLikeText
+    request_id: UuidLikeText
+    network_id: Annotated[str, Field(min_length=1, max_length=MAX_NETWORK_ID_LENGTH)]
+    network_cidr: _Cidr
+    prefix_length: Annotated[int, Field(ge=0, le=32), AfterValidator(_supported_prefix)]
+    # Order is preserved exactly: the reservation result is bound to these positionally.
+    subnets: Annotated[
+        list[_SubnetLabel],
+        BeforeValidator(_sequence),
+        Field(min_length=1, max_length=MAX_SUBNET_COUNT),
+        AfterValidator(_unique_labels),
+    ]
+    observed_cidrs: Annotated[
+        Annotated[list[_Cidr], Field(max_length=MAX_OBSERVED_CIDRS), AfterValidator(_observations)] | None,
+        BeforeValidator(_sequence),
+    ]
+
+    @model_validator(mode="after")
+    def _carvable(self) -> _ReservationInput:
+        """Reject a prefix length shorter than the network it is carved from."""
+        if self.prefix_length < ipaddress.IPv4Network(self.network_cidr).prefixlen:
+            raise ValueError("prefix_length must not be shorter than the network it is carved from")
+        return self
 
 
-def _require_prefix_length(value: object, network: ipaddress.IPv4Network) -> int:
-    """Return a supported prefix length carvable from ``network``."""
-    prefix = _require_bounded_int(value, "prefix_length", 0, 32)
-    if prefix not in SUPPORTED_PREFIX_LENGTHS:
-        raise SubnetCoordinationError(
-            f"prefix_length must be one of: {', '.join(str(p) for p in sorted(SUPPORTED_PREFIX_LENGTHS))}"
-        )
-    if prefix < network.prefixlen:
-        raise SubnetCoordinationError("prefix_length must not be shorter than the network it is carved from")
-    return prefix
+_ROWS: TypeAdapter[list[tuple[int, str]]] = TypeAdapter(
+    Annotated[list[Annotated[tuple[int, _Cidr], BeforeValidator(_pair)]], BeforeValidator(_sequence)], config=STRICT
+)
 
 
 def build_reservation_request(
@@ -304,29 +303,37 @@ def build_reservation_request(
             generation: without it the routine cannot fence the reservation to a
             current, Engine-authorized episode.
     """
-    if not isinstance(network_id, str) or not network_id or len(network_id) > MAX_NETWORK_ID_LENGTH:
-        raise SubnetCoordinationError("network_id must be a non-empty identifier")
-
-    network = _require_network(network_cidr, "network_cidr")
-    prefix = _require_prefix_length(prefix_length, network)
-
-    normalized_subnets = _require_subnets(subnets)
+    request = validate_contract(
+        _ReservationInput,
+        {
+            "operation_id": operation_id,
+            "request_id": request_id,
+            "network_id": network_id,
+            "network_cidr": network_cidr,
+            "prefix_length": prefix_length,
+            "subnets": subnets,
+            "observed_cidrs": observed_cidrs,
+        },
+        error=SubnetCoordinationError,
+        label="reservation request",
+    )
+    subnet_labels = tuple(request.subnets)
     return SubnetReservationRequest(
         # The producer always emits the version it was built with; a caller does
         # not get to choose one, so it is not a parameter.
         contract_version=COORDINATION_CONTRACT_VERSION,
-        operation_id=_require_uuid(operation_id, "operation_id"),
-        request_id=_require_uuid(request_id, "request_id"),
-        network_id=network_id,
-        network_cidr=str(network),
-        prefix_length=prefix,
-        subnets=normalized_subnets,
-        observed_cidrs=_require_observations(observed_cidrs),
+        operation_id=request.operation_id,
+        request_id=request.request_id,
+        network_id=request.network_id,
+        network_cidr=request.network_cidr,
+        prefix_length=request.prefix_length,
+        subnets=subnet_labels,
+        observed_cidrs=tuple(request.observed_cidrs or ()),
         shape_fingerprint=reservation_shape_fingerprint(
-            network_id=network_id,
-            network_cidr=str(network),
-            prefix_length=prefix,
-            subnets=normalized_subnets,
+            network_id=request.network_id,
+            network_cidr=request.network_cidr,
+            prefix_length=request.prefix_length,
+            subnets=subnet_labels,
         ),
     )
 
@@ -339,24 +346,19 @@ def parse_reservation_result(rows: object, *, expected_count: int) -> tuple[str,
     accepting one would hand the caller fewer subnets than the range needs while
     reporting success.
     """
-    if not isinstance(rows, list | tuple):
-        raise SubnetCoordinationError("reservation result must be a sequence of (ordinal, cidr) rows")
-    if len(rows) != expected_count:
+    parsed = validate_contract(_ROWS, rows, error=SubnetCoordinationError, label="reservation result")
+    if len(parsed) != expected_count:
         raise SubnetCoordinationError(f"reservation result must contain exactly {expected_count} entries")
 
     by_ordinal: dict[int, str] = {}
-    seen: set[ipaddress.IPv4Network] = set()
-    for row in rows:
-        if not isinstance(row, list | tuple) or len(row) != 2:
-            raise SubnetCoordinationError("reservation result rows must be (ordinal, cidr) pairs")
-        ordinal = _require_bounded_int(row[0], "reservation result ordinal", 1, expected_count)
-        network = _require_network(row[1], "reservation result cidr")
+    for ordinal, cidr in parsed:
+        if not 1 <= ordinal <= expected_count:
+            raise SubnetCoordinationError(f"reservation result ordinal must be between 1 and {expected_count}")
         if ordinal in by_ordinal:
             raise SubnetCoordinationError("reservation result has a duplicate ordinal")
-        if network in seen:
+        if cidr in by_ordinal.values():
             raise SubnetCoordinationError("reservation result has a duplicate cidr")
-        by_ordinal[ordinal] = str(network)
-        seen.add(network)
+        by_ordinal[ordinal] = cidr
 
     # Contiguity is what makes ordinals usable as authored-subnet positions.
     if sorted(by_ordinal) != list(range(1, expected_count + 1)):

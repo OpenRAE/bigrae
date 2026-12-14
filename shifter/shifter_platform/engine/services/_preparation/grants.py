@@ -14,8 +14,8 @@ from engine.models import PreparationGrant, PreparationScopeLock
 from engine.services._preparation.adapters import _fence_preparation_actor, require_preparation_permission
 from shared.audit import AuditAction, AuditActorType, AuditEntityType, AuditEvent, audit_log
 from shared.cloud.preparation_cloud_readback import verify_cloud_installation
-from shared.cloud.preparation_installation import PreparationInstallation
 from shared.cloud.preparation_installation_readback import verify_kubernetes_installation
+from shared.cloud.preparation_installation_spec import PreparationInstallation
 from shared.exceptions import ValidationError
 
 if TYPE_CHECKING:

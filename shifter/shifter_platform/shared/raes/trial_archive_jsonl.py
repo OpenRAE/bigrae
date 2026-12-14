@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from shared.raes.trial_archive import TrialArchiveError, TrialArchiveIdentity
+from shared.raes.trial_archive_identity import TrialArchiveIdentity, _json
+from shared.raes.trial_archive_paths import TrialArchiveError
 from shared.raes.trial_archive_records import _artifact_path, _walk, validate_structured_bindings
 from shared.schemas._raes_validation import JsonObject
 
@@ -75,8 +76,6 @@ class StructuredTraceReader:
 
     def _line(self, raw: bytes) -> None:
         """Validate a complete trace object and index its original scientific records."""
-        from shared.raes.trial_archive import _json
-
         self.lines += 1
         if self.lines > 1000000 or len(raw) > self.record_bound:
             raise TrialArchiveError("Structured trace exceeds its line bounds")

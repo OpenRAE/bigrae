@@ -21,7 +21,7 @@ That configuration does not require running the complete suite locally during or
 
 Package targets synchronize dependencies with `uv sync` or `npm ci`.
 Helper targets supply their own tool options. `make help` lists the targets.
-Base prerequisites are `uv` and Node 20.19 or later with npm.
+Base prerequisites are `uv` and Node 24 or later with npm.
 The prerequisites column lists additional tools or services.
 
 ### Unit and package lanes
@@ -31,7 +31,7 @@ The prerequisites column lists additional tools or services.
 | Platform (SQLite, local only) | `make test-platform` | None | None; CI runs the PostgreSQL lane | yes |
 | Adapter SDK and packaging | `make test-adapter-sdk` | None | Tests (adapter SDK) | yes |
 | Engine provisioner | `make test-provisioner` | None | Tests (provisioner) | yes |
-| Packer helpers | `make test-packer` | None; Packer cases skip without Packer | Tests (packer) | yes |
+| Packer helpers | `make test-packer` | Packer for validation cases; they skip locally without it and fail in CI | Tests (packer) | yes |
 | Installation CLI | `make test-installation` | None | Tests (installation) | yes |
 | Bootstrap scripts | `make test-bootstrap` | None (unit selection) | Tests (bootstrap) | yes |
 | Layer-import checker | `make test-check-layer-imports` | None | Tests (check_layer_imports) | yes |
@@ -87,6 +87,8 @@ TESTING=1 TEST_DB_BACKEND=sqlite DJANGO_DEBUG=true \
   uv run python manage.py api_contract --check
 ```
 
+Add `--major v2` to check the v2 contract and its migration note.
+
 The two browser targets build the SPA and use SQLite. CI uses PostgreSQL. Each
 target deletes `shifter/shifter_platform/db.sqlite3`. Do not run them at the same
 time or against an active development server. Both lanes fail on a Content
@@ -96,10 +98,12 @@ Security Policy violation. See [browser security policy](#browser-security-polic
 
 | Lane | Lane command | Prerequisites | CI job | `make test` |
 | --- | --- | --- | --- | --- |
-| MCP server packages | `make test-mcp` | None | Lint JavaScript (mcp/`<package>`), Tests JavaScript (mcp/`<package>`) | yes |
+| MCP server packages | `make test-mcp` | None | Lint JavaScript (mcp), Tests JavaScript (mcp) | yes |
 
-`make test-mcp` runs `npm ci`, `npm run lint` and `npm test` in each package
-under `mcp/`. Lint allows zero warnings.
+The MCP packages are one npm workspace in `mcp/`.
+`make test-mcp` runs `npm ci`, `npm run lint`, and `npm test` from that directory.
+The root lint covers all packages and allows zero warnings.
+The root test runs the test script of each package.
 
 ### Policy and static checks
 
@@ -334,7 +338,21 @@ OpenSSL prerequisite. SDK wheel conformance requires uv and the runtime extra's
 cached dependencies; guest TLS integration requires OpenSSL. Packer validation
 requires Packer and its plugins. These checks do not deploy cloud resources.
 
-`shifter/packer/tests/test_scripts.sh` and the `TestScriptStructureLint` and
-`TestScriptContentLint` classes are lint-only checks. Their success does not prove
-provisioning behavior or qualify an image. The script execution suites use
-controlled command shims; built-image behavior still requires image qualification.
+### Packer checks
+
+No Packer test asserts on the text of a template, script, or workflow file.
+Each tool owns one file type:
+
+| File type | Check | CI job |
+| --- | --- | --- |
+| Packer template | `packer validate` for the AWS and GCP directories, with the plugin versions in `packer-plugins.lock` | Tests (packer) |
+| Packer template | Security and composition rules on the parsed templates, in `test_template_policy.py` | Tests (packer) |
+| Shell script | ShellCheck and syntax-tree download rules in `lint/shell_downloads.py` | Lint (packer) |
+| PowerShell script | PSScriptAnalyzer with `shifter/packer/PSScriptAnalyzerSettings.psd1` | Lint (packer) |
+| Script and workflow step behavior | The script or the workflow `run:` step runs against command shims | Tests (packer) |
+| PowerShell script behavior | The script runs in `pwsh` against PowerShell function doubles and fake drives, in `test_windows_scripts.py` | Tests (packer) |
+
+The PowerShell behavior tests need `pwsh`. They skip locally without it and fail in CI.
+Before the tests, CI installs the plugins with `shifter/packer/scripts/bake/install-packer-plugins.sh`.
+Lint and command-shim tests do not prove provisioning behavior or qualify an image.
+Built-image behavior still requires image qualification.

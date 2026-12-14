@@ -1,13 +1,17 @@
 """
-Packer configuration lint and behavior tests.
+Behavior tests for the AWS image scripts.
 
-TestScriptStructureLint and TestScriptContentLint are static lint checks only;
-the execution suites below exercise script behavior against controlled shims.
+Each test runs a checked-in script against controlled command shims and checks
+its exit status, the commands it issues, and the files it produces. Template
+validity is `test_packer_validate.py`, template policy is
+`test_template_policy.py`, and ShellCheck and PSScriptAnalyzer run in the
+packer-lint CI job.
 
 Run with: pytest shifter/packer/tests/test_packer.py -v
 """
 
 import base64
+import fnmatch
 import json
 import os
 import re
@@ -17,297 +21,20 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from powershell_harness import run_script
 
 PACKER_DIR = Path(__file__).parent.parent
 SCRIPTS_DIR = PACKER_DIR / "scripts"
-REPO_ROOT = PACKER_DIR.parent.parent
 
 
-class TestScriptStructureLint:
-    """Lint-only checks of script presence and structure; no provisioning behavior."""
-
-    @pytest.fixture
-    def kali_scripts(self):
-        return list((SCRIPTS_DIR / "kali").glob("*.sh"))
-
-    @pytest.fixture
-    def ubuntu_scripts(self):
-        return list((SCRIPTS_DIR / "ubuntu").glob("*.sh"))
-
-    @pytest.fixture
-    def common_scripts(self):
-        return list((SCRIPTS_DIR / "common").glob("*.sh"))
-
-    def test_kali_scripts_exist(self, kali_scripts):
-        """Kali directory should have scripts."""
-        assert len(kali_scripts) >= 3, "Expected at least 3 kali scripts"
-
-    def test_ubuntu_scripts_exist(self, ubuntu_scripts):
-        """Ubuntu directory should have scripts."""
-        assert len(ubuntu_scripts) >= 4, "Expected at least 4 ubuntu scripts"
-
-    def test_common_scripts_exist(self, common_scripts):
-        """Common directory should have cleanup script."""
-        assert len(common_scripts) >= 1, "Expected at least 1 common script"
-
-    def test_required_kali_scripts(self):
-        """Check all required Kali scripts exist."""
-        required = ["base.sh", "tools.sh", "claude-code.sh"]
-        for script in required:
-            path = SCRIPTS_DIR / "kali" / script
-            assert path.exists(), f"Missing required script: {script}"
-
-    def test_aws_kali_conversion_purges_orphaned_debian_packages(self):
-        """The AWS conversion removes Debian leftovers after the guest environment reinstall (#2734)."""
-        script = (SCRIPTS_DIR / "aws" / "debian-to-kali.sh").read_text()
-        assert script.index("apt-get -y autoremove --purge") > script.index("systemctl enable ssh.service")
-
-    def test_required_ubuntu_scripts(self):
-        """Check all required Ubuntu scripts exist."""
-        required = ["base.sh", "services.sh", "tools.sh", "claude-code.sh"]
-        for script in required:
-            path = SCRIPTS_DIR / "ubuntu" / script
-            assert path.exists(), f"Missing required Ubuntu script: {script}"
-
-    def test_cleanup_script_exists(self):
-        """Cleanup script should exist."""
-        assert (SCRIPTS_DIR / "common" / "cleanup.sh").exists()
-
-
-class TestScriptContentLint:
-    """Test script content for best practices."""
-
-    @pytest.fixture
-    def all_scripts(self):
-        scripts = []
-        for pattern in [
-            "kali/*.sh",
-            "ubuntu/*.sh",
-            "common/*.sh",
-            "bake/*.sh",
-            "aws/*.sh",
-        ]:
-            scripts.extend(SCRIPTS_DIR.glob(pattern))
-        return scripts
-
-    def test_shebang(self, all_scripts):
-        """All scripts should have bash shebang."""
-        for script in all_scripts:
-            content = script.read_text()
-            assert content.startswith("#!/bin/bash"), f"{script.name} missing shebang"
-
-    def test_strict_mode(self, all_scripts):
-        """All scripts should use strict mode."""
-        for script in all_scripts:
-            content = script.read_text()
-            assert "set -euo pipefail" in content, f"{script.name} missing strict mode"
-
-    def test_no_hardcoded_passwords(self, all_scripts):
-        """Scripts should not contain hardcoded passwords."""
-        suspicious_patterns = [
-            "password=",
-            "PASSWORD=",
-            "secret=",
-            "SECRET=",
-            "api_key=",
-            "API_KEY=",
-        ]
-        for script in all_scripts:
-            content = script.read_text().lower()
-            for pattern in suspicious_patterns:
-                # Allow environment variable references
-                if pattern.lower() in content:
-                    # Check if it's just a variable reference, not a value assignment
-                    lines = [
-                        line
-                        for line in content.split("\n")
-                        if pattern.lower() in line and "=$" not in line and '=""' not in line
-                    ]
-                    assert not any("=" in line and not line.strip().startswith("#") for line in lines), (
-                        f"{script.name} may contain hardcoded secret: {pattern}"
-                    )
-
-    def test_noninteractive_apt(self, all_scripts):
-        """Scripts using apt should be non-interactive."""
-        for script in all_scripts:
-            content = script.read_text()
-            if "apt-get install" in content:
-                has_noninteractive = "DEBIAN_FRONTEND=noninteractive" in content or "apt-get install -y" in content
-                assert has_noninteractive, f"{script.name} may hang on apt prompts"
-
-
-class TestPackerTemplates:
-    """Test Packer HCL templates."""
-
-    @pytest.fixture
-    def templates(self):
-        return list(PACKER_DIR.glob("*.pkr.hcl"))
-
-    def test_templates_exist(self, templates):
-        """At least one Packer template should exist."""
-        assert len(templates) >= 1, "No Packer templates found"
-
-    def test_kali_template_exists(self):
-        """Kali template should exist."""
-        assert (PACKER_DIR / "kali.pkr.hcl").exists()
-
-    def test_ubuntu_template_exists(self):
-        """Ubuntu template should exist."""
-        assert (PACKER_DIR / "ubuntu.pkr.hcl").exists()
-
-    def test_variables_file_exists(self):
-        """Variables file should exist."""
-        assert (PACKER_DIR / "variables.pkr.hcl").exists()
-
-    @pytest.mark.parametrize("name", ["windows.pkr.hcl", "dc.pkr.hcl", "dc-prebaked.pkr.hcl"])
-    def test_windows_bakes_use_encrypted_winrm_from_the_builder_only(self, name):
-        """The Administrator password never crosses the network in clear or from anywhere."""
-        template = (PACKER_DIR / name).read_text()
-        assert re.search(r"winrm_use_ssl\s+= true", template)
-        assert re.search(r"temporary_security_group_source_public_ip\s+= true", template)
-        assert "-Transport HTTPS" in template and 'Transport="HTTP"}' in template
-        assert 'AllowUnencrypted="true"' not in template and "localport=5985" not in template
-
-    @pytest.mark.parametrize("name", ["windows.pkr.hcl", "dc.pkr.hcl", "dc-prebaked.pkr.hcl"])
-    def test_windows_bakes_never_fetch_the_generated_password(self, name):
-        """A per-build password replaces ec2:GetPasswordData, which security monitoring flags."""
-        template = (PACKER_DIR / name).read_text()
-        assert "build.Password" not in template
-        assert 'file("winrm_bootstrap_password is required for Windows builds")' in template
-        assert "Set-LocalUser -Name Administrator -Password" in template
-        assert "elevated_password = var.winrm_bootstrap_password" in template
-
-    def test_dc_prebaked_stages_a_content_seed_only_when_supplied(self):
-        """A scenario seed is optional; core bakes a base DC without one."""
-        template = (PACKER_DIR / "dc-prebaked.pkr.hcl").read_text()
-        gate = r'except\s+= var\.dc_content_script == "" \? \["amazon-ebs\.dc-prebaked"\] : \[\]'
-        assert len(re.findall(gate, template)) == 2
-        assert 'destination = "C:\\\\shifter-build\\\\content-seed.ps1"' in template
-        variables = (PACKER_DIR / "variables.pkr.hcl").read_text()
-        assert 'default     = ""' in variables.split('variable "dc_content_script"')[1]
-
-    @pytest.mark.skipif(
-        shutil.which("packer") is None,
-        reason="Packer not installed",
-    )
-    @pytest.mark.integration
-    def test_packer_validate(self):
-        """Packer templates should be valid."""
-        packer_path = shutil.which("packer")
-
-        # Pass cwd= rather than os.chdir() so the validate runs in PACKER_DIR
-        # without mutating the process-global working directory for the rest
-        # of the pytest session.
-        # Init first
-        # Security context: packer_path from shutil.which() in controlled test environment
-        subprocess.run([packer_path, "init", "."], capture_output=True, cwd=PACKER_DIR)  # noqa: S603
-
-        # Validate all remaining base-image sources as one configuration.
-        result = subprocess.run(  # noqa: S603
-            [
-                packer_path,
-                "validate",
-                "-var-file=dev.pkrvars.hcl",
-                # Windows sources require a per-build WinRM password.
-                "-var=winrm_bootstrap_password=validate-only-placeholder-0",
-                ".",
-            ],
-            capture_output=True,
-            text=True,
-            cwd=PACKER_DIR,
-        )
-        assert result.returncode == 0, f"Packer validate failed: {result.stderr}"
-
-
-class TestKaliTools:
-    """Test that Kali tools script includes required packages."""
-
-    @pytest.fixture
-    def tools_content(self):
-        return (SCRIPTS_DIR / "kali" / "tools.sh").read_text()
-
-    def test_sshpass_included(self, tools_content):
-        """sshpass should be installed for non-interactive SSH."""
-        assert "sshpass" in tools_content
-
-    def test_kali_metapackage(self, tools_content):
-        """Kali headless metapackage should be installed."""
-        assert "kali-linux-headless" in tools_content
-
-
-class TestClaudeCode:
-    """Test the Kali Claude Code configuration script."""
-
-    @pytest.fixture
-    def claude_content(self):
-        return (SCRIPTS_DIR / "kali" / "claude-code.sh").read_text()
-
-    def test_never_installs_the_binary(self, claude_content):
-        """The binary is delivered at realization (#2463); the image only configures it."""
-        assert "npm install" not in claude_content
-
-    def test_bedrock_config(self, claude_content):
-        """Bedrock environment variables should be set."""
-        assert "CLAUDE_CODE_USE_BEDROCK=1" in claude_content
-        assert "AWS_REGION" in claude_content
-
-    def test_kali_user_bashrc(self, claude_content):
-        """Mission Control SSH uses the kali user."""
-        assert "/home/kali/.bashrc" in claude_content
-
-    def test_autostart_installer(self, claude_content):
-        """Kali bake should install the shared autostart hook."""
-        assert "/usr/local/lib/shifter/claude-autostart-install.sh" in claude_content
-        assert "install_claude_autostart /home/kali/.bashrc" in claude_content
-
-
-class TestClaudeAutostartInstall:
-    """Test shared Claude autostart installer (#180)."""
-
-    @pytest.fixture
-    def autostart_content(self):
-        return (SCRIPTS_DIR / "common" / "claude-autostart-install.sh").read_text()
-
-    def test_installer_exists(self):
-        assert (SCRIPTS_DIR / "common" / "claude-autostart-install.sh").exists()
-
-    def test_canonical_command(self, autostart_content):
-        assert "claude --dangerously-skip-permissions" in autostart_content
-
-    def test_interactive_guards(self, autostart_content):
-        assert "[[ $- != *i* ]]" in autostart_content
-        assert "[[ ! -t 0 ]]" in autostart_content
-        assert "SHIFTER_CLAUDE_AUTOSTART_DONE" in autostart_content
-
-    def test_expected_users_only(self, autostart_content):
-        assert "kali|ubuntu" in autostart_content
-
-    def test_no_exec(self, autostart_content):
-        assert "exec claude" not in autostart_content
+SEALED_SHADOW = "root:*:19000:0:99999:7:::\nkali:*:19000:0:99999:7:::\nadmin:!:19000:0:99999:7:::\n"
 
 
 class TestCleanup:
-    """Test cleanup script."""
+    """cleanup.sh seals a Linux image: no shared host keys, history, daemon identity, or password."""
 
     @pytest.fixture
-    def cleanup_content(self):
-        return (SCRIPTS_DIR / "common" / "cleanup.sh").read_text()
-
-    def test_apt_clean(self, cleanup_content):
-        """Cleanup should clear apt cache."""
-        assert "apt-get clean" in cleanup_content
-
-    def test_clear_bash_history(self, cleanup_content):
-        """Cleanup should clear bash history."""
-        assert "bash_history" in cleanup_content.lower()
-
-    def test_clear_ssh_keys(self, cleanup_content):
-        """Cleanup should remove SSH host keys."""
-        assert "ssh_host_" in cleanup_content
-
-    @pytest.mark.parametrize("stop_failure", [False, True])
-    def test_daemon_identity_is_removed_only_after_successful_stop(self, tmp_path, stop_failure):
-        """Execute cleanup against shims without touching the host filesystem."""
+    def run_cleanup(self, tmp_path):
         commands = tmp_path / "bin"
         commands.mkdir()
         log = tmp_path / "commands.jsonl"
@@ -321,26 +48,53 @@ class TestCleanup:
                 handle.write(json.dumps([command, *sys.argv[1:]]) + '\\n')
             if command == 'systemctl' and os.environ['CLEANUP_TEST_STOP_FAILURE'] == '1':
                 sys.exit(1)
+            if command == 'getent':
+                sys.stdout.write(os.environ['CLEANUP_TEST_SHADOW'])
             """
         )
-        for name in ("apt-get", "rm", "find", "journalctl", "systemctl", "dockerd"):
+        for name in ("apt-get", "rm", "find", "journalctl", "systemctl", "dockerd", "getent"):
             path = commands / name
             path.write_text(shim)
             path.chmod(0o700)
-        env = {
-            **os.environ,
-            "PATH": str(commands),
-            "CLEANUP_TEST_LOG": str(log),
-            "CLEANUP_TEST_STOP_FAILURE": str(int(stop_failure)),
-        }
-        result = subprocess.run(  # noqa: S603  # fixed repository script with all external commands shimmed
-            [shutil.which("bash"), str(SCRIPTS_DIR / "common" / "cleanup.sh")],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
+
+        def run(stop_failure=False, shadow=SEALED_SHADOW):
+            env = {
+                **os.environ,
+                "PATH": str(commands),
+                "CLEANUP_TEST_LOG": str(log),
+                "CLEANUP_TEST_STOP_FAILURE": str(int(stop_failure)),
+                "CLEANUP_TEST_SHADOW": shadow,
+            }
+            result = subprocess.run(  # noqa: S603  # fixed repository script with all external commands shimmed
+                [shutil.which("bash"), str(SCRIPTS_DIR / "common" / "cleanup.sh")],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return result, [json.loads(line) for line in log.read_text().splitlines()]
+
+        return run
+
+    @staticmethod
+    def _removes(calls, pattern):
+        """True when an `rm` call removes only paths that match the pattern (expanded or not)."""
+        return any(
+            call[0] == "rm" and len(call) > 2 and all(fnmatch.fnmatch(path, pattern) for path in call[2:])
+            for call in calls
         )
-        calls = [json.loads(line) for line in log.read_text().splitlines()]
+
+    def test_host_keys_and_shell_history_are_removed(self, run_cleanup):
+        result, calls = run_cleanup()
+        assert result.returncode == 0, result.stderr
+        assert self._removes(calls, "/etc/ssh/ssh_host_*")
+        assert ["rm", "-f", "/root/.bash_history"] in calls
+        assert self._removes(calls, "/home/*/.bash_history")
+        assert ["apt-get", "clean"] in calls
+
+    @pytest.mark.parametrize("stop_failure", [False, True])
+    def test_daemon_identity_is_removed_only_after_successful_stop(self, run_cleanup, stop_failure):
+        result, calls = run_cleanup(stop_failure)
         stop = ["systemctl", "stop", "docker.service", "docker.socket"]
         clear = ["rm", "-f", "/var/lib/docker/engine-id", "/etc/docker/key.json"]
         assert stop in calls
@@ -352,468 +106,158 @@ class TestCleanup:
             assert calls.index(stop) < calls.index(clear)
         assert not any(call[0] == "rm" and "/var/lib/docker" in call[1:] for call in calls)
 
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            "kali:$y$j9T$salt$hash:19000:0:99999:7:::",  # a hash: the account logs in with it
+            "kali::19000:0:99999:7:::",  # empty: PAM nullok logs in with no password
+        ],
+    )
+    def test_account_with_a_usable_password_fails_the_seal(self, run_cleanup, entry):
+        result, _ = run_cleanup(shadow=SEALED_SHADOW + entry + "\n")
+        assert result.returncode != 0
+        assert "kali" in result.stderr
+        assert "root" not in result.stderr
 
-class TestUbuntuVpnGatewayRuntime:
-    """The no-egress per-range gateway consumes the baked Ubuntu runtime."""
-
-    @pytest.fixture
-    def base_content(self):
-        return (SCRIPTS_DIR / "ubuntu" / "base.sh").read_text()
-
-    def test_gateway_dependencies_are_baked_together(self, base_content):
-        assert "apt-get install -y openvpn python3-boto3" in base_content
-
-    def test_ubuntu_template_runs_the_dependency_bake(self):
-        template = (PACKER_DIR / "ubuntu.pkr.hcl").read_text()
-        assert '"scripts/ubuntu/base.sh"' in template
-
-
-class TestUbuntuServices:
-    """Test that Ubuntu services script includes required services."""
-
-    @pytest.fixture
-    def services_content(self):
-        return (SCRIPTS_DIR / "ubuntu" / "services.sh").read_text()
-
-    def test_apache_included(self, services_content):
-        """Apache with PHP should be installed."""
-        assert "apache2" in services_content
-        assert "libapache2-mod-php" in services_content
-
-    def test_mysql_included(self, services_content):
-        """MySQL should be installed."""
-        assert "mysql-server" in services_content
-
-    def test_docker_included(self, services_content):
-        """Docker should be installed."""
-        assert "docker" in services_content
-
-    def test_openssh_included(self, services_content):
-        """OpenSSH Server should be installed."""
-        assert "openssh-server" in services_content
-
-    def test_vsftpd_included(self, services_content):
-        """vsftpd should be installed."""
-        assert "vsftpd" in services_content
-
-    def test_samba_included(self, services_content):
-        """Samba should be installed (but not enabled)."""
-        assert "samba" in services_content
-
-    def test_services_enabled(self, services_content):
-        """Required services should be enabled."""
-        assert "systemctl enable apache2" in services_content
-        assert "systemctl enable mysql" in services_content
-        assert "systemctl enable docker" in services_content
-        assert "systemctl enable ssh" in services_content
-        assert "systemctl enable vsftpd" in services_content
+    def test_locked_and_disabled_accounts_pass_the_seal(self, run_cleanup):
+        result, calls = run_cleanup()
+        assert result.returncode == 0, result.stderr
+        assert ["getent", "shadow"] in calls
 
 
 FIXED_PHP = "8.1.2-1ubuntu2.28"
 PHP81_PACKAGES = ("libapache2-mod-php8.1", "php8.1", "php8.1-cli", "php8.1-common", "php8.1-mysql")
+PHP_FLOOR_SCRIPT = SCRIPTS_DIR / "ubuntu" / "php-security-floor.sh"
+
+
+@pytest.fixture
+def run_floor(tmp_path):
+    """Run a PHP floor script against fake package state and a fixture OS release.
+
+    A fake dpkg-query returns controlled package state, and a fake apache2ctl
+    lists the loaded modules. The real `dpkg --compare-versions` does the Debian
+    version ordering. The production script reads only /etc/os-release, so the
+    test runs a copy that reads a fixture file instead.
+    """
+    if shutil.which("dpkg") is None:
+        pytest.skip("dpkg is required for Debian version ordering")
+    fakebin = tmp_path / "floor-bin"
+    fakebin.mkdir()
+    fake = fakebin / "dpkg-query"
+    # Rows are: status<TAB>package<TAB>source<TAB>version.
+    fake.write_text(
+        "#!/bin/bash\n"
+        'last="${!#}"\n'
+        'if [[ "$last" == -f=* ]]; then cat "$FAKE_DPKG_ROWS"; exit "${FAKE_LIST_EXIT:-0}"; fi\n'
+        'row="$(grep -P "^[^\\t]*\\t${last}\\t" "$FAKE_DPKG_ROWS" || true)"\n'
+        '[[ -n "$row" ]] || exit 1\n'
+        'printf "%s" "${row%%$\'\\t\'*}"\n'
+    )
+    fake.chmod(0o755)
+    apache = fakebin / "apache2ctl"
+    apache.write_text(
+        '#!/bin/bash\necho "Loaded Modules:"\n[[ -n "$FAKE_PHP_MODULE" ]] && echo " php_module (shared)"\nexit 0\n'
+    )
+    apache.chmod(0o755)
+    os_release = tmp_path / "os-release"
+    script = tmp_path / "php-security-floor.sh"
+
+    def run(rows, codename="jammy", php_module=True, list_exit=0, source=None):
+        source = PHP_FLOOR_SCRIPT.read_text() if source is None else source
+        script.write_text(source.replace("/etc/os-release", str(os_release)))
+        script.chmod(0o755)
+        rows_file = tmp_path / "rows.tsv"
+        rows_file.write_text("".join(f"{state}\t{pkg}\t{src}\t{ver}\n" for state, pkg, src, ver in rows))
+        os_release.write_text(f'VERSION_CODENAME="{codename}"\n')
+        env = {
+            **os.environ,
+            "PATH": f"{fakebin}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_DPKG_ROWS": str(rows_file),
+            "FAKE_PHP_MODULE": "1" if php_module else "",
+            "FAKE_LIST_EXIT": str(list_exit),
+        }
+        return subprocess.run([str(script)], capture_output=True, text=True, env=env, check=False)  # noqa: S603
+
+    return run
+
+
+def _php81(version, state="ii "):
+    return [(state, pkg, "php8.1", version) for pkg in PHP81_PACKAGES] + [
+        ("ii ", "php-common", "php-defaults", "2:92ubuntu1"),
+        ("ii ", "apache2", "apache2", "2.4.52-1ubuntu4.12"),
+    ]
 
 
 class TestUbuntuPhpSecurityFloor:
-    """php-security-floor.sh fails the bake on a vulnerable PHP (#2556).
-
-    A fake dpkg-query returns controlled package state, and a fake apache2ctl
-    lists the loaded modules. The real `dpkg --compare-versions` does the
-    Debian version ordering. The production script reads only /etc/os-release,
-    so the test runs a copy that reads a fixture file instead.
-    """
-
-    SCRIPT = SCRIPTS_DIR / "ubuntu" / "php-security-floor.sh"
-
-    @pytest.fixture
-    def run_floor(self, tmp_path):
-        if shutil.which("dpkg") is None:
-            pytest.skip("dpkg is required for Debian version ordering")
-        fakebin = tmp_path / "bin"
-        fakebin.mkdir()
-        fake = fakebin / "dpkg-query"
-        # Rows are: status<TAB>package<TAB>source<TAB>version.
-        fake.write_text(
-            "#!/bin/bash\n"
-            'last="${!#}"\n'
-            'if [[ "$last" == -f=* ]]; then cat "$FAKE_DPKG_ROWS"; exit "${FAKE_LIST_EXIT:-0}"; fi\n'
-            'row="$(grep -P "^[^\\t]*\\t${last}\\t" "$FAKE_DPKG_ROWS" || true)"\n'
-            '[[ -n "$row" ]] || exit 1\n'
-            'printf "%s" "${row%%$\'\\t\'*}"\n'
-        )
-        fake.chmod(0o755)
-        apache = fakebin / "apache2ctl"
-        apache.write_text(
-            '#!/bin/bash\necho "Loaded Modules:"\n[[ -n "$FAKE_PHP_MODULE" ]] && echo " php_module (shared)"\nexit 0\n'
-        )
-        apache.chmod(0o755)
-        os_release = tmp_path / "os-release"
-        script = tmp_path / "php-security-floor.sh"
-        script.write_text(self.SCRIPT.read_text().replace("/etc/os-release", str(os_release)))
-        script.chmod(0o755)
-
-        def run(rows, codename="jammy", php_module=True, list_exit=0):
-            rows_file = tmp_path / "rows.tsv"
-            rows_file.write_text("".join(f"{state}\t{pkg}\t{src}\t{ver}\n" for state, pkg, src, ver in rows))
-            os_release.write_text(f'VERSION_CODENAME="{codename}"\n')
-            env = {
-                **os.environ,
-                "PATH": f"{fakebin}{os.pathsep}{os.environ['PATH']}",
-                "FAKE_DPKG_ROWS": str(rows_file),
-                "FAKE_PHP_MODULE": "1" if php_module else "",
-                "FAKE_LIST_EXIT": str(list_exit),
-            }
-            return subprocess.run([str(script)], capture_output=True, text=True, env=env, check=False)  # noqa: S603
-
-        return run
-
-    @staticmethod
-    def _php81(version, state="ii "):
-        return [(state, pkg, "php8.1", version) for pkg in PHP81_PACKAGES] + [
-            ("ii ", "php-common", "php-defaults", "2:92ubuntu1"),
-            ("ii ", "apache2", "apache2", "2.4.52-1ubuntu4.12"),
-        ]
-
-    def test_production_script_reads_only_the_real_os_release(self):
-        content = self.SCRIPT.read_text()
-        assert content.count("/etc/os-release") == 1
-        assert "PHP_FLOOR_OS_RELEASE" not in content
+    """php-security-floor.sh fails the bake on a vulnerable PHP (#2556)."""
 
     def test_held_or_removal_selected_package_fails(self, run_floor):
         for state in ("hi ", "ri ", "pi ", "iH "):
-            rows = self._php81(FIXED_PHP)
+            rows = _php81(FIXED_PHP)
             rows[2] = (state, "php8.1-cli", "php8.1", FIXED_PHP)
             result = run_floor(rows)
             assert result.returncode == 1, state
             assert "php8.1-cli must be installed, configured, and not held" in result.stderr
 
     def test_failed_inventory_query_fails_after_valid_rows(self, run_floor):
-        result = run_floor(self._php81(FIXED_PHP), list_exit=2)
+        result = run_floor(_php81(FIXED_PHP), list_exit=2)
         assert result.returncode == 1
         assert "dpkg-query could not list the installed packages" in result.stderr
 
     def test_apache_without_php_module_fails(self, run_floor):
-        result = run_floor(self._php81(FIXED_PHP), php_module=False)
+        result = run_floor(_php81(FIXED_PHP), php_module=False)
         assert result.returncode == 1
         assert "Apache does not load the PHP module" in result.stderr
-
-    def test_both_ubuntu_templates_run_the_floor_after_services(self):
-        for template, prefix in ((PACKER_DIR / "ubuntu.pkr.hcl", ""), (PACKER_DIR / "gcp" / "ubuntu.pkr.hcl", "../")):
-            content = template.read_text()
-            services = content.index(f'"{prefix}scripts/ubuntu/services.sh"')
-            floor = content.index(f'"{prefix}scripts/ubuntu/php-security-floor.sh"')
-            assert services < floor, template
 
     def test_fixed_and_later_revisions_pass(self, run_floor):
         # 2.28 and 2.100 sort differently as strings; Debian ordering must accept both.
         for version in (FIXED_PHP, "8.1.2-1ubuntu2.100", "8.1.2-1ubuntu2.28.1"):
-            result = run_floor(self._php81(version))
+            result = run_floor(_php81(version))
             assert result.returncode == 0, (version, result.stderr)
             assert "OK (5 packages" in result.stdout
 
     def test_below_floor_fails(self, run_floor):
         for version in ("8.1.2-1ubuntu2.27", "8.1.2-1ubuntu2.3", "8.1.2-1build1"):
-            result = run_floor(self._php81(version))
+            result = run_floor(_php81(version))
             assert result.returncode == 1, version
             assert "below 8.1.2-1ubuntu2.28" in result.stderr
 
     def test_one_stale_package_fails(self, run_floor):
-        rows = self._php81(FIXED_PHP)
+        rows = _php81(FIXED_PHP)
         rows[2] = ("ii ", "php8.1-cli", "php8.1", "8.1.2-1ubuntu2.20")
         result = run_floor(rows)
         assert result.returncode == 1
         assert "php8.1-cli 8.1.2-1ubuntu2.20 is below" in result.stderr
 
     def test_missing_or_unconfigured_module_fails(self, run_floor):
-        missing = [row for row in self._php81(FIXED_PHP) if row[1] != "libapache2-mod-php8.1"]
+        missing = [row for row in _php81(FIXED_PHP) if row[1] != "libapache2-mod-php8.1"]
         assert run_floor(missing).returncode == 1
-        unconfigured = run_floor(self._php81(FIXED_PHP, state="iU "))
+        unconfigured = run_floor(_php81(FIXED_PHP, state="iU "))
         assert unconfigured.returncode == 1
         assert "not installed and configured" in unconfigured.stderr
 
     def test_other_php_stream_fails(self, run_floor):
-        rows = [*self._php81(FIXED_PHP), ("ii ", "php8.3-common", "php8.3", "8.3.6-0ubuntu0.24.04.9")]
+        rows = [*_php81(FIXED_PHP), ("ii ", "php8.3-common", "php8.3", "8.3.6-0ubuntu0.24.04.9")]
         result = run_floor(rows)
         assert result.returncode == 1
         assert "comes from php8.3" in result.stderr
 
     def test_removed_package_is_ignored(self, run_floor):
-        rows = [*self._php81(FIXED_PHP), ("rc ", "php8.1-gd", "php8.1", "8.1.2-1ubuntu2.3")]
+        rows = [*_php81(FIXED_PHP), ("rc ", "php8.1-gd", "php8.1", "8.1.2-1ubuntu2.3")]
         assert run_floor(rows).returncode == 0
 
     def test_other_release_fails(self, run_floor):
-        result = run_floor(self._php81(FIXED_PHP), codename="noble")
+        result = run_floor(_php81(FIXED_PHP), codename="noble")
         assert result.returncode == 1
         assert "covers jammy only" in result.stderr
 
 
-class TestUbuntuTools:
-    """Test that Ubuntu tools script includes required packages."""
+class TestBaseImageVerify:
+    """base-image-verify.sh publishes an AMI only after a fresh boot and a reboot pass (#1633, #2556).
 
-    @pytest.fixture
-    def tools_content(self):
-        return (SCRIPTS_DIR / "ubuntu" / "tools.sh").read_text()
-
-    def test_build_essential(self, tools_content):
-        """build-essential should be installed."""
-        assert "build-essential" in tools_content
-
-    def test_python3_included(self, tools_content):
-        """Python 3 with pip and venv should be installed."""
-        assert "python3" in tools_content
-        assert "python3-pip" in tools_content
-        assert "python3-venv" in tools_content
-
-    def test_nodejs_included(self, tools_content):
-        """Node.js 20.x should be installed."""
-        assert "nodejs" in tools_content
-        assert "setup_20" in tools_content
-
-    def test_git_included(self, tools_content):
-        """Git should be installed."""
-        assert "git" in tools_content
-
-    def test_basic_tools_included(self, tools_content):
-        """Basic tools should be installed."""
-        assert "curl" in tools_content
-        assert "nano" in tools_content
-        assert "netcat" in tools_content
-
-
-class TestUbuntuClaudeCode:
-    """Test the Ubuntu Claude Code configuration script."""
-
-    @pytest.fixture
-    def claude_content(self):
-        return (SCRIPTS_DIR / "ubuntu" / "claude-code.sh").read_text()
-
-    def test_never_installs_the_binary(self, claude_content):
-        """The binary is delivered at realization (#2463); the image only configures it."""
-        assert "npm install" not in claude_content
-
-    def test_bedrock_config(self, claude_content):
-        """Bedrock environment variables should be set."""
-        assert "CLAUDE_CODE_USE_BEDROCK=1" in claude_content
-        assert "AWS_REGION" in claude_content
-
-    def test_autostart_installer(self, claude_content):
-        """Ubuntu victim bake should install the shared autostart hook."""
-        assert "/usr/local/lib/shifter/claude-autostart-install.sh" in claude_content
-        assert "install_claude_autostart /home/ubuntu/.bashrc" in claude_content
-
-
-class TestWindowsServices:
-    """Test that Windows services.ps1 has correct XAMPP install invocation."""
-
-    @pytest.fixture
-    def services_content(self):
-        return (SCRIPTS_DIR / "windows" / "services.ps1").read_text()
-
-    def test_no_launchapps_arg(self, services_content):
-        """--launchapps is not a supported XAMPP unattended arg and must be absent."""
-        assert "--launchapps" not in services_content
-
-    def test_unattended_mode_present(self, services_content):
-        """XAMPP installer must be called with --mode unattended."""
-        assert "--mode unattended" in services_content
-
-    def test_passhru_used(self, services_content):
-        """Start-Process for XAMPP must capture the process object via -PassThru."""
-        assert "-PassThru" in services_content
-
-    def test_exitcode_guard(self, services_content):
-        """Script must check XAMPP exit code and call exit 1 on failure."""
-        assert "ExitCode" in services_content
-        assert "exit 1" in services_content
-
-
-class TestWindowsPhpSecurityOverlay:
-    """XAMPP's bundled PHP is replaced by the official security release (#2556)."""
-
-    @pytest.fixture
-    def services_content(self):
-        return (SCRIPTS_DIR / "windows" / "services.ps1").read_text()
-
-    def test_overlay_runs_after_install_and_before_apache_service(self, services_content):
-        install = services_content.index("--mode unattended")
-        overlay = services_content.index("PHP security overlay")
-        service = services_content.index('"-k install"')
-        assert install < overlay < service
-
-    def test_archive_is_pinned_and_hash_checked(self, services_content):
-        assert re.search(r'\$phpVersion = "8\.2\.(3[5-9]|[4-9]\d)"', services_content)
-        sha = re.search(r'\$phpSha256 = "([0-9A-F]{64})"', services_content)
-        assert sha, "the PHP archive SHA-256 must be pinned"
-        assert "Get-FileHash -Path $phpZipPath -Algorithm SHA256" in services_content
-        assert "-Win32-vs16-x64.zip" in services_content  # Thread Safe build for mod_php
-
-    def test_build_fails_below_floor_or_on_unclean_start(self, services_content):
-        assert '$phpFloor = [version]"8.2.35"' in services_content
-        assert "if ($installedPhp -lt $phpFloor)" in services_content
-        assert "Unable to load" in services_content
-        assert 'Invoke-NativeCheck $httpdExe "-t"' in services_content
-        assert '-notmatch "php_module"' in services_content
-
-    def test_bundled_php_tree_is_replaced_not_overlaid(self, services_content):
-        overlay = services_content[services_content.index("PHP security overlay") :]
-        # php.ini moves into the clean tree; the bundled tree moves aside and is
-        # removed only after every check passed.
-        assert overlay.index('Copy-Item -Path "$phpDir\\php.ini"') < overlay.index("Rename-Item -Path $phpDir")
-        assert overlay.index("Rename-Item -Path $phpDir") < overlay.index(
-            "Move-Item -Path $phpStage -Destination $phpDir"
-        )
-        assert overlay.index('-notmatch "php_module"') < overlay.index("Remove-Item -Path $phpBundled -Recurse")
-        assert 'Copy-Item -Path "$phpStage\\*"' not in overlay
-
-    def test_native_checks_avoid_winrm_stderr_errors(self, services_content):
-        overlay = services_content[
-            services_content.index("PHP security overlay") : services_content.index('"-k install"')
-        ]
-        assert "-RedirectStandardError" in overlay
-        assert "& $phpExe" not in overlay
-        assert '& "$xamppPath' not in overlay
-
-
-class TestBuilderLifecycle:
-    """Regression tests for transient EC2 builder termination (issue #342)."""
-
-    LINUX_SOURCES = ("kali", "ubuntu")
-    WINDOWS_SOURCES = ("windows", "dc")
-
-    @staticmethod
-    def _template_content(source: str) -> str:
-        path = PACKER_DIR / f"{source}.pkr.hcl"
-        assert path.exists(), f"Missing template: {path.name}"
-        return path.read_text()
-
-    @pytest.mark.parametrize("source", LINUX_SOURCES)
-    def test_linux_shutdown_behavior_terminates(self, source):
-        """Linux builders must terminate on shutdown so orphaned instances do not incur cost."""
-        content = self._template_content(source)
-        assert 'shutdown_behavior = "terminate"' in content
-
-    @pytest.mark.parametrize("source", WINDOWS_SOURCES)
-    def test_windows_shutdown_behavior_stops_for_sysprep(self, source):
-        """Windows builders stop (not terminate) so Packer can snapshot the sysprep image."""
-        content = self._template_content(source)
-        assert 'shutdown_behavior = "stop"' in content
-        assert "disable_stop_instance = true" in content
-
-    @pytest.mark.parametrize(
-        ("source", "builder_name"),
-        [
-            ("kali", "packer-builder-kali"),
-            ("ubuntu", "packer-builder-ubuntu"),
-            ("windows", "packer-builder-windows"),
-            ("dc", "packer-builder-dc"),
-        ],
-    )
-    def test_run_tags_name_matches_workflow_cleanup_selector(self, source, builder_name):
-        """Workflow cleanup keys off Packer run_tags.Name; templates must stay aligned."""
-        content = self._template_content(source)
-        assert f'Name = "{builder_name}"' in content
-
-
-class TestAwsGuestDns:
-    """Issue #1633: durable range-guest DNS baked at the AWS packer-build level.
-
-    The guest AMIs run systemd-resolved (Linux) as the stub resolver; on some
-    boots it comes up with no upstream and the SSM agent never registers. The
-    durable fix bakes a deterministic AmazonProvidedDNS fallback into the AWS
-    images at build time. The Linux and Windows base scripts are shared with the
-    GCP templates (../scripts/...) and pre-promoted domain-controller builds, so the
-    AWS resolver change MUST live in AWS-only scripts and must not leak.
-    """
-
-    AWS_DIR = SCRIPTS_DIR / "aws"
-    LINUX_DNS = AWS_DIR / "linux-resolved-dns.sh"
-    WINDOWS_DNS = AWS_DIR / "windows-ec2launch-dns.ps1"
-
-    # --- Linux (Kali + Ubuntu) ------------------------------------------------
-
-    def test_linux_dns_script_exists(self):
-        assert self.LINUX_DNS.exists(), "missing scripts/aws/linux-resolved-dns.sh"
-
-    def test_linux_dns_uses_amazon_provided_fallback_only(self):
-        c = self.LINUX_DNS.read_text()
-        # Deterministic fallback = link-local AmazonProvidedDNS.
-        assert "FallbackDNS=" in c
-        assert "169.254.169.253" in c
-        # FallbackDNS keeps DHCP per-link DNS precedence: do NOT hard-pin a bare
-        # DNS= directive to the fallback (that would override per-link DNS). The
-        # negative lookbehind excludes the legitimate "FallbackDNS=" occurrence.
-        assert re.search(r"(?<![A-Za-z])DNS=\s*169\.254\.169\.253", c) is None
-        # AmazonProvidedDNS only - never a public resolver.
-        for public in ("8.8.8.8", "8.8.4.4", "1.1.1.1"):
-            assert public not in c, f"public resolver {public} must not be used"
-
-    def test_linux_dns_uses_resolved_dropin_not_static_resolv_conf(self):
-        c = self.LINUX_DNS.read_text()
-        assert "resolved.conf.d" in c
-        # Must not replace the resolved stub with a static /etc/resolv.conf.
-        assert "> /etc/resolv.conf" not in c
-        assert ">/etc/resolv.conf" not in c
-
-    def test_linux_dns_baked_into_aws_kali_and_ubuntu(self):
-        for f in ("kali.pkr.hcl", "ubuntu.pkr.hcl"):
-            assert "scripts/aws/linux-resolved-dns.sh" in (PACKER_DIR / f).read_text(), (
-                f"{f} must provision scripts/aws/linux-resolved-dns.sh"
-            )
-
-    def test_linux_dns_not_leaked_into_gcp_templates(self):
-        for f in (PACKER_DIR / "gcp").glob("*.pkr.hcl"):
-            assert "linux-resolved-dns.sh" not in f.read_text(), (
-                f"AWS resolver change leaked into GCP template {f.name}"
-            )
-
-    def test_linux_dns_not_in_shared_base_scripts(self):
-        # The shared kali/ubuntu base scripts are consumed by GCP too.
-        for shared in ("kali/base.sh", "ubuntu/base.sh"):
-            assert "169.254.169.253" not in (SCRIPTS_DIR / shared).read_text(), (
-                f"resolver pin leaked into shared script {shared}"
-            )
-
-    # --- Windows victim -------------------------------------------------------
-
-    def test_windows_dns_script_exists(self):
-        assert self.WINDOWS_DNS.exists(), "missing scripts/aws/windows-ec2launch-dns.ps1"
-
-    def test_windows_dns_is_first_boot_prready_once(self):
-        c = self.WINDOWS_DNS.read_text()
-        # Runs in EC2Launch v2 preReady, before the default postReady startSsm.
-        assert "preReady" in c
-        # First-boot scoped only - an 'always' task would undo the later
-        # DomainJoinPlan switch of a member's DNS to the DC.
-        assert "frequency: once" in c
-        assert "frequency: always" not in c
-
-    def test_windows_dns_validates_ec2launch_config(self):
-        c = self.WINDOWS_DNS.read_text()
-        assert "EC2Launch.exe" in c
-        assert "validate" in c
-
-    def test_windows_dns_baked_into_aws_windows_before_sysprep(self):
-        c = (PACKER_DIR / "windows.pkr.hcl").read_text()
-        assert "scripts/aws/windows-ec2launch-dns.ps1" in c
-        assert c.index("windows-ec2launch-dns.ps1") < c.index("sysprep.ps1"), (
-            "DNS EC2Launch task must be provisioned before sysprep"
-        )
-
-    def test_windows_dns_not_applied_to_promoted_dc_or_gcp(self):
-        # A promoted DC owns its own DNS (points at itself, forwards); the
-        # reset-to-DHCP task must not touch it.
-        for f in ("dc.pkr.hcl", "dc-prebaked.pkr.hcl"):
-            assert "windows-ec2launch-dns.ps1" not in (PACKER_DIR / f).read_text(), (
-                f"victim DNS task must not be applied to {f}"
-            )
-        for f in (PACKER_DIR / "gcp").glob("*.pkr.hcl"):
-            assert "windows-ec2launch-dns.ps1" not in f.read_text()
-
-
-class TestBaseImageVerifyPhpFloor:
-    """base-image-verify.sh checks the PHP security floor on the booted candidate (#2556).
-
-    A fake `aws` CLI plays EC2 and SSM. The script sends the floor check through
-    SSM Run Command and gates on the command status and its success marker.
+    A fake `aws` CLI plays EC2 and SSM and logs each call. The script must launch
+    the candidate with IMDSv2, prove SSM registration and DNS on both boots, check
+    the PHP floor, and terminate the instance on every exit.
     """
 
     VERIFY = SCRIPTS_DIR / "bake" / "base-image-verify.sh"
@@ -825,6 +269,7 @@ class TestBaseImageVerifyPhpFloor:
         (fakebin / "sleep").write_text("#!/bin/bash\nexit 0\n")
         (fakebin / "aws").write_text(
             "#!/bin/bash\n"
+            'printf "%s\\n" "$*" >> "$TEST_STATE/aws.log"\n'
             'args=("$@"); value() { for ((i = 0; i < ${#args[@]}; i++)); do\n'
             '  [[ "${args[i]}" == "$1" ]] && { echo "${args[i + 1]}"; return; }; done; }\n'
             'case "$1 $2" in\n'
@@ -865,142 +310,92 @@ class TestBaseImageVerifyPhpFloor:
                 ["/bin/bash", str(self.VERIFY)], capture_output=True, text=True, env=env, check=False, timeout=30
             )
             params = tmp_path / "php-params.json"
-            return result, (json.loads(params.read_text()) if params.exists() else None)
+            log = tmp_path / "aws.log"
+            calls = log.read_text().splitlines() if log.exists() else []
+            return result, (json.loads(params.read_text()) if params.exists() else None), calls
 
         return run
 
-    def test_ubuntu_candidate_runs_the_reviewed_floor_script(self, run_verify):
-        result, params = run_verify("ubuntu")
+    @staticmethod
+    def _index(calls, prefix, start=0):
+        return next(i for i, call in enumerate(calls) if i >= start and call.startswith(prefix))
+
+    def test_candidate_proves_ssm_and_dns_on_both_boots_with_imdsv2(self, run_verify):
+        result, _, calls = run_verify("kali")
+        assert result.returncode == 0, result.stderr
+        launch = calls[self._index(calls, "ec2 run-instances")]
+        assert "--image-id ami-0synthetic" in launch
+        assert "HttpTokens=required" in launch
+        reboot = self._index(calls, "ec2 reboot-instances")
+        for check in ("ssm describe-instance-information", "ssm send-command"):
+            assert self._index(calls, check) < reboot
+            assert self._index(calls, check, reboot)
+        assert calls[-1] == "ec2 terminate-instances --instance-ids i-0synthetic"
+
+    def test_failed_candidate_is_terminated_and_not_rebooted(self, run_verify):
+        result, _, calls = run_verify("ubuntu", status="Failed")
+        assert result.returncode == 1
+        assert not any(call.startswith("ec2 reboot-instances") for call in calls)
+        assert calls[-1] == "ec2 terminate-instances --instance-ids i-0synthetic"
+
+    def test_unsupported_image_type_launches_nothing(self, run_verify):
+        result, _, calls = run_verify("dc")
+        assert result.returncode == 1
+        assert calls == []
+
+    def test_ubuntu_candidate_runs_a_floor_check_that_rejects_vulnerable_php(self, run_verify, run_floor):
+        result, params, _ = run_verify("ubuntu")
         assert result.returncode == 0, result.stderr
         assert "PHP security floor OK" in result.stdout
+        # Run the script that the generated SSM command delivers to the candidate.
         encoded = re.search(r"echo (\S+) \| base64 -d", params["commands"][0]).group(1)
-        assert base64.b64decode(encoded).decode() == (SCRIPTS_DIR / "ubuntu" / "php-security-floor.sh").read_text()
+        delivered = base64.b64decode(encoded).decode()
+        assert run_floor(_php81(FIXED_PHP), source=delivered).returncode == 0
+        vulnerable = run_floor(_php81("8.1.2-1ubuntu2.27"), source=delivered)
+        assert vulnerable.returncode == 1
+        assert "below 8.1.2-1ubuntu2.28" in vulnerable.stderr
 
     def test_failed_or_unmarked_floor_check_blocks_publication(self, run_verify):
-        failed, _ = run_verify("ubuntu", status="Failed")
+        failed, _, _ = run_verify("ubuntu", status="Failed")
         assert failed.returncode == 1
         assert "failed the PHP security floor: synthetic floor failure" in failed.stderr
-        unmarked, _ = run_verify("ubuntu", out="")
+        unmarked, _, _ = run_verify("ubuntu", out="")
         assert unmarked.returncode == 1
         assert "gave no success marker" in unmarked.stderr
 
-    def test_windows_candidate_checks_the_same_floor_as_the_bake(self, run_verify):
-        result, params = run_verify("windows")
+    @pytest.mark.parametrize(
+        ("php_exit", "apache_exit", "version", "modules", "accepted"),
+        [
+            (0, 0, "8.2.35", "php_module (shared)", True),
+            (3, 0, "8.2.35", "php_module (shared)", False),
+            (0, 3, "8.2.35", "php_module (shared)", False),
+            (0, 0, "8.2.12", "php_module (shared)", False),
+            (0, 0, "8.2.35", "rewrite_module (shared)", False),
+        ],
+        ids=["safe", "php-failure", "apache-failure", "old-php", "missing-module"],
+    )
+    def test_windows_candidate_executes_the_floor_check(
+        self, run_verify, pwsh_bin, tmp_path, php_exit, apache_exit, version, modules, accepted
+    ):
+        result, params, _ = run_verify("windows")
         assert result.returncode == 0, result.stderr
-        bake_floor = re.search(
-            r'\$phpFloor = \[version\]"([\d.]+)"', (SCRIPTS_DIR / "windows" / "services.ps1").read_text()
-        )
-        script = "\n".join(params["commands"])
-        assert f'[version]"{bake_floor.group(1)}"' in script
-        assert "php_module" in script
-        # Each native command's exit code is checked before the success marker.
-        lines = params["commands"]
-        marker = lines.index("Write-Output PHP_FLOOR_OK")
-        checks = [i for i, line in enumerate(lines) if line.startswith("if ($LASTEXITCODE -ne 0)")]
-        natives = [i for i, line in enumerate(lines) if "php.exe" in line and line.startswith("$phpOut")]
-        natives += [i for i, line in enumerate(lines) if "httpd.exe" in line and line.startswith("$m =")]
-        assert len(natives) == 2
-        assert all(any(n < c < marker and c == n + 1 for c in checks) for n in natives)
+        script = tmp_path / "delivered-floor.ps1"
+        script.write_text("\n".join(params["commands"]))
+        doubles = f"""
+function global:C:\\xampp\\php\\php.exe {{
+    $global:LASTEXITCODE = {php_exit}
+    '{version}'
+}}
+function global:C:\\xampp\\apache\\bin\\httpd.exe {{
+    $global:LASTEXITCODE = {apache_exit}
+    '{modules}'
+}}
+"""
+        run = run_script(pwsh_bin, script, tmp_path / "guest", doubles)
+        assert (run.returncode == 0) is accepted, run.output
+        assert ("PHP_FLOOR_OK" in run.output) is accepted
 
     def test_kali_candidate_has_no_php_floor(self, run_verify):
-        result, params = run_verify("kali")
+        result, params, _ = run_verify("kali")
         assert result.returncode == 0, result.stderr
         assert params is None
-
-
-class TestBaseImageValidationGate:
-    """Issue #1633: publish /shifter/ami/* only after the exact candidate AMI
-    fresh-boots, registers with SSM (the DNS proof), reboots, and re-registers.
-    """
-
-    VERIFY = SCRIPTS_DIR / "bake" / "base-image-verify.sh"
-
-    def test_base_image_verify_script_exists(self):
-        assert self.VERIFY.exists(), "missing scripts/bake/base-image-verify.sh"
-
-    def test_base_image_verify_proves_dns_via_ssm_and_reboot(self):
-        c = self.VERIFY.read_text()
-        # SSM registration is the DNS proof; must survive a reboot.
-        assert "describe-instance-information" in c
-        assert "PingStatus" in c
-        assert "reboot-instances" in c
-
-    def test_base_image_verify_uses_imdsv2_and_cleans_up(self):
-        c = self.VERIFY.read_text()
-        assert "HttpTokens=required" in c
-        assert "terminate-instances" in c
-
-    def test_base_image_verify_resolves_regional_ssm_endpoint(self):
-        c = self.VERIFY.read_text()
-        # Assert the resolver proof targets the regional SSM endpoint via
-        # non-hostname-shaped fragments. A bare `"ssm.us-east-2.amazonaws.com"
-        # in c` membership check trips CodeQL's incomplete-url-substring rule,
-        # even though this is a script-content assertion, not URL sanitization.
-        assert "ssm" in c
-        assert "us-east-2" in c
-        assert "amazonaws" in c
-
-    @staticmethod
-    def _step_run_script(wf: str, step_name: str) -> str:
-        """Extract and dedent the shell of a workflow step's `run: |` block."""
-        marker = f"- name: {step_name}"
-        start = wf.index(marker)
-        nxt = wf.find("\n      - name:", start + 1)
-        block = wf[start : nxt if nxt != -1 else len(wf)]
-        run_body = block[block.index("run: |") + len("run: |") :]
-        return textwrap.dedent(run_body)
-
-
-class TestDcPrebaked:
-    """Issue: AWS pre-promoted DC bake (dc-prebaked.pkr.hcl).
-
-    The runtime DC pointer /shifter/ami/dc must be an already-promoted DC
-    (state_helpers._should_promote_dc_at_runtime is disabled). The plain
-    dc.pkr.hcl is a generalized, sysprepped, feature-only image and is NOT a
-    valid DC; dc-prebaked promotes at bake time and is captured un-sysprepped.
-    """
-
-    @pytest.fixture
-    def template(self):
-        return (PACKER_DIR / "dc-prebaked.pkr.hcl").read_text()
-
-    def test_template_exists(self):
-        assert (PACKER_DIR / "dc-prebaked.pkr.hcl").exists()
-
-    def test_promotes_at_bake_time(self, template):
-        assert "scripts/dc-prebaked/promote-bake.ps1" in template
-        assert "windows-restart" in template
-        assert "scripts/dc-prebaked/finalize.ps1" in template
-
-    def test_captured_un_sysprepped(self, template):
-        # Sysprep cannot generalize a promoted DC; the capture must be un-sysprepped.
-        assert "sysprep.ps1" not in template
-
-    def test_dsrm_secret_is_injected_not_defaulted(self):
-        variables = (PACKER_DIR / "variables.pkr.hcl").read_text()
-        assert "dc_dsrm_password" in variables
-        assert "sensitive   = true" in variables
-        promote = (PACKER_DIR / "scripts" / "dc-prebaked" / "promote-bake.ps1").read_text()
-        # Fail closed rather than bake a default DSRM secret into the forest.
-        assert "DC_DSRM_PASSWORD is required" in promote
-
-    def test_finalize_pins_amazon_provided_dns(self):
-        finalize = (PACKER_DIR / "scripts" / "dc-prebaked" / "finalize.ps1").read_text()
-        assert "169.254.169.253" in finalize
-        assert "Set-DnsServerForwarder" in finalize
-
-    def test_finalize_fails_closed_when_the_content_seed_survives_cleanup(self):
-        finalize = (PACKER_DIR / "scripts" / "dc-prebaked" / "finalize.ps1").read_text()
-        cleanup = finalize.index("Cleaning up build artifacts")
-        check = finalize.index('if (Test-Path "C:\\shifter-build\\content-seed.ps1") {', cleanup)
-        assert "still present before capture" in finalize[check:]
-
-
-class TestClaudeBinaryNeverBaked:
-    """No Linux image contains Claude Code; ranges receive it at realization (#2463, #2479)."""
-
-    def test_no_linux_template_bakes_the_binary(self):
-        for template in ("kali.pkr.hcl", "ubuntu.pkr.hcl", "gcp/kali.pkr.hcl", "gcp/ubuntu.pkr.hcl"):
-            text = (PACKER_DIR / template).read_text()
-            assert "claude-code-binary" not in text, template
-        assert not (SCRIPTS_DIR / "common" / "claude-code-binary.sh").exists()

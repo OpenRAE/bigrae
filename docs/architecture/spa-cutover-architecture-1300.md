@@ -213,9 +213,10 @@ endpoints (issue constraint). A single typed API client enforces the following.
 - **Polling.** Where a websocket channel exists (range status, terminal), the
   SPA prefers it. Where it does not, long-running state is polled at a bounded
   interval with backoff, cancelled on unmount.
-- **Types.** Request/response types are generated from the drf-spectacular
-  schema (`/api/v1/schema/`) so the client stays in lockstep with the backend
-  contract.
+- **Types.** Request/response types are generated from the committed
+  drf-spectacular artifacts (`openapi/v1.json`, `openapi/v2.json`). The client
+  (`openapi-fetch`) accepts only a path, method, parameter, and body that the
+  generated schema declares, so a call that is not in the contract fails the type check.
 
 ## Special flows
 
@@ -396,7 +397,7 @@ from this shell without changing these platform-wide rules:
 - **Module delivery.** Mission Control, Scenario Editor, CTF, and Admin
   implementations were delivered by #1370–#1373 and completed by #1311; this issue
   delivers the shell they mount into. See
-  `docs/_deprecated/architecture/spa-platform-shell-preflight-1369.md`.
+  [SPA Platform Shell Preflight (#1369)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/spa-platform-shell-preflight-1369.md).
 
 ## Constraints honored
 

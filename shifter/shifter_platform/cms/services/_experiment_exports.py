@@ -13,7 +13,8 @@ from shared.credentials import CredentialContext
 from shared.exceptions import CMSError
 from shared.raes.experiment_admission import experiment_archive_identity
 from shared.raes.experiment_dispatch_inputs import trial_scenario_sha256
-from shared.raes.trial_archive import TrialArchiveError, TrialArchiveIdentity
+from shared.raes.trial_archive import TrialArchiveError
+from shared.raes.trial_archive_identity import TrialArchiveIdentity
 from shared.raes.trial_results import TrialArchiveContents, inspect_trial_archive
 
 from ._experiment_batch_records import RetainedExperimentBatch

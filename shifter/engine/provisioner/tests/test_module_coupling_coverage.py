@@ -64,9 +64,7 @@ class RecordingConnection:
 def _install_cloud_secret_store(monkeypatch: pytest.MonkeyPatch, private_key: str = "private-key") -> MagicMock:
     get_secret = MagicMock(return_value=private_key)
     secrets = SimpleNamespace(get_secret=get_secret)
-    cloud = ModuleType("cloud")
-    cloud.get_secrets_store = MagicMock(return_value=secrets)  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "cloud", cloud)
+    monkeypatch.setattr("ngfw.runtime.get_secrets_store", MagicMock(return_value=secrets))
     return get_secret
 
 
@@ -349,11 +347,11 @@ def test_update_ngfw_attachment_state_touches_only_the_instance_state(
     current status onto both Instance and App -- a no-op status write whose only
     real effect was requiring an engine_app UPDATE grant.
     """
-    from ngfw.runtime import update_ngfw_attachment_state
+    from db.ngfw import update_ngfw_attachment_state
 
     cursor = RecordingCursor(fetchone=(10, {"existing": "value"}))
     conn = RecordingConnection(cursor)
-    monkeypatch.setattr("ngfw.runtime.get_db_connection", MagicMock(return_value=conn))
+    monkeypatch.setattr("db.ngfw.get_db_connection", MagicMock(return_value=conn))
 
     update_ngfw_attachment_state("ngfw-req", [{"range_id": 7}])
 
@@ -453,8 +451,7 @@ def test_gcp_ngfw_operation_marks_failed_on_power_error(monkeypatch: pytest.Monk
 
     gdc_module = ModuleType("gdc.vmseries.lifecycle")
     gdc_module.run_power_operation = MagicMock(side_effect=RuntimeError("power failed"))  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "gdc.vmseries.lifecycle", gdc_module)
-    monkeypatch.setattr("gdc.vmseries.lifecycle", gdc_module, raising=False)
+    monkeypatch.setattr("ngfw.runtime_ops.vmseries_lifecycle", gdc_module)
     update_state = MagicMock()
     monkeypatch.setattr("ngfw.runtime_ops.update_instance_state", update_state)
 

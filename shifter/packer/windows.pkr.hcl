@@ -29,37 +29,14 @@ source "amazon-ebs" "windows" {
   // keeps Packer from calling ec2:GetPasswordData; a missing value fails
   // validation rather than falling back to that call.
   winrm_password = var.winrm_bootstrap_password != "" ? var.winrm_bootstrap_password : file("winrm_bootstrap_password is required for Windows builds")
-  // HTTPS with a self-signed listener (created by user_data); Basic auth never
-  // crosses the network in clear.
-  winrm_use_ssl  = true
-  winrm_insecure = true
-  winrm_timeout  = "30m"
+  // HTTPS to the instance public DNS name. Packer verifies the per-build
+  // certificate (scripts/bake/winrm-tls.sh), so Basic auth reaches only this builder.
+  ssh_interface = "public_dns"
+  winrm_use_ssl = true
+  winrm_timeout = "30m"
 
-  // User data to enable WinRM for Packer
-  user_data = <<-EOF
-    <powershell>
-    # Enable WinRM for Packer provisioning
-    Set-ExecutionPolicy Unrestricted -Force
-    # Set the per-build Administrator password before WinRM accepts connections.
-    Set-LocalUser -Name Administrator -Password (ConvertTo-SecureString '${var.winrm_bootstrap_password}' -AsPlainText -Force)
-
-    # Configure WinRM
-    winrm quickconfig -quiet
-    $cert = New-SelfSignedCertificate -DnsName "packer-builder" -CertStoreLocation Cert:\LocalMachine\My
-    New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * -CertificateThumbPrint $cert.Thumbprint -Force
-    # Encrypted transport only: drop the plaintext listener quickconfig created.
-    Remove-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet @{Address="*";Transport="HTTP"} -ErrorAction SilentlyContinue
-    winrm set winrm/config/service '@{AllowUnencrypted="false"}'
-    winrm set winrm/config/service/auth '@{Basic="true"}'
-    winrm set winrm/config/winrs '@{MaxMemoryPerShellMB="1024"}'
-
-    # Open firewall for WinRM
-    netsh advfirewall firewall add rule name="WinRM HTTPS" dir=in action=allow protocol=TCP localport=5986
-
-    # Restart WinRM
-    Restart-Service WinRM
-    </powershell>
-  EOF
+  // First-boot WinRM bootstrap (locals.pkr.hcl); it needs the per-build certificate.
+  user_data = var.winrm_tls_pfx != "" ? local.winrm_bootstrap_user_data : file("winrm_tls_pfx is required for Windows builds")
 
   vpc_id    = var.vpc_id != "" ? var.vpc_id : null
   subnet_id = var.subnet_id != "" ? var.subnet_id : null
@@ -91,12 +68,24 @@ build {
     script = "scripts/windows/base.ps1"
   }
 
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
+  }
+
   // Install services (XAMPP, IIS, FTP, OpenSSH)
   // Note: elevated_user required for Add-WindowsCapability to work via WinRM
   provisioner "powershell" {
     elevated_user     = "Administrator"
     elevated_password = var.winrm_bootstrap_password
     script            = "scripts/windows/services.ps1"
+  }
+
+  // Upload the verified-download helper that the next script loads and deletes.
+  provisioner "file" {
+    source      = "scripts/windows/verified-download.ps1"
+    destination = "C:\\Windows\\Temp\\verified-download.ps1"
   }
 
   // Install development tools (Python, Node.js, Git)

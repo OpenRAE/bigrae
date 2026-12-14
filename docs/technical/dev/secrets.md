@@ -18,6 +18,7 @@ These must be configured in repository Settings > Secrets and variables > Action
 | Secret | Purpose |
 |--------|---------|
 | `GCP_PACKER_BUILD_SERVICE_ACCOUNT` | Image build service account in `gcp-image-build`; the foundation bootstrap writes it |
+| `GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT` | Service account with no IAM role that the builder VM runs as, in `gcp-image-build`; the foundation bootstrap writes it |
 | `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT` | Image validation service account in `gcp-image-validate`; the foundation bootstrap writes it |
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | GitHub Actions workload identity provider resource of the developer image-build GCP project |
 
@@ -148,7 +149,7 @@ manifests, or the guest's process argv**.
 The lifecycle aligns with the documented best practice for AWS Systems
 Manager Parameter Store + Run Command (and the GCP equivalent: control-
 plane-pushes-after-boot via the per-instance SSH identity-brokered
-channel). See `docs/_deprecated/architecture/vm-guest-credential-preflight-762.md`.
+channel). See [VM Guest Credential Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/vm-guest-credential-preflight-762.md).
 
 #### Lifecycle
 

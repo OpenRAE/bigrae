@@ -91,3 +91,86 @@ commands.
 - Each deployment states its trusted repository in its own configuration.
 - An operator runs `gh repo set-default` once in each clone that has more than
   one remote.
+
+## Summary
+
+Self-identity uses the GitHub Actions runtime context. Upstream-only jobs
+compare the immutable repository and owner IDs declared in
+docs/adr/repository-identity.json, so forks skip them. Cloud trust and deployed
+validators get the trusted repository from deployment configuration and bind
+immutable IDs, with no default identity in code. Operator tooling resolves its
+target from the clone's gh default repository or an explicit argument.
+Documentation links, the documentation site, citation and package metadata,
+historical links, and provenance records may name the upstream project. The ADR
+guard enforces the rules.
+
+## Scope
+
+`repository`
+
+## Rules
+
+### ADR-069-R1
+
+A workflow or build that refers to its own repository uses the runtime context
+(github.repository, github.repository_owner, github.repository_id,
+github.server_url, or the GITHUB\_\* environment values), never a literal. This
+includes attestation verification of artifacts the same repository built, image
+source labels, and registry namespaces derived from the owner.
+
+### ADR-069-R2
+
+A job that must run only in the upstream repository compares
+github.repository_id and github.repository_owner_id, never the name, and the IDs
+equal docs/adr/repository-identity.json.
+
+### ADR-069-R3
+
+Cloud trust (AWS IAM OIDC, GCP Workload Identity Federation) and deployed
+validators get the trusted repository from deployment configuration and bind
+immutable IDs. Terraform modules, roots, and bootstrap carry no default
+repository identity, except the GCP WIF trust module
+(gcp/modules/cicd-oidc-identity and gcp/global/cicd-oidc) keeps a
+github_org/github_repo default because the mandatory un-skippable CKV_GCP_125
+static check must resolve the name; the immutable
+github_repository_id/github_owner_id remain default-less and are the binding
+anchor. purpose_contexts also has no default and admits only the guest-image
+`build` and `validate` purposes (#2672, ADR-070). A GCP tenant deployment runs
+without GitHub federation (ADR-070), setting purpose_contexts to {} and both IDs
+to empty strings explicitly. Module validation admits empty IDs only without
+federation, and scripts/check_tf_gcp_wif_trust rejects a default on these
+variables. The provenance trust anchor of an AWS or GCP deployment is
+settings.release_trust in its root config: the immutable repository and owner
+IDs that sign its releases.
+
+### ADR-069-R4
+
+Operator tooling resolves its target repository from the clone's gh default
+repository (gh repo set-default --view), an explicit argument, or a GH_REPO
+value, never from gh repo view, and stops with a clear message when none is set.
+
+### ADR-069-R5
+
+Documentation links, the documentation site URL, citation and package metadata,
+historical issue and pull request links, and provenance records may name the
+upstream project.
+
+### ADR-069-R6
+
+The repository-identity-literals check fails when an executable or configuration
+file contains the declared or a former repository name, the repository or owner
+ID, or the registry owner namespace outside the declaration and the ADR-069-R5
+references, and when .ground-control.yaml github_repo differs from the
+declaration. Tests use synthetic identities.
+
+## Enforcement
+
+- ci
+- pre-commit
+- agent-policy
+
+## Evidence
+
+- `docs/adr/069-repository-identity.md`
+- `docs/adr/repository-identity.json`
+- `docs/architecture/repository-identity-design-1698.md`

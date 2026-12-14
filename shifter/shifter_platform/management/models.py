@@ -7,14 +7,21 @@ from __future__ import annotations
 
 import uuid
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from django.conf import settings
+from django.contrib.auth import SESSION_KEY, get_user_model
+from django.contrib.sessions.backends.db import SessionStore as DatabaseSessionStore
 from django.contrib.sessions.base_session import AbstractBaseSession
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Q, QuerySet
+from django.utils import timezone
+
+from shared.identity_scope import PrincipalRef
 
 if TYPE_CHECKING:
-    from management.session_backend import SessionStore
+    from django.contrib.auth.models import User
 
 
 class UserProfile(models.Model):
@@ -236,6 +243,36 @@ class PrincipalConflictError(ValueError):
     """Principal or provider binding conflicts with durable identity."""
 
 
+_PRINCIPAL_UNAVAILABLE = "Principal unavailable"
+
+
+def _principal_ref(principal: Principal) -> PrincipalRef:
+    """Translate a persisted principal to its closed public reference."""
+    if principal.kind == Principal.Kind.HUMAN:
+        return PrincipalRef(uuid=principal.uuid, kind="human")
+    if principal.kind == Principal.Kind.SERVICE:
+        return PrincipalRef(uuid=principal.uuid, kind="service")
+    raise PrincipalConflictError("Principal identity conflict")
+
+
+def _active_principals() -> QuerySet[Principal]:
+    """Limit resolution to active services and active human user accounts."""
+    return Principal.objects.filter(is_active=True).filter(
+        Q(kind=Principal.Kind.SERVICE)
+        | Q(kind=Principal.Kind.HUMAN, user__is_active=True, user__profile__deleted_at__isnull=True)
+    )
+
+
+def principal_for_user(user: User) -> PrincipalRef:
+    """Resolve a pre-existing human identity without creating one on a read."""
+    if user is None or user.pk is None:
+        raise PrincipalConflictError(_PRINCIPAL_UNAVAILABLE)
+    principal = _active_principals().filter(user=user, kind=Principal.Kind.HUMAN).first()
+    if principal is None:
+        raise PrincipalConflictError(_PRINCIPAL_UNAVAILABLE)
+    return _principal_ref(principal)
+
+
 PROVIDER_SUBJECT_MAX_LENGTH = 2048
 
 
@@ -327,9 +364,72 @@ class PrincipalSession(AbstractBaseSession):
     @classmethod
     def get_session_store_class(cls) -> type[SessionStore]:
         """Use the incumbent Django database-session extension seam."""
-        from management.session_backend import SessionStore
-
         return SessionStore
 
     def __str__(self) -> str:
         return f"session-credential:{self.credential_uuid}"
+
+
+_UNAVAILABLE = "Credential unavailable"
+
+
+class SessionStore(DatabaseSessionStore):
+    """Preserve Django signing, expiry, save/cycle/delete and password checks.
+
+    The model and its store are in one module, as in Django's
+    "Extending database-backed session engines" example.
+    ``management.session_backend`` exposes this class to SESSION_ENGINE.
+    """
+
+    @classmethod
+    def get_model_class(cls) -> type[PrincipalSession]:
+        """Return the principal session model that this store reads and writes."""
+        return PrincipalSession
+
+    def create_model_instance(self, data: dict[str, Any]) -> PrincipalSession:
+        """Retain a reference on save; key cycling creates a distinct identity."""
+        row = super().create_model_instance(data)
+        if not isinstance(row, PrincipalSession):
+            raise ValueError(_UNAVAILABLE)
+        prior = (
+            PrincipalSession.objects.filter(session_key=self.session_key)
+            .values("credential_uuid", "principal_uuid")
+            .first()
+        )
+        if prior is not None:
+            row.credential_uuid = prior["credential_uuid"]
+        user_id = data.get(SESSION_KEY)
+        if user_id is not None:
+            user = get_user_model().objects.filter(pk=user_id).first()
+            if user is None:
+                raise ValueError(_UNAVAILABLE)
+            row.principal_uuid = principal_for_user(user).uuid
+        if prior is not None and prior["principal_uuid"] is not None and prior["principal_uuid"] != row.principal_uuid:
+            raise ValueError(_UNAVAILABLE)
+        return row
+
+    @property
+    def credential_uuid(self) -> UUID:
+        """Expose only the non-secret reference, never the Django session key."""
+        row = (
+            PrincipalSession.objects.filter(
+                session_key=self.session_key, expire_date__gt=timezone.now(), principal_uuid__isnull=False
+            )
+            .values_list("credential_uuid", flat=True)
+            .first()
+        )
+        if row is None:
+            raise ValueError(_UNAVAILABLE)
+        return row
+
+    @property
+    def principal_uuid(self) -> UUID:
+        """Return the immutable identity pinned to this authenticated session."""
+        value = (
+            PrincipalSession.objects.filter(session_key=self.session_key)
+            .values_list("principal_uuid", flat=True)
+            .first()
+        )
+        if value is None:
+            raise ValueError(_UNAVAILABLE)
+        return value

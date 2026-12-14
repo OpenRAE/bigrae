@@ -215,10 +215,9 @@ def test_identity_platform_session_creates_django_session(client, monkeypatch, s
     else:
         identity_user = User.objects.create_user(username="operator@example.com", email="operator@example.com")
     provider = views.identity_platform_auth
-    monkeypatch.setattr(provider.firebase_admin, "get_app", lambda: object())
+    monkeypatch.setattr("firebase_admin.get_app", lambda: object())
     monkeypatch.setattr(
-        provider.firebase_auth,
-        "verify_id_token",
+        "firebase_admin.auth.verify_id_token",
         lambda *args, **kwargs: {
             "iss": "https://securetoken.google.com/synthetic-project",
             "aud": "synthetic-project",
@@ -270,10 +269,9 @@ def test_identity_platform_session_refuses_a_stale_provider_sign_in(client, monk
     settings.IDENTITY_PLATFORM_PROJECT_ID = "synthetic-project"
     settings.IDENTITY_PLATFORM_API_KEY = "synthetic-public-api-key"
     provider = views.identity_platform_auth
-    monkeypatch.setattr(provider.firebase_admin, "get_app", lambda: object())
+    monkeypatch.setattr("firebase_admin.get_app", lambda: object())
     monkeypatch.setattr(
-        provider.firebase_auth,
-        "verify_id_token",
+        "firebase_admin.auth.verify_id_token",
         lambda *args, **kwargs: {
             "iss": "https://securetoken.google.com/synthetic-project",
             "aud": "synthetic-project",
@@ -571,7 +569,7 @@ def test_verify_identity_token_wraps_firebase_verification_errors(monkeypatch):
         raise ValueError("bad token")
 
     monkeypatch.setattr(ip, "_ensure_firebase_app", lambda: None)
-    monkeypatch.setattr(ip.firebase_auth, "verify_id_token", _raise)
+    monkeypatch.setattr("firebase_admin.auth.verify_id_token", _raise)
     with pytest.raises(ip.IdentityPlatformAuthError):
         ip.verify_identity_token("token")
 

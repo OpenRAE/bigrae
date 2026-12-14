@@ -15,20 +15,128 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 DOCKERFILE_PATH = Path(__file__).resolve().parent.parent / "Dockerfile"
 PROVISIONER_DIR = DOCKERFILE_PATH.parent
-SHIFTER_DIR = PROVISIONER_DIR.parent.parent
+REPO_ROOT = PROVISIONER_DIR.parent.parent.parent
+DOCKERIGNORE_PATH = PROVISIONER_DIR / "Dockerfile.dockerignore"
 TERRAFORM_RC_PATH = PROVISIONER_DIR / "terraform.tfrc"
 
 
 def _read_dockerfile() -> str:
     return DOCKERFILE_PATH.read_text(encoding="utf-8")
+
+
+def _dockerfile_export_argv() -> list[str]:
+    """Return the image's ``uv export`` command, without its output file."""
+    lines = _read_dockerfile().splitlines(keepends=True)
+    logical = "".join(line for line in lines if not line.lstrip().startswith("#")).replace("\\\n", " ")
+    match = re.search(r"\buv export\b[^&|>\n]*", logical)
+    assert match, "The provisioner image must export its dependencies with uv export"
+    argv = shlex.split(match.group(0))
+    if "--output-file" in argv:
+        index = argv.index("--output-file")
+        del argv[index : index + 2]
+    return argv
+
+
+def image_requirement_pins(python_full_version: str = "3.12.0") -> dict[str, str]:
+    """Run the image's export command against the committed lock; return pins for the image Python."""
+    uv = shutil.which("uv")
+    assert uv, "uv must be on PATH to export the image requirements"
+    result = subprocess.run(  # noqa: S603 - absolute uv path, argv parsed from the Dockerfile, no shell
+        [uv, *_dockerfile_export_argv()[1:], "--quiet"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.replace("\\\n", " ").splitlines()
+    pins = [line for line in lines if line and not line.startswith(("#", " "))]
+    unhashed = [line for line in pins if " --hash=sha256:" not in line]
+    assert pins and not unhashed, f"Every exported requirement must carry a hash: {unhashed}"
+    environment = {
+        "python_version": ".".join(python_full_version.split(".")[:2]),
+        "python_full_version": python_full_version,
+        "sys_platform": "linux",
+    }
+    requirements = [Requirement(line.split(" --hash=")[0]) for line in pins]
+    return {
+        canonicalize_name(req.name): next(iter(req.specifier)).version
+        for req in requirements
+        if req.marker is None or req.marker.evaluate(environment)
+    }
+
+
+class TestDockerfilePythonDependencies:
+    """The image installs one hash-pinned export of the root workspace uv.lock (#3060).
+
+    The GCP SDKs are base dependencies, so the export selects no extra (#2868).
+    """
+
+    def test_exports_frozen_lock_without_extras_or_dev_groups(self):
+        argv = _dockerfile_export_argv()
+        assert {"--frozen", "--no-dev", "--no-default-groups", "--no-emit-workspace"} <= set(argv)
+        assert argv[argv.index("--package") + 1] == "provisioner"
+        assert "--extra" not in argv
+        assert "--all-extras" not in argv
+        assert "--no-hashes" not in argv
+
+    def test_export_stage_reads_the_root_workspace_lock(self):
+        content = _read_dockerfile()
+        assert "COPY pyproject.toml uv.lock ./" in content
+        assert "COPY shifter/engine/provisioner/pyproject.toml shifter/engine/provisioner/" in content
+        assert not (PROVISIONER_DIR / "uv.lock").exists()
+
+    def test_build_context_admits_only_the_copied_paths(self):
+        lines = [
+            line.strip()
+            for line in DOCKERIGNORE_PATH.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        assert lines[0] == "*"
+        admitted = {line[1:] for line in lines if line.startswith("!") and not line.startswith("!**")}
+        assert admitted == {
+            "pyproject.toml",
+            "uv.lock",
+            "shifter/engine/provisioner/",
+            "shifter/installation/",
+            "shifter/shifter_adapter_sdk/",
+            "shifter/shifter_platform/shared/__init__.py",
+            "shifter/shifter_platform/shared/contracts/",
+        }
+        assert {"**/.env", "**/.venv/", "**/__pycache__/"} <= set(lines)
+
+    def test_installs_export_with_hash_enforcement_and_no_committed_lock(self):
+        content = _read_dockerfile()
+        assert "pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt" in content
+        assert "requirements.lock" not in content
+        assert "requirements-gcp" not in content
+
+    def test_image_requirements_include_gcp_sdks_and_exclude_dev_tools(self):
+        pins = image_requirement_pins()
+        gcp = {
+            "google-auth",
+            "google-cloud-compute",
+            "google-cloud-iam",
+            "google-cloud-pubsub",
+            "google-cloud-secret-manager",
+            "google-cloud-storage",
+            "pycdlib",
+        }
+        assert gcp <= pins.keys()
+        assert not {"pytest", "ruff", "mypy", "debugpy", "shifter-openvpn"} & pins.keys()
+        assert Version(pins["oauthlib"]) >= Version("4.0.1")
 
 
 class TestDockerfileNonRootUser:
@@ -184,9 +292,18 @@ class TestDockerfileNonRootUser:
         assert len(re.findall(r"\bcurl -", instructions)) == 1
 
     def test_builds_terraform_from_the_verified_release_commit(self):
-        """Terraform comes from its tagged commit with a fixed Go toolchain (CVE-2026-97054)."""
+        """Terraform comes from its tagged commit with a fixed Go toolchain (CVE-2026-97054)
+        and github.com/klauspost/compress 1.20.2 (CVE-2026-116591)."""
         content = _read_dockerfile()
         assert "AS terraform-source" in content
+        assert "ARG KLAUSPOST_COMPRESS_VERSION=v1.20.2" in content
+        # Lock-enforced override: pin go.mod, record the checksum-database hash in
+        # go.sum, then build with the default read-only module mode (docker:S8545).
+        assert 'go mod edit -require="github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}"' in content
+        assert "go mod download github.com/klauspost/compress" in content
+        assert "go get " not in content
+        assert "go mod tidy" not in content
+        assert "-mod=mod" not in content
         assert 'test "$(git rev-parse "v${TERRAFORM_VERSION}^{commit}")" = "${TERRAFORM_COMMIT}"' in content
         assert "COPY --from=terraform-source /out/terraform /usr/local/bin/terraform" in content
         assert "releases.hashicorp.com/terraform" not in content
@@ -236,7 +353,7 @@ class TestDockerfileRuntimeSmoke:
     def built_image(self):
         docker = self._docker_bin()
         result = subprocess.run(  # noqa: S603 — absolute docker path, list args, no shell
-            [docker, "build", "-f", str(DOCKERFILE_PATH), "-t", self.IMAGE_TAG, str(SHIFTER_DIR)],
+            [docker, "build", "-f", str(DOCKERFILE_PATH), "-t", self.IMAGE_TAG, str(REPO_ROOT)],
             capture_output=True,
             text=True,
             timeout=900,
@@ -366,6 +483,16 @@ class TestDockerfileRuntimeSmoke:
         assert "TF_PLUGIN_CACHE_DIR=/home/appuser/.terraform.d/plugin-cache" in env_dump
         assert "TF_CLI_CONFIG_FILE=/app/terraform.tfrc" in env_dump
         assert "TERRAFORM_WORKSPACE_DIR=/var/run/provisioner/workspace" in env_dump
+
+    def test_installed_dependencies_are_consistent_and_gcp_sdks_import(self, built_image):
+        # Issue #3060: the single uv.lock export carries the GCP extra into the
+        # Python 3.12 runtime image. Import only; no client is constructed.
+        self._docker_run(built_image, ["python", "-m", "pip", "check"])
+        probe = (
+            "import google.auth, google.cloud.compute_v1, google.cloud.iam_admin_v1, "
+            "google.cloud.pubsub_v1, google.cloud.secretmanager, google.cloud.storage, pycdlib, kubernetes"
+        )
+        self._docker_run(built_image, ["python", "-c", probe])
 
     def test_image_contains_no_module_importing_django_or_drf(self, built_image):
         # Issue #2869: scan every shipped Python file in /app, /opt/shifter-libs,

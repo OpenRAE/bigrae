@@ -18,11 +18,10 @@ from shared.api_tokens.authentication import ApiTokenAuthentication
 from shared.audit import (
     AuditAction,
     AuditEntityType,
-    AuditReadDenied,
     AuditTarget,
     audit_log_from_request,
-    authorized_audit_events,
 )
+from shared.audit.query import authorized_audit_events
 from shared.authorization import AuthorizationProviderBindingError, configured_authorization_provider
 from shared.models import AuditLog
 
@@ -144,7 +143,8 @@ class PolicyAuditLogViewSet(viewsets.ReadOnlyModelViewSet):
             return authorized_audit_events(authenticated_credential(self.request), configured_authorization_provider())
         except AuthorizationProviderBindingError:
             raise _AuditUnavailable() from None
-        except (AuditReadDenied, ValueError):
+        # AuditReadDenied is a ValueError.
+        except ValueError:
             raise PermissionDenied("Audit read denied") from None
 
     def get_queryset(self) -> QuerySet[AuditLog]:

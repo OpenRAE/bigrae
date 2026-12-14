@@ -1,5 +1,5 @@
 {
-  "_comment": "GEN-001 documentation coverage manifest. Each major platform feature must declare at least one user doc and one technical doc; the documentation-coverage adr_guard check (ADR-022-R1) verifies every referenced doc exists under docs_root, is not under a _deprecated/hidden path, and is linked from an index.md. Paths are relative to docs_root. Parsed as JSON (like the other docs/adr/*.yaml files).",
+  "_comment": "GEN-001 documentation coverage manifest. Each major platform feature must declare at least one user doc and one technical doc; the documentation-coverage adr_guard check (ADR-022-R1) verifies every referenced doc exists under docs_root, is not under a hidden path, and is linked from an index.md. Paths are relative to docs_root. Parsed as JSON (like the other docs/adr/*.yaml files).",
   "docs_root": "docs",
   "features": [
     {
@@ -346,6 +346,7 @@
         "shifter/shifter_platform/shared/contracts/gcp_range_projects.py",
         "shifter/shifter_platform/shared/contracts/gcp_project_registration.py",
         "shifter/shifter_platform/shared/contracts/gcp_runtime_plan.py",
+        "shifter/shifter_platform/shared/contracts/native_cloud_plan.py",
         "shifter/shifter_platform/shared/contracts/gcp_cloud_content.py",
         "shifter/shifter_platform/shared/contracts/gcp_project_completion.py",
         "shifter/shifter_platform/shared/raes/cloud_*.py",

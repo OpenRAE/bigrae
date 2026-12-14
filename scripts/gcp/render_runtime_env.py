@@ -496,8 +496,8 @@ def render_env(outputs: dict[str, object], *, engine_image: str) -> str:
     # `config.health.CoarseHealthCheckView` runs the `django-health-check`
     # probes (DB / cache / storage). The ingress IP is intentionally not an
     # accepted application host outside that path. localhost / 127.0.0.1 stay
-    # for in-pod probes and port-forward debugging. See issue #477 and
-    # `docs/_deprecated/architecture/portal-health-readiness-preflight-477.md`.
+    # for in-pod probes and port-forward debugging. See the issue #477
+    # architecture preflight.
     allowed_hosts = ",".join(_unique([public_hostname, "localhost", "127.0.0.1"]))
 
     bootstrap_staff_emails = ",".join(_csv_env("PLATFORM_BOOTSTRAP_STAFF_EMAILS"))

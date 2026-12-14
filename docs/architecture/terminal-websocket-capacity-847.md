@@ -6,7 +6,7 @@ Date: 2026-05-31
 
 Tracking issue: <https://github.com/Brad-Edwards/bigrae/issues/847>
 
-Companion: [../_deprecated/architecture/terminal-websocket-capacity-preflight-847.md](../_deprecated/architecture/terminal-websocket-capacity-preflight-847.md)
+Companion: [Terminal WebSocket Capacity Preflight (#847)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/terminal-websocket-capacity-preflight-847.md)
 
 ## Decision
 

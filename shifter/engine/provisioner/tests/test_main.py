@@ -3,7 +3,6 @@
 Only tests for pure logic - no mock-heavy integration tests.
 """
 
-import importlib
 import json
 import sys
 from contextlib import contextmanager
@@ -106,22 +105,12 @@ def _provision_env(provider: str, subnet_cidr: str):
             "GCP_PROJECT_ID": "test-project",
             "GCP_REGION": "us-central1",
         }
-    compute = SimpleNamespace(SubnetworksClient=_FakeSubnetworksClient)
-    real_import_module = importlib.import_module
-
-    def _import_module(name, *args, **kwargs):
-        # Patch the stdlib import itself rather than the first-party helper that
-        # wraps it: the helper is bound into the adapter module at its import,
-        # so patching it would only take effect depending on import order.
-        if name == "google.cloud.compute_v1":
-            return compute
-        return real_import_module(name, *args, **kwargs)
 
     with (
         patch.dict("os.environ", env, clear=True),
         patch("psycopg.connect", boundary.connect),
         patch("boto3.client", boundary),
-        patch("importlib.import_module", _import_module),
+        patch("google.cloud.compute_v1.SubnetworksClient", _FakeSubnetworksClient),
     ):
         yield
 
@@ -212,7 +201,7 @@ class TestRangeStatePayloads:
     """Tests for provider-aware range state serialization helpers."""
 
     def test_build_subnet_state_preserves_aws_fields(self):
-        from state_helpers import _build_subnet_state
+        from db.state import _build_subnet_state
 
         subnet_state = _build_subnet_state(
             {
@@ -238,7 +227,7 @@ class TestRangeStatePayloads:
         }
 
     def test_build_subnet_state_persists_gdc_metadata_without_aws_aliases(self):
-        from state_helpers import _build_subnet_state
+        from db.state import _build_subnet_state
 
         subnet_state = _build_subnet_state(
             {
@@ -269,7 +258,7 @@ class TestRangeStatePayloads:
         }
 
     def test_build_instance_state_preserves_aws_instance_alias(self):
-        from state_helpers import _build_instance_state
+        from db.state import _build_instance_state
 
         instance_state = _build_instance_state(
             {
@@ -287,7 +276,7 @@ class TestRangeStatePayloads:
         assert instance_state["provider_metadata"] == {"aws": {"instance_id": "i-abc123"}}
 
     def test_build_instance_state_collects_gdc_metadata(self):
-        from state_helpers import _build_instance_state
+        from db.state import _build_instance_state
 
         instance_state = _build_instance_state(
             {
@@ -325,7 +314,7 @@ class TestRangeStatePayloads:
         }
 
     def test_build_instance_state_collects_gdc_alias_metadata_under_gcp_provider(self):
-        from state_helpers import _build_instance_state
+        from db.state import _build_instance_state
 
         instance_state = _build_instance_state(
             {
@@ -358,7 +347,7 @@ class TestRangeStatePayloads:
         # rdp_password_secret_arn alongside ssh_key_secret_arn. The
         # state writer must propagate it so engine.services can resolve
         # it through shared.cloud at access time.
-        from state_helpers import _build_instance_state
+        from db.state import _build_instance_state
 
         rdp_arn = "arn:aws:secretsmanager:us-east-2:1:secret:shifter/dev/range/1/victim-abc-rdp-password"
         ssh_arn = "arn:aws:secretsmanager:us-east-2:1:secret:shifter/dev/range/1/victim-abc-ssh-key"
@@ -382,7 +371,7 @@ class TestRangeStatePayloads:
         # surfaces it both at the top level (for engine.services'
         # symmetric resolver) and inside provider_metadata.gcp (for
         # state-shape consistency with ssh_key_secret_arn).
-        from state_helpers import _build_instance_state
+        from db.state import _build_instance_state
 
         rdp_ref = "projects/test/secrets/shifter-gcp-dev-range-42-victim-abc-rdp-password"
         instance_state = _build_instance_state(
@@ -406,7 +395,7 @@ class TestRangeStatePayloads:
         assert instance_state["provider_metadata"]["gcp"].get("rdp_password_secret_ref") == rdp_ref
 
     def test_build_provisioned_instance_payload_keeps_legacy_fields_and_adds_provider_metadata(self):
-        from state_helpers import _build_provisioned_instance_payload
+        from db.state import _build_provisioned_instance_payload
 
         payload = _build_provisioned_instance_payload(
             {
@@ -437,7 +426,7 @@ class TestRangeStatePayloads:
         assert "sftp_root_directory" not in payload
 
     def test_build_provisioned_instance_payload_carries_sftp_root_directory(self):
-        from state_helpers import _build_provisioned_instance_payload
+        from db.state import _build_provisioned_instance_payload
 
         payload = _build_provisioned_instance_payload(
             {
@@ -456,7 +445,7 @@ class TestRangeStatePayloads:
         # Per #762: Range.provisioned_instances entries carry the
         # rdp_password_secret_arn so engine.services can resolve a
         # guest password through shared.cloud at access time.
-        from state_helpers import _build_provisioned_instance_payload
+        from db.state import _build_provisioned_instance_payload
 
         rdp_arn = "arn:aws:secretsmanager:us-east-2:1:secret:shifter/dev/range/1/victim-abc-rdp-password"
         ssh_arn = "arn:aws:secretsmanager:us-east-2:1:secret:shifter/dev/range/1/victim-abc-ssh-key"
@@ -480,14 +469,14 @@ class TestRangeStatePayloads:
         assert payload["rdp_password_secret_arn"] == rdp_arn
 
     def test_get_cloud_provider_defaults_to_aws(self):
-        from state_helpers import _get_cloud_provider
+        from db.state import _get_cloud_provider
 
         with pytest.MonkeyPatch.context() as mp:
             mp.delenv("CLOUD_PROVIDER", raising=False)
             assert _get_cloud_provider() == "aws"
 
     def test_get_cloud_provider_reads_env(self):
-        from state_helpers import _get_cloud_provider
+        from db.state import _get_cloud_provider
 
         with pytest.MonkeyPatch.context() as mp:
             mp.setenv("CLOUD_PROVIDER", "gcp")
@@ -592,9 +581,9 @@ class TestAuthoredFailureMessage:
         from shared.contracts.range_cells import RangeCellContractError
 
         from cloud.exceptions import CloudStorageError
+        from db.state import _authored_failure_message
         from executors.base import GuestReadinessTimeoutError
         from range_terraform.backend_resolution import prerequisite_error
-        from state_helpers import _authored_failure_message
         from terraform_base import TerraformCommandError
 
         authored = [
@@ -681,7 +670,7 @@ class TestGdcProvisioning:
         mock_write_state = MagicMock()
         monkeypatch.setattr("range_terraform.ops.update_range_status", MagicMock())
         monkeypatch.setattr(
-            "subnet_allocation.load_range_network_config",
+            "components.network.subnet_allocation.load_range_network_config",
             MagicMock(return_value=RangeNetworkConfig("cluster1", "10.200.0.0/24", "us-central1")),
         )
         monkeypatch.setattr(
@@ -1275,7 +1264,7 @@ class TestGdcProvisioning:
             ),
         )
         mock_update = MagicMock()
-        monkeypatch.setattr("ngfw.runtime.update_ngfw_attachment_state", mock_update)
+        monkeypatch.setattr("db.ngfw.update_ngfw_attachment_state", mock_update)
 
         attachment_record = {
             "range_id": 42,
@@ -1363,7 +1352,7 @@ class TestDcSetupRouting:
     def test_should_promote_dc_at_runtime_is_always_disabled(self):
         # Runtime DC promotion is intentionally unreachable for every provider:
         # DCs must be pre-promoted at bake time.
-        from state_helpers import _should_promote_dc_at_runtime
+        from instances.dc_setup import _should_promote_dc_at_runtime
 
         with pytest.MonkeyPatch.context() as mp:
             mp.delenv("DC_RUNTIME_PROMOTION", raising=False)
@@ -1373,7 +1362,7 @@ class TestDcSetupRouting:
     def test_should_promote_dc_at_runtime_has_no_env_enable_path(self):
         # The former DC_RUNTIME_PROMOTION escape hatch must not re-enable it;
         # re-enabling runtime promotion requires an explicit future decision.
-        from state_helpers import _should_promote_dc_at_runtime
+        from instances.dc_setup import _should_promote_dc_at_runtime
 
         with pytest.MonkeyPatch.context() as mp:
             mp.setenv("DC_RUNTIME_PROMOTION", "true")

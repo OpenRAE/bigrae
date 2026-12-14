@@ -67,7 +67,8 @@ python3 scripts/adr_guard/adr_guard.py --files <path> --level fast
 
 The machine-readable ADR registry lives in:
 
-- `docs/adr/index.yaml`
+- `docs/adr/index.yaml` (identifiers, statuses, and check identifiers)
+- `docs/adr/<NNN>-<slug>.md` (one record for each ADR, with its rule text)
 - `docs/adr/exceptions.yaml`
 
 If you add or change a guardrail, architecture rule, or exception, update the ADR docs in the same change.

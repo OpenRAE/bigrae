@@ -1,0 +1,57 @@
+"""Shared Django-free helpers for GCP cloud adapters."""
+
+from __future__ import annotations
+
+from typing import Protocol
+
+_PROJECTS_PREFIX = "projects/"
+
+
+class _TopicPathClient(Protocol):
+    """Minimal Pub/Sub publisher surface used to resolve topic paths."""
+
+    def topic_path(self, project: str, topic: str) -> str:
+        """Return the fully-qualified path for ``topic`` in ``project``."""
+        ...
+
+
+class _SubscriptionPathClient(Protocol):
+    """Minimal Pub/Sub subscriber surface used to resolve subscription paths."""
+
+    def subscription_path(self, project: str, subscription: str) -> str:
+        """Return the fully-qualified path for ``subscription`` in ``project``."""
+        ...
+
+
+def build_topic_path(topic_id: str, publisher_client: _TopicPathClient, *, project_id: str = "") -> str:
+    """Resolve a fully-qualified Pub/Sub topic path for ``topic_id``."""
+    if topic_id.startswith(_PROJECTS_PREFIX):
+        return topic_id
+    if not project_id:
+        raise ValueError("GCP project ID is required to resolve a Pub/Sub topic")
+    return publisher_client.topic_path(project_id, topic_id)
+
+
+def build_subscription_path(
+    subscription_id: str,
+    subscriber_client: _SubscriptionPathClient,
+    *,
+    project_id: str = "",
+) -> str:
+    """Resolve a fully-qualified Pub/Sub subscription path for ``subscription_id``."""
+    if subscription_id.startswith(_PROJECTS_PREFIX):
+        return subscription_id
+    if not project_id:
+        raise ValueError("GCP project ID is required to resolve a Pub/Sub subscription")
+    return subscriber_client.subscription_path(project_id, subscription_id)
+
+
+def build_secret_version_name(secret_id: str, *, project_id: str = "") -> str:
+    """Resolve a fully-qualified Secret Manager secret version name for ``secret_id``."""
+    if "/versions/" in secret_id:
+        return secret_id
+    if secret_id.startswith(_PROJECTS_PREFIX):
+        return f"{secret_id}/versions/latest"
+    if not project_id:
+        raise ValueError("GCP project ID is required to resolve a Secret Manager secret")
+    return f"{_PROJECTS_PREFIX}{project_id}/secrets/{secret_id}/versions/latest"

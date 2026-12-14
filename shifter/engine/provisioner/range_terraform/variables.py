@@ -32,9 +32,9 @@ from config import (
     resolve_ngfw_attachment_config,
 )
 from db import get_user_ngfw_data
+from db.state import _get_cloud_provider
 from executors.factory import get_sftp_root_directory
 from range_terraform.ami import get_ami_id
-from state_helpers import _get_cloud_provider
 
 logger = logging.getLogger(__name__)
 

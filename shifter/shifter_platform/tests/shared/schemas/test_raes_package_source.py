@@ -115,3 +115,24 @@ class TestValidatePackageSource:
     def test_scalar_list_provenance_allowed(self):
         result = validate_package_source(_record(provenance={"notes": ["a", "b", 1, True]}))
         assert result == {"notes": ["a", "b", 1, True]}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"lock_digest": None}, None),
+        ({"lock_digest": ""}, None),
+        ({"lock_ref": None}, None),
+        ({"package_digest": ""}, "package source package_digest must be a 'sha256:<64 hex>' digest"),
+        ({"package_ref": 7}, "package source package_ref must be a string"),
+        ({"package_version": " "}, "package source package_version is required"),
+        ({"provenance": {"notes": "x" * 5000}}, "provenance exceeds 4096 bytes"),
+    ],
+)
+def test_reference_fields_are_model_validated(overrides, message):
+    if message is None:
+        validate_package_source(_record(**overrides))
+        return
+    with pytest.raises(RaesPackageSourceError) as caught:
+        validate_package_source(_record(**overrides))
+    assert str(caught.value) == message

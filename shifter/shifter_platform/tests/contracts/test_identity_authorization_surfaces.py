@@ -11,6 +11,8 @@ import json
 import re
 from pathlib import Path
 
+from django.conf import settings
+
 from shared.api.contract import generate_openapi_document
 from shared.authorization import ACTION_CATALOG
 
@@ -18,8 +20,8 @@ INVENTORY = Path(__file__).with_name("identity_authorization_surfaces.json")
 SCHEMA = "shifter.identity-authorization-surfaces/v2"
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 CLOSED_HTTP_DECISIONS = {"registered-action", "authenticated-platform-contract", "exempt:cms_model_access"}
-OWNED_PREFIXES = ("/api/v1/cms/", "/api/v1/ctf/", "/api/v1/mission-control/")
-CTF_PREFIX = "/api/v1/ctf/"
+CTF_PREFIX = ("/api/v1/ctf/", "/api/v2/ctf/")
+OWNED_PREFIXES = ("/api/v1/cms/", "/api/v2/cms/", "/api/v1/mission-control/", *CTF_PREFIX)
 CTF_TARGETS = {"event", "parent", "range"}
 CTF_SELECTORS = {
     "validated_parent_placement",
@@ -117,9 +119,11 @@ def test_inventory_has_one_schema_and_no_historical_copy() -> None:
 
 def test_http_rows_equal_the_generated_openapi_operations() -> None:
     rows = _http_rows()
-    current = json.loads(generate_openapi_document())
+    # Every published API major is a mounted HTTP surface.
+    documents = [json.loads(generate_openapi_document(major)) for major in settings.REST_FRAMEWORK["ALLOWED_VERSIONS"]]
     current_keys = {
         (path, method.upper(), operation["operationId"])
+        for current in documents
         for path, path_item in current["paths"].items()
         for method, operation in path_item.items()
         if method in METHODS

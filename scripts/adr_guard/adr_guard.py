@@ -35,6 +35,7 @@ if _PKG_DIR not in sys.path:
 _SOURCE_MODULES = (
     "_guard._common",
     "_guard._workflow_model",
+    "_guard.checks.adr_records",
     "_guard.checks.adr_registry",
     "_guard.checks.layer_imports",
     "_guard.checks._documentation_drift",

@@ -61,7 +61,12 @@ from realization.gcp.apply_types import RaesGceApplyOptions, RaesGceApplyRuntime
 from realization.gcp.attempt_cleanup import _cleanup_created_resources
 from realization.gcp.destroy import RaesGceDestroyOptions, destroy_raes_range_cell
 from realization.gcp.plan import RaesGcePlanOptions, build_raes_range_cell_plan
-from realization.gcp.secret_ops import RaesGceSecretOps, _default_secret_ops
+from realization.gcp.secret_ops import (
+    RaesGceSecretOps,
+    _default_secret_ops,
+    default_account_credential_ops,
+    default_directory_secret_ops,
+)
 from realization.gcp.substrate_observation import verify_prepared_source
 from realization.gcp.verification import _verify_raes_apply
 from realization.gcp.vpn_apply import publish_vpn_access, vpn_access_plan
@@ -69,8 +74,6 @@ from realization.guest import (
     assert_composition_is_verifiable,
     assert_content_delivery_bindings_complete,
     assert_management_login_separate,
-    default_account_credential_ops,
-    default_directory_secret_ops,
 )
 from realization.guest.targets import (
     _access_by_node,
@@ -489,20 +492,3 @@ def apply_raes_range_cell(
         **verified_observations,
         **vpn_access,
     }
-
-
-def realize_access_on_existing_cell(
-    request_uuid: str,
-    range_id: int,
-    raes_plan: RaesPlan,
-    resolve_image: Callable[[RaesPlanNode], GCERangeImageProfile],
-    options: RaesGceApplyOptions | None = None,
-    access_bindings: list[dict[str, Any]] | None = None,
-    delivery_bindings: list[dict[str, Any]] | None = None,
-) -> ResourceDict:
-    """Rotate credentials and return fresh observations for an existing cell."""
-    from realization.gcp.activation.existing_cell import realize_existing_cell
-
-    return realize_existing_cell(
-        request_uuid, range_id, raes_plan, resolve_image, options, access_bindings, delivery_bindings
-    )

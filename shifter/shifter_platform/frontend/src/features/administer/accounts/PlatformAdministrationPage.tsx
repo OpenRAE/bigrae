@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useAdministrationMutation, useAdministrationQuery, type AdministrationSchemas } from "@/api/account-administration";
 import { useAuthorizationOperation, useRelationshipMutation } from "@/api/authorization";
+import { api } from "@/api/client";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +33,8 @@ function PolicyIdentityAdministration() {
   const [page, setPage] = useState(1);
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
-  const list = useAdministrationQuery<AdministrationSchemas["PaginatedAdminUserListItemList"]>("/administer/users/", { search, page, include_deleted: includeDeleted });
+  const list = useAdministrationQuery(["administer", "users", search, page, includeDeleted], signal =>
+    api.get("/api/v1/administer/users/", { params: { query: { search, page, include_deleted: includeDeleted } }, signal }));
   return <AdministrationSection title="Users">
     <Label htmlFor="identity-search">Search users</Label><Input id="identity-search" value={search} maxLength={200} onChange={event => { setSearch(event.target.value); setPage(1); }} />
     <label className="flex gap-2"><input type="checkbox" checked={includeDeleted} onChange={event => { setIncludeDeleted(event.target.checked); setPage(1); }} />Include deleted users</label>
@@ -45,20 +47,38 @@ function PolicyIdentityAdministration() {
   </AdministrationSection>;
 }
 
+type UserAction = AdministrationSchemas["PolicyLifecycleCommandActionEnum"] | "delete" | "reset_password";
+
+const USER_ACTION_LABELS: Record<UserAction, string> = { activate: "Activate", deactivate: "Deactivate", suspend: "Suspend", delete: "Delete", reset_password: "Reset password" };
+
+function isUserAction(value: string): value is UserAction {
+  return Object.hasOwn(USER_ACTION_LABELS, value);
+}
+
+/** Each user action has its own operation; lifecycle transitions share one. */
+function runUserAction(id: number, action: UserAction) {
+  const path = { id };
+  switch (action) {
+    case "delete":
+      return api.post("/api/v1/administer/users/{id}/delete/", { params: { path } });
+    case "reset_password":
+      return api.post("/api/v1/administer/users/{id}/reset-password/", { params: { path } });
+    default:
+      return api.post("/api/v1/administer/users/{id}/lifecycle/", { params: { path }, body: { action } });
+  }
+}
+
 function PolicyUserDetails({ id }: Readonly<{ id: number }>) {
-  const detail = useAdministrationQuery<AdministrationSchemas["PolicyAdminUserDetail"]>(`/administer/users/${id}/`);
-  const [action, setAction] = useState("");
-  const actionPaths: Record<string, string> = { delete: "delete", reset_password: "reset-password" };
-  const path = actionPaths[action] ?? "lifecycle";
-  const mutation = useAdministrationMutation(`/administer/users/${id}/${path}/`);
-  const labels: Record<string, string> = { activate: "Activate", deactivate: "Deactivate", suspend: "Suspend", restore: "Restore", delete: "Delete", reset_password: "Reset password" };
+  const detail = useAdministrationQuery(["administer", "users", id], signal => api.get("/api/v1/administer/users/{id}/", { params: { path: { id } }, signal }));
+  const [action, setAction] = useState<UserAction | "">("");
+  const mutation = useAdministrationMutation((selected: UserAction) => runUserAction(id, selected));
   if (detail.isPending) return <p>Loading user…</p>;
   if (detail.isError) return <AdministrationError error={detail.error} />;
   const user = detail.data;
   return <AdministrationSection title={user.display_name}>
     <p>{user.email || user.username} · {user.lifecycle_state}</p><p>Principal: {user.principal_uuid}</p>
-    <div className="flex flex-wrap gap-2">{user.available_actions.filter(value => labels[value]).map(value => <Button key={value} variant="outline" onClick={() => { mutation.reset(); setAction(value); }}>{labels[value]}</Button>)}</div>
-    {action ? <div className="space-y-2"><p>Confirm {labels[action]?.toLowerCase()} for this user?</p><AdministrationError error={mutation.error} /><Button disabled={mutation.isPending} onClick={() => mutation.mutate(path === "lifecycle" ? { action } : {}, { onSuccess: () => setAction("") })}>Confirm identity change</Button><Button variant="outline" onClick={() => setAction("")}>Cancel</Button></div> : null}
+    <div className="flex flex-wrap gap-2">{user.available_actions.filter(isUserAction).map(value => <Button key={value} variant="outline" onClick={() => { mutation.reset(); setAction(value); }}>{USER_ACTION_LABELS[value]}</Button>)}</div>
+    {action ? <div className="space-y-2"><p>Confirm {USER_ACTION_LABELS[action].toLowerCase()} for this user?</p><AdministrationError error={mutation.error} /><Button disabled={mutation.isPending} onClick={() => mutation.mutate(action, { onSuccess: () => setAction("") })}>Confirm identity change</Button><Button variant="outline" onClick={() => setAction("")}>Cancel</Button></div> : null}
     {user.available_actions.includes("transfer_ownership") ? <OffboardingForm userId={id} /> : null}
     <UserMetadataForm user={user} />
     <ScopedOrganizerForm principalUuid={user.principal_uuid} />
@@ -71,7 +91,8 @@ function OffboardingForm({ userId }: Readonly<{ userId: number }>) {
   const [ranges, setRanges] = useState(true);
   const [workspaces, setWorkspaces] = useState(true);
   const [confirming, setConfirming] = useState(false);
-  const mutation = useAdministrationMutation<AdministrationSchemas["PolicyTransferOwnershipResult"], AdministrationSchemas["PolicyTransferOwnershipCommand"]>(`/administer/users/${userId}/transfer-ownership/`);
+  const mutation = useAdministrationMutation((body: AdministrationSchemas["PolicyTransferOwnershipCommand"]) =>
+    api.post("/api/v1/administer/users/{id}/transfer-ownership/", { params: { path: { id: userId } }, body }));
   return <AdministrationSection title="Offboarding ownership transfer">
     <p>Each resource retains its scope and destination eligibility checks. Blocked resources remain owned by the source.</p>
     <Label htmlFor="offboarding-replacement">Replacement user ID</Label><Input id="offboarding-replacement" type="number" min={1} step={1} value={replacement} onChange={event => { setReplacement(event.target.value); setConfirming(false); }} />
@@ -87,7 +108,8 @@ function OffboardingForm({ userId }: Readonly<{ userId: number }>) {
 function ScopedOrganizerForm({ principalUuid }: Readonly<{ principalUuid: string }>) {
   const [kind, setKind] = useState<AdministrationSchemas["ScopedOrganizerCommand"]["target_type"]>("account");
   const [uuid, setUuid] = useState("");
-  const mutation = useRelationshipMutation<Omit<AdministrationSchemas["ScopedOrganizerCommand"], "idempotency_key">>(`/administer/principals/${principalUuid}/event-creation-grants/`);
+  const mutation = useRelationshipMutation((body: AdministrationSchemas["ScopedOrganizerCommand"]) =>
+    api.post("/api/v1/administer/principals/{principal_uuid}/event-creation-grants/", { params: { path: { principal_uuid: principalUuid } }, body }));
   const original = mutation.variables?.body;
   const originalScope = original ? { kind: original.target_type, uuid: original.target_uuid } : "";
   const operation = useAuthorizationOperation(originalScope, mutation.data?.operation_id ?? "",
@@ -109,7 +131,8 @@ function ScopedOrganizerForm({ principalUuid }: Readonly<{ principalUuid: string
 
 function PersonalCredentialAdministration({ principalUuid }: Readonly<{ principalUuid: string }>) {
   const [offset, setOffset] = useState(0);
-  const page = useAdministrationQuery<AdministrationSchemas["PersonalCredentialPage"]>(`/administer/principals/${principalUuid}/personal-credentials/`, { offset, limit: 50 });
+  const page = useAdministrationQuery(["administer", "principals", principalUuid, "personal-credentials", offset], signal =>
+    api.get("/api/v1/administer/principals/{principal_uuid}/personal-credentials/", { params: { path: { principal_uuid: principalUuid }, query: { offset, limit: 50 } }, signal }));
   return <AdministrationSection title="Personal credential administration">
     <p>Administrators can revoke personal credentials. Issuance and rotation require the credential owner’s browser session.</p>
     <AdministrationError error={page.error} />
@@ -119,18 +142,20 @@ function PersonalCredentialAdministration({ principalUuid }: Readonly<{ principa
 
 function CredentialRevocation({ credential }: Readonly<{ credential: AdministrationSchemas["PersonalCredential"] }>) {
   const [confirming, setConfirming] = useState(false);
-  const revoke = useAdministrationMutation(`/administer/credentials/personal/${credential.credential_uuid}/revoke/`);
+  const revoke = useAdministrationMutation(() =>
+    api.post("/api/v1/administer/credentials/personal/{credential_uuid}/revoke/", { params: { path: { credential_uuid: credential.credential_uuid } } }));
   return <li className="space-y-2 rounded border p-3"><p>{credential.name} · {credential.revoked_at ? "Revoked" : "Active"}</p><AdministrationError error={revoke.error} />
     <Button variant="outline" disabled={Boolean(credential.revoked_at) || revoke.isPending} onClick={() => setConfirming(true)}>Revoke {credential.name}</Button>
-    {confirming ? <Button variant="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate({})}>Confirm credential revocation</Button> : null}
+    {confirming ? <Button variant="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate()}>Confirm credential revocation</Button> : null}
   </li>;
 }
 
 function UserMetadataForm({ user }: Readonly<{ user: AdministrationSchemas["PolicyAdminUserDetail"] }>) {
-  const context = useAdministrationQuery<AdministrationSchemas["AccountPrincipalContext"]>("/accounts/context/");
+  const context = useAdministrationQuery(["accounts", "context"], signal => api.get("/api/v1/accounts/context/", { signal }));
   const ownsRecoveryEmail = context.data?.principal_kind === "human" && context.data.principal_uuid === user.principal_uuid;
   const [draft, setDraft] = useState<AdministrationSchemas["PatchedPolicyUserMetadataCommand"]>({});
-  const save = useAdministrationMutation<unknown, AdministrationSchemas["PatchedPolicyUserMetadataCommand"]>(`/administer/users/${user.id}/`, "PATCH");
+  const save = useAdministrationMutation((body: AdministrationSchemas["PatchedPolicyUserMetadataCommand"]) =>
+    api.patch("/api/v1/administer/users/{id}/", { params: { path: { id: user.id } }, body }));
   const fields = { username: "Username", email: "User email", first_name: "First name", last_name: "Last name" } as const;
   return <form className="space-y-3" onSubmit={event => { event.preventDefault(); save.mutate(draft, { onSuccess: () => setDraft({}) }); }}>
     {Object.entries(fields).map(([field, label]) => <div key={field}><Label htmlFor={`user-${field}`}>{label}</Label><Input id={`user-${field}`} disabled={field === "email" && !ownsRecoveryEmail} value={draft[field as keyof typeof fields] ?? user[field as keyof typeof fields] ?? ""} onChange={event => setDraft(current => ({ ...current, [field]: event.target.value }))} /></div>)}

@@ -31,7 +31,7 @@ from management.services import (
     identity_cutover_principals,
     identity_cutover_token_count,
 )
-from shared.audit import retained_audit_event_count
+from shared.audit.query import retained_audit_event_count
 from shared.bootstrap_facts import IdentityBootstrapFacts as IdentityBootstrapFacts
 from shared.bootstrap_facts import load_identity_bootstrap_facts as load_identity_bootstrap_facts
 from shared.private_files import read_private_file

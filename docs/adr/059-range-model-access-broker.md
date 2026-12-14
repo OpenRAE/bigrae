@@ -66,7 +66,7 @@ other workspace operation. Organization and workspace authority revisions are
 retained in sponsored grants. Source registration does not itself confer source-use or spending
 authority. Provider/authentication selection is independent of compute hosting;
 live edits require revision checks, grant fencing and retained accounting under
-ADR-060. The [source-management preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/model-access/source-management-preflight-2243.md)
+ADR-060. The [source-management preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/source-management-preflight-2243.md)
 records the incumbent validators and integration gaps. This clarifies intended
 architecture; current packaging restrictions remain until implementation and
 qualification, and no provider parity is asserted.
@@ -111,7 +111,7 @@ is not parity evidence. (The implementation backlog record was removed in #3050.
 Registry checks validate documentation structure and existing import rules.
 They do not prove this proposed runtime boundary.
 
-The [M05 broker preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/model-access/broker-preflight-2122.md)
+The [M05 broker preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/broker-preflight-2122.md)
 applies this boundary to the existing listeners, shared contracts, Engine
 credentials/accounting and deployment validators. It records gaps in bounded
 stream cleanup, credential abuse controls, workload-identity claim binding,
@@ -128,7 +128,7 @@ never serialize rejected configuration. Real local TLS and PostgreSQL tests
 exercise the boundary alongside import enforcement. These are local proofs, not
 the live IAM/network/load evidence required to adopt this ADR's support claims.
 
-The [M06 GCP packaging preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/model-access/gcp-packaging-preflight-2123.md)
+The [M06 GCP packaging preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/gcp-packaging-preflight-2123.md)
 records the repository integration gates for broker-only runtime inventory,
 effective NetworkPolicy isolation, exact-target IAM, explicit range egress
 and the real deployment/provenance path. These apply this decision without
@@ -193,3 +193,65 @@ The workload IAM guard accepts model-source credential reads only for the contro
 worker, in the platform project, under the exact `shifter-model-source-` secret
 namespace condition. Changed principals, projects, roles or conditions remain
 rejected; tenant source registration does not grant general secret access.
+
+## Summary
+
+PLAT-202 selects a deployment-owned participant model/tool broker with provider
+credentials outside participant control. Engine owns policy, allocation, grants
+and accounting; shared owns native contracts; CTF and CMS retain
+event/scenario/owner admission; the provisioner only realizes a generation-bound
+operation projection. GCP/Vertex is the first qualification target. This
+proposed design does not advertise an installed capability or provider parity.
+
+## Scope
+
+`shifter_platform`
+
+## Rules
+
+### ADR-059-R1
+
+Cross-layer access uses owning service facades and native shared contracts. Only
+shared.raes interprets released scenario contracts. Model needs are logical
+capabilities bound to exact scenario artifacts, never author-supplied provider
+coordinates, credentials, URLs or executable configuration.
+
+### ADR-059-R2
+
+Participant capabilities bind deployment, range, existing execution generation,
+subject, policy and grant epoch; every invocation requires online authorization.
+Provider identity stays in the broker, and model permission never grants cloud
+management, another range, the portal API or privileged operator MCP. Runtime
+proof is owned by the implementation and qualification issues, not the
+structural registry check.
+
+### ADR-059-R3
+
+The broker has dedicated private TLS ingress, authenticated narrow control
+operations and approved provider destinations. Per ADR-064, GCP range guests
+receive a keyless predict-only Vertex model identity by default, or stay
+identity-less when the broker is the guest model path; exact range network
+boundaries are preserved. Dynamic-secret project ownership remains with #1586/#2083;
+model compute, identity, quota and secret-storage projects are distinct
+concepts. Under #2243, platform-project Vertex is valid with distinct
+broker/invocation principals and exact-target IAM; provider/authentication
+selection is independent of compute hosting. Tenant source and write-only
+credential management uses Engine publication with separate source-use
+authority, revision fencing and retained accounting. Direct guest provider
+credentials are migration cleanup compatibility only, never an outage fallback.
+AWS packaging uses exact-subject broker IRSA, separate regional invocation
+roles, private STS/Bedrock endpoints and a private TLS-pass-through NLB
+preserving actual guest peers over direct VPC peering; offline packaging tests
+do not establish live AWS qualification.
+
+## Enforcement
+
+- agent-policy
+- ci
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/681`
+- `docs/adr/059-range-model-access-broker.md`
+- [Tenant model-source configuration preflight—#2243](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/source-management-preflight-2243.md)
+- `docs/architecture/native-ec2-runtime.md`

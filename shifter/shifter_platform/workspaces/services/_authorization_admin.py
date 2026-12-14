@@ -20,6 +20,7 @@ from shared.principal_port import resolve_principal
 from workspaces.models import AuthorizationGroup, AuthorizationOperation, AuthorizationPolicy
 
 from ._account import resolve_resource_scope
+from ._authorization_policy import authorize_operation_reconciliation, reconcile_policy_mutation
 
 
 class AuthorizationAdminError(RuntimeError):
@@ -297,8 +298,6 @@ def reconcile_authorization_operation(
     """Explicitly reconcile a scoped pending operation after reauthorization."""
     operation = get_authorization_operation(actor, credential, scope, provider, operation_uuid)
     if operation.state in {AuthorizationOperation.State.REQUESTED, AuthorizationOperation.State.UNRESOLVED}:
-        from ._authorization_policy import authorize_operation_reconciliation, reconcile_policy_mutation
-
         try:
             authorize_operation_reconciliation(operation.uuid, actor, credential, provider)
         except Exception as exc:

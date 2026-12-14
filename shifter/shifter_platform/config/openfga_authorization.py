@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlparse
+from uuid import UUID
 
 from django.conf import settings as django_settings
 from django.core.exceptions import ImproperlyConfigured
@@ -18,6 +20,7 @@ from openfga_sdk.client.models import (
     ClientBatchCheckItem,
     ClientBatchCheckRequest,
     ClientCheckRequest,
+    ClientListObjectsRequest,
     ClientReadChangesRequest,
     ClientTuple,
     ClientWriteRequest,
@@ -32,6 +35,7 @@ from openfga_sdk.credentials import CredentialConfiguration, Credentials
 from openfga_sdk.sync import OpenFgaClient
 
 from shared.authorization import (
+    AuthorizationContractError,
     AuthorizationDecision,
     AuthorizationProviderError,
     AuthorizationRelationshipChange,
@@ -39,6 +43,8 @@ from shared.authorization import (
     CutoverRelationshipChange,
     DecisionKind,
     HierarchyRelationshipChange,
+    PermittedObjects,
+    PermittedObjectsRequest,
     PolicyEffect,
     RangeParentMove,
     RelationshipChangePage,
@@ -60,6 +66,12 @@ _RANGE_PARENT_RELATIONS = ("account", "organization", "workspace", "event")
 type _SdkOptions = dict[str, int | str | dict[str, int | str]]
 
 
+class _ObjectLister(Protocol):
+    """The one SDK call that lists the objects a user can act on."""
+
+    def list_objects(self, body: ClientListObjectsRequest, options: _SdkOptions | None = None) -> object: ...
+
+
 @dataclass(frozen=True, slots=True)
 class OpenFgaRuntimeSettings:
     """Validated private runtime binding; store/model administration is absent."""
@@ -70,6 +82,7 @@ class OpenFgaRuntimeSettings:
     api_token: str = field(repr=False)
     ca_cert_path: str
     timeout_ms: int = 1500
+    list_objects_deadline_ms: int = 3000
 
     def __post_init__(self) -> None:
         _validate_api_url(self.api_url)
@@ -83,6 +96,9 @@ class OpenFgaRuntimeSettings:
             raise ValueError("OpenFGA CA certificate path is required")
         if not 100 <= self.timeout_ms <= 10_000:
             raise ValueError("OpenFGA timeout must be between 100 and 10000 milliseconds")
+        # The SDK reads a timeout of 100 or less as seconds, so the floor stays well above it.
+        if not 1000 <= self.list_objects_deadline_ms <= 10_000:
+            raise ValueError("OpenFGA ListObjects deadline must be between 1000 and 10000 milliseconds")
 
 
 def _validate_api_url(api_url: str) -> None:
@@ -96,8 +112,8 @@ def _validate_api_url(api_url: str) -> None:
         raise ValueError("OpenFGA api_url must use https")
 
 
-def _sdk_client(settings: OpenFgaRuntimeSettings) -> OpenFgaClient:
-    """Construct the pinned SDK client without automatic write retries."""
+def _sdk_client(settings: OpenFgaRuntimeSettings, timeout_ms: int) -> OpenFgaClient:
+    """Construct the pinned SDK client with one request timeout and without automatic retries."""
     credentials = Credentials(
         method="api_token",
         configuration=CredentialConfiguration(api_token=settings.api_token),
@@ -108,7 +124,7 @@ def _sdk_client(settings: OpenFgaRuntimeSettings) -> OpenFgaClient:
         authorization_model_id=settings.model_id,
         credentials=credentials,
         ssl_ca_cert=settings.ca_cert_path,
-        timeout_millisec=settings.timeout_ms,
+        timeout_millisec=timeout_ms,
         # The durable operation layer owns write retry and reconciliation.
         retry_params=RetryParams(max_retry=0),
     )
@@ -142,6 +158,7 @@ def runtime_settings_from_django() -> OpenFgaRuntimeSettings:
             api_token=_read_secret_file(django_settings.OPENFGA_API_TOKEN_FILE),
             ca_cert_path=django_settings.OPENFGA_CA_CERT_PATH,
             timeout_ms=django_settings.OPENFGA_TIMEOUT_MS,
+            list_objects_deadline_ms=django_settings.OPENFGA_LIST_OBJECTS_DEADLINE_MS,
         )
     except ValueError as exc:
         raise ImproperlyConfigured("OpenFGA runtime settings are invalid") from exc
@@ -235,7 +252,19 @@ class OpenFgaAuthorizationProvider:
 
     def __init__(self, settings: OpenFgaRuntimeSettings, *, client: Any | None = None) -> None:
         self._settings = settings
-        self._client = client if client is not None else _sdk_client(settings)
+        self._client = client if client is not None else _sdk_client(settings, settings.timeout_ms)
+        self._list_client: _ObjectLister | None = client
+
+    @property
+    def _lists(self) -> _ObjectLister:
+        """Return the ListObjects client, whose request timeout is the server deadline.
+
+        The check timeout is shorter than the ListObjects deadline. A reply at or
+        after the deadline is rejected, so a longer wait cannot help.
+        """
+        if self._list_client is None:
+            self._list_client = _sdk_client(self._settings, self._settings.list_objects_deadline_ms)
+        return self._list_client
 
     @property
     def store_id(self) -> str:
@@ -332,6 +361,39 @@ class OpenFgaAuthorizationProvider:
                 AuthorizationDecision(DecisionKind.EVALUATOR_ERROR, "evaluator_unavailable") for _ in requests
             )
         return decisions
+
+    def list_permitted_objects(self, request: PermittedObjectsRequest) -> PermittedObjects:
+        """Return a complete ListObjects result or fail closed.
+
+        OpenFGA 1.20 returns a partial list without an error at its ListObjects
+        deadline or result limit. The deployment sets no result limit, and the
+        server deadline starts after the request arrives. So a response received
+        before that deadline, with SDK retries off, is complete.
+        """
+        uuids = self._listed_uuids(request)
+        try:
+            return PermittedObjects(complete=uuids is not None, uuids=uuids or frozenset())
+        except AuthorizationContractError:
+            return PermittedObjects(complete=False)
+
+    def _listed_uuids(self, request: PermittedObjectsRequest) -> frozenset[UUID] | None:
+        """Return the listed object UUIDs, or None when the list can be partial."""
+        body = ClientListObjectsRequest(
+            user=f"principal:{request.principal.uuid}",
+            relation=decision_relation_for_action(request.action),
+            type=request.target_type,
+        )
+        started = time.monotonic()
+        try:
+            response = self._lists.list_objects(body, self._options)
+        # fail closed; OpenFGA calls carry the API token, so log the type only
+        except Exception as exc:  # noqa: BLE001
+            logger.error("OpenFGA list objects failed closed: exc_type=%s", type(exc).__name__, exc_info=False)
+            return None
+        if (time.monotonic() - started) * 1000 >= self._settings.list_objects_deadline_ms:
+            logger.error("OpenFGA list objects reached the server deadline; the list can be partial")
+            return None
+        return _object_uuids(getattr(response, "objects", None), request)
 
     def _batch_ancestry_matches(self, requests: Sequence[AuthorizationRequest]) -> bool:
         """Validate each distinct target and trusted scope before submitting any checks."""
@@ -483,3 +545,15 @@ class OpenFgaAuthorizationProvider:
         if len(subjects) > limit or any(not re.fullmatch(r"principal:[0-9a-f-]{36}", item) for item in subjects):
             raise AuthorizationProviderError("OpenFGA bootstrap relationship query is invalid")
         return subjects
+
+
+def _object_uuids(objects: object, request: PermittedObjectsRequest) -> frozenset[UUID] | None:
+    """Parse a ListObjects result of distinct target-type objects within the request limit."""
+    if not isinstance(objects, list) or len(objects) > request.limit:
+        return None
+    prefix = f"{request.target_type}:"
+    try:
+        uuids = frozenset(UUID(value.removeprefix(prefix)) for value in objects if value.startswith(prefix))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return uuids if len(uuids) == len(objects) else None

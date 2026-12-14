@@ -106,7 +106,7 @@ class TestSSHConsumerConnectGuards:
         def unavailable(*args, **kwargs):
             raise error("SECRET_PROVIDER_MARKER")
 
-        monkeypatch.setattr("cms.services.connect_range_terminal", unavailable)
+        monkeypatch.setattr("mission_control.consumers.connect_range_terminal", unavailable)
         assert not await consumer._open_ssh(MagicMock(), "synthetic-instance", None)
         assert "SECRET_PROVIDER_MARKER" not in caplog.text
 

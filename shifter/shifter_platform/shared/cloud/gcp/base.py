@@ -1,30 +1,40 @@
-"""Shared helpers for GCP cloud adapters."""
+"""Shared Django-backed helpers for platform GCP cloud adapters."""
 
 from __future__ import annotations
 
-import importlib
-from types import ModuleType
 from typing import Protocol
 
 from django.conf import settings
 
-_PROJECTS_PREFIX = "projects/"
+from shared.contracts.cloud.gcp.base import (
+    build_secret_version_name as _build_secret_version_name,
+)
+from shared.contracts.cloud.gcp.base import (
+    build_subscription_path as _build_subscription_path,
+)
+from shared.contracts.cloud.gcp.base import (
+    build_topic_path as _build_topic_path,
+)
+
+__all__ = [
+    "build_secret_version_name",
+    "build_subscription_path",
+    "build_topic_path",
+    "get_project_id",
+    "get_region",
+]
 
 
 class _TopicPathClient(Protocol):
     """Minimal Pub/Sub publisher surface used to resolve topic paths."""
 
-    def topic_path(self, project: str, topic: str) -> str:
-        """Return the fully-qualified path for ``topic`` in ``project``."""
-        ...
+    def topic_path(self, project: str, topic: str) -> str: ...
 
 
 class _SubscriptionPathClient(Protocol):
     """Minimal Pub/Sub subscriber surface used to resolve subscription paths."""
 
-    def subscription_path(self, project: str, subscription: str) -> str:
-        """Return the fully-qualified path for ``subscription`` in ``project``."""
-        ...
+    def subscription_path(self, project: str, subscription: str) -> str: ...
 
 
 def get_project_id() -> str:
@@ -44,42 +54,16 @@ def get_region() -> str:
     return str(region)
 
 
-def import_google_module(module_name: str) -> ModuleType:
-    """Import a Google Cloud module lazily.
-
-    The repo does not require Google libraries in AWS-only flows, so GCP adapters
-    avoid importing them at module import time.
-    """
-    return importlib.import_module(module_name)
-
-
 def build_topic_path(topic_id: str, publisher_client: _TopicPathClient) -> str:
     """Resolve a fully-qualified Pub/Sub topic path for ``topic_id``."""
-    if topic_id.startswith(_PROJECTS_PREFIX):
-        return topic_id
-    project_id = get_project_id()
-    if not project_id:
-        raise ValueError("GCP project ID is required to resolve a Pub/Sub topic")
-    return publisher_client.topic_path(project_id, topic_id)
+    return _build_topic_path(topic_id, publisher_client, project_id=get_project_id())
 
 
 def build_subscription_path(subscription_id: str, subscriber_client: _SubscriptionPathClient) -> str:
     """Resolve a fully-qualified Pub/Sub subscription path for ``subscription_id``."""
-    if subscription_id.startswith(_PROJECTS_PREFIX):
-        return subscription_id
-    project_id = get_project_id()
-    if not project_id:
-        raise ValueError("GCP project ID is required to resolve a Pub/Sub subscription")
-    return subscriber_client.subscription_path(project_id, subscription_id)
+    return _build_subscription_path(subscription_id, subscriber_client, project_id=get_project_id())
 
 
 def build_secret_version_name(secret_id: str) -> str:
     """Resolve a fully-qualified Secret Manager secret version name for ``secret_id``."""
-    if "/versions/" in secret_id:
-        return secret_id
-    if secret_id.startswith(_PROJECTS_PREFIX):
-        return f"{secret_id}/versions/latest"
-    project_id = get_project_id()
-    if not project_id:
-        raise ValueError("GCP project ID is required to resolve a Secret Manager secret")
-    return f"{_PROJECTS_PREFIX}{project_id}/secrets/{secret_id}/versions/latest"
+    return _build_secret_version_name(secret_id, project_id=get_project_id())

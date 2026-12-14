@@ -15,8 +15,11 @@ from django.utils.module_loading import import_string
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 from mozilla_django_oidc.auth import OIDCAuthenticationBackend
+from mozilla_django_oidc.views import OIDCAuthenticationRequestView
 
 from config import identity_platform as identity_platform_auth
+from config.session_credentials import establish_identity_session
+from config.workspace_invitation_auth import pop_post_login_continuation, preserve_staged_invitation_across_logout
 from shared.audit import (
     AuditAction,
     AuthPrincipal,
@@ -25,6 +28,7 @@ from shared.audit import (
 )
 from shared.errors import classify_user_message
 from shared.log_sanitize import safe_log_fingerprint
+from shared.workspace_invitation_handoff import STAGED_INVITATION_SESSION_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -90,9 +94,6 @@ def _login_response_for_provider(request: HttpRequest) -> HttpResponse:
 def platform_login(request: HttpRequest) -> HttpResponse:
     """Route authentication to the configured provider."""
     if request.user.is_authenticated:
-        from config.workspace_invitation_auth import preserve_staged_invitation_across_logout
-        from shared.workspace_invitation_handoff import STAGED_INVITATION_SESSION_KEY
-
         staged = preserve_staged_invitation_across_logout(request)
         if staged is None:
             return HttpResponseRedirect(reverse("dashboard_router"))
@@ -135,7 +136,6 @@ def _authenticate_and_respond(request: HttpRequest, id_token: str) -> JsonRespon
         )
 
     login(request, user, backend="config.identity_platform.IdentityPlatformBackend")
-    from config.session_credentials import establish_identity_session
 
     establish_identity_session(request.session, request.verified_session_claims)  # type: ignore[attr-defined]
     return JsonResponse({"redirect_url": reverse("dashboard_router")})
@@ -163,8 +163,6 @@ def identity_platform_session(request: HttpRequest) -> HttpResponse:
 def legacy_oidc_authenticate(request: HttpRequest) -> HttpResponse:
     """Keep the AWS login URL stable while redirecting GCP deployments to the provider router."""
     if settings.AUTH_PROVIDER == "oidc":
-        from mozilla_django_oidc.views import OIDCAuthenticationRequestView
-
         return OIDCAuthenticationRequestView.as_view()(request)
     return HttpResponseRedirect(reverse("platform_login"))
 
@@ -173,8 +171,6 @@ def legacy_oidc_authenticate(request: HttpRequest) -> HttpResponse:
 @login_required
 def dashboard_router(request: HttpRequest) -> HttpResponse:
     """Route authenticated users to the role-aware SPA home/dashboard."""
-    from config.workspace_invitation_auth import pop_post_login_continuation
-
     continuation = pop_post_login_continuation(request)
     if continuation is not None:
         return HttpResponseRedirect(continuation)

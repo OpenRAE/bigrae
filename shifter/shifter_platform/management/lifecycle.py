@@ -26,9 +26,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from management import password_reset
+from management.audit_context import AuditContext
 from management.models import UserProfile
 from management.policy import fence_principal_administration, require_principal_administration
-from management.services import USER_PK_REQUIRED_MSG, AuditContext, safe_user_profile
+from management.user_profiles import USER_PK_REQUIRED_MSG, safe_user_profile
 from shared.api_tokens.models import ApiToken
 from shared.audit import AuditAction, AuditEntityType, AuditEvent, audit_log
 from shared.authorization import AuthorizationProvider

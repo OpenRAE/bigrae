@@ -244,7 +244,7 @@ class TestDestroyRange:
     """
 
     @patch.dict(os.environ, {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"}, clear=True)
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_destroy_with_variables_writes_tfvars(self, mock_run, tmp_path, monkeypatch):
         """When variables are provided, destroy should write tfvars and pass -var-file."""
         from range_terraform.runner import destroy_range
@@ -266,7 +266,7 @@ class TestDestroyRange:
         assert not (workspace_root / "req-123").exists()
 
     @patch.dict(os.environ, {"TF_STATE_BUCKET": "shifter-dev-pulumi-state", "CLOUD_PROVIDER": "aws"}, clear=True)
-    @patch("terraform_base.run_terraform")
+    @patch("terraform_base._run.run_terraform")
     def test_destroy_without_variables_no_var_file(self, mock_run, tmp_path, monkeypatch):
         """When no variables provided, destroy should not pass -var-file."""
         from range_terraform.runner import destroy_range
@@ -299,7 +299,7 @@ class TestDestroyRange:
         monkeypatch.setenv("TF_STATE_BUCKET", "shifter-dev-pulumi-state")
 
         with (
-            patch("terraform_base.run_terraform", side_effect=RuntimeError("destroy failed")),
+            patch("terraform_base._run.run_terraform", side_effect=RuntimeError("destroy failed")),
             pytest.raises(RuntimeError, match="destroy failed"),
         ):
             destroy_range("req-123", source, variables={"range_id": 42})

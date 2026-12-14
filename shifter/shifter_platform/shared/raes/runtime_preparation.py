@@ -17,9 +17,10 @@ from raes_contracts.realization_structure import (
 )
 from raes_contracts.runtime_value_limits import PLAN_AUTHORITY_LIMITS
 from raes_processor.semantics.realization_concerns import project_realization_concern
-from shifter_adapter_sdk.runtime import RuntimePlan, canonical_digest
+from shifter_adapter_sdk.runtime import RuntimePlan
 
-from shared.gcp_runtime_plan import selected_secret_payloads
+from shared.contracts.native_cloud_plan import selected_secret_payloads
+from shared.contracts.operation_envelope import canonical_payload_digest
 from shared.runtime_plugin_binding import RuntimePin
 from shared.runtime_plugin_preparation import apply_prepared_values, governing_authorities, pointer_value
 
@@ -45,7 +46,7 @@ def _validate_all_authorities(plan: dict[str, Any], candidate: dict[str, Any], r
     seen = set()
     for edit in result.provisioning_values:
         for row in governing_authorities(plan, edit):
-            identity = (edit.address, canonical_digest(row))
+            identity = (edit.address, canonical_payload_digest(row, allow_nan=False))
             if identity not in seen:
                 _validate_authority(
                     row, plan["resources"][edit.address]["payload"], candidate["resources"][edit.address]["payload"]
@@ -67,7 +68,7 @@ def _validate_authority(row: dict[str, Any], original: dict[str, Any], candidate
     """Evaluate whole concern values so a leaf edit cannot bypass parent constraints."""
     before = pointer_value(original, row["payload_pointer"])
     after = pointer_value(candidate, row["payload_pointer"])
-    if canonical_digest(before) == canonical_digest(after):
+    if canonical_payload_digest(before, allow_nan=False) == canonical_payload_digest(after, allow_nan=False):
         return
     if row.get("mode") not in {"open", "constrained"}:
         raise ValueError(_INVALID)

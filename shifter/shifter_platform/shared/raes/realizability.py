@@ -38,6 +38,7 @@ from raes_env_packs.publication import authored_artifact_requirements
 
 from shared.log_sanitize import safe_log_value
 from shared.raes.artifact_inventory import ArtifactSupply
+from shared.raes.artifact_planning import plan_with_artifact_supply
 from shared.raes.artifact_resolution import ArtifactResolutionStatus, resolve_artifact_requirement
 from shared.raes.manifest import shifter_artifact_mechanism_capabilities, shifter_backend_apparatus
 from shared.raes.runtime_target import ShifterProvisioner, create_shifter_backend_target
@@ -357,8 +358,6 @@ def _plan(
     artifact_supply_provider: ArtifactAvailabilityProvider | None = None,
 ) -> ExecutionPlan:
     """Compile and plan ``scenario`` against the Shifter backend without applying."""
-    from shared.raes.artifact_planning import plan_with_artifact_supply
-
     target = create_shifter_backend_target(port=_NeverDispatchPort(), scenario=scenario)
     execution_plan, _ = plan_with_artifact_supply(
         scenario, target, parameters=dict(parameters) if parameters else None, supply_provider=artifact_supply_provider

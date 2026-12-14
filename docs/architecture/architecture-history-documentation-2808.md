@@ -12,6 +12,11 @@ This note is amended by #3050: remove records whose behavior and decisions are w
 Git history and owning issues preserve those removed records.
 Retain records of current or planned behavior, including dated preflights with applicability notes.
 
+The [#3049 removal design](historical-documentation-removal-design-3049.md) amends this note again.
+The repository does not keep a deprecated-documentation tree, internal notes, or retained plans.
+Git history and owning issues preserve those records.
+Point a needed historical reference to a commit permalink or to the owning issue.
+
 ## Authority and reader purpose
 
 Apply the [shared documentation boundary](documentation-tool-adoption-2804.md)
@@ -45,9 +50,6 @@ Mixed families need narrower entries for their different records.
 | `docs/design/` | Maintain explanation and reference according to each design's status. Separate active operating tasks when useful. | Verify current claims against actual consumers. Preserve proposed and historical scope, executable examples, and source-bound evidence. |
 | `docs/research/` | Reference for research results; explanation for repository-owned interpretation. | Preserve dates, citations, samples, estimates, uncertainty, and quotations. Code cannot validate an external research result. |
 | `docs/ctf/` | Research reference and explanation, according to the document. | Distinguish recommendations and estimates from implemented scoring or scheduling behavior. Retain the original evidence limits. |
-| `docs/technical/notes/` | Mixed historical evidence and maintained guidance, including prompts and image context. | Inspect ownership and use; neither a hidden path nor an image extension proves exclusion. Preserve source-bound screenshots without repeating private content. |
-| `docs/technical/plans/` | Proposed or historical material until verified. Active operating instructions belong in linked task guidance. | Preserve dates and original intent. A checklist or plan does not establish shipped behavior. |
-| `docs/_deprecated/` | Preserved historical reference with maintained routing and status notes. | Retain original facts and evidence. Link current replacements without rewriting history to match today's code. |
 
 ## Canonical owners and validation boundaries
 
@@ -63,7 +65,7 @@ Mixed families need narrower entries for their different records.
 | Host and shell inputs | Use explicit, quoted repository-relative paths, including filenames with spaces. Existing Makefile selection uses NUL-delimited Git output. Failed selection must fail; an empty selection must not trigger a corpus scan. Do not execute historical commands to verify their wording. No tokens in process arguments or credential tracing. |
 | Errors and records | Preserve native tool findings and nonzero exits. Separate findings from setup or configuration failure using existing reporting modes. CI corpus reports retain native summaries to avoid repeating evidence. Git history and PR verification records suffice; no new error hierarchy, telemetry, report schema, or audit store. |
 | Quality routing | `.github/quality-path-filters.yaml` and `scripts/quality_ownership/` own fail-closed classification. Reuse ADR guard's workflow model for workflow structure. Rule changes need matching ADR enforcement documentation; waivers belong in `docs/adr/exceptions.yaml` with owner and expiry. |
-| Rendering and access | `mkdocs.yml`, `docs/requirements.txt`, and `docs.yml` own the single public site. Keep all exclusion rules, including the architecture inventory exception. Preserve URLs and useful heading anchors. Check rendered headings, descriptive links, diagram alternatives, and keyboard access after navigation changes. Use ADR-055's existing accessibility tools where applicable. |
+| Rendering and access | `mkdocs.yml`, `docs/requirements.txt`, and `docs.yml` own the single public site. Keep the exclusion rules for retained records, including the architecture inventory exception. Preserve URLs and useful heading anchors. Check rendered headings, descriptive links, diagram alternatives, and keyboard access after navigation changes. Use ADR-055's existing accessibility tools where applicable. |
 
 Application authentication, serializers, controllers, services, repositories, and database persistence are source evidence, not extension points for this work.
 Runtime environment bindings remain owned by `config/_runtime_env.py`, `_env_manifest.py`, and `env-manifest.json` under `shifter/shifter_platform/`.

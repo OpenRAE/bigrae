@@ -221,3 +221,222 @@ bindings remain on the `deploy`, `scan`, and `destroy` service accounts.
   checks and `scripts/check_tf_gcp_wif_trust` enforce the decision. The deploy
   workflow guard tests, the bootstrap unit tests, and the native Terraform tests
   of the identity root also enforce it.
+
+## Summary
+
+A GCP deployment runs from a published release, not from a repository checkout
+or GitHub. release-gcp.yml builds the five control-plane images and the deployer
+image once from protected main, dev, or deploy-test. It publishes each image by
+digest to one public release registry (GHCR), stores the provenance of each
+image with the image, and embeds the release manifest in the deployer image. A
+deployment trusts a release through settings.release_trust, not through the
+registry, and copies each image into its own Artifact Registry. One command,
+deploy.py gcp-deploy, installs and updates a deployment for operators; no GitHub
+Actions workflow deploys or tears down a GCP tenant (#2668, #2672). It renders
+only with the Helm chart and reads the deployment input bundle and Secret
+Manager references. It runs each stage as its purpose identity, and it runs the
+ADR-037 gates without the GitHub API. gcp-destroy tears down the platform as the
+destroy identity. A new deployment needs no repository change.
+
+## Scope
+
+`gcp`
+
+## Rules
+
+### ADR-070-R1
+
+A GCP release is built once by .github/workflows/release-gcp.yml, which starts
+only through workflow_dispatch or through workflow_call from the release-gcp job
+of release-please.yml (#2660), from protected refs/heads/main, refs/heads/dev,
+or refs/heads/deploy-test, and runs on GitHub-hosted runners in the gcp-release
+Environment. It pushes the five control-plane images (portal, provisioner,
+guacd, guacamole-client, openvpn) and the deployer image by digest to the public
+release registry ghcr.io/\<owner>/\<repository> with the workflow GITHUB_TOKEN
+and no cloud identity (#2659). It signs SBOM-bearing build provenance for each
+digest and stores the attestation with the image (push-to-registry: true). The
+release manifest (bigrae.gcp-release.v1) inside the deployer image names the
+source revision, the chart version, the exact image identities, and the guest
+images (base_images, #2679). Before it builds anything, the workflow selects the
+newest publication of each guest role and verifies its provenance with deploy.py
+gcp-images --resolve (#2668). It never builds, exports, or attests a guest
+image. Before it attests the deployer image, the workflow scans that exact
+digest with the blocking Trivy gate for HIGH and CRITICAL findings that have a
+fix. The only accepted exposures are time-boxed vendor-binary entries in
+platform/deployer/gcp/trivyignore.yaml, which stop applying on their expiry
+date.
+
+### ADR-070-R2
+
+deploy.py gcp-deploy is the only GCP deploy implementation, for the first
+install and for each update. An operator runs it from the deployer image or from
+a clean checkout of the release revision. No GitHub-deployed GCP tenant exists
+after #2668, and both gcp-dev-destroy.yml (#2668) and \_gcp-dev.yml (#2672) are
+removed. The Helm chart is the only GCP Kubernetes renderer. The deploy workflow
+guard tests (scripts/adr_guard/tests/test_deploy_workflow.py) and the bootstrap
+unit tests enforce this.
+
+### ADR-070-R3
+
+A deployment keeps its deploy inputs outside this repository and outside GitHub.
+The deployment input bundle (bigrae.yaml, terraform.tfvars and
+terraform.tfvars.json, range-images.json, and optional inputs) lives in the
+deployment config bucket or in a local directory. Secret values stay in Secret
+Manager, and bigrae.yaml refers to them by reference
+(settings.operator_bootstrap.admin_password_secret_ref). The commands read no
+per-deployment file from this repository, so a new deployment needs no
+repository change. scripts/gcp/render_ci_deployment_inputs.py is retired with
+\_gcp-dev.yml (#2672).
+
+### ADR-070-R4
+
+Operators run each command stage as the deploy, release-scan, or destroy purpose
+identity through service-account impersonation, with no service-account key.
+Only the principals in impersonation_principals receive
+roles/iam.serviceAccountTokenCreator, each only on the identity of its own
+purpose (ADR-004-R23). GitHub federation is optional: an empty purpose_contexts
+creates no WIF pool or provider, and `purpose_contexts` admits only the
+developer guest-image `build` and `validate` purposes—federated `deploy`,
+`release_scan`, and `destroy` bindings are removed (#2668, #2672). Existing GCP
+projects that previously federated lifecycle purposes must re-apply `deploy.py
+gcp-foundation` with GitHub-less inputs and read back live IAM to confirm zero
+WIF pools and zero `roles/iam.workloadIdentityUser` bindings remain on lifecycle
+service accounts. The release-scan identity may hold only
+roles/serviceusage.serviceUsageConsumer at project scope on its configured
+deployment project for quota-billed API calls (#2789); repository, bucket, and
+object-prefix grants still bound all data access. scripts/check_tf_gcp_wif_trust
+and the native Terraform tests enforce the identity contract.
+
+### ADR-070-R5
+
+gcp-deploy runs the ADR-037 gates and fails closed, with no bypass. Before
+rollout the release-scan identity scans each exact digest for HIGH and CRITICAL
+findings with the pinned Trivy. Every operator rollout scans, also with --stage
+rollout. The deploy then verifies the Sigstore bundle that is stored with each
+image (ADR-037-R6). The policy binds the GitHub Actions issuer and the immutable
+repository and owner IDs in settings.release_trust. It also binds the release
+revision, the exact digest subject, and the SLSA provenance v1 predicate.
+deploy.py gcp-images applies the same policy to each selected guest image at its
+recorded build revision before any import (#2668). After rollout it compares
+each running workload and container with the approved digests (ADR-037-R8). Raw
+evidence and redacted verdicts go to the private release-evidence bucket under
+the release-scans/ and deployments/ prefixes, not to Actions artifacts.
+
+### ADR-070-R6
+
+gcp-deploy and gcp-destroy run only from tooling whose source revision equals
+the release revision. That tooling is the deployer image
+(BIGRAE_SOURCE_REVISION) or a clean checkout at that revision. Exception
+(#2689): gcp-deploy --allow-unreleased-tooling accepts tooling at another clean
+commit only when settings.deployment_tier is test; a production deployment
+refuses the flag. Each such run stores tooling-override.json with the release
+and tooling revisions under the deployments/ prefix of the release-evidence
+bucket before any change. The flag is never the default and does not change the
+release-image gates. Every operator stage of gcp-deploy, and gcp-destroy, needs
+the release manifest. Before any change it checks the tooling revision and
+verifies the provenance of the release images. A lock object (locks/deploy.lock)
+in the deployment config bucket allows one deploy or destroy at a time.
+Generation preconditions create and remove it, and --break-lock removes a stale
+lock.
+
+### ADR-070-R7
+
+gcp-destroy runs as the destroy identity and requires --confirm with the
+deployment name. It renders the same Terraform inputs as the deploy and lifts
+Cloud SQL deletion protection. It removes the exact permanent KMS key rings and
+keys from state and runs terraform destroy with bounded retries. It keeps the
+foundation identities and the state, evidence, and config buckets. The release
+tooling check (ADR-070-R6) and a release provenance check replace the retired
+destroy workflow's protected-branch rule (#2668).
+
+### ADR-070-R8
+
+Guest images ship as releases (#2668). A developer builds and validates them
+with their own repository and a build project that deploy.py gcp-foundation
+creates with only the build and validate purposes; the bootstrap writes the
+gcp-image-build and gcp-image-validate Environments of that repository after
+verifying the dedicated VPC and subnet. Build, validation, scanning, and export
+verify the bound numeric VPC ID and private regional subnet before creating
+resources. Foundation and the export job require an effective policy that denies
+external IPv4 addresses for VMs in the export project. packer-gcp.yml publishes
+an image only after packer-gcp-validate.yml passes for its exact numeric image
+ID in the same run (ADR-037-R8, R9). Each release names the newest verified
+publication of each role, so a guest changes only when a developer builds it
+again. gcp-deploy and deploy.py gcp-images import the guest images of the
+release manifest, verify every role before any change, hold the deployment lock,
+reuse unchanged images, and record the exact references in range-images.json in
+the deployment input bundle. A mirror changes only the transport. No BigRAE
+deployment creates image-build resources; the platform root has no image-build
+module.
+
+### ADR-070-R9
+
+The release registry is public (#2659). A deployment trusts a release only
+through the provenance policy of ADR-070-R5, so any registry that holds the
+exact digests and their attestation referrers can serve the release. gcp-deploy,
+gcp-destroy, and gcp-release-scan send the Google access token only to Artifact
+Registry hosts; any other registry gets anonymous pulls through the distribution
+bearer-token flow. An operator who cannot reach the public registry copies the
+release images by digest, with their referrers, to a mirror and passes
+--release-source; the commands then verify, scan, and import the mirror copy of
+each digest.
+
+### ADR-070-R10
+
+A release installs a tenant with one command (#2679). The release manifest pins
+the base range images by digest and carries the release's OpenFGA authorization
+model. deploy.py gcp-install applies the GitHub-less foundation from the bundle
+and the operator's identity, creates the initial operator password secret,
+publishes the bundle, and runs gcp-deploy --first-install. That deploy imports
+the pinned base images as the operator (the deploy identity holds no image
+administration), generates the OpenFGA CA, server certificates, and preshared
+keys into Secret Manager without overwriting an existing secret, and publishes
+the authorization model through a bounded openfga-publisher Job; each later
+deploy publishes the release model again and reuses an unchanged one. On an
+empty database the deploy derives the identity facts from the configured
+operator account; a database with users still needs the reviewed legacy
+conversion facts. Catalog registration acts as the recorded bootstrap
+administrator through a credential that holds only the installation content
+actions, lasts 15 minutes, and is revoked; a failed registration is a warning. A
+tenant platform creates no image-build infrastructure (#2668), and the
+foundation creates the image-builder identity only for a build purpose or an
+image-build network. The current release requires native SQL and OpenFGA:
+settings that disable either fail before any change.
+
+## Enforcement
+
+- ci
+- pre-commit
+- agent-policy
+
+## Evidence
+
+- `https://github.com/Brad-Edwards/bigrae/issues/2571`
+- `docs/adr/070-github-less-gcp-deployment.md`
+- `docs/architecture/github-less-gcp-deployment-design-2571.md`
+- `docs/architecture/retired-gcp-environments-preflight-2668.md`
+- `docs/architecture/deploy-to-tenant-preflight-2672.md`
+- `docs/architecture/deploy-to-tenant-retirement-design-2672.md`
+- `docs/runbooks/rb023-gcp-deployment.md`
+- `docs/technical/handbook/gcp-github-less-deployment.md`
+- `.github/workflows/release-gcp.yml`
+- `.github/workflows/release-please.yml`
+- `platform/deployer/gcp/Dockerfile`
+- `scripts/bootstrap/gcp_cli.py`
+- `scripts/bootstrap/gcp_deploy.py`
+- `scripts/bootstrap/gcp_deploy_stages.py`
+- `scripts/bootstrap/gcp_destroy.py`
+- `scripts/bootstrap/gcp_inputs.py`
+- `scripts/bootstrap/gcp_identity.py`
+- `scripts/bootstrap/gcp_lock.py`
+- `scripts/bootstrap/gcp_provenance.py`
+- `scripts/bootstrap/gcp_release_scan.py`
+- `scripts/bootstrap/gcp_foundation.py`
+- `shifter/installation/gcp_release.py`
+- `shifter/installation/settings_gcp_deploy.py`
+- `platform/terraform/gcp/modules/cicd-oidc-identity/main.tf`
+- `platform/terraform/gcp/global/cicd-oidc/github_less.tftest.hcl`
+- `scripts/check_tf_gcp_wif_trust/check_tf_gcp_wif_trust.py`
+- `scripts/adr_guard/_guard/checks/release_workflow.py`
+- `scripts/adr_guard/tests/test_release_workflow.py`
+- `scripts/adr_guard/tests/test_deploy_workflow.py`

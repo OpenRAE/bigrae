@@ -27,9 +27,12 @@ from . import policy as _policy
 from . import principals as _principals
 from . import session_backend as _session_backend
 from . import temporary_accounts as _temporary_accounts
+from . import user_profiles as _user_profiles
 from . import worker_validation as _worker_validation
 from .audit_context import AuditContext
-from .models import Principal, ProviderBinding, UserProfile
+from .models import Principal, PrincipalConflictError, ProviderBinding, UserProfile, principal_for_user
+from .password_reset import reset_eligibility as _reset_eligibility
+from .policy_admin import PolicyUserAdmin, PolicyUserProfileAdmin
 
 apply_identity_provider_bindings = _identity_cutover.apply_identity_provider_bindings
 bootstrap_principal_uuid = _identity_cutover.bootstrap_principal_uuid
@@ -47,12 +50,10 @@ save_session_assurance = _session_backend.save_session_assurance
 session_for_credential = _session_backend.session_for_credential
 
 require_principal_administration = _policy.require_principal_administration
-PrincipalConflictError = _principals.PrincipalConflictError
 bind_principal_provider_identity = _principals.bind_principal_provider_identity
 create_service_principal = _principals.create_service_principal
 delete_managed_pool_user = _principals.delete_managed_pool_user
 ensure_human_principal = _principals.ensure_human_principal
-principal_for_user = _principals.principal_for_user
 principal_identity_for_user = _principals.principal_identity_for_user
 principal_identity_for_uuid = _principals.principal_identity_for_uuid
 human_principal_identity_user_id = _principals.human_principal_identity_user_id
@@ -69,7 +70,10 @@ set_service_contact = _principals.set_service_contact
 
 is_platform_operator = _policy.is_platform_operator
 
-USER_PK_REQUIRED_MSG = "user must have a primary key"
+USER_PK_REQUIRED_MSG = _user_profiles.USER_PK_REQUIRED_MSG
+get_user_profile = _user_profiles.get_user_profile
+safe_user_profile = _user_profiles.safe_user_profile
+
 if TYPE_CHECKING:
     from django.contrib.admin import ModelAdmin
     from django.contrib.auth.models import User
@@ -80,42 +84,10 @@ logger = logging.getLogger(__name__)
 
 def policy_admin_registrations() -> tuple[tuple[type[Model], type[ModelAdmin]], ...]:
     """Return management-owned read-only admin registrations to the composition root."""
-    from management.policy_admin import PolicyUserAdmin, PolicyUserProfileAdmin
-
     return (
         (get_user_model(), PolicyUserAdmin),
         (UserProfile, PolicyUserProfileAdmin),
     )
-
-
-def get_user_profile(user: User) -> UserProfile:
-    """Get or create the profile for a user.
-
-    Args:
-        user: The user to get profile for
-
-    Returns:
-        UserProfile instance for the user
-
-    Raises:
-        TypeError: If user is None
-        ValueError: If user has no primary key (unsaved)
-    """
-    if user is None:
-        raise TypeError(USER_CANNOT_BE_NONE)
-    if user.pk is None:
-        raise ValueError(USER_PK_REQUIRED_MSG)
-
-    try:
-        profile, created = UserProfile.objects.get_or_create(user=user)
-        if created:
-            logger.debug("Created new profile for user id %s", user.pk)
-        else:
-            logger.debug("Retrieved profile for user id %s", user.pk)
-        return profile
-    except Exception:
-        logger.exception("Failed to get/create profile for user id %s", user.pk)
-        raise
 
 
 def mark_user_deleted(
@@ -192,25 +164,9 @@ def reset_eligibility(user: User) -> tuple[bool, str]:
     Exposed on the management service facade so the composition-root
     password-reset landing view (``config.password_reset_views``) can re-check
     eligibility at token redemption without importing a private management
-    submodule (ADR-001 layer contract). Imported lazily to avoid an import cycle
-    (``management.password_reset`` imports this module).
+    submodule (ADR-001 layer contract).
     """
-    from management.password_reset import reset_eligibility as _reset_eligibility
-
     return _reset_eligibility(user)
-
-
-def safe_user_profile(user: User) -> UserProfile | None:
-    """Return the user's profile, or ``None`` when the row does not exist.
-
-    Reads without creating (unlike :func:`get_user_profile`) and tolerates the
-    reverse one-to-one being absent, so read serializers stay robust for the rare
-    profile-less account.
-    """
-    try:
-        return user.profile
-    except UserProfile.DoesNotExist:
-        return None
 
 
 def get_admin_user(pk: int) -> User | None:
@@ -349,8 +305,6 @@ def bind_provider_identity(user: User, issuer: str, subject: str) -> BindOutcome
             state, or collides with a different user's bound subject.
     """
     _require_bind_inputs(user, issuer, subject)
-
-    from .principals import PrincipalConflictError, bind_principal_provider_identity, principal_for_user
 
     profile = get_user_profile(user)
     try:

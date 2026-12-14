@@ -8,7 +8,7 @@ from uuid import UUID
 
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from management.models import Principal, PrincipalConflictError, PrincipalSession, ProviderBinding
@@ -101,8 +101,6 @@ def bootstrap_principal_uuid(issuer: str, subject: str) -> UUID | None:
 def installation_user_count() -> int:
     """Count users, or 0 before the first migration creates the user table (#2679)."""
     user_model = get_user_model()
-    from django.db import connection
-
     if user_model._meta.db_table not in connection.introspection.table_names():
         return 0
     return user_model.objects.count()

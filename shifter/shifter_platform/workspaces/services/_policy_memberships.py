@@ -14,9 +14,17 @@ from shared.authorization import AuthorizationProvider, TargetRef
 from shared.credentials import CredentialContext
 from shared.identity_scope import PrincipalRef, ResourceScope
 from shared.principal_port import human_principal_email, resolve_principal, resolve_principal_uuid
-from workspaces.models import Organization, OrganizationMembership, Workspace, WorkspaceMembership, WorkspaceOwnership
+from workspaces.models import (
+    Account,
+    AccountMembership,
+    Organization,
+    OrganizationMembership,
+    Workspace,
+    WorkspaceMembership,
+    WorkspaceOwnership,
+)
 
-from ._account import AccountScopeError, hierarchy_target_scope
+from ._account import AccountScopeError, hierarchy_target_scope, resolve_resource_scope
 from ._account_policy_admin import (
     AccountMemberPage,
     AccountMemberView,
@@ -24,6 +32,7 @@ from ._account_policy_admin import (
     _require_action,
     _valid_account_page,
 )
+from ._authorization_delegation import _MAX_DELEGATION_DESCENDANTS
 from ._invitations import _invalidate_removed_member_invitations
 from ._memberships import MembershipAuditContext, WorkspaceMembershipError, raise_member_seats_exhausted
 from ._quota import WorkspaceQuotaAuditContext, WorkspaceQuotaRejected, admit_workspace_member_seat
@@ -380,8 +389,6 @@ def policy_owned_workspace_candidates(
     destination_principal_uuid: UUID,
 ) -> tuple[WorkspaceOwnershipCandidate, ...]:
     """Preauthorize a complete bounded offboarding plan before the first effect."""
-    from ._authorization_delegation import _MAX_DELEGATION_DESCENDANTS
-
     actor = _require_action(
         actor, provider, "installation.manage_principals", TargetRef("installation"), ResourceScope("installation")
     )
@@ -411,10 +418,6 @@ def policy_owned_workspace_candidates(
 
 def scope_has_principal_member(scope: ResourceScope, principal: PrincipalRef, *, lock: bool = False) -> bool:
     """SQL eligibility fact for an independently authorized owning-domain effect."""
-    from workspaces.models import Account, AccountMembership
-
-    from ._account import resolve_resource_scope
-
     resolved = resolve_resource_scope(scope)
     resolve_principal(principal)
     if scope.kind == "installation":

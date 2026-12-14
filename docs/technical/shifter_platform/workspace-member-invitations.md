@@ -4,7 +4,7 @@ This reference specifies the acceptance contract for
 [issue #3041](../../architecture/account-administration-coverage-2317.md#workspace-invitation-acceptance-preflight-3041).
 ADR-066 selects principal policy for workspace invitation acceptance.
 Application startup binds one adapter to the shared invitation handoff.
-The [original PLAT-235 design](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/workspace-member-invitations-preflight-1942.md)
+The [original PLAT-235 design](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/workspace-member-invitations-preflight-1942.md)
 records the earlier role-based flow.
 
 ## Stored fields

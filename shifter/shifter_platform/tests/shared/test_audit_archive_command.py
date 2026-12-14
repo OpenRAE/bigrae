@@ -1,12 +1,11 @@
 """Coverage for the ``audit_archive`` command's pre-upload guards.
 
 The archive aborts cleanly before any S3 work when the destination bucket is
-unset or boto3 is unavailable; both paths leave the source rows untouched.
+unset; the source rows stay untouched.
 """
 
 from __future__ import annotations
 
-import sys
 from datetime import timedelta
 from io import StringIO
 
@@ -49,19 +48,4 @@ def test_aborts_when_bucket_not_configured(monkeypatch):
 
     assert "LOGS_BUCKET_NAME not configured" in out.getvalue()
     # Aborted before upload/delete: the row survives.
-    assert AuditLog.objects.count() == 1
-
-
-@override_settings(LOGS_BUCKET_NAME="test-archive-bucket")
-def test_aborts_when_boto3_not_installed(monkeypatch):
-    """boto3 unavailable -> the "not installed" guard aborts the archive
-    (audit_archive.py:184-186)."""
-    # A ``None`` entry in sys.modules makes ``import boto3`` raise ImportError.
-    monkeypatch.setitem(sys.modules, "boto3", None)
-    _archivable_audit_log()
-
-    out = StringIO()
-    call_command("audit_archive", stdout=out)
-
-    assert "boto3 not installed" in out.getvalue()
     assert AuditLog.objects.count() == 1

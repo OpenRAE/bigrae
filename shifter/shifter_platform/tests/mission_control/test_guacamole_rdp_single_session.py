@@ -26,7 +26,7 @@ class _Gateway:
 @pytest.fixture
 def gateway(monkeypatch):
     client = _Gateway()
-    monkeypatch.setattr("mission_control.guacamole_session._bind_guacamole_client", lambda *a, **k: client)
+    monkeypatch.setattr("mission_control.guacamole_bootstrap._bind_guacamole_client", lambda *a, **k: client)
     return client
 
 
@@ -136,7 +136,7 @@ def test_gateway_failure_does_not_raise(monkeypatch, caplog):
     from mission_control.guacamole_bootstrap import end_previous_rdp_sessions
 
     failing = _Gateway(fail=True)
-    monkeypatch.setattr("mission_control.guacamole_session._bind_guacamole_client", lambda *a, **k: failing)
+    monkeypatch.setattr("mission_control.guacamole_bootstrap._bind_guacamole_client", lambda *a, **k: failing)
     principal, target = uuid4(), uuid4()
     first = _row(principal=principal, target=target, age=120, token="first-token")
     second = _row(principal=principal, target=target, age=5)
@@ -154,7 +154,7 @@ def test_unavailable_gateway_configuration_does_not_raise(monkeypatch, caplog):
     def unavailable(*args, **kwargs):
         raise RuntimeError("synthetic configuration failure")
 
-    monkeypatch.setattr("mission_control.guacamole_session._bind_guacamole_client", unavailable)
+    monkeypatch.setattr("mission_control.guacamole_bootstrap._bind_guacamole_client", unavailable)
     principal, target = uuid4(), uuid4()
     _row(principal=principal, target=target, age=120)
     second = _row(principal=principal, target=target, age=5)

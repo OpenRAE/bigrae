@@ -16,6 +16,8 @@ from shared.api.closed_serializer import ClosedSerializer
 
 _MAX_PAGE = 100
 _MAX_OFFSET = 100000
+# A sealed scan position is about 200 characters; the bound rejects oversized input.
+_MAX_CURSOR = 512
 
 
 class CommunicationTargetQuerySerializer(ClosedSerializer):
@@ -40,6 +42,21 @@ class CommunicationTargetOptionsQuerySerializer(ClosedSerializer):
         if sum(name in attrs for name in ("account", "organization", "workspace")) > 1:
             raise serializers.ValidationError("Invalid value.")
         return attrs
+
+
+class CommunicationTargetScanQuerySerializer(ClosedSerializer):
+    """v2: optional workspace filter and one bounded scan window over authorized events."""
+
+    workspace_id = serializers.UUIDField(required=False)
+    limit = serializers.IntegerField(min_value=1, max_value=_MAX_PAGE, default=_MAX_PAGE)
+    cursor = serializers.CharField(required=False, max_length=_MAX_CURSOR)
+
+
+class CommunicationTargetOptionsScanQuerySerializer(CommunicationTargetOptionsQuerySerializer):
+    """v2: an optional exact campaign parent and one bounded scan window."""
+
+    offset = None
+    cursor = serializers.CharField(required=False, max_length=_MAX_CURSOR)
 
 
 class CommunicationPreviewQuerySerializer(ClosedSerializer):
@@ -120,6 +137,22 @@ class CommunicationTargetOptionsSerializer(serializers.Serializer):
     parents = CommunicationParentOptionSerializer(many=True, read_only=True)
     events = CommunicationNativeTargetEventSerializer(many=True, read_only=True)
     next_offset = serializers.IntegerField(read_only=True, allow_null=True)
+
+
+class CommunicationTargetScanSerializer(serializers.Serializer):
+    """v2: the workspaces of this page's authorized events, and the scan continuation."""
+
+    workspaces = CommunicationWorkspaceSerializer(many=True, read_only=True)
+    events = CommunicationTargetEventSerializer(many=True, read_only=True)
+    next_cursor = serializers.CharField(read_only=True, allow_null=True)
+
+
+class CommunicationTargetOptionsScanSerializer(serializers.Serializer):
+    """v2: the parents of this page's authorized events, and the scan continuation."""
+
+    parents = CommunicationParentOptionSerializer(many=True, read_only=True)
+    events = CommunicationNativeTargetEventSerializer(many=True, read_only=True)
+    next_cursor = serializers.CharField(read_only=True, allow_null=True)
 
 
 class CommunicationTriggerProjectionSerializer(serializers.Serializer):

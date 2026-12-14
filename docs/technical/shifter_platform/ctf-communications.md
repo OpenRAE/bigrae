@@ -5,14 +5,14 @@ Reference for supported communication APIs, channel limits, and receipt behavior
 The `/api/v1/ctf/communications/` controllers translate closed DRF inputs into
 `CampaignDraft` and the existing communication services. PostgreSQL remains the
 workflow authority; no second outbox, scheduler, or transport layer is added.
-See the [API and cutover preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/ctf-communication-api-cutover-preflight-2100.md)
+See the [API and cutover preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-communication-api-cutover-preflight-2100.md)
 and [operator guide](../../features/ctf-communications.md).
 
 The [console design (#2052)](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/ctf-communications-console-design-2052.md)
 records the preview, reporting, timeline, and console architecture. The #2052
 [API](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/ctf-api-integration-preflight-2052.md),
 [console](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/ctf-communications-console-boundaries-2052.md), and
-[scheduling](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/ctf-multi-event-communications-preflight-2052.md)
+[scheduling](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-multi-event-communications-preflight-2052.md)
 preflights record the boundaries.
 
 The [email delivery design (#1525)](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/email-delivery-design-1525.md),
@@ -135,7 +135,8 @@ state. Direct service calls require an `AdmissionActor` and a campaign UUID.
 
 | Projection | Source | Bound |
 | --- | --- | --- |
-| Targets | `targets.py`: current `event.manage_communications` on each exact event scope, before offsets | 100 events per page |
+| Targets (v1) | `targets.py`: complete OpenFGA list of permitted events, then current `event.manage_communications` on each exact event scope, before offsets | 10,000 permitted events; 100 events per page |
+| Targets (v2) | `targets.py`: the same list and admission on one scan window, continued by an encrypted cursor | 10,000 permitted events; 200 candidates and 100 events per request |
 | Preview | `recipient_queryset` grouped by event; no row load | Target count |
 | Delivery | `DeliveryAttempt` and `RecipientSnapshot` in separate grouped queries, plus the persisted `delivery_state` | 100 occurrences per page |
 | Recipients | Snapshots for one occurrence and one event; also needs current `event.manage_participants` | 100 rows per page |
@@ -179,6 +180,21 @@ options. The parent filter accepts zero or one of `account`, `organization` and
 already admitted through event authority; this is not directory access.
 The incoming workspace-only `targets/` contract remains a projection of the
 same discovery helper. Authorization precedes offsets in both surfaces.
+
+Both majors first ask OpenFGA ListObjects for the events that the caller's principal can act on (#3076).
+An incomplete list, or one with more than 10,000 events, fails closed with HTTP 503.
+The v1 routes then admit all permitted candidates before they page by offset.
+
+The `/api/v2/ctf/communications/` routes of the same names bound the admissions for each request.
+SQL narrows candidates to permitted events, by the exact parent, and by the credential ceiling.
+Each v2 request then admits at most 200 candidates in `(event_start, id)` order.
+`next_cursor` continues the scan, and `null` means that the scan is complete.
+
+A v2 page can contain fewer than `limit` events, or none, before the scan ends.
+Its `parents` or `workspaces` name only the parents of the events on that page.
+`shared/api/continuation.py` encrypts the cursor, because live admission can
+still deny the event at the scan position. An invalid cursor returns HTTP 400.
+The console uses the v2 route and merges parents from every loaded page.
 
 Organizer collection queries filter complete-target authority before pagination,
 have finite limits and preload target aggregates. Continuation describes only

@@ -8,14 +8,17 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
+import kubernetes
 import yaml
+from kubernetes import client as kube_client
+from kubernetes import config as kube_config
+from kubernetes.client.exceptions import ApiException
 
 from config import GDCNetworkAccessConfig, load_gdc_network_access_config
-from log_redact import safe_log_fingerprint
+from utils.log_redact import safe_log_fingerprint
 
 if TYPE_CHECKING:
     from kubernetes.client import ApiClient, CoreV1Api, CustomObjectsApi
-    from kubernetes.client.exceptions import ApiException
 
 logger = logging.getLogger(__name__)
 
@@ -30,15 +33,8 @@ _SUBNET_CIDR_ANNOTATION = "shifter.dev/subnet-cidr"
 
 
 def _import_kubernetes_modules() -> tuple[Any, Any, Any, Any]:
-    """Import the kubernetes client modules used by the network runner."""
-    try:
-        import kubernetes
-        from kubernetes import client, config
-        from kubernetes.client.exceptions import ApiException
-    except ImportError as exc:
-        raise RuntimeError("GDC range networking requires the kubernetes Python client") from exc
-
-    return kubernetes, client, config, ApiException
+    """Return the kubernetes client modules used by the network runner."""
+    return kubernetes, kube_client, kube_config, ApiException
 
 
 def _sanitize_name(value: str, *, max_length: int = 63) -> str:

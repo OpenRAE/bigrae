@@ -15,6 +15,9 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import google.cloud.storage as storage
+import pycdlib
+from google.api_core import exceptions as google_exceptions
 from jinja2 import Environment, select_autoescape
 
 if TYPE_CHECKING:
@@ -23,7 +26,7 @@ if TYPE_CHECKING:
     from kubernetes.client import CoreV1Api
     from kubernetes.client.exceptions import ApiException
 
-from cloud.gcp.base import get_project_id, import_google_module
+from cloud.gcp.base import get_project_id
 from cloud.gcp.secrets import GCPSecretsStore
 from config import (
     GDCPaloAltoVMSeriesConfig,
@@ -46,15 +49,14 @@ from gdc.vmseries.common import (
     _BOOTSTRAP_XML_FILENAME,
     _DATA_INTERFACE_NAME,
     _GCS_PREFIX,
-    _GOOGLE_EXCEPTIONS_MODULE,
     _INIT_CFG_FILENAME,
     _KEEP_FILENAME,
     _MGMT_INTERFACE_NAME,
     _ssh_secret_id,
 )
-from log_redact import safe_log_fingerprint
-from ngfw import native_owner_key
+from ngfw.native_identity import native_owner_key
 from utils.crypto import derive_ssh_public_key, generate_ssh_keypair
+from utils.log_redact import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -214,18 +216,7 @@ def _write_bootstrap_iso(
     authcode: str,
     bootstrap_xml: str,
 ) -> None:
-    """Write the PAN-OS bootstrap ISO9660 image to ``iso_path``.
-
-    Requires the optional ``pycdlib`` GCP provisioner extra.
-    """
-    try:
-        import pycdlib
-    except ImportError as exc:
-        raise RuntimeError(
-            "GDC VM-Series bootstrap ISO generation requires pycdlib. "
-            "Install the GCP provisioner extras from requirements-gcp.lock."
-        ) from exc
-
+    """Write the PAN-OS bootstrap ISO9660 image to ``iso_path``."""
     with tempfile.TemporaryDirectory(prefix="ngfw-bootstrap-") as temp_dir:
         temp_path = Path(temp_dir)
         config_dir = temp_path / "config"
@@ -274,7 +265,6 @@ def _upload_bootstrap_iso(
     iso_path: Path,
 ) -> str:
     """Upload the bootstrap ISO to the configured GCS bucket and return its URL."""
-    storage = import_google_module("google.cloud.storage")
     client = storage.Client()
     key = f"bootstrap/ngfw/{instance_id}/bootstrap.iso"
     blob = client.bucket(config.bootstrap_bucket).blob(key)
@@ -289,8 +279,6 @@ def _delete_bootstrap_iso(bootstrap_gcs_url: str) -> None:
     """Delete the bootstrap ISO from GCS, ignoring an already-absent object."""
     if not bootstrap_gcs_url.startswith(_GCS_PREFIX):
         return
-    storage = import_google_module("google.cloud.storage")
-    google_exceptions = import_google_module(_GOOGLE_EXCEPTIONS_MODULE)
     bucket_and_key = bootstrap_gcs_url.removeprefix(_GCS_PREFIX)
     bucket_name, key = bucket_and_key.split("/", 1)
     try:

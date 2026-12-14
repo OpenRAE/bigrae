@@ -9,8 +9,11 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
+from google import auth
+from google.auth.transport import requests as transport
+
 from shared.cloud.preparation_cloud_installation import PERMISSIONS, cloud_bindings, role_name, workload_member
-from shared.cloud.preparation_installation import PreparationInstallation
+from shared.cloud.preparation_installation_spec import PreparationInstallation
 
 _GET_IAM_POLICY = ":getIamPolicy"
 _IDENTITY_POLICY_PREFIX = "identity-policy:"
@@ -21,10 +24,6 @@ class CloudInstallationReader:
     """Bounded reads at fixed Google API origins under the installing operator."""
 
     def __init__(self, configuration: PreparationInstallation) -> None:
-        from shared.cloud.gcp.base import import_google_module
-
-        auth = import_google_module("google.auth")
-        transport = import_google_module("google.auth.transport.requests")
         credentials, _ = auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
         self.session = transport.AuthorizedSession(credentials)
         self.configuration = configuration

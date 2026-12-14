@@ -1,4 +1,4 @@
-"""Tests for provider-aware range lifecycle behavior in range_ops.py."""
+"""Tests for provider-aware range lifecycle behavior in the range_ops package."""
 
 import json
 from unittest.mock import patch
@@ -7,7 +7,8 @@ import psycopg
 import pytest
 from shared.contracts.operation_results import ResultStep
 
-from range_ops import get_range_instance_ids, run_range_pause, run_range_resume
+from range_ops import run_range_pause, run_range_resume
+from range_ops._classify import get_range_instance_ids
 from range_ops._pause_resume import UnsupportedRangeLifecycleError
 
 _OPERATION_ID = "44444444-4444-4444-4444-444444444444"
@@ -102,7 +103,7 @@ class TestRangeInstanceClassification:
             ),
         ]
 
-        with patch("range_ops.get_db_connection") as mock_get_db_connection:
+        with patch("range_ops._classify.get_db_connection") as mock_get_db_connection:
             conn = mock_get_db_connection.return_value.__enter__.return_value
             cursor = conn.cursor.return_value.__enter__.return_value
             cursor.fetchall.return_value = rows
@@ -144,7 +145,7 @@ class TestRangeInstanceClassification:
             )
         ]
 
-        with patch("range_ops.get_db_connection") as mock_get_db_connection:
+        with patch("range_ops._classify.get_db_connection") as mock_get_db_connection:
             conn = mock_get_db_connection.return_value.__enter__.return_value
             cursor = conn.cursor.return_value.__enter__.return_value
             cursor.fetchall.return_value = rows
@@ -156,11 +157,11 @@ class TestRangeInstanceClassification:
 class TestGcpRangeLifecycle:
     """A range whose mix is not losslessly pausable (pod-backed) fails closed (#614)."""
 
-    @patch("range_ops.update_range_status")
-    @patch("range_ops.pause_ngfw_for_range")
-    @patch("range_ops._update_instance_statuses")
-    @patch("range_ops.get_range_instance_ids")
-    @patch("range_ops.get_range_data_by_request_id")
+    @patch("db.core.update_range_status")
+    @patch("range_ops._pause_resume.pause_ngfw_for_range")
+    @patch("range_ops._pause_resume._update_instance_statuses")
+    @patch("range_ops._pause_resume.get_range_instance_ids")
+    @patch("range_ops._pause_resume.get_range_data_by_request_id")
     def test_run_range_pause_fails_for_gcp_assets(
         self,
         mock_range_data,
@@ -235,11 +236,11 @@ class TestGcpRangeLifecycle:
         mock_update_range.assert_not_called()
         _assert_terminal_failure_reported(_cursor, operation="pause", reason_code="unsupported_capability")
 
-    @patch("range_ops.update_range_status")
-    @patch("range_ops.ensure_ngfw_running")
-    @patch("range_ops._update_instance_statuses")
-    @patch("range_ops.get_range_instance_ids")
-    @patch("range_ops.get_range_data_by_request_id")
+    @patch("db.core.update_range_status")
+    @patch("range_ops._pause_resume.ensure_ngfw_running")
+    @patch("range_ops._pause_resume._update_instance_statuses")
+    @patch("range_ops._pause_resume.get_range_instance_ids")
+    @patch("range_ops._pause_resume.get_range_data_by_request_id")
     def test_run_range_resume_fails_for_gcp_assets(
         self,
         mock_range_data,

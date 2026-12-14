@@ -365,6 +365,7 @@ def check_cross_layer_model_imports(repo_root: Path, files: list[str] | None) ->
 
 
 CLOUD_ROOTS = (
+    "shifter/shifter_platform/shared/contracts/cloud",
     "shifter/shifter_platform/shared/cloud",
     "shifter/engine/provisioner/cloud",
 )

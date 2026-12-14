@@ -44,20 +44,22 @@ RUN echo "Supply the release manifest: --build-context release=<directory with r
 FROM gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:98c1ee595323614b2047419ac313080c65c033d166eca1f8d642ea6925d47a25 AS gcloud
 
 # ---------------------------------------------------------------------------
-# Python dependencies. The bootstrap lock covers every third-party package that
-# the commands and the GCP scripts import: the commands start the scripts with
-# the same interpreter. The first-party installation package is not installed
-# here; it has no external resolution to lock or hash (same as the platform
-# image). A .pth file puts it on the interpreter path, so a child process with a
+# Python dependencies. The bootstrap export of the root workspace lock (#3061)
+# covers every third-party package that the commands and the GCP scripts
+# import: the commands start the scripts with the same interpreter. The
+# workspace packages are not exported. The first-party installation package is
+# not installed here; it has no external resolution to lock or hash (same as the
+# platform image). A .pth file puts it on the interpreter path, so a child process with a
 # clean environment can still import it.
 # ---------------------------------------------------------------------------
 # base image: python3.12-trixie-slim (uv)
 FROM ghcr.io/astral-sh/uv@sha256:3137a0b606f65a74ee0245f43dae219b09e8af98fc37fef20841cbceef35a646 AS python-deps
 WORKDIR /src
-COPY scripts/bootstrap/pyproject.toml scripts/bootstrap/uv.lock scripts/bootstrap/
+COPY pyproject.toml uv.lock ./
+COPY scripts/bootstrap/pyproject.toml scripts/bootstrap/
 COPY shifter/installation/pyproject.toml shifter/installation/
-RUN uv export --project scripts/bootstrap --frozen --no-dev --no-emit-project \
-        --no-emit-package installation --no-header --output-file /tmp/requirements.txt && \
+RUN uv export --package bootstrap --frozen --no-dev --no-emit-workspace \
+        --no-header --output-file /tmp/requirements.txt && \
     uv venv /opt/bigrae/venv --python /usr/local/bin/python3 && \
     uv pip install --python /opt/bigrae/venv/bin/python --no-cache --no-config \
         --require-hashes --only-binary :all: -r /tmp/requirements.txt && \

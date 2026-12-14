@@ -173,10 +173,11 @@ def stored_content(monkeypatch, settings):
     raw = _raw_bundle()
     storage = _storage(raw)
     settings.CLOUD_PROVIDER = "aws"
+    settings.AWS_ACCOUNT_ID = "123456789012"
     settings.CTF_CONTENT_BUCKET = "synthetic-content"
     settings.CTF_CONTENT_MAX_BYTES = 1024 * 1024
     settings.CTF_CONTENT_REFERENCES = _references(raw)
-    monkeypatch.setattr("shared.cloud.aws.storage.AWSObjectStorage", lambda: storage)
+    monkeypatch.setattr("shared.cloud.AWSObjectStorage", lambda *_args, **_kwargs: storage)
     return storage
 
 

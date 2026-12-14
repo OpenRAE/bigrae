@@ -11,7 +11,7 @@ from botocore.client import BaseClient
 from botocore.exceptions import ClientError
 
 from executors.base import CommandResult
-from log_redact import safe_log_fingerprint, safe_log_value
+from utils.log_redact import safe_log_fingerprint, safe_log_value
 
 logger = logging.getLogger(__name__)
 

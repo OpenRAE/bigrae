@@ -25,7 +25,7 @@ REST_FRAMEWORK = {
     # error envelope so the contract is complete without reading source (#1329).
     "DEFAULT_SCHEMA_CLASS": "shared.api.schema.PlatformAutoSchema",
     "DEFAULT_VERSIONING_CLASS": "rest_framework.versioning.NamespaceVersioning",
-    "ALLOWED_VERSIONS": ["v1"],
+    "ALLOWED_VERSIONS": ["v1", "v2"],
     "DEFAULT_VERSION": "v1",
     "DEFAULT_FILTER_BACKENDS": [
         "rest_framework.filters.SearchFilter",
@@ -38,7 +38,9 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "BigRAE Platform API",
     "DESCRIPTION": "Authenticated HTTP/JSON API for BigRAE platform integrations.",
-    "VERSION": "v1",
+    # Each schema view and the contract generator pass the exact API major, so
+    # info.version is that major alone (ADR-040 aligned major metadata).
+    "VERSION": None,
     "SCHEMA_PATH_PREFIX": r"/api/v[0-9]+",
     "SERVE_INCLUDE_SCHEMA": False,
     "SERVE_PERMISSIONS": ["shared.api.permissions.IsAuthenticatedSessionOrApiToken"],
@@ -61,4 +63,9 @@ SPECTACULAR_SETTINGS = {
     },
 }
 
-__all__ = ["KNOX_TOKEN_MODEL", "REST_FRAMEWORK", "REST_KNOX", "SPECTACULAR_SETTINGS"]
+# /api/v1/ keeps the shared request/response components it was published with
+# (ADR-040-R2). Later majors describe each request body with its own component,
+# so non-blank strings state minLength and multipart file fields state binary.
+SPECTACULAR_V2_SETTINGS = {"COMPONENT_SPLIT_REQUEST": True}
+
+__all__ = ["KNOX_TOKEN_MODEL", "REST_FRAMEWORK", "REST_KNOX", "SPECTACULAR_SETTINGS", "SPECTACULAR_V2_SETTINGS"]

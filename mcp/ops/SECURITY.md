@@ -178,7 +178,7 @@ layer:
   command string. Call sites pass JSON values as a single argv element
   after `JSON.stringify`.
 - Shell escaping is not a remediation strategy. Remote-shell interpretation through SSM is limited to the remote command payload. It must never pass through the local MCP host shell. See
-  `docs/_deprecated/architecture/mcp-ops-manage-command-ssm-boundary-preflight-1176.md` for historical context on the retired named SSM wrapper.
+  [MCP Ops Manage Command SSM Boundary Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/mcp-ops-manage-command-ssm-boundary-preflight-1176.md) for historical context on the retired named SSM wrapper.
 - Do not add a second AWS command builder. Extend the shared helpers
   in `mcp/shared/aws-helpers.js`.
 - `execSync` import remains forbidden in this package per ADR-010-R1

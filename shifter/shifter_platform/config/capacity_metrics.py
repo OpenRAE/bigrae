@@ -8,7 +8,7 @@ cannot see from outside the process: how busy each portal web worker is and how
 full its terminal-session budget is.
 
 Design contract (see
-``docs/_deprecated/architecture/portal-app-saturation-autoscaling-preflight-940.md``):
+the #940 architecture preflight):
 
 - Signals live in their own ``Shifter/PortalCapacity`` namespace, never
   ``Shifter/WorkerHealth`` (that namespace is worker-container liveness).
@@ -32,11 +32,12 @@ Design contract (see
   never a scale-in input, so missing data cannot scale in a saturated fleet.
 - The emitter never shells out, never reads request bodies or terminal streams,
   and never labels a metric with anything but the environment ``NamePrefix``.
-- Provider-aware publishing (PLAT-002, #671): AWS writes to CloudWatch via
-  boto3; GCP writes the same gauges to Cloud Monitoring via the adapter in
-  ``config/capacity_metrics_gcp.py``, selected by ``CLOUD_PROVIDER``. The
-  emitter itself is provider-agnostic — it always builds the same MetricData
-  and calls ``put_metric_data`` on whichever client the factory returned.
+- Provider-aware publishing (PLAT-002, #671): the ``shared.cloud`` metric
+  publisher writes to CloudWatch on AWS and to Cloud Monitoring on GCP,
+  selected by ``CLOUD_PROVIDER``. ``GCP_SERIES_NAMING`` keeps the GCP series
+  ``custom.googleapis.com/shifter/portal_capacity/<MetricName>`` with
+  snake-case label keys. The emitter itself is provider-agnostic — it always
+  builds the same MetricData and calls ``publish`` on the publisher.
 """
 
 from __future__ import annotations
@@ -45,13 +46,21 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
 
+from django.core.exceptions import ImproperlyConfigured
+
+from mission_control.terminal_sessions import session_registry
+from shared.cloud import metric_publisher_factory
+from shared.cloud.exceptions import CloudProviderNotImplementedError
+from shared.cloud.types import MetricPublisher, MetricSeriesNaming
 from shared.log_sanitize import safe_log_value
 
 _logger = logging.getLogger(__name__)
 
 NAMESPACE = "Shifter/PortalCapacity"
+GCP_SERIES_NAMING = MetricSeriesNaming(
+    type_prefix="shifter/portal_capacity", lowercase_names=False, snake_case_labels=True
+)
 
 
 class InFlightCounter:
@@ -127,14 +136,7 @@ def compute_snapshot(
 
 
 def collect_snapshot(soft_concurrency: int, terminal_max_sessions: int) -> CapacitySnapshot:
-    """Read this process's live gauges and compute the capacity snapshot.
-
-    ``session_registry`` is imported lazily so importing this module (done at
-    middleware-stack build time) never forces the mission_control app to load
-    earlier than Django arranges it.
-    """
-    from mission_control.terminal_sessions import session_registry
-
+    """Read this process's live gauges and compute the capacity snapshot."""
     terminal = session_registry.snapshot().get("active_sessions", 0)
     return compute_snapshot(
         in_flight=inflight_requests.current(),
@@ -180,15 +182,6 @@ def build_metric_data(snapshot: CapacitySnapshot, name_prefix: str) -> list[dict
     ]
 
 
-class _CloudWatchClient(Protocol):
-    """Minimal metrics-client surface the emitter calls. The emitter invokes
-    ``put_metric_data(Namespace=..., MetricData=...)`` (the boto3 CloudWatch
-    surface); the GCP Cloud Monitoring adapter mirrors that dynamic surface so
-    the emitter never branches on provider."""
-
-    def put_metric_data(self, **kwargs: object) -> object: ...
-
-
 SnapshotCollector = Callable[[int, int], CapacitySnapshot]
 
 
@@ -197,13 +190,13 @@ class PortalCapacityEmitter:
 
     Runs as a daemon thread, one per worker process, started from
     ``config.asgi``. The thread is decoupled from the event loop so the
-    (synchronous) boto3 ``put_metric_data`` call never blocks request handling.
+    (synchronous) provider publish call never blocks request handling.
     """
 
     def __init__(
         self,
         *,
-        client: _CloudWatchClient,
+        client: MetricPublisher,
         name_prefix: str,
         interval_seconds: int,
         soft_concurrency: int,
@@ -223,9 +216,9 @@ class PortalCapacityEmitter:
         """Publish one sample. Returns False (never raises) on any failure."""
         try:
             snapshot = self._collector(self._soft_concurrency, self._terminal_max_sessions)
-            self._client.put_metric_data(
-                Namespace=NAMESPACE,
-                MetricData=build_metric_data(snapshot, self._name_prefix),
+            self._client.publish(
+                namespace=NAMESPACE,
+                metric_data=build_metric_data(snapshot, self._name_prefix),
             )
             return True
         # fail-soft telemetry; provider SDK errors carry provider payloads, so log the type only
@@ -253,36 +246,20 @@ class PortalCapacityEmitter:
         self._stop.set()
 
 
-def _default_client_factory() -> _CloudWatchClient:
-    """Construct the real CloudWatch client. boto3 is lazy so non-AWS runtimes
-    (local dev, pytest) never import it."""
-    import boto3
+def _resolve_default_client_factory() -> Callable[[], MetricPublisher]:
+    """Pick the provider's metric publisher factory from ``CLOUD_PROVIDER`` (PLAT-002, #671).
 
-    return boto3.client("cloudwatch")
-
-
-def _resolve_default_client_factory() -> Callable[[], _CloudWatchClient]:
-    """Pick the per-provider metrics client factory from ``CLOUD_PROVIDER`` (PLAT-002, #671).
-
-    GCP publishes the same gauges to Cloud Monitoring through a
-    ``put_metric_data``-compatible adapter; google libs are imported lazily by
-    the factory so the AWS path never loads them. AWS keeps the CloudWatch
-    (boto3) factory. Any other provider is a configuration error: an optional
-    observability signal must never silently publish through the wrong
-    provider's client (docs/architecture/root-configured-backend-bundles.md,
+    Any provider without a metric publisher is a configuration error: an
+    optional observability signal must never silently publish through the
+    wrong provider's client (docs/architecture/root-configured-backend-bundles.md,
     "Do not fall through to AWS for an unknown provider").
     """
-    from django.conf import settings
-    from django.core.exceptions import ImproperlyConfigured
-
-    provider = str(settings.CLOUD_PROVIDER).lower()
-    if provider == "gcp":
-        from config.capacity_metrics_gcp import build_gcp_client_factory
-
-        return build_gcp_client_factory()
-    if provider == "aws":
-        return _default_client_factory
-    raise ImproperlyConfigured(f"Unsupported CLOUD_PROVIDER for portal capacity metrics: {provider!r}")
+    try:
+        return metric_publisher_factory(GCP_SERIES_NAMING)
+    except CloudProviderNotImplementedError as exc:
+        raise ImproperlyConfigured(
+            f"Unsupported CLOUD_PROVIDER for portal capacity metrics: {exc.provider!r}"
+        ) from None
 
 
 def build_emitter_from_config(
@@ -292,13 +269,13 @@ def build_emitter_from_config(
     interval_seconds: int,
     soft_concurrency: int,
     terminal_max_sessions: int,
-    client_factory: Callable[[], _CloudWatchClient] | None = None,
+    client_factory: Callable[[], MetricPublisher] | None = None,
     collector: SnapshotCollector = collect_snapshot,
 ) -> PortalCapacityEmitter | None:
     """Build and start a per-worker emitter, or return ``None`` when it must not run.
 
-    The metrics client is provider-aware: AWS publishes to CloudWatch (boto3),
-    GCP to Cloud Monitoring, selected from ``settings.CLOUD_PROVIDER`` unless an
+    The metrics client is provider-aware: AWS publishes to CloudWatch, GCP to
+    Cloud Monitoring, selected from ``settings.CLOUD_PROVIDER`` unless an
     explicit ``client_factory`` is injected (tests). Returns ``None`` (logging a
     bounded reason) and never raises when metrics are disabled, the
     ``NamePrefix`` dimension is missing, or the client cannot be constructed —

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from db.core import get_db_connection
+from db.connection import get_db_connection
 
 _CA = b"-----BEGIN CERTIFICATE-----\nSYNTHETIC\n-----END CERTIFICATE-----\n"
 

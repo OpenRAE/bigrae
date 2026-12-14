@@ -2,28 +2,21 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from django.contrib.auth.models import User
 
 from cms.services import range_credential_scope, range_identity_present
 from ctf.services.credential_scope import event_credential_scope
+from ctf.services.participant.queries import live_participant_for_user
 from engine.services import worker_credential_scope
-from shared.authorization import TargetRef
+from shared.authorization import CredentialCeiling, TargetRef
+from shared.credentials import CredentialContext
 from shared.identity_scope import ResourceScope
+from shared.principal_port import principal_for_user
 from workspaces.services import hierarchy_target_scope
-
-if TYPE_CHECKING:
-    from shared.credentials import CredentialContext
 
 
 def temporary_participant_credential(user: object) -> CredentialContext:
     """Bind temporary proof to the exact CTF-owned live event lifecycle."""
-    from ctf.services.participant.queries import live_participant_for_user
-    from shared.authorization import CredentialCeiling
-    from shared.credentials import CredentialContext
-    from shared.principal_port import principal_for_user
-
     if not isinstance(user, User):
         raise ValueError("Temporary credential unavailable")
     participant = live_participant_for_user(user)

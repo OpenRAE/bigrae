@@ -1,8 +1,8 @@
 /**
  * Presigned S3 PUT for the agent-upload flow (#1370).
  *
- * This is the one deliberate exception to "every request goes through
- * `apiFetch`": `presigned_url` (from `POST /mission-control/upload/initiate/`)
+ * This is the one deliberate exception to "every request goes through the
+ * API client" (`@/api/client`): `presigned_url` (from `POST /mission-control/upload/initiate/`)
  * points at storage, not `/api/v1`, so it is sent with `Content-Type:
  * application/octet-stream` and no CSRF header or credentials, matching the
  * legacy `static/js/upload.js` `DirectUploader._uploadToS3` request exactly.

@@ -13,14 +13,6 @@ from typing import Any
 from config import BOOTSTRAP_PREPROMOTED_DC
 from executors.base import CommandExecutor
 from executors.factory import GuestExecutionContext, build_guest_execution_context
-from gcp import (
-    delete_raes_domain_account_secret,
-    delete_raes_domain_authority_secret,
-    delete_raes_domain_dsrm_secret,
-    ensure_raes_domain_account_password_secret,
-    ensure_raes_domain_authority_secret,
-    ensure_raes_domain_dsrm_secret,
-)
 from guest import instance_field
 from orchestrators.setup import SetupOrchestrator
 from plans.base import SetupPlan
@@ -78,18 +70,6 @@ class _ControllerSession:
 
     execution: GuestExecutionContext
     private_ip: str
-
-
-def default_directory_secret_ops() -> RaesDirectorySecretOps:
-    """Return production Secret Manager and guest-execution bindings."""
-    return RaesDirectorySecretOps(
-        ensure_dsrm=ensure_raes_domain_dsrm_secret,
-        ensure_authority=ensure_raes_domain_authority_secret,
-        ensure_account=ensure_raes_domain_account_password_secret,
-        delete_dsrm=delete_raes_domain_dsrm_secret,
-        delete_authority=delete_raes_domain_authority_secret,
-        delete_account=delete_raes_domain_account_secret,
-    )
 
 
 def _run(execution: GuestExecutionContext, plan: SetupPlan, secret_ops: RaesDirectorySecretOps) -> object:
@@ -354,7 +334,7 @@ def realize_raes_active_directory(
     range_id: int,
     raes_plan: RaesPlan,
     instance_outputs: list[dict[str, Any]],
-    secret_ops: RaesDirectorySecretOps | None = None,
+    secret_ops: RaesDirectorySecretOps,
 ) -> None:
     """Realize every admitted domain before range apply may report success."""
     runtime = _DirectoryRuntime(
@@ -363,7 +343,7 @@ def realize_raes_active_directory(
         outputs={str(output.get("uuid", "")): output for output in instance_outputs},
         accounts={account.address: account for account in raes_plan.accounts},
         nodes={node.address: node for node in raes_plan.nodes},
-        secret_ops=secret_ops or default_directory_secret_ops(),
+        secret_ops=secret_ops,
     )
     try:
         for domain in raes_plan.domains:
@@ -377,12 +357,11 @@ def realize_raes_active_directory(
 def delete_raes_directory_secrets(
     range_id: int,
     raes_plan: RaesPlan,
-    secret_ops: RaesDirectorySecretOps | None = None,
+    secret_ops: RaesDirectorySecretOps,
 ) -> None:
     """Delete every deterministic directory secret reconstructible from the plan."""
-    resolved_ops = secret_ops or default_directory_secret_ops()
     for domain in raes_plan.domains:
         for account in (item for item in raes_plan.accounts if item.domain_ref == domain.domain_id):
-            resolved_ops.delete_account(range_id, domain.domain_id, account.address)
-        resolved_ops.delete_authority(range_id, domain.domain_id)
-        resolved_ops.delete_dsrm(range_id, domain.domain_id)
+            secret_ops.delete_account(range_id, domain.domain_id, account.address)
+        secret_ops.delete_authority(range_id, domain.domain_id)
+        secret_ops.delete_dsrm(range_id, domain.domain_id)

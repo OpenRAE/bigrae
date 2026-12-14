@@ -1,7 +1,6 @@
 """Installer identity is required before signing and privileged execution."""
 
 import hashlib
-import sys
 from types import ModuleType
 
 import pytest
@@ -28,7 +27,7 @@ def test_agent_signing_pins_retained_version(monkeypatch):
 
     cloud = ModuleType("cloud")
     cloud.get_object_storage = lambda: Storage()
-    monkeypatch.setitem(sys.modules, "cloud", cloud)
+    monkeypatch.setattr("instances.agent_assets.get_object_storage", cloud.get_object_storage)
     monkeypatch.setenv("AGENT_STORAGE_BUCKET", "synthetic-bucket")
     assert get_agent_presigned_url({"agent": {"s3_key": "installer", "sha256": "a" * 64, "object_version": "v1"}})
     assert observed["object_version"] == "v1"

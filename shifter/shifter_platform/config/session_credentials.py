@@ -6,6 +6,7 @@ import logging
 import math
 import time
 from collections.abc import Callable
+from importlib import import_module
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, TypedDict, cast
 from uuid import UUID
@@ -13,15 +14,20 @@ from uuid import UUID
 from django.conf import settings
 from django.contrib.auth import BACKEND_SESSION_KEY, get_user, logout
 from django.contrib.auth.models import AnonymousUser, User
+from django.contrib.auth.signals import user_logged_in
 from django.contrib.sessions.backends.base import SessionBase
 from django.http import HttpRequest, HttpResponse
 
+from config.identity_platform import provider_user_state
+from config.socket_authority import binds_session_credential
+from management.services import resolve_user_by_provider_identity, save_session_assurance, session_for_credential
+from shared.authorization import ACTION_CATALOG, CredentialCeiling
+from shared.cloud import cognito_directory
+from shared.credentials import CredentialContext, resolve_current_credential, temporary_credential
 from shared.principal_port import PrincipalResolutionError, principal_for_user
 
 if TYPE_CHECKING:
     from uuid import UUID
-
-    from shared.credentials import CredentialContext
 
 
 logger = logging.getLogger(__name__)
@@ -104,8 +110,6 @@ def establish_login_assurance(sender: object, request: HttpRequest | None, user:
 
 def register_session_assurance_signal() -> None:
     """Register the Cognito post-login assurance writer once."""
-    from django.contrib.auth.signals import user_logged_in
-
     user_logged_in.connect(establish_login_assurance, dispatch_uid="config_cognito_session_assurance", weak=False)
 
 
@@ -128,7 +132,6 @@ def _recheck_provider_state(state: IdentityAssurance, backend: object) -> None:
     if backend == COGNITO_BACKEND:
         _recheck_cognito_state(state)
         return
-    from config.identity_platform import provider_user_state
 
     record = provider_user_state(state["subject"])
     if record.disabled or record.email_verified is not True:
@@ -143,8 +146,6 @@ def _recheck_cognito_state(state: IdentityAssurance) -> None:
     Cognito publishes no revocation timestamp. A global sign-out made only in
     Cognito therefore ends the session at the absolute limit (ADR-066).
     """
-    from config import cognito_directory
-
     record = cognito_directory.provider_user_state(state["issuer"], state["subject"])
     if (
         not record.enabled
@@ -159,8 +160,6 @@ def _identity_session_valid(
     user: User, session: SessionBase, now: float, *, touch: bool = True, provider_check: bool = True
 ) -> bool:
     """Validate stored assurance, live binding, time limits, and provider state."""
-    from management.services import resolve_user_by_provider_identity
-
     try:
         state = _validated_assurance(session, now)
         if now - state["created"] >= settings.IDENTITY_SESSION_ABSOLUTE_SECONDS:
@@ -212,9 +211,6 @@ def validate_session(
 
 def session_credential(user: User, session: SessionBase, *, provider_check: bool = True) -> CredentialContext:
     """Resolve one live Django session into a non-secret operation reference."""
-    from shared.authorization import ACTION_CATALOG, CredentialCeiling
-    from shared.credentials import CredentialContext, temporary_credential
-
     try:
         request = cast(HttpRequest, SimpleNamespace(session=session))
         live_user = get_user(request)
@@ -248,8 +244,6 @@ def session_credential(user: User, session: SessionBase, *, provider_check: bool
 
 def resolve_session_credential(credential_uuid: UUID, *, provider_check: bool = True) -> CredentialContext:
     """Recheck logout, expiry, password, provider and principal without renewal."""
-    from management.services import session_for_credential
-
     session = session_for_credential(credential_uuid)
     request = cast(HttpRequest, SimpleNamespace(session=session))
     user = get_user(request)
@@ -261,8 +255,6 @@ def resolve_session_credential(credential_uuid: UUID, *, provider_check: bool = 
 
 def validate_socket_session(scope: dict[str, object], *, touch: bool = False) -> bool:
     """Reload Django state so logout/password invalidation also closes sockets."""
-
-    from shared.credentials import CredentialContext, resolve_current_credential
 
     try:
         current = None
@@ -301,8 +293,6 @@ def _validate_browser_socket(
     scope: dict[str, object], original: CredentialContext | None, current: CredentialContext | None, *, touch: bool
 ) -> None:
     """Reload the framework browser session without extending proof lifetime during idle checks."""
-    from importlib import import_module
-
     cached = scope.get("session")
     if not isinstance(cached, SessionBase) or not cached.session_key:
         raise ValueError("Socket session is unavailable")
@@ -316,8 +306,6 @@ def _validate_browser_socket(
         if touch:
             session.save(must_create=False)
         else:
-            from management.services import save_session_assurance
-
             save_session_assurance(session)
     scope["user"] = user
     scope["session"] = session
@@ -339,8 +327,6 @@ def _bind_socket_credential(
             raise ValueError("Socket session identity changed")
         scope["credential_context"] = current
     else:
-        from config.socket_authority import binds_session_credential
-
         path = str(scope.get("path", ""))
         if binds_session_credential(path) and getattr(session, "credential_uuid", None) is not None:
             scope["credential_context"] = session_credential(user, session)

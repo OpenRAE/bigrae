@@ -207,6 +207,25 @@ class GenericSourceTests(unittest.TestCase):
             "side_door: impersonation grants must use the impersonation resource",
         )
 
+    def test_builder_vm_grant_cannot_be_widened(self):
+        grant = 'resource "google_service_account_iam_member" "packer_build_act_as_builder_vm" {'
+        source = (MODULE / "main.tf").read_text()
+        block = source[source.index(grant):source.index("\n}\n", source.index(grant)) + 3]
+        for before, after in [
+            (
+                'role               = "roles/iam.serviceAccountUser"',
+                'role               = "roles/iam.serviceAccountTokenCreator"',
+            ),
+            ("${local.service_account_emails.build}", "${local.service_account_emails.validate}"),
+            ("local.service_account_names.builder_vm", "local.service_account_names.deploy"),
+        ]:
+            with self.subTest(after=after):
+                self.assertIn(before, block)
+                self.assert_violation(
+                    self.check_changed(block, block.replace(before, after)),
+                    "packer_build_act_as_builder_vm: only the build identity may act as the builder VM identity",
+                )
+
     def test_impersonation_purposes_and_members_are_closed(self):
         for before, after in [
             ('contains(["release_scan", "deploy", "destroy"], purpose)', 'contains(["release_scan", "deploy", "destroy", "build"], purpose)'),

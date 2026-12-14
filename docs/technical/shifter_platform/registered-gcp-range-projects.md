@@ -112,7 +112,9 @@ Runtime preparation accepts content plugin pins and installed worker apparatus
 pins through the shared parser. Both retain the original plan, executable digest
 and operation identity. A worker apparatus with no native cloud resources
 allocates no project lease. Completion validates both pin forms against the
-same accepted preparation.
+same accepted preparation. The project state digest, the cloud configuration
+digest, and the cloud content plan and content digests use the shared canonical
+JSON digest, `canonical_payload_digest`.
 
 Each lease records its original provisioning operation. Cleanup recovers that
 operation's immutable input, retaining its project and image references even after
@@ -144,9 +146,10 @@ large recursive authority limits must still be admitted by the pinned public RAE
 planner; declaring support does not bypass that gate. Full-size public admission
 is tracked in OpenRAE/rae#1885.
 
-`shared.contracts.gcp_runtime_plan` explicitly exports the existing compilation, payload
-selection and node-projection entry points. Node helpers live in
-`shared.contracts.gcp_runtime_nodes`; compatibility re-exports under `shared` remain valid for portal callers.
+`shared.contracts.gcp_runtime_plan` exports the GCP project compilation entry point.
+`shared.contracts.native_cloud_plan` owns the provider-neutral native cloud node readers and the secret payload selection.
+The compatibility re-exports under `shared` export only the GCP project names.
+The plan module imports secret compilation from `shared.contracts.gcp_runtime_secrets` at module level.
 
 RAE 11.0.1 admits full-size native cloud authorities and preserves scalar-only
 project delegation. Adapter preparation evaluates those authorities with the

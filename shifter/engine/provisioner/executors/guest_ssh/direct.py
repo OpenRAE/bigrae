@@ -26,7 +26,7 @@ from executors.base import (
 )
 from executors.guest_ssh._process import SSH_CLIENT_MISSING, GuestSSHConnectionError, invoke_ssh_to_file
 from executors.guest_ssh._readiness import _probe_failure_category
-from log_redact import safe_log_value
+from utils.log_redact import safe_log_value
 
 logger = logging.getLogger(__name__)
 

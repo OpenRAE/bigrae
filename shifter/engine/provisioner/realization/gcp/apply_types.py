@@ -53,7 +53,7 @@ class RaesGceApplyOptions:
     composition_verifier: Callable[..., frozenset[str]] = verify_bootstrap_composition
     operating_system_observer: Callable[..., list[dict[str, str]]] = observe_operating_systems
     substrate_observer: Callable[..., list[dict[str, str]]] = observe_gce_substrates
-    host_readiness_verifier: Callable[[list[dict[str, object]]], None] = verify_preconfigured_hosts
+    host_readiness_verifier: Callable[..., None] = verify_preconfigured_hosts
 
     runtime_plugin: Callable[..., None] | None = None
     openvpn: RaesGceOpenVpn | None = None
@@ -76,7 +76,7 @@ class RaesGceApplyRuntime:
     composition_verifier: Callable[..., frozenset[str]]
     operating_system_observer: Callable[..., list[dict[str, str]]]
     substrate_observer: Callable[..., list[dict[str, str]]]
-    host_readiness_verifier: Callable[[list[dict[str, object]]], None]
+    host_readiness_verifier: Callable[..., None]
     allocated_network_cidrs: Sequence[tuple[str, str]] | None
     runtime_plugin: Callable[..., None] | None
     openvpn: RaesGceOpenVpn | None = None

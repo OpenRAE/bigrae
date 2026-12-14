@@ -22,9 +22,9 @@ from shifter_adapter_sdk.runtime import (
     Phase,
     PluginManifest,
     RuntimeInput,
-    canonical_digest,
 )
 
+from shared.contracts.operation_envelope import canonical_payload_digest
 from shared.contracts.runtime_file_inputs import RuntimeFileBinding
 
 RUNTIME_PLUGIN_PLANNING_SECONDS = 30 * 60
@@ -312,7 +312,7 @@ class RuntimePluginPin(RuntimePluginScope):
     @property
     def digest(self) -> str:
         """Return the canonical SHA-256 digest of this runtime plugin pin."""
-        return canonical_digest(self.model_dump(mode="json"))
+        return canonical_payload_digest(self.model_dump(mode="json"), allow_nan=False)
 
 
 class RuntimeApparatusPin(ClosedModel):
@@ -341,7 +341,7 @@ class RuntimeApparatusPin(ClosedModel):
     @property
     def digest(self) -> str:
         """Identify the immutable installed apparatus binding."""
-        return canonical_digest(self.model_dump(mode="json"))
+        return canonical_payload_digest(self.model_dump(mode="json"), allow_nan=False)
 
 
 RuntimePin = RuntimePluginPin | RuntimeApparatusPin
@@ -396,7 +396,7 @@ def runtime_plugin_requests(
             ),
             manifest=pin.manifest,
             phase=phase,
-            plan_digest=canonical_digest(plan) if phase == "prepare" else None,
+            plan_digest=canonical_payload_digest(plan, allow_nan=False) if phase == "prepare" else None,
             provider=providers[backend],
             range_id=range_id,
             targets=targets,

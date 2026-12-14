@@ -421,7 +421,8 @@ def test_collection_joins_existing_custody_receipt_and_does_not_release_claim(ex
         record_experiment_collection,
         recover_experiment_claim,
     )
-    from shared.raes.trial_archive import TrialArchiveIdentity, validate_trial_archive
+    from shared.raes.trial_archive import validate_trial_archive
+    from shared.raes.trial_archive_identity import TrialArchiveIdentity
     from tests.shared.raes.test_trial_archive import archive_bytes, encoded
 
     batch = admit(experiment_inputs)

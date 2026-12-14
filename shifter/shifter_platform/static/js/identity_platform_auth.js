@@ -69,12 +69,12 @@ if (configScript) {
     let pendingResolver = null;
     let pendingVerificationEmail = "";
 
-    const sections = {
-        auth: document.getElementById("identity-auth-section"),
-        verifyEmail: document.getElementById("identity-verify-email-section"),
-        enrollTotp: document.getElementById("identity-totp-enrollment-section"),
-        signinTotp: document.getElementById("identity-totp-signin-section"),
-    };
+    const sections = new Map([
+        ["auth", document.getElementById("identity-auth-section")],
+        ["verifyEmail", document.getElementById("identity-verify-email-section")],
+        ["enrollTotp", document.getElementById("identity-totp-enrollment-section")],
+        ["signinTotp", document.getElementById("identity-totp-signin-section")],
+    ]);
     const banner = document.getElementById("auth-banner");
 
     const authForm = document.getElementById("identity-auth-form");
@@ -84,8 +84,8 @@ if (configScript) {
     const formTitle = document.getElementById("identity-auth-title");
 
     function setVisibleSection(key) {
-        Object.values(sections).forEach((section) => section.classList.remove("visible"));
-        const targetSection = sections[key];
+        sections.forEach((section) => section.classList.remove("visible"));
+        const targetSection = sections.get(key);
         if (!targetSection) {
             throw new Error(`Unknown auth section: ${key}`);
         }

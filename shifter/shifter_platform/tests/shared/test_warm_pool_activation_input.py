@@ -155,3 +155,36 @@ class TestFailClosed:
     def test_non_mapping_rejected(self):
         with pytest.raises(ActivationInputError):
             parse_activation_input(["not", "a", "mapping"])
+
+
+def _activation_wire(**overrides):
+    return _build_from_payload(_payload()) | overrides
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"schema": "range-warm-activation/v1"}, f"activation input schema must be {ACTIVATION_SCHEMA!r}"),
+        ({"legacy_range_id": True}, "activation input legacy_range_id must be an integer"),
+        ({"range_backend": "gce-and-more"}, "activation input range_backend exceeds 8 characters"),
+        ({"range_source": " "}, "activation input range_source must be a non-empty string"),
+        ({"account_uuid": "7F000000-0000-4000-8000-000000000007"}, "account_uuid must be a canonical non-nil UUID"),
+        ({"workspace_uuid": "00000000-0000-0000-0000-000000000000"}, "workspace_uuid must be a canonical non-nil"),
+        ({"claimant_principal_uuid": "x"}, "activation input claimant_principal_uuid must be a UUID"),
+        ({"extra": 1}, "activation input has unexpected field(s): extra"),
+    ],
+)
+def test_activation_payload_is_strict_and_located(overrides, message):
+    with pytest.raises(ActivationInputError) as caught:
+        parse_activation_input(_activation_wire(**overrides))
+
+    assert message in str(caught.value)
+    assert caught.value.__cause__ is None
+
+
+def test_activation_payload_requires_every_key():
+    payload = _activation_wire()
+    del payload["workspace_uuid"]
+
+    with pytest.raises(ActivationInputError, match=r"is missing field\(s\): workspace_uuid"):
+        parse_activation_input(payload)

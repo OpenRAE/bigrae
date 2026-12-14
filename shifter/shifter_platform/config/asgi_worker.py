@@ -8,8 +8,7 @@ longer than its ``idle_timeout``; the only thing that keeps an otherwise
 quiet terminal alive is the Uvicorn server sending protocol-level PING
 frames at ``ws_ping_interval``, which the ALB counts as activity.
 
-The architecture preflight
-(``docs/_deprecated/architecture/aws-long-lived-connection-drain-preflight-931.md``)
+The #931 architecture preflight
 forbids *assuming* Uvicorn's default ping is active in the built
 Gunicorn-worker path. The bare ``uvicorn_worker.UvicornWorker`` ships
 ``CONFIG_KWARGS = {"loop": "auto", "http": "auto"}`` and leaves the ping

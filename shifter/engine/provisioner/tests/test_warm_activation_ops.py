@@ -11,6 +11,7 @@ closed on any doubt. Live efficacy is proven on a real range (the repo norm).
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -24,21 +25,23 @@ from shared.contracts.warm_pool.activation_input import (
     parse_activation_input,
 )
 
+from cloud.exceptions import CloudError
 from cloud.gcp.secrets import GCPSecretsStore
-from realization.gcp.activation import claimant_access
+from realization.gcp import range_backend as gce_backend
+from realization.gcp.activation import claimant_access, gce_ops
 from realization.gcp.activation.gce_ops import GceActivationOps
 from realization.gcp.network_allocation import GceNetworkAllocation
 from realization.range import ops as range_ops
 
 
-def _activation():
+def _activation(range_backend: str | None = "gce"):
     raes_input = build_raes_operation_input(
         plan={"operation_id": "activation-plan"},
         bindings=RaesInputBindings(delivery=()),
         image_candidates={},
-        range_backend="gce",
+        range_backend=range_backend,
         instantiation_purpose="live_fire",
-        identity=RaesRangeIdentity(1001, None),
+        identity=RaesRangeIdentity(1001, str(uuid4()) if range_backend == "ec2" else None),
     )
     payload = build_activation_input(
         claimant=ActivationClaimant(
@@ -76,7 +79,7 @@ class _FakeVpnOps:
 def _install_fake_vpn(monkeypatch, *, present=False):
     """Install a per-test fake ``GCPVpnSecretOps`` and return the recorder list."""
     created: list = []
-    monkeypatch.setattr("vpn.secret_store.GCPVpnSecretOps", lambda: _FakeVpnOps(present, created))
+    monkeypatch.setattr("realization.gcp.activation.gce_ops.GCPVpnSecretOps", lambda: _FakeVpnOps(present, created))
     return created
 
 
@@ -90,12 +93,14 @@ class TestScrubPreClaimAccess:
                 SimpleNamespace(target_address="n2", username="bob", auth_method=""),
             ],
         )
-        monkeypatch.setattr("realization.plan.reader.parse_plan", lambda serialized: plan)
+        monkeypatch.setattr("realization.gcp.activation.gce_ops.parse_plan", lambda serialized: plan)
         ssh: list = []
         acct: list = []
-        monkeypatch.setattr("gcp.guest_secrets.delete_raes_ssh_secret", lambda rid, key: ssh.append((rid, key)))
         monkeypatch.setattr(
-            "gcp.guest_secrets.delete_raes_account_secret",
+            "realization.gcp.activation.gce_ops.delete_raes_ssh_secret", lambda rid, key: ssh.append((rid, key))
+        )
+        monkeypatch.setattr(
+            "realization.gcp.activation.gce_ops.delete_raes_account_secret",
             lambda rid, key, username, auth_method: acct.append((rid, key, username, auth_method)),
         )
         vpn_ops = _install_fake_vpn(monkeypatch)
@@ -113,7 +118,7 @@ class TestRealizeClaimantAccess:
         members = [{"target_address": "n1", "channel": "ssh"}]
         seen: list = []
         monkeypatch.setattr(
-            claimant_access,
+            gce_ops,
             "realize_claimant_access_on_cell",
             lambda activation, activate_generation, **kwargs: seen.append((activate_generation, kwargs)) or members,
         )
@@ -262,7 +267,7 @@ def _patch_activate_orchestration(monkeypatch, *, reports, activation):
         "get_activation_operation_input",
         lambda generation, *, request_id: SimpleNamespace(request_id=request_id, operation_id=op_id, input=activation),
     )
-    monkeypatch.setattr(range_ops, "parse_plan", lambda plan: _FakePlan())
+    monkeypatch.setattr(gce_backend, "parse_plan", lambda plan: _FakePlan())
     monkeypatch.setattr(range_ops, "snapshot_resources", lambda plan, verified: [])
     monkeypatch.setattr(
         range_ops,
@@ -278,23 +283,37 @@ def _patch_activate_orchestration(monkeypatch, *, reports, activation):
 
 
 class TestRunRaesRangeActivate:
+    @pytest.mark.parametrize(("range_backend", "code"), [("ec2", "prerequisite"), (None, "prerequisite")])
+    def test_a_backend_without_warm_activation_refuses_before_effects(self, monkeypatch, range_backend, code):
+        reports: list = []
+        _patch_activate_orchestration(monkeypatch, reports=reports, activation=_activation(range_backend))
+        activate = MagicMock()
+        monkeypatch.setattr("realization.gcp.range_backend.activate_raes_range_cell", activate)
+
+        with pytest.raises(CloudError) as exc:
+            range_ops.run_raes_range_activate("rid")
+
+        assert exc.value.code == code
+        activate.assert_not_called()
+        assert reports[-1][0] == "failure"
+
     def test_happy_path_reports_running_snapshot_ready(self, monkeypatch):
         activation = _activation()
         reports: list = []
         _patch_activate_orchestration(monkeypatch, reports=reports, activation=activation)
-        monkeypatch.setattr("realization.gcp.activation.activate.default_activation_ops", lambda **_: object())
+        monkeypatch.setattr("realization.gcp.range_backend.default_activation_ops", lambda **_: object())
         monkeypatch.setattr(
-            range_ops,
-            "_allocated_networks_for_destroy",
+            gce_backend,
+            "allocated_networks_for_destroy",
             lambda *args: GceNetworkAllocation(required=False),
         )
-        monkeypatch.setattr(range_ops, "_require_gce_live_fire_binding", lambda operation_input: "gce")
-        monkeypatch.setattr(range_ops, "load_gce_range_cell_config", lambda **kwargs: object())
-        monkeypatch.setattr(range_ops, "_config_for_range_placement", lambda request_id, config: config)
+        monkeypatch.setattr(gce_backend, "require_gce_live_fire_binding", lambda operation_input: "gce")
+        monkeypatch.setattr(gce_backend, "load_gce_range_cell_config", lambda **kwargs: object())
+        monkeypatch.setattr(gce_backend, "_config_for_range_placement", lambda request_id, config: config)
         members = [{"target_address": "n1", "channel": "ssh"}]
         completion = {"resources": []}
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.activate_raes_range_cell",
+            "realization.gcp.range_backend.activate_raes_range_cell",
             lambda **kwargs: SimpleNamespace(members=members, completion=completion, vpn_access=None),
         )
         range_ops.run_raes_range_activate("rid")
@@ -314,23 +333,23 @@ class TestRunRaesRangeActivate:
         _patch_activate_orchestration(monkeypatch, reports=reports, activation=activation)
         session = object()
         prepared: list = []
-        monkeypatch.setattr(range_ops, "prepare_raes_openvpn", lambda *args: prepared.append(args) or session)
+        monkeypatch.setattr(gce_backend, "prepare_raes_openvpn", lambda *args: prepared.append(args) or session)
         ops_kwargs: list = []
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.default_activation_ops",
+            "realization.gcp.range_backend.default_activation_ops",
             lambda **kwargs: ops_kwargs.append(kwargs) or object(),
         )
         monkeypatch.setattr(
-            range_ops,
-            "_allocated_networks_for_destroy",
+            gce_backend,
+            "allocated_networks_for_destroy",
             lambda *args: GceNetworkAllocation(required=False),
         )
-        monkeypatch.setattr(range_ops, "_require_gce_live_fire_binding", lambda operation_input: "gce")
-        monkeypatch.setattr(range_ops, "load_gce_range_cell_config", lambda **kwargs: object())
-        monkeypatch.setattr(range_ops, "_config_for_range_placement", lambda request_id, config: config)
+        monkeypatch.setattr(gce_backend, "require_gce_live_fire_binding", lambda operation_input: "gce")
+        monkeypatch.setattr(gce_backend, "load_gce_range_cell_config", lambda **kwargs: object())
+        monkeypatch.setattr(gce_backend, "_config_for_range_placement", lambda request_id, config: config)
         realization = {"generation": "rid", "target_ref": "n1#0", "endpoint": "e", "port": 1194, "secret_ref": "s"}
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.activate_raes_range_cell",
+            "realization.gcp.range_backend.activate_raes_range_cell",
             lambda **kwargs: SimpleNamespace(members=[], completion={"resources": []}, vpn_access=realization),
         )
 
@@ -362,20 +381,20 @@ class TestRunRaesRangeActivate:
         activation = _activation()
         reports: list = []
         _patch_activate_orchestration(monkeypatch, reports=reports, activation=activation)
-        monkeypatch.setattr("realization.gcp.activation.activate.default_activation_ops", lambda **_: object())
+        monkeypatch.setattr("realization.gcp.range_backend.default_activation_ops", lambda **_: object())
         monkeypatch.setattr(
-            range_ops,
-            "_allocated_networks_for_destroy",
+            gce_backend,
+            "allocated_networks_for_destroy",
             lambda *args: GceNetworkAllocation(required=False),
         )
-        monkeypatch.setattr(range_ops, "_require_gce_live_fire_binding", lambda operation_input: "gce")
-        monkeypatch.setattr(range_ops, "load_gce_range_cell_config", lambda **kwargs: object())
-        monkeypatch.setattr(range_ops, "_config_for_range_placement", lambda request_id, config: config)
+        monkeypatch.setattr(gce_backend, "require_gce_live_fire_binding", lambda operation_input: "gce")
+        monkeypatch.setattr(gce_backend, "load_gce_range_cell_config", lambda **kwargs: object())
+        monkeypatch.setattr(gce_backend, "_config_for_range_placement", lambda request_id, config: config)
 
         def _boom(**kwargs):
             raise RuntimeError("activation blew up")
 
-        monkeypatch.setattr("realization.gcp.activation.activate.activate_raes_range_cell", _boom)
+        monkeypatch.setattr("realization.gcp.range_backend.activate_raes_range_cell", _boom)
         with pytest.raises(RuntimeError):
             range_ops.run_raes_range_activate("rid")
         assert reports[0][0] == ResultStep.RAES_ACTIVATE_RUNNING
@@ -386,13 +405,13 @@ class TestRunRaesRangeActivate:
         reports: list = []
         op_id = _patch_activate_orchestration(monkeypatch, reports=reports, activation=activation)
         config = SimpleNamespace(network_mode="shared-vpc")
-        monkeypatch.setattr(range_ops, "_require_gce_live_fire_binding", lambda operation_input: "gce")
-        monkeypatch.setattr(range_ops, "load_gce_range_cell_config", lambda **kwargs: config)
-        monkeypatch.setattr(range_ops, "_config_for_range_placement", lambda request_id, value: value)
+        monkeypatch.setattr(gce_backend, "require_gce_live_fire_binding", lambda operation_input: "gce")
+        monkeypatch.setattr(gce_backend, "load_gce_range_cell_config", lambda **kwargs: config)
+        monkeypatch.setattr(gce_backend, "_config_for_range_placement", lambda request_id, value: value)
         recovered = []
         monkeypatch.setattr(
-            range_ops,
-            "_allocated_networks_for_destroy",
+            gce_backend,
+            "allocated_networks_for_destroy",
             lambda request_id, operation_id, plan, value: (
                 recovered.append((request_id, operation_id, value))
                 or GceNetworkAllocation(
@@ -403,11 +422,11 @@ class TestRunRaesRangeActivate:
         )
         created = []
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.default_activation_ops",
+            "realization.gcp.range_backend.default_activation_ops",
             lambda **kwargs: created.append(kwargs) or object(),
         )
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.activate_raes_range_cell",
+            "realization.gcp.range_backend.activate_raes_range_cell",
             lambda **kwargs: SimpleNamespace(members=[], completion={"resources": []}, vpn_access=None),
         )
 
@@ -426,20 +445,20 @@ class TestRunRaesRangeActivate:
         activation = _activation()
         reports: list = []
         _patch_activate_orchestration(monkeypatch, reports=reports, activation=activation)
-        monkeypatch.setattr(range_ops, "_require_gce_live_fire_binding", lambda operation_input: "gce")
-        monkeypatch.setattr(range_ops, "load_gce_range_cell_config", lambda **kwargs: object())
-        monkeypatch.setattr(range_ops, "_config_for_range_placement", lambda request_id, config: config)
+        monkeypatch.setattr(gce_backend, "require_gce_live_fire_binding", lambda operation_input: "gce")
+        monkeypatch.setattr(gce_backend, "load_gce_range_cell_config", lambda **kwargs: object())
+        monkeypatch.setattr(gce_backend, "_config_for_range_placement", lambda request_id, config: config)
         monkeypatch.setattr(
-            range_ops,
-            "_allocated_networks_for_destroy",
+            gce_backend,
+            "allocated_networks_for_destroy",
             lambda *args: GceNetworkAllocation(required=True),
         )
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.default_activation_ops",
+            "realization.gcp.range_backend.default_activation_ops",
             lambda **kwargs: pytest.fail("missing allocation reached credential scrubbing"),
         )
         monkeypatch.setattr(
-            "realization.gcp.activation.activate.activate_raes_range_cell",
+            "realization.gcp.range_backend.activate_raes_range_cell",
             lambda **kwargs: pytest.fail("missing allocation reached credential scrubbing"),
         )
 

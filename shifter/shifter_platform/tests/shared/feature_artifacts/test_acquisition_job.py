@@ -140,7 +140,7 @@ class _FakeGcsBucket:
 
 
 def test_gcs_store_writes_create_only_and_treats_an_existing_object_as_stored(upstream):
-    from shared.feature_artifacts.job import GcsArtifactStore
+    from shared.contracts.cloud.gcp.artifact_store import GcsArtifactStore
 
     bucket = _FakeGcsBucket()
     store = GcsArtifactStore("assets", client=type("Client", (), {"bucket": lambda self, name: bucket})())

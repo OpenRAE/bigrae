@@ -115,7 +115,7 @@ def test_gcp_existing_profile_is_authoritative_over_repeated_payload(monkeypatch
 def test_gcp_vpn_waits_for_empty_legacy_container_before_canonical_create(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "gcp-dev")
     monkeypatch.setenv("GCP_DYNAMIC_SECRET_PROJECT_ID", "range-secrets")
-    monkeypatch.setattr("cloud.gcp.secrets.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("shared.contracts.cloud.gcp.secrets.time.sleep", lambda _seconds: None)
     client = MagicMock()
     client.access_secret_version.side_effect = _NotFound()
     client.get_secret.return_value = object()
@@ -133,7 +133,7 @@ def test_gcp_vpn_waits_for_empty_legacy_container_before_canonical_create(monkey
 
 def test_gcp_existing_empty_container_fails_without_publishing_competing_profile(monkeypatch):
     monkeypatch.setenv("GCP_DYNAMIC_SECRET_PROJECT_ID", "range-secrets")
-    monkeypatch.setattr("cloud.gcp.secrets.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("shared.contracts.cloud.gcp.secrets.time.sleep", lambda _seconds: None)
     client = MagicMock()
     client.access_secret_version.side_effect = _NotFound()
     client.get_secret.side_effect = _NotFound()

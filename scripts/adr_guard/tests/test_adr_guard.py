@@ -23,6 +23,43 @@ sys.modules["adr_guard"] = ADR_GUARD
 SPEC.loader.exec_module(ADR_GUARD)
 
 
+def write_adr_repo(
+    repo_root: Path,
+    index: object,
+    records: dict[str, str],
+    exceptions: str = "[]",
+) -> None:
+    """Write an ADR index, exception file, and Markdown records under ``repo_root``."""
+    adr_dir = repo_root / "docs" / "adr"
+    adr_dir.mkdir(parents=True, exist_ok=True)
+    (adr_dir / "index.yaml").write_text(index if isinstance(index, str) else json.dumps(index), encoding="utf-8")
+    (adr_dir / "exceptions.yaml").write_text(exceptions, encoding="utf-8")
+    for name, text in records.items():
+        (adr_dir / name).write_text(text, encoding="utf-8")
+
+
+def adr_record(adr_id: str, rules: dict[str, str] | None = None, contract: object | None = None) -> str:
+    """Render a minimal ADR Markdown record."""
+    lines = [f"# {adr_id}: Title", "", "## Rules", ""]
+    for rule_id, text in (rules or {}).items():
+        lines += [f"### {rule_id}", "", text, ""]
+    if contract is not None:
+        lines += ["## Interface contract", "", "```json", json.dumps(contract, indent=2), "```", ""]
+    return "\n".join(lines)
+
+
+def contract_record_violations(adr_id: str, contract: object | None) -> list[object]:
+    """Run the registry check on one ADR whose record has ``contract``."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo_root = Path(tmp)
+        write_adr_repo(
+            repo_root,
+            [{"id": adr_id, "status": "accepted", "rules": []}],
+            {f"{adr_id.removeprefix('ADR-')}-record.md": adr_record(adr_id, contract=contract)},
+        )
+        return ADR_GUARD.check_adr_registry(repo_root, None)
+
+
 class AdrGuardTests(unittest.TestCase):
     def test_load_allowed_imports(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -71,16 +108,11 @@ class AdrGuardTests(unittest.TestCase):
     def test_adr_registry_rejects_unknown_exception_rule(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            (repo_root / "docs" / "adr").mkdir(parents=True)
-            (repo_root / "docs" / "adr" / "index.yaml").write_text(
-                '[{"id":"ADR-001","title":"t","status":"accepted","scope":"repo","decision":"d",'
-                '"rules":[{"id":"ADR-001-R1","description":"x","checks":["layer-imports"]}],'
-                '"exceptions":[],"enforcement":["ci"],"evidence":["x"]}]',
-                encoding="utf-8",
-            )
-            (repo_root / "docs" / "adr" / "exceptions.yaml").write_text(
+            write_adr_repo(
+                repo_root,
+                [{"id": "ADR-001", "status": "accepted", "rules": [{"id": "ADR-001-R1", "checks": ["layer-imports"]}]}],
+                {"001-record.md": adr_record("ADR-001", {"ADR-001-R1": "Rule text."})},
                 '[{"rule_id":"ADR-404-R9","owner":"me","reason":"tmp","expires_on":"2026-12-31"}]',
-                encoding="utf-8",
             )
 
             violations = ADR_GUARD.check_adr_registry(repo_root, None)
@@ -89,13 +121,13 @@ class AdrGuardTests(unittest.TestCase):
             self.assertIn("unknown rule id", violations[0].message)
 
     def test_adr_008_registers_range_secret_boundary_evidence(self) -> None:
-        registry_path = ADR_GUARD.REPO_ROOT / "docs" / "adr" / "index.yaml"
-        registry = json.loads(registry_path.read_text(encoding="utf-8"))
-        adr_008 = next(entry for entry in registry if entry["id"] == "ADR-008")
+        record = ADR_GUARD.adr_record_path(ADR_GUARD.REPO_ROOT, "ADR-008")
+        text = (ADR_GUARD.REPO_ROOT / record).read_text(encoding="utf-8")
 
         self.assertIn(
-            "docs/_deprecated/architecture/gcp-range-secret-project-boundary-preflight-1586.md",
-            adr_008["evidence"],
+            "/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/"
+            "gcp-range-secret-project-boundary-preflight-1586.md",
+            text,
         )
 
     def test_raes_plan_accessor_boundary_interface_contract_is_structurally_enforced(self) -> None:
@@ -178,19 +210,7 @@ class AdrGuardTests(unittest.TestCase):
                 mutate(changed)
                 self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-032"))
 
-        entry_without_contract = {
-            "id": "ADR-032",
-            "title": "How Shifter realizes RAES scenarios",
-            "status": "accepted",
-            "scope": "shifter_platform",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-032", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_range_substrate_interface_contract_is_structurally_enforced(self) -> None:
@@ -250,46 +270,16 @@ class AdrGuardTests(unittest.TestCase):
 
         invalid_contract = json.loads(json.dumps(contract))
         invalid_contract["operations"].remove("pause")
-        entry_with_invalid_contract = {
-            "id": "ADR-039",
-            "title": "Provider-neutral range substrate",
-            "status": "accepted",
-            "scope": "range_provisioning",
-            "decision": "d",
-            "interface_contract": invalid_contract,
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        invalid_contract_violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(
-            entry_with_invalid_contract,
-            set(),
-            set(),
-            invalid_contract_violations,
-        )
+        invalid_contract_violations = contract_record_violations("ADR-039", invalid_contract)
         self.assertTrue(
             any(
-                item.path == "docs/adr/index.yaml"
+                item.path == "docs/adr/039-record.md"
                 and "interface_contract.operations must contain exactly" in item.message
                 for item in invalid_contract_violations
             )
         )
 
-        entry_without_contract = {
-            "id": "ADR-039",
-            "title": "Provider-neutral range substrate",
-            "status": "accepted",
-            "scope": "range_provisioning",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-039", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_ctf_communications_interface_contract_is_structurally_enforced(self) -> None:
@@ -453,19 +443,7 @@ class AdrGuardTests(unittest.TestCase):
                 mutate(changed)
                 self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-051"))
 
-        entry_without_contract = {
-            "id": "ADR-051",
-            "title": "CTF communications",
-            "status": "accepted",
-            "scope": "shifter_platform",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-051", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_dedicated_customer_authority_interface_contract_is_structurally_enforced(self) -> None:
@@ -567,19 +545,7 @@ class AdrGuardTests(unittest.TestCase):
                 mutate(changed)
                 self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-054"))
 
-        entry_without_contract = {
-            "id": "ADR-054",
-            "title": "Dedicated customer authority",
-            "status": "accepted",
-            "scope": "repository",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-054", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_accessibility_enforcement_interface_contract_is_structurally_enforced(self) -> None:
@@ -677,19 +643,7 @@ class AdrGuardTests(unittest.TestCase):
                 mutate(changed)
                 self.assertTrue(ADR_GUARD.validate_interface_contract(changed, "ADR-055"))
 
-        entry_without_contract = {
-            "id": "ADR-055",
-            "title": "Continuous accessibility enforcement",
-            "status": "accepted",
-            "scope": "repository",
-            "decision": "d",
-            "rules": [],
-            "exceptions": [],
-            "enforcement": ["ci"],
-            "evidence": ["x"],
-        }
-        violations: list[ADR_GUARD.Violation] = []
-        ADR_GUARD._check_adr_entry(entry_without_contract, set(), set(), violations)
+        violations = contract_record_violations("ADR-055", None)
         self.assertTrue(any("interface_contract" in item.message for item in violations))
 
     def test_validate_adr_exceptions_rejects_expired_entries(self) -> None:
@@ -2109,12 +2063,8 @@ class McpNoShellExecTests(unittest.TestCase):
             self._write(
                 repo_root,
                 "docs/adr/index.yaml",
-                '[{"id":"ADR-010","title":"t","status":"accepted",'
-                '"scope":"repository","decision":"d",'
-                '"rules":[{"id":"ADR-010-R1","description":"x",'
-                '"checks":["mcp-no-shell-exec"]}],'
-                '"exceptions":[],"enforcement":["agent-policy"],'
-                '"evidence":["scripts/adr_guard/adr_guard.py"]}]',
+                '[{"id":"ADR-010","status":"accepted",'
+                '"rules":[{"id":"ADR-010-R1","checks":["mcp-no-shell-exec"]}]}]',
             )
             self._write(
                 repo_root,
@@ -3729,6 +3679,43 @@ class BoundaryMockPolicyTests(unittest.TestCase):
             self.assertEqual(violations[0].rule_id, "ADR-019-R1")
             self.assertIn("cms.services.create_range", violations[0].message)
 
+    def test_nested_package_and_module_names_are_not_first_party_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_first_party_module(repo_root)
+            self._write_file(repo_root, "cms/cloud/__init__.py")
+            self._write_file(repo_root, "cms/cloud/kubernetes/__init__.py")
+            self._write_file(repo_root, "cms/email.py")
+            self._write_baseline(repo_root, [])
+            self._write_file(
+                repo_root,
+                "tests/test_external.py",
+                "from unittest.mock import patch\n\n"
+                "def test_external_libraries():\n"
+                "    with patch('kubernetes.client.CoreV1Api'), patch('email.message.EmailMessage'):\n"
+                "        pass\n",
+            )
+
+            violations = ADR_GUARD.check_boundary_mock_policy(repo_root, None)
+
+            self.assertEqual(violations, [])
+
+    def test_top_level_module_beside_packages_remains_first_party(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_first_party_module(repo_root)
+            self._write_file(repo_root, "tools/deploy.py", "def run():\n    return None\n")
+            self._write_baseline(repo_root, [])
+            self._write_file(
+                repo_root,
+                "tools/tests/test_deploy.py",
+                "from unittest.mock import patch\n\ndef test_deploy():\n    with patch('deploy.run'):\n        pass\n",
+            )
+
+            violations = ADR_GUARD.check_boundary_mock_policy(repo_root, None)
+
+            self.assertEqual([v.message.split("'")[1] for v in violations], ["deploy.run"])
+
     def test_allows_existing_internal_patch_count_from_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -4741,7 +4728,7 @@ class NoLiveCloudIdentifiersTests(unittest.TestCase):
         self.assertEqual(portal_entries[0]["paths"], [portal_path])
         reason = portal_entries[0]["reason"]
         self.assertIn("CKV_AWS_144", reason)
-        self.assertIn("s3-bucket-hardening-preflight.md", reason)
+        self.assertIn("#218 architecture preflight", reason)
 
         log_entries = [
             entry for entry in exceptions if any("log-aggregation" in path for path in (entry.get("paths") or []))
@@ -4845,22 +4832,39 @@ class DocumentationCoverageTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("technical", violations[0].message.lower())
 
-    def test_deprecated_doc_flagged(self) -> None:
+    def test_hidden_doc_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             docs = self._good_docs()
-            docs["_deprecated/old.md"] = "# Old\n"
-            docs["_deprecated/index.md"] = "# Deprecated\n\n- [Old](old)\n"
+            docs[".hidden/old.md"] = "# Old\n"
+            docs["technical/index.md"] += "- [Old](../.hidden/old)\n"
             self._write_repo(
                 repo_root,
-                self._manifest([self._feature(technical_docs=["_deprecated/old.md"])]),
+                self._manifest([self._feature(technical_docs=[".hidden/old.md"])]),
                 docs,
             )
 
             violations = ADR_GUARD.check_documentation_coverage(repo_root, None)
 
             self.assertEqual(len(violations), 1)
-            self.assertIn("_deprecated/old.md", violations[0].path)
+            self.assertIn(".hidden/old.md", violations[0].path)
+            self.assertIn("hidden doc that is not served", violations[0].message)
+
+    def test_directory_name_does_not_exclude_a_served_doc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            docs = self._good_docs()
+            docs["_deprecated/current.md"] = "# Current\n"
+            docs["_deprecated/index.md"] = "# Records\n\n- [Current](current)\n"
+            self._write_repo(
+                repo_root,
+                self._manifest([self._feature(technical_docs=["_deprecated/current.md"])]),
+                docs,
+            )
+
+            violations = ADR_GUARD.check_documentation_coverage(repo_root, None)
+
+            self.assertEqual(violations, [], msg=f"Unexpected violations: {violations}")
 
     def test_orphaned_doc_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -5053,6 +5057,165 @@ class DocumentationCoverageTests(unittest.TestCase):
         self.assertIn("documentation-coverage", ADR_GUARD.CHECK_LEVELS["fast"])
 
 
+RECORD_TEST_INDEX = [
+    {"id": "ADR-001", "status": "accepted", "rules": [{"id": "ADR-001-R1", "checks": ["layer-imports"]}]}
+]
+RECORD_TEST_TEXT = adr_record("ADR-001", {"ADR-001-R1": "Rule text."})
+
+
+class AdrRecordRegistryTests(unittest.TestCase):
+    """The index holds identifiers; each ADR record holds its prose (#2884)."""
+
+    def _violations(self, index: object = None, records: dict[str, str] | None = None) -> list[object]:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            write_adr_repo(
+                repo_root,
+                RECORD_TEST_INDEX if index is None else index,
+                {"001-record.md": RECORD_TEST_TEXT} if records is None else records,
+            )
+            return ADR_GUARD.check_adr_registry(repo_root, None)
+
+    def _assert_rejected(self, violations: list[object], fragment: str) -> None:
+        self.assertTrue(
+            any(fragment in item.message for item in violations),
+            msg=f"no violation contains {fragment!r}: {[item.message for item in violations]}",
+        )
+
+    def test_matching_index_and_record_pass(self) -> None:
+        self.assertEqual(self._violations(), [])
+
+    def test_real_repository_registry_passes(self) -> None:
+        self.assertEqual(ADR_GUARD.check_adr_registry(ADR_GUARD.REPO_ROOT, None), [])
+
+    def test_index_rejects_prose_and_malformed_shapes(self) -> None:
+        rule = {"id": "ADR-001-R1", "checks": []}
+        cases = {
+            "prose key": ([{**RECORD_TEST_INDEX[0], "title": "t"}], "exactly the keys"),
+            "rule prose": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "description": "x"}]}], "exactly the keys"),
+            "entry not object": (["ADR-001"], "exactly the keys"),
+            "invalid id": ([{**RECORD_TEST_INDEX[0], "id": "ADR-1"}], "Invalid ADR id"),
+            "status type": ([{**RECORD_TEST_INDEX[0], "status": 1}], "status must be"),
+            "rules type": ([{**RECORD_TEST_INDEX[0], "rules": {}}], "rules must be a list"),
+            "foreign rule": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "id": "ADR-002-R1"}]}], "not ADR-001-R<n>"),
+            "duplicate rule": ([{**RECORD_TEST_INDEX[0], "rules": [rule, rule]}], "Duplicate rule id"),
+            "checks type": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "checks": "ci"}]}], "list of strings"),
+            "duplicate adr": ([RECORD_TEST_INDEX[0], RECORD_TEST_INDEX[0]], "Duplicate ADR id"),
+            "duplicate json key": ('[{"id":"ADR-001","id":"ADR-001","status":"accepted","rules":[]}]', "duplicate"),
+            "list rule id": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "id": []}]}], "not ADR-001-R<n>"),
+            "object rule id": ([{**RECORD_TEST_INDEX[0], "rules": [{**rule, "id": {}}]}], "not ADR-001-R<n>"),
+            "top level": ("{}", "top-level list"),
+        }
+        for label, (index, fragment) in cases.items():
+            with self.subTest(label=label):
+                self._assert_rejected(self._violations(index=index), fragment)
+
+    def test_exceptions_reject_duplicate_keys_and_malformed_entries(self) -> None:
+        waiver = '"owner":"me","reason":"r","expires_on":"2099-01-01"'
+        cases = {
+            "duplicate rule_id": f'[{{"rule_id":"ADR-001-R1","rule_id":"ADR-001-R1",{waiver}}}]',
+            "duplicate paths": f'[{{"rule_id":"ADR-001-R1",{waiver},"paths":["a/*"],"paths":[]}}]',
+            "duplicate checks": f'[{{"rule_id":"ADR-001-R1",{waiver},"checks":["x"],"checks":[]}}]',
+            "duplicate required field": f'[{{"rule_id":"ADR-001-R1",{waiver},"owner":"you"}}]',
+            "entry not object": '["ADR-001-R1"]',
+            "list rule_id": f'[{{"rule_id":["ADR-001-R1"],{waiver}}}]',
+        }
+        for label, exceptions in cases.items():
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                repo_root = Path(tmp)
+                write_adr_repo(repo_root, RECORD_TEST_INDEX, {"001-record.md": RECORD_TEST_TEXT}, exceptions)
+
+                violations = ADR_GUARD.check_adr_registry(repo_root, None)
+
+                self.assertTrue(violations, msg=label)
+
+    def test_registry_json_files_reject_duplicate_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            adr_dir = repo_root / "docs" / "adr"
+            adr_dir.mkdir(parents=True)
+            (adr_dir / "repository-identity.json").write_text(
+                '{"repository":"a/b","repository":"c/d","owner":"c"}', encoding="utf-8"
+            )
+            (adr_dir / "dev-ruleset.json").write_text('{"rules":[],"rules":[]}', encoding="utf-8")
+
+            with self.assertRaises(ADR_GUARD.RepositoryIdentityError):
+                ADR_GUARD.load_repository_identity(repo_root)
+            ruleset, reason = ADR_GUARD._load_ruleset(repo_root)
+
+        self.assertIsNone(ruleset)
+        self.assertIn("duplicate JSON key", reason)
+
+    def test_empty_check_list_is_preserved(self) -> None:
+        index = [{"id": "ADR-001", "status": "accepted", "rules": [{"id": "ADR-001-R1", "checks": []}]}]
+        self.assertEqual(self._violations(index=index), [])
+
+    def test_record_set_must_match_index(self) -> None:
+        cases = {
+            "missing record": ({}, "exactly one Markdown record"),
+            "two records": (
+                {"001-a.md": RECORD_TEST_TEXT, "001-b.md": RECORD_TEST_TEXT},
+                "exactly one Markdown record",
+            ),
+            "orphan record": (
+                {"001-record.md": RECORD_TEST_TEXT, "002-x.md": adr_record("ADR-002")},
+                "ADR-002 is not in",
+            ),
+            "wrong heading": ({"001-record.md": RECORD_TEST_TEXT.replace("# ADR-001:", "# ADR-002:")}, "first line"),
+        }
+        for label, (records, fragment) in cases.items():
+            with self.subTest(label=label):
+                self._assert_rejected(self._violations(records=records), fragment)
+
+    def test_record_rules_must_match_index(self) -> None:
+        fenced = "# ADR-001: Title\n\n```text\n### ADR-001-R1\n```\n"
+        cases = {
+            "missing rule": (adr_record("ADR-001"), "missing rule heading"),
+            "unindexed rule": (RECORD_TEST_TEXT + "\n### ADR-001-R2\n\nMore.\n", "ADR-001-R2 is not in"),
+            "duplicate rule": (RECORD_TEST_TEXT + "\n### ADR-001-R1\n\nAgain.\n", "duplicate rule heading"),
+            "empty rule": (adr_record("ADR-001", {"ADR-001-R1": ""}), "has no text"),
+            "heading in code fence": (fenced, "missing rule heading"),
+        }
+        for label, (record, fragment) in cases.items():
+            with self.subTest(label=label):
+                self._assert_rejected(self._violations(records={"001-record.md": record}), fragment)
+
+    def test_record_contract_block_is_strict(self) -> None:
+        heading_only = RECORD_TEST_TEXT + "\n## Interface contract\n\nNo block.\n"
+        two_blocks = RECORD_TEST_TEXT + "\n## Interface contract\n\n```json\n{}\n```\n\n```json\n{}\n```\n"
+        malformed = RECORD_TEST_TEXT + "\n## Interface contract\n\n```json\n{\"kind\": \"a\", \"kind\": \"b\"}\n```\n"
+        cases = {
+            "heading without block": (heading_only, "exactly one json code block"),
+            "two blocks": (two_blocks, "exactly one json code block"),
+            "duplicate key": (malformed, "not valid JSON"),
+        }
+        for label, (record, fragment) in cases.items():
+            with self.subTest(label=label):
+                self._assert_rejected(self._violations(records={"001-record.md": record}), fragment)
+
+    def test_unreadable_record_is_a_finding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            write_adr_repo(repo_root, RECORD_TEST_INDEX, {})
+            (repo_root / "docs" / "adr" / "001-record.md").write_bytes(b"\xff\xfe")
+
+            violations = ADR_GUARD.check_adr_registry(repo_root, None)
+
+        self._assert_rejected(violations, "cannot read ADR record")
+
+    def test_record_symlink_outside_adr_dir_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            write_adr_repo(repo_root, RECORD_TEST_INDEX, {})
+            outside = repo_root / "outside.md"
+            outside.write_text(RECORD_TEST_TEXT, encoding="utf-8")
+            (repo_root / "docs" / "adr" / "001-record.md").symlink_to(outside)
+
+            violations = ADR_GUARD.check_adr_registry(repo_root, None)
+
+        self._assert_rejected(violations, "regular file inside docs/adr")
+
+
 class LilraeIdentityBoundaryTests(unittest.TestCase):
     """ADR-024-R6: LilRAE identity and the TechVault pack boundary stay explicit."""
 
@@ -5061,26 +5224,12 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def _write_adr_index(self, repo_root: Path, decision: str) -> str:
-        rel = "docs/adr/index.yaml"
+    def _write_adr_record(self, repo_root: Path, decision: str) -> str:
+        rel = "docs/adr/024-record.md"
         self._write(
             repo_root,
             rel,
-            json.dumps(
-                [
-                    {
-                        "id": "ADR-024",
-                        "decision": decision,
-                        "rules": [
-                            {
-                                "id": "ADR-024-R6",
-                                "description": "LilRAE identity and TechVault boundary",
-                                "checks": ["lilrae-identity-boundary"],
-                            }
-                        ],
-                    }
-                ]
-            ),
+            f"# ADR-024: Title\n\n## Decision\n\n{decision}\n\n## Rules\n\n### ADR-024-R6\n\nLilRAE identity.\n",
         )
         return rel
 
@@ -5128,20 +5277,20 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("false pairing", violations[0].message)
 
-    def test_targeted_registry_rejects_false_pairing(self) -> None:
+    def test_targeted_adr_record_rejects_false_pairing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            rel = self._write_adr_index(repo_root, "The TechVault/APTL integration owns this path.")
+            rel = self._write_adr_record(repo_root, "The TechVault/APTL integration owns this path.")
 
             violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
 
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].path, rel)
 
-    def test_full_registry_scan_rejects_false_pairing(self) -> None:
+    def test_full_scan_rejects_false_pairing_in_adr_record(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
-            rel = self._write_adr_index(repo_root, "The TechVault/APTL integration owns this path.")
+            rel = self._write_adr_record(repo_root, "The TechVault/APTL integration owns this path.")
 
             violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, None)
 
@@ -5153,6 +5302,16 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
             repo_root = Path(tmp)
             rel = "docs/requirements/PLAT-211/requirement.md"
             self._write(repo_root, rel, "APTL defines the reference contract.\n")
+
+            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
+
+            self.assertEqual(len(violations), 1)
+            self.assertIn("rename continuity", violations[0].message)
+
+    def test_adr_024_record_requires_rename_continuity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            rel = self._write_adr_record(repo_root, "APTL defines the reference contract.")
 
             violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
 
@@ -5194,7 +5353,7 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].rule_id, "ADR-024-R6")
 
-    def test_identity_preflight_may_name_prohibited_relationships(self) -> None:
+    def test_removed_identity_preflight_path_is_not_exempt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             rel = "docs/_deprecated/architecture/aptl-lilrae-techvault-identity-preflight-2062.md"
@@ -5206,39 +5365,20 @@ class LilraeIdentityBoundaryTests(unittest.TestCase):
 
             violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
 
-            self.assertEqual(violations, [])
-
-    def test_retired_techvault_note_requires_historical_boundary(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            rel = "docs/_deprecated/architecture/techvault-encrypted-ami-preflight-1455.md"
-            self._write(repo_root, rel, "# TechVault Encrypted AMI Preflight\n")
-
-            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [rel])
-
             self.assertEqual(len(violations), 1)
-            self.assertIn("historical boundary", violations[0].message)
+            self.assertEqual(violations[0].rule_id, "ADR-024-R6")
 
-    def test_current_boundary_and_retired_notice_pass(self) -> None:
+    def test_current_boundary_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             current_rel = "docs/architecture/example.md"
-            retired_rel = "docs/_deprecated/architecture/techvault-encrypted-ami-preflight-1455.md"
             self._write(
                 repo_root,
                 current_rel,
                 "LilRAE (formerly APTL) is one continuous identity. TechVault is a scenario pack.\n",
             )
-            self._write(
-                repo_root,
-                retired_rel,
-                "# Historical record\n\n"
-                "> **Historical boundary (issue #2062, 2026-08-19):** "
-                "TechVault is a scenario pack. APTL is the former name of LilRAE. "
-                "The bespoke implementation was retired by the RAES hard cut.\n",
-            )
 
-            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [current_rel, retired_rel])
+            violations = ADR_GUARD.check_lilrae_identity_boundary(repo_root, [current_rel])
 
             self.assertEqual(violations, [])
 

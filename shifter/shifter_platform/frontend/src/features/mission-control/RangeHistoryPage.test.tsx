@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
 
@@ -6,13 +6,12 @@ import { ApiError } from "@/api/errors";
 import type { RangeHistory, RangeHistoryResponse } from "@/api/types";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { RangeHistoryPage } from "./RangeHistoryPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 function historyEntry(overrides: Partial<RangeHistory> = {}): RangeHistory {
   return {

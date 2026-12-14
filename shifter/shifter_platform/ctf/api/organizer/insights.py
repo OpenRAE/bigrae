@@ -24,6 +24,7 @@ from ctf.api.organizer._base import (
     _resolve_owned_event,
 )
 from ctf.api.serializers import (
+    EventAnalyticsSerializer,
     EventPageSerializer,
     EventPagesResponseSerializer,
     EventPageWriteSerializer,
@@ -48,7 +49,7 @@ class EventAnalyticsView(APIView):
     permission_classes = CTF_ORGANIZER_PERMISSIONS
     required_read_scopes = _EVENT_READ
 
-    @extend_schema(responses={200: dict})
+    @extend_schema(responses=EventAnalyticsSerializer)
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return score distribution, solve timeline, challenge and engagement stats."""
         try:
@@ -129,7 +130,7 @@ class EventPageDetailView(APIView):
         _resolve_owned_event(request, page.event_id, capability=EventCapability.CONTENT)
         return page
 
-    @extend_schema(request=EventPageWriteSerializer, responses=EventPageSerializer)
+    @extend_schema(request=EventPageWriteSerializer(partial=True), responses=EventPageSerializer)
     @audit_admin_event_mutation("event_page.update")
     def put(self, request: Request, page_id: UUID) -> Response:
         """Update the page's title, body, or order (the slug is stable)."""

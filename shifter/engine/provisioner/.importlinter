@@ -1,0 +1,88 @@
+[importlinter]
+# ADR-001-R6 (#2868): every provisioner package. Only main.py, the image entry
+# point, is a flat module; tests/test_import_contracts.py keeps this list complete.
+root_packages =
+    catalog
+    cloud
+    components
+    config
+    db
+    executors
+    gcp
+    gdc
+    guest
+    instances
+    ngfw
+    orchestrators
+    plans
+    range_credentials
+    range_ops
+    range_terraform
+    realization
+    runtime_plugin
+    terraform_base
+    utils
+    vpn
+    worker_trial
+include_external_packages = True
+# The contract type counts the parent-package imports that Python runs before a
+# submodule. It lives in shifter_platform/scripts/import_contracts.py; CI puts
+# that directory on PYTHONPATH.
+contract_types =
+    acyclic_runtime_imports: import_contracts.AcyclicRuntimeImportsContract
+
+[importlinter:contract:provisioner-acyclic-runtime-imports]
+name = Provisioner packages have no runtime import cycles (ADR-001-R6)
+type = acyclic_runtime_imports
+containers =
+    catalog
+    cloud
+    components
+    config
+    db
+    executors
+    gcp
+    gdc
+    guest
+    instances
+    ngfw
+    orchestrators
+    plans
+    range_credentials
+    range_ops
+    range_terraform
+    realization
+    runtime_plugin
+    terraform_base
+    utils
+    vpn
+    worker_trial
+
+[importlinter:contract:provisioner-entry-point-not-imported]
+name = No provisioner module imports the main.py entry point (ADR-001-R6)
+type = forbidden
+source_modules =
+    catalog
+    cloud
+    components
+    config
+    db
+    executors
+    gcp
+    gdc
+    guest
+    instances
+    ngfw
+    orchestrators
+    plans
+    range_credentials
+    range_ops
+    range_terraform
+    realization
+    runtime_plugin
+    terraform_base
+    utils
+    vpn
+    worker_trial
+forbidden_modules =
+    main

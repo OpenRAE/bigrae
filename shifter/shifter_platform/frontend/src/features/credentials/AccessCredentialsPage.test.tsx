@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
-import { apiFetch } from "@/api/client";
 import { AccessCredentialsPage } from "./AccessCredentialsPage";
+import { mockApiServer } from "@/test/api";
+
+const mockApi = mockApiServer();
 
 it("delivers a personal secret only in component memory, outside query and mutation caches", async () => {
-  vi.mocked(apiFetch).mockImplementation(async (path, options) => {
+  mockApi.mockImplementation(async (path, options) => {
     if (path.includes("catalog")) return [{ code: "installation.read_audit", target_type: "installation" }];
     if (options?.method === "POST") return { credential_uuid: "credential", token: "one-time-secret" };
     return { count: 0, next_offset: null, results: [] };

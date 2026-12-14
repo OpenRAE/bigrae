@@ -207,13 +207,18 @@ as_packages = False
 allow_indirect_imports = True
 
 # ADR-001-R5 and ADR-001-R6: count the parent-package initializers Python runs.
-[importlinter:contract:engine-ctf-cms-acyclic-runtime-imports]
-name = Engine, CTF, and CMS have no runtime import cycles (ADR-001-R5 and ADR-001-R6)
+[importlinter:contract:platform-acyclic-runtime-imports]
+name = Platform packages have no runtime import cycles (ADR-001-R5 and ADR-001-R6)
 type = acyclic_runtime_imports
 containers =
     engine
     ctf
     cms
+    shared
+    config
+    mission_control
+    workspaces
+    management
 
 [importlinter:contract:cms-root-facade-back-edges]
 name = CMS modules may not import the cms root package (ADR-001-R6)
@@ -266,3 +271,19 @@ source_modules =
 forbidden_modules =
     django
     rest_framework
+
+# ADR-005-R4 (#2871): application code reaches cloud services only through the
+# cloud adapters. The graph names an external package by its top-level name, so
+# `google` stands for every Google Cloud, Google Auth, and API Core module. Only
+# the adapter packages may import these SDKs; tests are not root packages.
+[importlinter:contract:cloud-sdk-confined-to-adapters]
+name = Cloud SDKs are imported only by the cloud adapters (ADR-005-R4)
+type = protected
+protected_modules =
+    boto3
+    botocore
+    google
+    firebase_admin
+allowed_importers =
+    shared.cloud
+    shared.contracts.cloud

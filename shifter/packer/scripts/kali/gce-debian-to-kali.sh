@@ -20,11 +20,12 @@ apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl gnupg
 
 echo "=== Adding Kali official apt repository + keyring ==="
-# --proto =https restricts the transfer to HTTPS; no -L (the keyring is served
-# directly, so following redirects -- and risking an HTTPS->HTTP downgrade -- is
-# neither needed nor wanted).
-curl -fsS --proto =https https://archive.kali.org/archive-keyring.gpg \
-  -o /usr/share/keyrings/kali-archive-keyring.gpg
+# apt trusts only the Kali archive signing key pinned here.
+# shellcheck source=SCRIPTDIR/../common/verified-fetch.sh
+source /tmp/shifter-verified-fetch.sh
+install_apt_key https://archive.kali.org/archive-keyring.gpg \
+  /usr/share/keyrings/kali-archive-keyring.gpg \
+  827C8569F2518CC677FECA1AED65462EC8D5E4C5
 echo "deb [signed-by=/usr/share/keyrings/kali-archive-keyring.gpg] https://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" \
   > /etc/apt/sources.list.d/kali.list
 # Track Kali Rolling as the system distro: drop the Debian suite lists so the
@@ -32,8 +33,9 @@ echo "deb [signed-by=/usr/share/keyrings/kali-archive-keyring.gpg] https://http.
 rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources
 
 echo "=== Pinning the Google guest environment so the conversion keeps it ==="
-curl -fsS --proto =https https://packages.cloud.google.com/apt/doc/apt-key.gpg \
-  | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
+install_apt_key https://packages.cloud.google.com/apt/doc/apt-key.gpg \
+  /usr/share/keyrings/cloud.google.gpg \
+  35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
 echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt google-compute-engine-bookworm-stable main" \
   > /etc/apt/sources.list.d/google-compute-engine.list
 
@@ -52,13 +54,13 @@ apt-get install -y --no-install-recommends shim-signed grub-efi-amd64-signed
 # bake) on a package name that does not exist on this base.
 BOOT_CANDIDATES="shim-signed grub-efi-amd64-signed grub-efi-amd64-bin grub-common grub2-common"
 BOOT_CANDIDATES="$BOOT_CANDIDATES $(dpkg-query -W -f='${Package}\n' 'linux-image-*' 'linux-headers-*' 2>/dev/null | grep -E 'linux-(image|headers)-(cloud-amd64|[0-9])' || true)"
-BOOT_HOLDS=""
+BOOT_HOLDS=()
 for pkg in $BOOT_CANDIDATES; do
   if dpkg-query -W -f='${Status}\n' "$pkg" 2>/dev/null | grep -q 'install ok installed'; then
-    BOOT_HOLDS="$BOOT_HOLDS $pkg"
+    BOOT_HOLDS+=("$pkg")
   fi
 done
-apt-mark hold $BOOT_HOLDS
+apt-mark hold "${BOOT_HOLDS[@]}"
 
 echo "=== Upgrading the base into Kali Rolling ==="
 # The debian-12 (pre-t64) -> kali-rolling (post-t64) jump crosses the 64-bit
@@ -183,11 +185,13 @@ UNIT
 systemctl enable regenerate-ssh-host-keys.service || true
 
 echo "=== Creating the kali user (Kali scripts and xrdp expect it) ==="
+# The image holds no kali password. "*" matches no password, and an unlock
+# cannot make it empty. Each range instance sets its own password after boot.
 if ! id kali >/dev/null 2>&1; then
   useradd -m -s /bin/bash kali
-  echo 'kali:kali' | chpasswd
   usermod -aG sudo kali
 fi
+usermod -p '*' kali
 
 echo "=== Verifying the signed boot chain survived the conversion ==="
 # Fail the bake loudly rather than publish an image that cannot boot under

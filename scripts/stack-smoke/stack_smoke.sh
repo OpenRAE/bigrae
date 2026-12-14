@@ -517,7 +517,7 @@ note "First-login provisioning verified (user, native principal/binding/session 
 
 log "Proving authenticated websocket handshake through the real ASGI stack"
 # Reuses the callback-established session (no directly minted fallback).
-uv run --with 'websockets==12.0' python "${SCRIPT_DIR}/ws_handshake.py" \
+uv run --no-project --with 'websockets==12.0' python "${SCRIPT_DIR}/ws_handshake.py" \
   --url "ws://127.0.0.1:${SMOKE_WEB_PORT}/${SMOKE_WS_PATH}" \
   --session-file "$session_file" \
   --origin "http://localhost"

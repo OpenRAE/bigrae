@@ -37,7 +37,7 @@ Do not label it released on that evidence. Remote release metadata was unavailab
 
 Missing user-visible coverage needs an explicit disposition before retirement can be considered lossless.
 An unverified source commit is not proof of coverage. A `chore` cleanup commit does not recover omitted release notes.
-Use the existing Release Please correction boundary described in the original [release preflight](../_deprecated/architecture/release-please-preflight-1776.md).
+Use the existing Release Please correction boundary described in the original [release preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/release-please-preflight-1776.md).
 Do not edit generated release sections, fabricate old commits, move tags, or repeat the original transition release.
 Release creation and publication remain separately authorized operations.
 

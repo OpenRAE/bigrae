@@ -13,7 +13,9 @@ import logging
 from shared.contracts.raes.operation_input import RaesOperationInputError, parse_raes_operation_input
 from shared.contracts.range_credentials import RESOURCE, RangeCredentialRotationReceipt, parse_rotation_input
 
-from db.operation_input import RaesOperationRun
+from db.appends import OperationRef, append_operation_step_result
+from db.operation_input import RaesOperationRun, get_operation_input
+from realization.ec2.runtime import rotate_ec2_run
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +38,6 @@ def _rotation_run(payload: dict[str, object], operation_id: str) -> RaesOperatio
 
 def run_range_credentials_operation(request_id: str, rotation_id: str, operation: str, operation_id: str) -> None:
     """Load the immutable input, rotate, and append the terminal result."""
-    from db.appends import OperationRef, append_operation_step_result
-    from db.operation_input import get_operation_input
-    from realization.ec2.runtime import rotate_ec2_run
-
     validated = get_operation_input(
         operation_id=operation_id, request_id=request_id, resource=RESOURCE, operation=operation
     )

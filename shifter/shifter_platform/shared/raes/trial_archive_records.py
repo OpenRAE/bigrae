@@ -22,15 +22,9 @@ from raes_contracts.contracts import (
 from raes_contracts.json_ingress import parse_bounded_json
 from raes_contracts.timestamps import parse_rfc3339_datetime
 
-from shared.raes.trial_archive import (
-    BIGRAE_SEAL,
-    MAX_JSON_BYTES,
-    TrialArchiveError,
-    TrialArchiveIdentity,
-    _json,
-    safe_archive_path,
-)
+from shared.raes.trial_archive_identity import BIGRAE_SEAL, MAX_JSON_BYTES, TrialArchiveIdentity, _json
 from shared.raes.trial_archive_lilrae import TRIAL_RECORD_CONTRACT, validate_trial_record
+from shared.raes.trial_archive_paths import TrialArchiveError, safe_archive_path
 from shared.schemas._raes_validation import JsonObject
 
 

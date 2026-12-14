@@ -11,12 +11,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pydantic import BaseModel
+
+from shared.contracts.model_validation import CLOSED_MAPPING, validate_contract
 from shared.contracts.remote_access import OpenVpnBindingError, parse_openvpn_capability
 
-from .operation_input_identity import RaesOperationInputError, _require_exact_keys, _require_mapping
+from .operation_input_identity import RaesOperationInputError
 
 _FIELD = "raes operation input remote access"
-_REMOTE_ACCESS_KEYS = frozenset({"capability"})
+
+
+class _RemoteAccessInput(BaseModel):
+    """The exact projection: the capability alone, which its own parser checks."""
+
+    model_config = CLOSED_MAPPING
+
+    capability: object
 
 
 @dataclass(frozen=True)
@@ -42,10 +52,9 @@ class RaesRemoteAccess:
 
 def parse_remote_access(value: object) -> RaesRemoteAccess:
     """Parse the exact remote-access projection, failing closed on any tamper."""
-    obj = _require_mapping(value, _FIELD)
-    _require_exact_keys(obj, _REMOTE_ACCESS_KEYS, _FIELD)
+    projection = validate_contract(_RemoteAccessInput, value, error=RaesOperationInputError, label=_FIELD)
     try:
-        capability = parse_openvpn_capability(obj["capability"])
+        capability = parse_openvpn_capability(projection.capability)
     except OpenVpnBindingError:
         raise RaesOperationInputError(f"{_FIELD} capability is invalid") from None
     return RaesRemoteAccess(capability=capability.as_dict())

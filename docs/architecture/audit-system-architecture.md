@@ -13,7 +13,7 @@ immutable compliance evidence. The legacy S3 export is deterministic and
 create-only, but its destination is not yet a provider-enforced write-once
 checkpoint. The command therefore retains every database row. The full trust
 boundary and future evidence-store seam are documented in
-[`../_deprecated/architecture/audit-tamper-detection-preflight-327.md`](../_deprecated/architecture/audit-tamper-detection-preflight-327.md).
+[Audit tamper detection preflight (#327)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/audit-tamper-detection-preflight-327.md).
 
 ## Ownership
 

@@ -112,3 +112,30 @@ Frozen backend-contract snapshots and existing infrastructure admission policies
 The [platform foundation preflight](../architecture/on-prem-platform-foundation-preflight-3094.md) applies this decision to issue #3094 before implementation.
 It identifies existing contract and deployment helpers, missing platform-network bindings, storage ownership, and effective admission boundaries.
 P02 must deliver the scoped ADR-006 amendment with its controls and verification; this preflight grants no active exception.
+
+## Summary
+
+Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated
+RKE2 platform with installation-owned state, identity and secret services,
+separate Proxmox/KVM guest hardware, and a dedicated backup server. Reuse
+existing backend, release, domain and lifecycle contracts. Implementation
+qualification remains pending. No runtime backend, enforcement exception or live
+support is introduced.
+
+## Scope
+
+`onprem`
+
+## Rules
+
+## Enforcement
+
+- agent-policy
+
+## Evidence
+
+- `https://github.com/OpenRAE/bigrae/issues/3083`
+- `docs/adr/075-dedicated-on-premises-deployment.md`
+- `docs/architecture/on-prem-deployment-design-3083.md`
+- `docs/architecture/on-prem-deployment-delivery-3083.md`
+- `docs/architecture/on-prem-platform-foundation-preflight-3094.md`

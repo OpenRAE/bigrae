@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import importlib
 import os
-from types import ModuleType
 from typing import Protocol
 
 
@@ -12,11 +10,6 @@ class SupportsTopicPath(Protocol):
     """Structural type for the Pub/Sub client method ``build_topic_path`` needs."""
 
     def topic_path(self, project: str, topic: str) -> str: ...
-
-
-def import_google_module(module_name: str) -> ModuleType:
-    """Import a Google Cloud module lazily."""
-    return importlib.import_module(module_name)
 
 
 def get_project_id() -> str:

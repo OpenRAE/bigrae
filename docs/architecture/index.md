@@ -5,7 +5,7 @@ for the runtime, ownership and support model. It is published through the
 single MkDocs site and linked from the root README.
 
 This directory contains explanations of designs and references to implementation evidence.
-Historical issue records are in [`docs/_deprecated/architecture/`](../_deprecated/README.md).
+Git history and the owning issues keep removed historical issue records.
 Preflights record constraints at an issue's review baseline.
 Their status notes apply at direct links as well as through this index.
 They do not prove implementation, activation, support, or live qualification.
@@ -32,7 +32,6 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 | What did an audit find? | [Audit reference](../audit/README.md) and [REV1 review](rev1/README.md): dated findings with baseline limits |
 | What did the research suggest? | [Research reference](../research/README.md) and [CTF studies](../ctf/README.md): results, recommendations, and estimates |
 | Where are visual examples explained? | [Design explanations](../design/README.md), including maintained HTML/CSS artifact descriptions |
-| How should old instructions be read? | [Internal notes](../technical/notes/README.md), [plans](../technical/plans/README.md), and [deprecated documentation](../_deprecated/README.md) |
 
 ## Dedicated on-premises design
 
@@ -64,15 +63,41 @@ records removal boundaries and deferred diagnostics before implementation.
 The [unused script code boundary (#3046)](dead-script-code-boundary-3046.md) distinguishes removable helpers from retained validation and workflow behavior.
 
 The [root Ruff configuration design (#3054)](root-ruff-config-design-3054.md) explains how packages extend the shared Ruff policy.
+The [Python workspace preflight (#3061)](python-workspace-preflight-3061.md) records resolution domains, runtime isolation, and dependency-consumer boundaries.
+The [Python workspace design (#3061)](python-workspace-design-3061.md) records the workspace members, the excluded packages, and the lock consumers.
 The [platform Node.js toolchain boundary (#3056)](node-toolchain-boundary-3056.md) records lint, test, coverage, and runtime constraints for consolidation.
+The [MCP npm workspace boundary (#3062)](mcp-workspace-boundary-3062.md) records dependency, quality-routing, and server-process constraints before consolidation.
+
+The [Packer behavior-test preflight (#3063)](packer-behavior-tests-preflight-3063.md) records native-tool ownership, script isolation, and security-coverage boundaries before replacement of source-text assertions.
 
 The [legacy CTF notification removal preflight (#3059)](legacy-ctf-notification-removal-preflight-3059.md)
 records data-retirement conditions, scheduler fences, and the retained communication ledger boundaries.
 
+The [communication target discovery design (#3076)](communication-target-discovery-design-3076.md)
+records the bounded scan window, the encrypted continuation cursor, and live admission.
+
+The [schema-bound browser API preflight (#2875)](typed-openapi-client-preflight-2875.md)
+records generated path typing, shared security controls, multipart encoding, and bounded download behavior.
+
 The [unused Terraform boundary (#3055)](terraform-unused-boundary-3055.md) records output readers, credential retirement, and provider/state safety before cleanup.
+
+The [image dependency preflight (#3060)](uv-image-dependencies-preflight-3060.md) records lock ownership, build integrity, and cross-cutting boundaries before dependency consolidation.
+The [image dependency design (#3060)](uv-image-dependencies-design-3060.md) records the `gcp` extras, the export stages, and their security controls.
 
 The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
 records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
+
+The [provisioner plan validation preflight (#2874)](raes-plan-pydantic-preflight-2874.md)
+records Pydantic validation ownership, wire compatibility, trusted execution context, and safe error boundaries before implementation.
+
+The [range backend interface preflight (#2870)](range-backend-interface-preflight-2870.md)
+records backend selection, shared verification, and cleanup constraints before implementation.
+
+The [unified cloud adapter preflight (#3058)](unified-cloud-adapters-preflight-3058.md)
+records shared adapter ownership, contract differences, configuration boundaries, and security constraints before consolidation.
+
+The [cloud SDK confinement preflight (#2871)](cloud-sdk-confinement-preflight-2871.md)
+records application adapter boundaries, existing security gates, and behavior-preservation constraints before implementation.
 
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.
@@ -80,8 +105,16 @@ The [Engine import structure](engine-import-design-2865.md) design replaces that
 The [CMS import preflight](cms-imports-preflight-2867.md) records the startup and lint boundaries for issue #2867.
 The [CMS import design](cms-import-design-2867.md) records the layers and cycle removal for issue #2867.
 
+The [remaining package imports preflight](remaining-package-imports-preflight-2868.md) records the startup, SDK, and enforcement boundaries for issue #2868.
+The [remaining package imports design](remaining-package-imports-design-2868.md) records the cycle removal and enforcement for the other platform packages and the provisioner.
+
 The [Django-free contracts preflight (#2869)](django-free-contracts-preflight-2869.md) records package, image, and cross-cutting validation boundaries before extraction.
 The [Django-free contracts design (#2869)](django-free-contracts-design-2869.md) records the `shared.contracts` boundary, lock hygiene, and Import Linter rules.
+
+The [shared contract validation preflight (#2873)](shared-contract-validation-preflight-2873.md)
+records Pydantic compatibility, digest profiles, and cross-cutting validation boundaries before implementation.
+The [shared contract validation design (#2873)](shared-contract-validation-design-2873.md)
+records the Pydantic model boundary, the canonical digest entry point, and the verification.
 
 The [Guacamole credential-file preflight (#2565)](guacamole-secret-files-preflight-2565.md)
 records the image, Secret, parser, and verification boundaries before implementation.
@@ -92,7 +125,7 @@ Use the issue number or subject to locate a record without treating it as
 installation guidance:
 
 ```shell
-rg --files docs/architecture docs/_deprecated/architecture | rg 'preflight|review'
+rg --files docs/architecture | rg 'preflight|review'
 ```
 
 REV1 and later adoption reviews are dated assessments. Their evidence limits and

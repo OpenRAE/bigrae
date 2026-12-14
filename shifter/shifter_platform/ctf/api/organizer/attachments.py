@@ -143,6 +143,15 @@ class ChallengeFilesView(APIView):
             return exc.to_response(request)
 
 
+class ChallengeFileUploadView(ChallengeFilesView):
+    """Upload a multipart file attachment to an owned challenge (API v2).
+
+    The v2 request schema states the file as binary. The list stays in v1.
+    """
+
+    http_method_names = ["post", "options"]
+
+
 class ChallengeFileDeleteView(APIView):
     """Delete a challenge file attachment."""
 

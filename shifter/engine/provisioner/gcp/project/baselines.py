@@ -8,7 +8,9 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Protocol, cast
 from uuid import UUID
 
+import google.cloud.storage as google_storage
 from cryptography.fernet import Fernet
+from google.api_core import exceptions as google_api_exceptions
 from shared.contracts.gcp_project_registration import GcpProjectRegistrationInput, GcpProjectRegistrationReceipt
 from shared.contracts.gcp_range_projects import (
     MAX_BASELINE_CIPHERTEXT_BYTES,
@@ -20,8 +22,6 @@ from shared.contracts.gcp_range_projects import (
     decode_project_baseline,
     require_project_parity,
 )
-
-from cloud.gcp.base import import_google_module
 
 if TYPE_CHECKING:
     from gcp.project.inventory import ProjectInventory
@@ -70,15 +70,14 @@ class GcsBaselineStore:
     """Generation-conditional SDK reads/writes with a hard ciphertext byte bound."""
 
     def __init__(self, client: _Client | None = None) -> None:
-        self._client = client or cast(_Client, import_google_module("google.cloud.storage").Client())
+        self._client = client or cast(_Client, google_storage.Client())
 
     def read(self, bucket: str, key: str, *, generation: str | None = None) -> tuple[bytes, str] | None:
         """Only provider NotFound means absence; a denied or incomplete read fails."""
-        errors = import_google_module("google.api_core.exceptions")
         blob = self._client.bucket(bucket).blob(key, generation=int(generation) if generation is not None else None)
         try:
             blob.reload(timeout=30)
-        except errors.NotFound:
+        except google_api_exceptions.NotFound:
             return None
         if blob.size is None or not 0 < blob.size <= MAX_BASELINE_CIPHERTEXT_BYTES or not blob.generation:
             raise ValueError(_UNAVAILABLE)
@@ -96,12 +95,11 @@ class GcsBaselineStore:
         """A duplicate Job cannot replace the first successful capture."""
         if not 0 < len(material) <= MAX_BASELINE_CIPHERTEXT_BYTES:
             raise ValueError(_UNAVAILABLE)
-        errors = import_google_module("google.api_core.exceptions")
         try:
             self._client.bucket(bucket).blob(key).upload_from_string(
                 material, content_type="application/octet-stream", if_generation_match=0, timeout=30
             )
-        except errors.PreconditionFailed:
+        except google_api_exceptions.PreconditionFailed:
             return
 
 

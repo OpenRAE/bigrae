@@ -28,6 +28,11 @@ import time
 from pathlib import Path
 from typing import Protocol, TypedDict
 
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+
+from shared.cloud.kubernetes._client import load_kubernetes_api
+
 logger = logging.getLogger(__name__)
 
 POOL_LABEL = "node-restriction.kubernetes.io/shifter-pool"
@@ -119,8 +124,6 @@ def instance_group(ec2: Ec2Reader, instance_id: str, node_name: str) -> str:
     node name, or belongs to no group. Provider errors other than a missing
     instance propagate.
     """
-    from botocore.exceptions import ClientError
-
     try:
         response = ec2.describe_instances(InstanceIds=[instance_id])
     except ClientError as exc:
@@ -139,8 +142,6 @@ def instance_group(ec2: Ec2Reader, instance_id: str, node_name: str) -> str:
 
 def node_qualifies(node: Node, ec2: Ec2Reader, pool_asg: str) -> bool | None:
     """Whether ``node`` belongs to the pool; ``None`` when the provider could not answer."""
-    from botocore.exceptions import BotoCoreError, ClientError
-
     match = _PROVIDER_ID.fullmatch(node.spec.provider_id or "")
     if match is None:
         return False
@@ -182,9 +183,6 @@ def main() -> int:
     if not _ASG_NAME.fullmatch(pool_asg) or not region:
         sys.stderr.write("RUNTIME_PLUGIN_NODE_GROUP_ASG and AWS_REGION are required\n")
         return 2
-    import boto3
-
-    from shared.cloud.kubernetes._client import load_kubernetes_api
 
     _batch, core, _client, api_exception = load_kubernetes_api()
     ec2 = boto3.client("ec2", region_name=region)

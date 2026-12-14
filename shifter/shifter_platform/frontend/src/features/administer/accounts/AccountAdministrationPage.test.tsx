@@ -1,15 +1,14 @@
 import { screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 
 import { ApiError } from "@/api/errors";
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
-import { apiFetch } from "@/api/client";
 
 import { AccountAdministrationPage } from "./AccountAdministrationPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const account = { uuid: "11111111-1111-1111-1111-111111111111", kind: "individual", name: "Personal" };
 
 beforeEach(() => {
@@ -49,14 +48,14 @@ it("keeps denied account data out of the page", async () => {
 
 it("pages business accounts using the authorized server count", async () => {
   mockApi.mockImplementation((path, options) => {
-    if (path === "/accounts/") return Promise.resolve({ count: 51, results: options?.query?.offset ? [] : [{ ...account, kind: "team", name: "Team" }] });
+    if (path === "/accounts/") return Promise.resolve({ count: 51, results: Number(options?.query?.offset) ? [] : [{ ...account, kind: "team", name: "Team" }] });
     return Promise.resolve({ count: 0, results: [] });
   });
   const user = setupUser();
   renderRoute(<AccountAdministrationPage />);
   expect(await screen.findByRole("button", { name: "Team" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Next accounts" }));
-  await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/accounts/", expect.objectContaining({ query: expect.objectContaining({ offset: 50 }) })));
+  await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/accounts/", expect.objectContaining({ query: expect.objectContaining({ offset: "50" }) })));
 });
 
 it("selects the individual presentation from the admitted principal context", async () => {
@@ -84,7 +83,7 @@ it("binds subdivision editing to the selected business account with a narrow PAT
   const user = setupUser();
   renderRoute(<AccountAdministrationPage />);
   await user.click(await screen.findByRole("button", { name: "Team" }));
-  await user.click(screen.getByRole("tab", { name: "Organizations" }));
+  await user.click(await screen.findByRole("tab", { name: "Organizations" }));
   await user.click(await screen.findByRole("button", { name: "Division (default)" }));
   await user.clear(await screen.findByLabelText("Description"));
   await user.type(screen.getByLabelText("Description"), "Changed");

@@ -12,6 +12,17 @@ import smtplib
 from collections.abc import Iterable
 from enum import StrEnum
 
+from anymail.exceptions import (
+    AnymailAPIError,
+    AnymailConfigurationError,
+    AnymailError,
+    AnymailInvalidAddress,
+    AnymailRecipientsRefused,
+)
+from django.core.exceptions import ImproperlyConfigured
+
+from shared.cloud.ses_email import ses_error_code
+
 
 class EmailOutcome(StrEnum):
     """Closed classification of one send attempt.
@@ -69,14 +80,6 @@ def _classify_http_status(status_code: int | None) -> Classification:
 
 def _classify_anymail(exc: BaseException) -> Classification | None:
     """Classify django-anymail exceptions (GCP SendGrid/Mailgun path)."""
-    from anymail.exceptions import (
-        AnymailAPIError,
-        AnymailConfigurationError,
-        AnymailError,
-        AnymailInvalidAddress,
-        AnymailRecipientsRefused,
-    )
-
     api_error = isinstance(exc, AnymailAPIError)
     return first_match(
         [
@@ -90,16 +93,18 @@ def _classify_anymail(exc: BaseException) -> Classification | None:
 
 
 def _classify_ses(exc: BaseException) -> Classification | None:
-    """Classify botocore exceptions (AWS django-ses path)."""
-    from botocore.exceptions import BotoCoreError, ClientError
-
-    code = exc.response.get("Error", {}).get("Code", "") if isinstance(exc, ClientError) else ""
-    return first_match(
-        [
-            (code == "MessageRejected", _TERMINAL_PROVIDER),
-            (code in ("Throttling", "ThrottlingException", "TooManyRequestsException"), _RETRY_THROTTLED),
-            (isinstance(exc, ClientError | BotoCoreError), _RETRY_PROVIDER),
-        ]
+    """Classify SES SDK exceptions (AWS django-ses path)."""
+    code = ses_error_code(exc)
+    if code is None:
+        return None
+    return (
+        first_match(
+            [
+                (code == "MessageRejected", _TERMINAL_PROVIDER),
+                (code in ("Throttling", "ThrottlingException", "TooManyRequestsException"), _RETRY_THROTTLED),
+            ]
+        )
+        or _RETRY_PROVIDER
     )
 
 
@@ -127,8 +132,6 @@ def _classify_smtp(exc: BaseException) -> Classification | None:
 
 def _classify_generic(exc: BaseException) -> Classification | None:
     """Classify network, configuration, and message-construction errors."""
-    from django.core.exceptions import ImproperlyConfigured
-
     return first_match(
         [
             (isinstance(exc, OSError), _RETRY_PROVIDER),

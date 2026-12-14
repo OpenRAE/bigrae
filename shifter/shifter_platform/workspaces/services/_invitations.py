@@ -27,6 +27,7 @@ from shared.workspace_invitation_handoff import WorkspaceInvitationClaim
 from workspaces.models import Workspace, WorkspaceInvitation, WorkspaceInvitationRemovalFence
 
 from ._invitation_delivery import deliver_invitation
+from ._memberships import WorkspaceMembershipError
 
 if TYPE_CHECKING:
     from ._memberships import MembershipAuditContext
@@ -250,8 +251,6 @@ def _consume_delivery_budget(actor_id: uuid.UUID) -> None:
 
 def _require_workspace_eligible(workspace: Workspace) -> None:
     """Reject invitations in a protected personal workspace."""
-    from ._memberships import WorkspaceMembershipError
-
     if workspace.personal_for_user_id is not None:
         raise WorkspaceMembershipError("personal_workspace_protected", "Personal workspaces cannot have collaborators")
 

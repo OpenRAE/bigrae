@@ -6,16 +6,26 @@ the package claims, bounded provenance, and a conformance status/report ref.
 They MUST NOT carry raw RAES SDL, imported module bodies, generated content,
 hydrated runtime specs, flags, credentials, tokens, or runtime config.
 
-This module is pure (stdlib only) so it can validate at the model boundary
-without importing Django or ``cms``. See
+This module uses only the standard library, Pydantic, and ``shared.contracts``,
+so it can validate at the model boundary without importing Django or ``cms``. See
 ``docs/adr/index.yaml``.
 """
 
 from __future__ import annotations
 
-import json
-import re
 from dataclasses import dataclass
+from typing import Annotated, Any
+
+from pydantic import BaseModel, TypeAdapter
+
+from shared.contracts.model_validation import CLOSED_STRICT, STRICT, validate_contract
+from shared.contracts.schemas._raes_validation import (
+    OptionalPlainRef,
+    OptionalSha256Digest,
+    RequiredPlainRef,
+    Sha256Digest,
+    json_size_limit,
+)
 
 # Bounded JSON value types allowed inside provenance.
 Scalar = str | int | float | bool | None
@@ -45,8 +55,6 @@ PROVENANCE_KEYS = frozenset(
     }
 )
 
-_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
-_MAX_REF_LEN = 512
 _MAX_PROVENANCE_BYTES = 4096
 _MAX_PROVENANCE_VALUE_LEN = 512
 _MAX_PROVENANCE_LIST_LEN = 32
@@ -78,34 +86,23 @@ class PackageSourceRecord:
     provenance: object = None
 
 
-def _require_single_line_ref(name: str, value: object, *, required: bool) -> None:
-    """Reject a reference that is missing (when required), too long, or multi-line."""
-    if value is None:
-        value = ""
-    if not isinstance(value, str):
-        raise RaesPackageSourceError(f"{name} must be a string")
-    if not value.strip():
-        if required:
-            raise RaesPackageSourceError(f"{name} is required")
-        return
-    if len(value) > _MAX_REF_LEN:
-        raise RaesPackageSourceError(f"{name} exceeds {_MAX_REF_LEN} characters")
-    if any(ch in value for ch in _FORBIDDEN_CHARS):
-        raise RaesPackageSourceError(f"{name} must be a single-line reference, not embedded content")
+class _PackageReferences(BaseModel):
+    """The reference and digest fields of a package-source record."""
+
+    model_config = CLOSED_STRICT
+
+    contract_profile: RequiredPlainRef
+    package_ref: RequiredPlainRef
+    package_version: RequiredPlainRef
+    lock_ref: OptionalPlainRef
+    conformance_report_ref: OptionalPlainRef
+    package_digest: Sha256Digest
+    lock_digest: OptionalSha256Digest
 
 
-def _require_digest(name: str, value: object, *, required: bool) -> None:
-    """Reject a digest that is missing (when required) or not ``sha256:<64 hex>``."""
-    if value is None:
-        value = ""
-    if not isinstance(value, str):
-        raise RaesPackageSourceError(f"{name} must be a string")
-    if not value:
-        if required:
-            raise RaesPackageSourceError(f"{name} is required")
-        return
-    if not _DIGEST_RE.match(value):
-        raise RaesPackageSourceError(f"{name} must be a 'sha256:<64 hex>' digest")
+_PROVENANCE: TypeAdapter[dict[Any, Any]] = TypeAdapter(
+    Annotated[dict[Any, Any], json_size_limit(_MAX_PROVENANCE_BYTES)], config=STRICT
+)
 
 
 def _validate_scalar(key: str, value: object) -> None:
@@ -122,17 +119,7 @@ def _validate_scalar(key: str, value: object) -> None:
     raise RaesPackageSourceError(f"provenance '{key}' value must be a scalar or list of scalars")
 
 
-def _require_provenance_size(provenance: dict[str, object]) -> None:
-    """Reject provenance whose serialized JSON exceeds the byte cap."""
-    try:
-        encoded = json.dumps(provenance)
-    except (TypeError, ValueError) as exc:
-        raise RaesPackageSourceError("provenance must be JSON-serializable") from exc
-    if len(encoded.encode("utf-8")) > _MAX_PROVENANCE_BYTES:
-        raise RaesPackageSourceError(f"provenance exceeds {_MAX_PROVENANCE_BYTES} bytes")
-
-
-def _require_provenance_entry(key: object, value: object) -> None:
+def _check_provenance_entry(key: object, value: object) -> None:
     """Reject a provenance entry with a non-allowlisted key or an invalid value."""
     if not isinstance(key, str):
         raise RaesPackageSourceError("provenance keys must be strings")
@@ -153,9 +140,9 @@ def _validate_provenance(provenance: object) -> Provenance:
         return {}
     if not isinstance(provenance, dict):
         raise RaesPackageSourceError("provenance must be a JSON object")
-    _require_provenance_size(provenance)
+    validate_contract(_PROVENANCE, provenance, error=RaesPackageSourceError, label="provenance")
     for key, value in provenance.items():
-        _require_provenance_entry(key, value)
+        _check_provenance_entry(key, value)
     return provenance
 
 
@@ -174,11 +161,6 @@ def validate_package_source(record: PackageSourceRecord) -> Provenance:
         raise RaesPackageSourceError(f"contract_kind must be one of {sorted(CONTRACT_KINDS)}")
     if record.conformance_status not in CONFORMANCE_STATUSES:
         raise RaesPackageSourceError(f"conformance_status must be one of {sorted(CONFORMANCE_STATUSES)}")
-    _require_single_line_ref("contract_profile", record.contract_profile, required=True)
-    _require_single_line_ref("package_ref", record.package_ref, required=True)
-    _require_single_line_ref("package_version", record.package_version, required=True)
-    _require_single_line_ref("lock_ref", record.lock_ref, required=False)
-    _require_single_line_ref("conformance_report_ref", record.conformance_report_ref, required=False)
-    _require_digest("package_digest", record.package_digest, required=True)
-    _require_digest("lock_digest", record.lock_digest, required=False)
+    references = {name: getattr(record, name) for name in _PackageReferences.model_fields}
+    validate_contract(_PackageReferences, references, error=RaesPackageSourceError, label="package source")
     return _validate_provenance(record.provenance)

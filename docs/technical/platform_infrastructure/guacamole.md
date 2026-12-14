@@ -10,9 +10,9 @@ This document is the canonical reference for the subsystem. The point-in-time
 design notes under `docs/architecture/guacamole-*-preflight-*.md` record the
 decisions that produced the current behaviour:
 
-- `docs/_deprecated/architecture/guacamole-first-click-rdp-preflight-395.md` (token-readiness retry)
-- `docs/_deprecated/architecture/guacamole-token-affinity-preflight-928.md` (single client replica)
-- `docs/_deprecated/architecture/guacamole-token-lifecycle-preflight-939.md` (at-rest token lifecycle)
+- [Guacamole First-Click RDP Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/guacamole-first-click-rdp-preflight-395.md) (token-readiness retry)
+- [Guacamole Token Affinity Preflight (#928)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/guacamole-token-affinity-preflight-928.md) (single client replica)
+- [Guacamole Token Lifecycle Preflight (#939)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/guacamole-token-lifecycle-preflight-939.md) (at-rest token lifecycle)
 
 ## Architecture overview
 

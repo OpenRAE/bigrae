@@ -10,8 +10,9 @@ Issue #2909 removed the model-access broker and its control subsystem (ADR-068);
 
 The current enforcement stack has six parts:
 
-1. `docs/adr/index.yaml`
-   Machine-readable ADR registry. Each accepted ADR lists the rules and the checks that enforce them.
+1. `docs/adr/index.yaml` and the ADR records `docs/adr/<NNN>-<slug>.md`
+   The index is the machine-readable ADR registry. Each entry holds the ADR identifier, the status, and the rule identifiers with their check identifiers.
+   Each ADR has one Markdown record. The record holds the decision and the rule text, with one `### <rule-id>` heading for each rule.
 
 2. `docs/adr/exceptions.yaml`
    Explicit exceptions. If a rule needs a temporary waiver, record it here with an owner and expiry. Do not leave the exception implicit.
@@ -90,8 +91,8 @@ The integration branch's Bandit jobs also cover these tools and the three
 inspection scripts. ShellCheck covers smoke and container scripts.
 
 The commit hook includes the stack smoke helper as an input when it checks changed scripts.
-MCP lint jobs reject security warnings, and the shared package has a test-matrix
-entry. The existing kube-linter job supplies blocking Kubernetes security policy.
+The MCP lint job rejects security warnings. The MCP test job runs the tests of
+every workspace package, including the shared package. The existing kube-linter job supplies blocking Kubernetes security policy.
 
 
 Checkov's separate Kubernetes checks are a blocking gate under ADR-004-R11 (#2558).
@@ -104,12 +105,12 @@ The unused root branding assets have been removed after a consumer search.
 The user also retired the two unused vendor CloudFormation installers.
 Their quality owner and identifier exception have been removed.
 
-The `provisioner-locks` hook and provisioner CI job check that the image's Python
-requirements match `uv.lock`. The default export must match the frozen uv export;
-GCP packages present in `uv.lock` must have the same versions. The image keeps
-its existing pip-based install from these hash-pinned exports. Use the documented
-[uv export command](https://docs.astral.sh/uv/concepts/projects/export/) when
-regenerating them. The Guacamole image job also tests direct and nested jar
+The portal and provisioner images install a hash-pinned
+[uv export](https://docs.astral.sh/uv/concepts/projects/export/) of their
+`uv.lock` with the `gcp` extra. The portal uses its own `uv.lock`. The
+provisioner uses the root workspace `uv.lock`. No requirements lock is
+committed. The portal and provisioner lint jobs run `uv sync --locked`, which
+fails when the lock is stale. The Guacamole image job also tests direct and nested jar
 replacement, including rejection when an expected archive or dependency is absent.
 
 Bootstrap regression tests use process boundaries for the affected CLI and GDC
@@ -229,15 +230,22 @@ Migration state (CI gate):
 The first slice intentionally stays small:
 
 - `adr-registry`
-  Validates the ADR registry and exception files. It also validates the closed
+  Validates the ADR registry and exception files. The index entries must hold
+  only identifiers, statuses, and check identifiers. Each index entry must have
+  exactly one ADR record, and the rule headings in the record must equal the
+  rule identifiers in the index. The guard rejects a duplicate key in the
+  index, the exceptions, the repository identity, the dev ruleset, the
+  coverage manifest, and the interface contracts. A record outside `docs/adr`, an unreadable record, and a record
+  without an index entry fail the check. It also validates the closed
   typed interface contracts required by ADR-032, ADR-039, ADR-051, ADR-054, and
-  ADR-055. The `raes-plan-accessor-boundary/v1` contract pins the RAES-free standalone consumer, ownership, and validation boundaries. It requires rejection before mutation, full canonical address fallback, exact-pin compatibility evidence, and decision-only scope for #1937. The `dedicated-customer-authority/v1` contract protects ADR-054's customer boundary and authority separation. It also protects the event-migration gate, infrastructure ownership, outage behavior, and evidence classes. Removal or weakening fails locally and in CI. The `accessibility-enforcement/v1` contract pins the WCAG target, one axe/Playwright toolchain, and every-PR/nightly/deployed cadence. It also pins surface reconciliation, exact finding reduction, manual evidence, central waivers, and the security boundary. This is structural enforcement
+  ADR-055. Each contract is the `json` code block under the
+  `## Interface contract` heading of its ADR record. The `raes-plan-accessor-boundary/v1` contract pins the RAES-free standalone consumer, ownership, and validation boundaries. It requires rejection before mutation, full canonical address fallback, exact-pin compatibility evidence, and decision-only scope for #1937. The `dedicated-customer-authority/v1` contract protects ADR-054's customer boundary and authority separation. It also protects the event-migration gate, infrastructure ownership, outage behavior, and evidence classes. Removal or weakening fails locally and in CI. The `accessibility-enforcement/v1` contract pins the WCAG target, one axe/Playwright toolchain, and every-PR/nightly/deployed cadence. It also pins surface reconciliation, exact finding reduction, manual evidence, central waivers, and the security boundary. This is structural enforcement
   of accepted decisions, not a substitute for their runtime, migration, IAM,
   network, browser, or manual-audit tests.
 
   ADR-055's exact section values live in `ACCESSIBILITY_FIXED_SECTIONS`, with
   closed string collections in `ACCESSIBILITY_STRING_SET_SECTIONS`. Extend the
-  contract table, registry entry, and mutation test together; do not add a new
+  contract table, ADR record contract, and mutation test together; do not add a new
   branch of repeated per-section validation.
 
   The registry check keeps contract support, specialized ADR contracts, and
@@ -289,7 +297,9 @@ The first slice intentionally stays small:
   tracked test files for `patch()` / mock `.patch()` string targets and
   statically resolvable `patch.object(imported_module_or_class, ...)`
   calls, then compares `(test file, target)` counts against
-  `scripts/adr_guard/boundary_mock_baseline.json`. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded. Issue #2866 replaced CTF facade patches with behavioral and stdlib-boundary tests and lowered the baseline from 407 to 339.
+  `scripts/adr_guard/boundary_mock_baseline.json`.
+  A first-party root is a package or module whose directory is not a package, so a nested name does not make an external library first-party.
+  A directory is a package when it holds a tracked `__init__.py`. The baseline records legacy internal patches without requiring a complete test rewrite. Allowed counts may shrink but must not grow. The check compares the baseline with the branch reference. Increased allowances violate policy unless covered by a dated ADR exception. Prefer behavioral assertions, in-memory fakes at service boundaries, and real framework clients. Do not patch first-party service functions, views, rendering/logging/transaction aliases, or model helpers. Issue #202 removed the expired bootstrap exception through explicit CLI, Terraform, and GDC ports. The repository baseline decreased from 618 to 465 internal patches. No replacement exception was recorded. Issue #2866 replaced CTF facade patches with behavioral and stdlib-boundary tests and lowered the baseline from 407 to 339.
 
 - `documentation-coverage`
   Enforces ADR-022-R1 (GEN-001): every major platform feature listed in
@@ -297,7 +307,7 @@ The first slice intentionally stays small:
   at least one technical doc. The check validates the whole manifest on every
   run (it ignores the changed-file list, like `adr-registry`): each referenced
   doc must exist under the configured documentation tree (`docs_root`), must not live under a
-  `_deprecated`/hidden path, and must be reachable from an `index.md`. This
+  hidden path, and must be reachable from an `index.md`. This
   keeps the GEN-001 contract from silently regressing (for example, when a
   feature's doc is removed but its index link is left dangling). Adding a major
   feature means adding a manifest entry pointing at its user and technical docs.
@@ -335,13 +345,18 @@ The first slice intentionally stays small:
   The exhaustive layer contracts reject unclassified children and upward imports in `engine` and `engine.services` (ADR-001-R5).
   Forbidden contracts reject imports of the engine root and of a module's own service, model, ECS, or handler facade.
   The [engine import design (#2865)](../../architecture/engine-import-design-2865.md) describes the layers.
-  One `acyclic_runtime_imports` contract rejects runtime import cycles in `engine` (ADR-001-R5) and in `ctf` and `cms` (ADR-001-R6).
+  One `acyclic_runtime_imports` contract rejects runtime import cycles in `engine` (ADR-001-R5) and in `ctf`, `cms`, `shared`, `config`, `mission_control`, `workspaces`, and `management` (ADR-001-R6).
   It rejects direct self-imports.
   It counts the ancestor package initializers that Python runs before a submodule and excludes `TYPE_CHECKING` imports.
   CMS forbidden contracts also reject imports from within the `cms`, `cms.services`, `cms.models`, and `cms.handlers` packages to their own initializers.
   The [CMS import design (#2867)](../../architecture/cms-import-design-2867.md) describes the layers.
+  The provisioner `.importlinter` applies the same contract type to every provisioner package and forbids imports of the `main.py` entry point (ADR-001-R6).
+  A provisioner test requires `main.py` to be the only flat module and the contract lists to name every package.
+  The [remaining package imports design (#2868)](../../architecture/remaining-package-imports-design-2868.md) describes both checks.
   The `shared-contracts-django-free` forbidden contract rejects direct and indirect imports of `django` and `rest_framework` from `shared.contracts` (ADR-001-R7, #2869).
   The [Django-free contracts design (#2869)](../../architecture/django-free-contracts-design-2869.md) defines the package and provisioner image boundaries.
+  The `cloud-sdk-confined-to-adapters` protected contract allows only `shared.cloud` and `shared.contracts.cloud` to import `boto3`, `botocore`, `google`, and `firebase_admin` (ADR-005-R4, #2871).
+  The contract checks direct imports, so application code can call an adapter that imports an SDK.
 
 - Ruff `C901`
   Enforces ADR-012-R1. The repository-root `ruff.toml` enables the rule and sets the McCabe limit to 15.
@@ -354,9 +369,11 @@ The first slice intentionally stays small:
   `engine/apps.py` is the only engine exception, recorded in `docs/adr/exceptions.yaml`.
 
 - Ruff `PLC0415`
-  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa ctf cms`.
-  It fails on a function-local import in either package, including migrations (ADR-001-R6).
-  The platform `pyproject.toml` also selects the rule for CMS during general lint.
+  The platform lint job runs `ruff check --isolated --select PLC0415 --ignore-noqa` on `ctf`, `cms`, `shared`, `config`, `mission_control`, `workspaces`, and `management`.
+  It fails on a function-local import in these packages, including migrations (ADR-001-R6).
+  The `apps.py` files recorded in `docs/adr/exceptions.yaml` are the only exceptions.
+  The provisioner lint job runs the same check on every provisioner module outside `tests/`.
+  The platform and provisioner `pyproject.toml` files also select the rule for these scopes during general lint.
 
 - `makemigrations --check --dry-run`
   Fails when a model or field-choices change ships without its migration. Runs in the Quality workflow. The old `missing-migrations-shifter-platform` hook is no longer configured. Adding a `TextChoices` member alters the field, so enum
@@ -956,7 +973,7 @@ Prose-check coverage does not change the published set.
 
 ## How To Add A Rule
 
-1. Add or update the ADR entry in `docs/adr/index.yaml`.
+1. Add or update the ADR record and write the rule text under a `### <rule-id>` heading. Add the rule identifier and its check identifiers to the ADR entry in `docs/adr/index.yaml`.
 2. Implement `check_<name>(repo_root, files) -> list[Violation]` in the appropriate `_guard/checks/<family>.py` module. Add a family module only when none fits. Reuse `_guard/_common.py` and `_guard/_workflow_model.py` helpers. Register the check in `_guard/_registry.py` under `CHECKS` and the relevant `CHECK_LEVELS` profiles.
 3. Decide where it belongs:
    - fast local gate
@@ -993,7 +1010,7 @@ one parser for it. The `_quality.yml` path-detection job runs
 rejects any unclassified changed path before it emits job selection (the
 fail-closed boundary). The `quality-path-ownership` check enforces ADR-004-R24 against the complete repository. It checks estate completeness, per-path lint/security/test ownership, and reachability through the real workflow.
 
-Issue #202 assigned blocking owners to the identified gaps. ADR tooling and stack-smoke helpers have Ruff/Bandit lanes; shell harnesses also have ShellCheck. Three standalone deployment utilities share a blocking Bandit lane. MCP security rules are errors, and its shared package has a test-matrix entry. Kubernetes and Helm inputs use kube-linter.
+Issue #202 assigned blocking owners to the identified gaps. ADR tooling and stack-smoke helpers have Ruff/Bandit lanes; shell harnesses also have ShellCheck. Three standalone deployment utilities share a blocking Bandit lane. MCP security rules are errors, and the MCP test job runs every workspace package, including the shared package. Kubernetes and Helm inputs use kube-linter.
 
 Container inputs use BuildKit checks/ShellCheck/Trivy; the root
 Docker context is separately routed through the portal build and stack smoke.
@@ -1013,7 +1030,7 @@ To add a production path:
 
 1. Add a quality unit to `quality_units` with its `paths` and the real
    `_quality.yml` jobs under `responsibilities.lint`,
-   `responsibilities.security`, and `responsibilities.test`. Use a `{job, matrix}` entry when one job serves several packages. Set `packages` to first-party identifiers matching `scripts/check_layer_imports/layer_imports.yaml`.
+   `responsibilities.security`, and `responsibilities.test`. Each entry is a job id. Set `packages` to first-party identifiers matching `scripts/check_layer_imports/layer_imports.yaml`.
 2. If the path is not production source, add a typed `exclusions` entry instead
    (`docs`, `test`, `generated`, `vendor`, `metadata`, or `config`) with a
    reason. Exclusions never route jobs.
@@ -1057,6 +1074,18 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 
 ## Guardrail maintenance log
 
+- **MCP npm workspace (#3062)**: the MCP packages are one npm workspace with one lock and one ESLint configuration.
+  The quality contract has one `mcp` unit. `mcp-lint` and `mcp-tests` each install once and do not use a matrix.
+  The contract rejects the retired `mcp` unit key and the `matrix` job selector.
+  The `quality-path-ownership` routing check now tests only job reachability for each declared job.
+  One `eslint-mcp` hook replaces the hooks for the retired `mcp/shifter-db` and `mcp/aws` directories and the `mcp/ngfw` hook.
+  Dependabot has one npm entry for `/mcp`.
+- **Node.js 24 (#3062)**: CI, package engines, the portal frontend build stage, and the Packer images use Node.js 24.
+  Node.js 20 reached end of life on 2026-04-30.
+- **Packer installer downloads (#3062)**: Packer provisioning verifies each network download before it runs.
+  The `packer-lint` job runs `shifter/packer/lint/shell_downloads.py` on both shell script trees.
+  Its syntax-tree rules reject unverified downloads, downloads piped into a shell, and unpinned clones.
+  `test_shell_download_rules.py` supplies accepted and rejected examples for each rule.
 - **MCP policy contract comments (#2809)**: `.shifter.yaml` and `mcp/ops/policy.js` now describe the shipped plan/execute wrapper.
   Configuration values and JavaScript statements remain unchanged.
   The [operations security reference](https://github.com/OpenRAE/bigrae/blob/dev/mcp/ops/SECURITY.md) describes the current class-wide contract.
@@ -1224,6 +1253,10 @@ The OpenAPI breaking-change gate accepts exact enum-value retirements in `openap
 Each retired value is named, carries the ADR and issue, and fails the gate if the current contract reintroduces it.
 The #2909 record retires the model-access paths, response fields, token scope values, and the `model_sources` integration value.
 
+The API contract job runs the drift, type, and breaking-change gates for each published major: `openapi/v1.json` and `openapi/v2.json`.
+For a later major, `api_contract --check --major v2` also requires `openapi/v2.migration.json`.
+That note must name every v2 operation once, give a change summary, and name an existing v1 operation that it replaces (ADR-040-R2, #3076).
+
 ## Dedicated platform foundation (ADR-006-R5)
 
 ADR-006-R5 permits privileged Pod Security only for the reviewed foundation duties in `kube-system` and `bigrae-system`.
@@ -1299,7 +1332,10 @@ These guardrails changed with it:
   registry with the workflow token (#2659). Each token-creator or act-as grant
   outside the build self-grants must use the single `impersonation`
   resource. That resource grants each named principal access only to the
-  identity of its own purpose. `impersonation_principals` must admit only `release_scan`,
+  identity of its own purpose. The one other grant,
+  `packer_build_act_as_builder_vm`, gives only the build identity
+  `roles/iam.serviceAccountUser` on the role-less builder VM identity (#3063).
+  The resolved-plan verifier accepts this grant only in that shape. `impersonation_principals` must admit only `release_scan`,
   `deploy`, and `destroy`, with `user:`, `group:`, or `serviceAccount:`
   members. `github_repository_id`, `github_owner_id`, and `purpose_contexts`
   must have no default (ADR-069-R3). The resolved-plan verifier requires no WIF

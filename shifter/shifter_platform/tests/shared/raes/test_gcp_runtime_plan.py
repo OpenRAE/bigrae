@@ -12,10 +12,11 @@ from raes.scenarios import load_scenario
 from raes_runtime import RuntimeManager
 from shifter_adapter_sdk.runtime import canonical_digest
 
+from shared.contracts.native_cloud_plan import selected_secret_payloads
 from shared.field_encryption import decrypt_value
 from shared.gcp_cloud_content import open_cloud_content
 from shared.gcp_range_projects import GcpProjectLease
-from shared.gcp_runtime_plan import compile_cloud_work, selected_secret_payloads
+from shared.gcp_runtime_plan import compile_cloud_work
 from shared.raes.cloud_content import prepare_cloud_content, referenced_cloud_content
 from shared.raes.runtime_target import create_shifter_backend_target, serialize_provisioning_plan
 from tests.shared.raes.test_gcp_project_demands import NeverDispatch
@@ -268,7 +269,7 @@ def test_cloud_only_node_keeps_native_identity_without_adding_a_vm(logical_cloud
     import sys
     from pathlib import Path
 
-    from shared.gcp_runtime_plan import cloud_only_node_addresses
+    from shared.contracts.native_cloud_plan import cloud_only_node_addresses
 
     _plan, serialized, _work = logical_cloud_plan
     assert cloud_only_node_addresses(serialized) == {"provision.node.cloud"}
@@ -330,7 +331,7 @@ def test_cloud_completion_requires_bound_readback_and_only_actual_guest_os(logic
 
 @pytest.mark.parametrize("declaration", ["os", "image", "hardware", "substrate"])
 def test_declared_guest_demands_are_never_projected_as_cloud_only(logical_cloud_plan, declaration):
-    from shared.gcp_runtime_plan import cloud_only_node_addresses
+    from shared.contracts.native_cloud_plan import cloud_only_node_addresses
 
     _plan, original, _work = logical_cloud_plan
     plan = deepcopy(original)

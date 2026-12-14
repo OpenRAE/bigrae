@@ -15,8 +15,8 @@ from gcp.dynamic_secrets import (
     dynamic_secret_project_id,
     secret_locations,
 )
-from log_redact import safe_log_fingerprint
 from utils.crypto import derive_ssh_public_key, generate_rdp_password, generate_ssh_keypair
+from utils.log_redact import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
 

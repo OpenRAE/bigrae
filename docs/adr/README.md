@@ -2,8 +2,14 @@
 
 This reference explains the ADR registry and its enforcement mechanisms.
 Decision rationale remains in the linked ADR explanations.
-The registry records each decision's status, rules, evidence, and supersession.
+Each ADR has one Markdown record, `<NNN>-<slug>.md`, in this directory.
+The record holds the title, status text, decision, rule text, evidence, and supersession links.
+The index holds the ADR identifiers, the statuses, the rule identifiers, and the check identifiers.
 An accepted decision defines policy; it does not prove implementation or live qualification.
+
+The [#2884 registry design](https://github.com/OpenRAE/bigrae/blob/dev/docs/design/adr-markdown-registry-preflight-2884.md)
+defines the split between the index and the Markdown records, and the validators that enforce it.
+The split does not change accepted rules.
 
 The [#3053 migration squash preflight](../design/django-migration-squash-preflight-3053.md)
 applies existing persistence, audit, identity, import, and deployment boundaries.
@@ -64,11 +70,13 @@ no SDK publication.
 
 ## Files
 
-- `index.yaml`: ADRs, their status, and enforceable rules
+- `index.yaml`: ADR identifiers, statuses, rule identifiers, and check identifiers. It holds no prose.
+
+- `<NNN>-<slug>.md`: one record for each ADR in the index. A `### <rule-id>` heading starts the text of each rule. An executable interface contract is one `json` code block under the `## Interface contract` heading.
 
 - `exceptions.yaml`: time-bounded exceptions to specific rules
 
-The files use JSON syntax with a `.yaml` extension so they stay human-readable while remaining parseable by the standard library.
+The `.yaml` files use JSON syntax with a `.yaml` extension so they stay human-readable while remaining parseable by the standard library.
 
 The [#2555 rename preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/bigrae-product-repository-rename-preflight-2555.md)
 applies GEN-002 to repository identity, compatibility and future-deployment
@@ -85,7 +93,7 @@ Existing registry, guardrail and import checks validate structure; they do not
 prove the runtime guarantees. Mechanism implementation and real-boundary
 evidence are required before support is advertised.
 
-The [#1583 preparation preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/raes-in-tenant-artifact-preparation-preflight-1583.md)
+The [#1583 preparation preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-in-tenant-artifact-preparation-preflight-1583.md)
 applies GEN-002 to ADR-034-R9 and the existing ingestion, authority and worker
 boundaries. Its enforcement/evidence matrix distinguishes registry validation
 from runtime proof and records the required local/CI routing. It introduces no
@@ -104,7 +112,7 @@ how the deployed boundaries are exercised.
 The documentation coverage manifest links the operator guide and technical
 design from the feature and platform indexes under GEN-001.
 
-The [#2463 feature-artifact acquisition preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/raes-feature-artifact-acquisition-preflight-2463.md)
+The [#2463 feature-artifact acquisition preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-feature-artifact-acquisition-preflight-2463.md)
 records ADR-034-R11 and ADR-034-R12 (platform-owned recipe acquisition of
 backend-owned feature artifacts, tracked in an Engine-owned inventory, acquired once before ranges
 need them, failing per range) and the matching ADR-034-R4, R6 and R7 and
@@ -147,7 +155,7 @@ authority. Optional two-project support is deferred. Source-guard regression
 tests mutate the real module defaults and outputs to cover all retained role,
 permission and output restrictions.
 
-ADR-062 records the [signed CTF receipt binding preflight for #1906](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/ctf-signed-receipt-binding-preflight-1906.md).
+ADR-062 records the [signed CTF receipt binding preflight for #1906](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-signed-receipt-binding-preflight-1906.md).
 It fixes trusted context, protected signer/key registration, lifecycle fencing
 and atomic replay evidence while preserving existing validator contracts.
 The #1906 source implementation supplies runtime, registration, compatibility,
@@ -155,13 +163,13 @@ replay and provider-conformance evidence. Registry and import checks validate
 design structure; fresh deployed two-generation evidence remains the #1910
 composition gate. This ADR adds no exception.
 
-ADR-011-R9 records the [configurable range lease preflight for #27](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/configurable-range-leases-preflight-27.md).
+ADR-011-R9 records the [configurable range lease preflight for #27](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/configurable-range-leases-preflight-27.md).
 It binds installation/runtime policy ownership, generation snapshots, extension
 admission and reuse of canonical cleanup. Registry checks validate this guidance;
 configuration, migration, concurrency, warm-claim and deployment behavior still
 require implementation evidence. No runtime check or exception is added here.
 
-Issue #2169's [runtime lease-policy preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md) adds a CMS-owned tenant/group overlay and deterministic multi-group resolution.
+Issue #2169's [runtime lease-policy preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md) adds a CMS-owned tenant/group overlay and deterministic multi-group resolution.
 It retains the per-generation owner extension and separates lease policy from workspace tenancy.
 
 The CMS models and resolver implement the overlay.
@@ -211,7 +219,6 @@ Current mechanisms:
 
 - `lilrae-identity-boundary`: ADR-024-R6 terminology enforcement. Current prose treats LilRAE and APTL as one product identity across a rename.
   Scenario packs retain their separate content ownership.
-  Retired implementation notes must carry a historical boundary.
   Exact commands, paths, symbols, image keys, workflow names, release history, and external `aptl:*` locators remain unchanged.
 
 - `scripts/adr_guard/boundary_mock_baseline.json`: current legacy
@@ -302,10 +309,11 @@ Current mechanisms:
   `deploy.py aws-deploy` copies each release image into ECR by digest, and
   the chart consumes `repo@sha256` references (ADR-073).
 
-- `.github/dependabot.yml`: weekly dependency PRs across every uv (including
-  the standalone `shifter_client` transport),
-  npm, github-actions, and pre-commit package root in the repo; every
+- `.github/dependabot.yml`: weekly dependency PRs across every uv, npm,
+  github-actions, and pre-commit package root in the repo; every
   block targets the `dev` integration branch. Each package root needs one block whose directory holds a manifest.
+  The uv block at `/` owns the root workspace `uv.lock` and all its members.
+  Each Python package outside the workspace has its own block (#3061).
   Dependabot ignores a block whose directory does not exist, leaving that root unwatched. The SPA
   (`shifter/shifter_platform/frontend`) is a separate npm root from
   `shifter/shifter_platform` and carries its own block; the latter does
@@ -415,7 +423,9 @@ Current mechanisms:
   statically resolvable `patch.object(imported_module_or_class, ...)`
   calls. Targets rooted in first-party Python modules are rejected unless
   their `(test file, target)` count is already present in
-  `scripts/adr_guard/boundary_mock_baseline.json`. Patches against real
+  `scripts/adr_guard/boundary_mock_baseline.json`.
+  A first-party root is a package or module whose directory is not a package.
+  A nested name, such as `shared.cloud.kubernetes`, does not make the external `kubernetes` library first-party. Patches against real
   process/network/cloud/framework transport boundaries, such as
   `subprocess`, `boto3`, HTTP clients, SMTP/socket/SSL, and channel-layer
   transports, remain allowed. The baseline is a ratchet: reduce counts when rewriting legacy mock-coupled tests.
@@ -699,10 +709,11 @@ boundary). The corresponding 11 `ctf.views.*` entries were removed from
 
 ## Adding A Rule
 
-1. Add or update the ADR in `index.yaml`.
-2. Implement or wire a check in `scripts/adr_guard/adr_guard.py`.
-3. Document the user-visible mechanism in `docs/technical/dev/adr-enforcement.md`.
-4. If the rule cannot be enforced yet, add a dated exception in `exceptions.yaml` instead of leaving it implicit.
+1. Add or update the ADR record. Write the rule text under a `### <rule-id>` heading.
+2. Add the rule identifier and its check identifiers to the ADR entry in `index.yaml`.
+3. Implement or wire a check in `scripts/adr_guard/adr_guard.py`.
+4. Document the user-visible mechanism in `docs/technical/dev/adr-enforcement.md`.
+5. If the rule cannot be enforced yet, add a dated exception in `exceptions.yaml` instead of leaving it implicit.
 
 ## Exception Format
 

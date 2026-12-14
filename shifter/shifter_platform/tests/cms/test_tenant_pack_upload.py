@@ -58,28 +58,30 @@ def upload(tenant, make_pack, tmp_path, settings, monkeypatch):
     actor, organization = tenant
     root = make_pack(tmp_path / "example")
     settings.CLOUD_PROVIDER = "aws"
+    settings.AWS_ACCOUNT_ID = "123456789012"
     settings.RAES_PACKAGE_BUCKET = "test-private-pack-storage"
     settings.RAES_PACKAGE_PREFIX = "packs"
     storage = PackStorage()
-    monkeypatch.setattr("shared.cloud.aws.storage.AWSObjectStorage", lambda: storage)
+    monkeypatch.setattr("shared.cloud.AWSObjectStorage", lambda *_args, **_kwargs: storage)
     client = APIClient()
     client.force_authenticate(user=actor)
     return client, organization, root, storage
 
 
-def _post(client, organization, root, **extra):
+def _post(client, organization, root, major="v1", **extra):
     return client.post(
-        f"/api/v1/cms/organizations/{organization.uuid}/packs/",
+        f"/api/{major}/cms/organizations/{organization.uuid}/packs/",
         {"name": root.name, "archive": _archive(root), **extra},
         format="multipart",
     )
 
 
-def test_admin_installs_validated_pack_without_staff_or_executable_side_effects(upload, tenant):
+@pytest.mark.parametrize("major", ["v1", "v2"])
+def test_admin_installs_validated_pack_without_staff_or_executable_side_effects(upload, tenant, major):
     client, organization, root, storage = upload
     actor, _ = tenant
     assert not actor.is_staff
-    response = _post(client, organization, root)
+    response = _post(client, organization, root, major)
     assert response.status_code == 201, response.data
     source = RaesPackageSource.objects.get()
     assert source.organization_uuid == organization.uuid

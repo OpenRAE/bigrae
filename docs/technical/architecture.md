@@ -10,7 +10,7 @@ Its documentation correction preserves the runtime boundaries described here.
 **Owner:** [Brad Edwards](https://github.com/Brad-Edwards), assigned through
 [CODEOWNERS](https://github.com/Brad-Edwards/bigrae/blob/dev/.github/CODEOWNERS).
 
-**Source review:** 2026-11-18 at `83503439645a0f731d930c6211e9110565b9e871`.
+**Source review:** 2026-12-14 at `a6302ce32931e35034fbda1b12976c8cecfaf819`.
 This explanation describes source boundaries, not live deployment qualification.
 The 2026-11-04 review covered native provider account lookup (#2771) and registered-project IAM requests (#2773), after one-command GCP installation (#2679).
 
@@ -134,6 +134,10 @@ one coordinated hard cut. Referenced credentials and the pinned OpenFGA model be
 Owning-domain service facades convert retained SQL state.
 Runtime admission stays closed until the cutover journal reaches its verified terminal state. There is no legacy authorization fallback or mixed runtime mode.
 
+Communication target discovery asks OpenFGA ListObjects for the caller's permitted events before it orders candidates (#3076).
+The provider accepts only a provably complete list, as the [OpenFGA operations guide](../ops/openfga.md) describes.
+Its ListObjects client uses the server ListObjects deadline as its request timeout.
+
 The one-time converter preserves stable resource identifiers and stops on ambiguous ownership or provider facts.
 It verifies relationship readback and bootstraps one exact provider-bound administrator.
 It invalidates pre-cutover sessions and API tokens before activation.
@@ -200,10 +204,15 @@ requires current eligible participation and visible content. Provider failure
 cannot become a membership fallback, and normal HTTP caches must not retain
 protected image responses after permission changes.
 
-The provisioner's `cloud/` adapters own secret-store SDK calls and validated provider selection.
+The shared cloud adapters in `shared.contracts.cloud` implement event-bus, secrets, and object-storage operations without Django imports.
+Caller factories in the platform and provisioner pass resolved configuration, capability checks, and `AWS_ACCOUNT_ID` bucket-owner bindings into those adapters.
+The provisioner's `cloud/` package retains provisioner-only ports (`ConfigStore`, `DBAuth`, `NetworkInventory`) and validated provider selection.
 Credential domain code supplies exact names, ownership metadata, migration locations, and value factories.
 It retains guest installation and rotation ordering.
-The [cloud adapter reference](dev/cloud-adapters.md#provisioner-adapters) defines the storage operations.
+
+Portal application code imports no cloud SDK; only `shared.cloud` and `shared.contracts.cloud` import one.
+An Import Linter contract in `.importlinter` enforces this boundary (ADR-005-R4).
+The [cloud adapter reference](dev/cloud-adapters.md) defines the shared and caller-specific operations.
 
 ## Deployables and cloud boundaries
 
@@ -467,10 +476,17 @@ a client-owned generation. Destroyed status alone is not verified absence:
 cleanup readback, residual obligations and retained recovery records matter.
 See [retry-safe operations](shifter_platform/retry-safe-range-operations.md).
 
-[Range-event delivery](https://github.com/Brad-Edwards/bigrae/blob/dev/docs/_deprecated/architecture/range-event-delivery-preflight-476.md)
+[Range-event delivery](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-event-delivery-preflight-476.md)
 is an implementation record. The current input/result definitions are
 [Engine operation models](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/engine/models/_operation_io.py),
 with shared [wire envelopes](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/shared/operation_envelope.py).
+
+Pydantic models in `shared.contracts` validate the envelope and each step result
+payload. A rejected value gives the contract's own exception with the field
+location and without the input value. `canonical_payload_digest` is the one
+canonical JSON digest function in `shared`. It calls the adapter SDK
+`canonical_digest`.
+
 Reconciliation, bounded retries and dead-letter handling repair delivery;
 WebSocket notifications are projections and can be recovered by an authorized read.
 
@@ -546,6 +562,8 @@ backed by `.importlinter` and model-boundary checks. The following is its reader
 Inside `engine`, imports are at module level and the package has no import cycle (ADR-001-R5).
 
 Inside `cms`, imports are at module level and the package has no import cycle (ADR-001-R6).
+The same rule applies to `shared`, `config`, `mission_control`, `workspaces`, `management` and the provisioner (ADR-001-R6).
+Django `apps.py` startup imports that load models are the recorded exceptions.
 
 | Package/root | Owns | Supported dependency seam |
 | --- | --- | --- |
@@ -563,6 +581,10 @@ Inside `cms`, imports are at module level and the package has no import cycle (A
 | `shifter/shifter_client` | Native Google service transport | Renewable provider credentials and relative authenticated API calls; no application internals |
 | `shifter/shifter_adapter_sdk` | Independent adapter ABI | Public verification, runtime and preparation contracts; no application imports |
 | `mcp/*`, `scripts/*`, `shifter/packer` | Tool clients, operator/build automation and image recipes | Their declared APIs and package dependencies; no alternate business-state owner |
+
+The root uv workspace resolves the provisioner, OpenVPN, installation, client, SDK, script and UAT packages in one `uv.lock`.
+The platform, Packer and the OpenFGA rotation Lambda keep their own locks because their Python requirements differ (#3061).
+Workspace membership shares a dependency resolution. It does not permit an import between packages.
 
 Cross-domain access uses public service facades and validated scalar identifiers,
 not another app's model or a private split-package module. Concrete per-symbol
@@ -609,11 +631,15 @@ including profiles stored before that setting was added.
 
 The versioned application API is `/api/v1/`, composed by `config/api_urls.py`.
 It mounts `config/account_admin_urls.py` first. That configuration gives each
-administration route one handler.
+administration route one handler. `/api/v2/`, composed by `config/api_v2_urls.py`,
+holds only operations whose v1 contract changed. It holds the two communication
+target discovery routes (#3076), the tenant pack upload, and the challenge file
+upload (#2875). Their v1 routes stay available. v2 request and response
+components are separate (`SPECTACULAR_V2_SETTINGS`), so a file field is binary.
 
 Authenticated `/api/v1/schema/` and `/api/v1/docs/` expose OpenAPI and Swagger;
 the [published contract](https://github.com/Brad-Edwards/bigrae/blob/dev/shifter/shifter_platform/openapi/v1.json)
-is generated. Schema filtering means it is not a complete inventory of mounted
+is generated. `/api/v2/schema/` and `openapi/v2.json` do the same for v2. Schema filtering means it is not a complete inventory of mounted
 routes. [API development](dev/api.md) describes serializers, scopes, session/CSRF
 and sanitized errors. Credential migration is subject to ADR-066 activation;
 clients must use the deployed credential contract and service authorization.

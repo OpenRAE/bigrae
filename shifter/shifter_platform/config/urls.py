@@ -5,7 +5,7 @@ from django.http import HttpRequest, HttpResponse
 from django.urls import include, path, re_path
 from django.views.decorators.http import require_safe
 
-from config import api_urls
+from config import api_urls, api_v2_urls
 from config.admin_login import admin_login
 from config.csp_report import csp_report
 from config.dev_auth import dev_login, dev_logout
@@ -82,6 +82,7 @@ urlpatterns = [
     path("administer/", _administer_page, name="administer"),
     re_path(r"^administer/.*$", _administer_page),
     path("api/v1/", include((api_urls.urlpatterns, api_urls.app_name), namespace="v1")),
+    path("api/v2/", include((api_v2_urls.urlpatterns, api_v2_urls.app_name), namespace="v2")),
     path("ctf/", include("ctf.urls")),
     # Django admin sign-in uses the MFA-backed provider login, never the stock
     # password form (#2617). Listed before the admin site so this view serves
@@ -94,8 +95,8 @@ urlpatterns = [
     # ``health_check_path = "/health"``) which does not follow 3xx redirects;
     # the trailing-slash variant is the canonical URL used by the GCP
     # readiness/liveness probes, the Docker HEALTHCHECK, and the
-    # ``shifter/installation`` backend bundle contract. See issue #477 and
-    # ``docs/_deprecated/architecture/portal-health-readiness-preflight-477.md``.
+    # ``shifter/installation`` backend bundle contract. See the issue #477
+    # architecture preflight.
     path("health/", CoarseHealthCheckView.as_view(), name="portal_health"),
     path("health", CoarseHealthCheckView.as_view(), name="portal_health_no_slash"),
 ]

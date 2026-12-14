@@ -69,7 +69,7 @@ from gdc.vm_runtime._secrets import (
     _read_secret_payload,
 )
 from gdc.vm_runtime._templates import _render_user_data
-from log_redact import safe_log_fingerprint, safe_log_value
+from utils.log_redact import safe_log_fingerprint, safe_log_value
 
 if TYPE_CHECKING:
     from kubernetes.client import CoreV1Api, CustomObjectsApi

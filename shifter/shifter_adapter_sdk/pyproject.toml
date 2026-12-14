@@ -31,7 +31,7 @@ client-runtime = ["bigrae-client"]
 default-groups = ["dev", "client-runtime"]
 
 [tool.uv.sources]
-bigrae-client = { path = "../shifter_client" }
+bigrae-client = { workspace = true }
 
 [tool.pytest.ini_options]
 markers = ["integration: executes external toolchains or isolated package environments"]

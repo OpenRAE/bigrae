@@ -1,15 +1,17 @@
 /** Scoped communication writes and bounded organizer reads. */
 import { useRef } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch } from "./client";
+import { api } from "./client";
 import type { components } from "./schema";
+import type { components as componentsV2 } from "./schema-v2";
+
+const COMMUNICATIONS_PATH = "/api/v1/ctf/communications/";
 
 const COMMUNICATION_QUERY_KEY = "ctf-communications";
 
 export type Campaign = components["schemas"]["CommunicationCampaignSummary"];
-type Intent = components["schemas"]["CommunicationIntent"];
 type CampaignList = components["schemas"]["CampaignList"];
-export type CommunicationTargets = components["schemas"]["CommunicationTargetOptions"];
+export type CommunicationTargets = componentsV2["schemas"]["CommunicationTargetOptionsScan"];
 export type CommunicationPreview = components["schemas"]["CommunicationPreview"];
 export type DeliveryReport = components["schemas"]["CommunicationDeliveryReport"];
 export type RecipientPage = components["schemas"]["CommunicationRecipientPage"];
@@ -44,6 +46,11 @@ const keys = {
     [COMMUNICATION_QUERY_KEY, "campaign", campaignId, "preview", revisionId] as const,
 };
 
+/** The one owner query field that names a communication parent. */
+function parentQuery(parent: CommunicationParent): { account?: string; organization?: string; workspace?: string } {
+  return { [parent.kind]: parent.id };
+}
+
 export function draftBody(input: DraftInput) {
   const [first] = input.eventIds;
   return {
@@ -63,23 +70,26 @@ export function draftBody(input: DraftInput) {
 }
 
 export function createDraft(input: DraftInput) {
-  return apiFetch<Campaign>("/ctf/communications/", { method: "POST", body: draftBody(input) });
+  return api.post(COMMUNICATIONS_PATH, { body: draftBody(input) });
 }
 
 export function reviseDraft(campaignId: string, content: { subject: string; body: string }) {
-  return apiFetch<Campaign>(`/ctf/communications/${campaignId}/revisions/`, { method: "POST", body: content });
+  return api.post("/api/v1/ctf/communications/{campaign_id}/revisions/", {
+    params: { path: { campaign_id: campaignId } },
+    body: content,
+  });
 }
 
 /** Release the reviewed revision; a retry reuses the same campaign and occurrence. */
 export function releaseCommunication(campaignId: string, revisionId?: string, occurrenceKey = "initial") {
-  return apiFetch<Intent>(`/ctf/communications/${campaignId}/release/`, {
-    method: "POST",
+  return api.post("/api/v1/ctf/communications/{campaign_id}/release/", {
+    params: { path: { campaign_id: campaignId } },
     body: revisionId ? { occurrence_key: occurrenceKey, revision_id: revisionId } : { occurrence_key: occurrenceKey },
   });
 }
 
 async function parentForEvent(eventId: string): Promise<CommunicationParent> {
-  const event = await apiFetch<components["schemas"]["EventDetail"]>(`/ctf/events/${eventId}/`);
+  const event = await api.get("/api/v1/ctf/events/{event_id}/", { params: { path: { event_id: eventId } } });
   if (event.workspace) return { kind: "workspace", id: event.workspace };
   if (event.organization) return { kind: "organization", id: event.organization };
   if (event.account) return { kind: "account", id: event.account };
@@ -115,31 +125,31 @@ export function useCtfCommunications(eventId: string) {
     getNextPageParam: (page: CampaignList) => page.next_offset ?? undefined,
     queryFn: async ({ pageParam }) => {
     const parent = await parentForEvent(eventId);
-    const query = new URLSearchParams({ [parent.kind]: parent.id, event_id: eventId, limit: "25", offset: String(pageParam) });
-    return apiFetch<components["schemas"]["CampaignList"]>(
-      `/ctf/communications/?${query.toString()}`,
-    );
+    return api.get(COMMUNICATIONS_PATH, {
+      params: { query: { ...parentQuery(parent), event_id: eventId, limit: 25, offset: pageParam } },
+    });
   } });
 }
 
 export function useCancelCtfCommunication(eventId?: string) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (campaignId: string) => apiFetch<Campaign>(
-    `/ctf/communications/${campaignId}/cancel/`, { method: "POST", body: {} },
+  return useMutation({ mutationFn: (campaignId: string) => api.post(
+    "/api/v1/ctf/communications/{campaign_id}/cancel/", { params: { path: { campaign_id: campaignId } }, body: {} },
   ), onSuccess: () => client.invalidateQueries({ queryKey: eventId ? keys.event(eventId) : keys.all }) });
 }
 
 // --- Multi-event console (#2052) -----------------------------------------------
 
+// Each page scans one bounded window; a page can be empty while next_cursor continues.
 export function useCommunicationTargets(parent?: CommunicationParent) {
   return useInfiniteQuery({
     queryKey: keys.targets(parent),
-    initialPageParam: 0,
-    getNextPageParam: (page: CommunicationTargets) => page.next_offset ?? undefined,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: CommunicationTargets) => page.next_cursor ?? undefined,
     queryFn: ({ pageParam, signal }) =>
-      apiFetch<CommunicationTargets>("/ctf/communications/target-options/", {
+      api.get("/api/v2/ctf/communications/target-options/", {
+        params: { query: { ...(parent ? parentQuery(parent) : {}), limit: 100, cursor: pageParam } },
         signal,
-        query: { ...(parent ? { [parent.kind]: parent.id } : {}), limit: 100, offset: pageParam },
       }),
   });
 }
@@ -151,9 +161,9 @@ export function useParentCommunications(parent: CommunicationParent) {
     initialPageParam: 0,
     getNextPageParam: (page: CampaignList) => page.next_offset ?? undefined,
     queryFn: ({ pageParam, signal }) =>
-      apiFetch<CampaignList>("/ctf/communications/", {
+      api.get(COMMUNICATIONS_PATH, {
+        params: { query: { ...parentQuery(parent), limit: 25, offset: pageParam } },
         signal,
-        query: { [parent.kind]: parent.id, limit: 25, offset: pageParam },
       }),
   });
 }
@@ -162,7 +172,8 @@ export function useCommunication(campaignId: string) {
   return useQuery({
     queryKey: keys.campaign(campaignId),
     enabled: Boolean(campaignId),
-    queryFn: ({ signal }) => apiFetch<Campaign>(`/ctf/communications/${campaignId}/`, { signal }),
+    queryFn: ({ signal }) =>
+      api.get("/api/v1/ctf/communications/{campaign_id}/", { params: { path: { campaign_id: campaignId } }, signal }),
   });
 }
 
@@ -171,9 +182,9 @@ export function useCommunicationPreview(campaignId: string, revisionId: string) 
     queryKey: keys.preview(campaignId, revisionId),
     enabled: Boolean(campaignId && revisionId),
     queryFn: ({ signal }) =>
-      apiFetch<CommunicationPreview>(`/ctf/communications/${campaignId}/preview/`, {
+      api.get("/api/v1/ctf/communications/{campaign_id}/preview/", {
+        params: { path: { campaign_id: campaignId }, query: { revision_id: revisionId } },
         signal,
-        query: { revision_id: revisionId },
       }),
   });
 }
@@ -199,9 +210,9 @@ export function useCommunicationDelivery(campaignId: string) {
     getNextPageParam: (page: DeliveryReport) => page.next_offset ?? undefined,
     refetchInterval: (query) => (hasPendingWork(query.state.data?.pages) ? DELIVERY_REFRESH_MS : false),
     queryFn: ({ pageParam, signal }) =>
-      apiFetch<DeliveryReport>(`/ctf/communications/${campaignId}/delivery/`, {
+      api.get("/api/v1/ctf/communications/{campaign_id}/delivery/", {
+        params: { path: { campaign_id: campaignId }, query: { limit: 25, offset: pageParam } },
         signal,
-        query: { limit: 25, offset: pageParam },
       }),
   });
 }
@@ -212,9 +223,12 @@ export function useCommunicationRecipients(campaignId: string, intentId: string,
     enabled: Boolean(campaignId && intentId && eventId),
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
-      apiFetch<RecipientPage>(`/ctf/communications/${campaignId}/recipients/`, {
+      api.get("/api/v1/ctf/communications/{campaign_id}/recipients/", {
+        params: {
+          path: { campaign_id: campaignId },
+          query: { intent_id: intentId, event_id: eventId, limit: 50, offset },
+        },
         signal,
-        query: { intent_id: intentId, event_id: eventId, limit: 50, offset },
       }),
   });
 }
@@ -223,7 +237,11 @@ export function useCommunicationActivity(campaignId: string) {
   return useQuery({
     queryKey: [...keys.campaign(campaignId), "activity"],
     enabled: Boolean(campaignId),
-    queryFn: ({ signal }) => apiFetch<CommunicationActivity>(`/ctf/communications/${campaignId}/activity/`, { signal }),
+    queryFn: ({ signal }) =>
+      api.get("/api/v1/ctf/communications/{campaign_id}/activity/", {
+        params: { path: { campaign_id: campaignId } },
+        signal,
+      }),
   });
 }
 

@@ -269,9 +269,6 @@ module. For a removed effect map, point it to the owning service and its
 tests. Keep the recorded operation, route, and action. Bring each edited note
 into STE.
 
-Notes in `docs/_deprecated` stay unchanged. The index redirect
-sentence covers them.
-
 ## Acceptance checks
 
 - Search the candidate commit for the nine map names, `OperationPolicy`, and

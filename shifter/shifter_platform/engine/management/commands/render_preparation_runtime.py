@@ -8,7 +8,8 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError
 
 from shared.cloud.preparation_cloud_installation import render_preparation_terraform
-from shared.cloud.preparation_installation import PreparationInstallation, render_preparation_installation
+from shared.cloud.preparation_installation import render_preparation_installation
+from shared.cloud.preparation_installation_spec import PreparationInstallation
 
 
 class Command(BaseCommand):

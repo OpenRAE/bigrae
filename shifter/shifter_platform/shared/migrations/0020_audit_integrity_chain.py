@@ -10,6 +10,8 @@ from datetime import UTC
 from django.db import migrations, models
 from django.utils import timezone
 
+from shared.deployment import resolve_audit_deployment_scope
+
 CANONICALIZATION_VERSION = 1
 CHAIN_GENERATION = 1
 
@@ -48,8 +50,6 @@ def _canonical_record_digest(record) -> str:
 
 
 def _backfill_integrity_chain(apps, schema_editor) -> None:
-    from shared.deployment import resolve_audit_deployment_scope
-
     audit_log = apps.get_model("shared", "AuditLog")
     chain_head = apps.get_model("shared", "AuditChainHead")
     deployment_scope = resolve_audit_deployment_scope()

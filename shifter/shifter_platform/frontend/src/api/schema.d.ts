@@ -4704,6 +4704,36 @@ export interface components {
          * @enum {string}
          */
         AgentTypeEnum: "xdr" | "xdr_collector" | "cloud_identity_engine";
+        /** @description Solve rate against point value for one challenge. */
+        AnalyticsChallenge: {
+            name: string;
+            points: number;
+            solves: number;
+            attempts: number;
+            /** Format: double */
+            solve_rate: number;
+        };
+        /** @description Cohort activity, attempt breadth, and hint use. */
+        AnalyticsEngagement: {
+            registered: number;
+            active: number;
+            with_submissions: number;
+            /** Format: double */
+            avg_challenges_attempted: number;
+            hints_used: number;
+        };
+        /** @description One fixed-width score histogram bucket. */
+        AnalyticsScoreBucket: {
+            to: number;
+            count: number;
+            from: number;
+        };
+        /** @description Correct solves in one hour of the event. */
+        AnalyticsSolvePoint: {
+            /** Format: date-time */
+            hour: string | null;
+            solves: number;
+        };
         /**
          * @description Schema-only component for the canonical platform API error envelope.
          *
@@ -5761,6 +5791,15 @@ export interface components {
          * @enum {string}
          */
         EgressPolicyEnum: "status-quo" | "none";
+        /** @description Organizer analytics response for one event (CTF-1302). */
+        EventAnalytics: {
+            /** Format: uuid */
+            event_id: string;
+            score_distribution: components["schemas"]["AnalyticsScoreBucket"][];
+            solve_timeline: components["schemas"]["AnalyticsSolvePoint"][];
+            challenges: components["schemas"]["AnalyticsChallenge"][];
+            engagement: components["schemas"]["AnalyticsEngagement"];
+        };
         /** @description Observational receipt for an exact pending domain authority command. */
         EventAuthorityPending: {
             /** Format: uuid */
@@ -7091,6 +7130,13 @@ export interface components {
         /** @description New login handle for the username-rename endpoints (#1206/#1593). */
         ParticipantUsernameRequest: {
             username: string;
+        };
+        /** @description Create/update body for a custom page. */
+        PatchedEventPageWrite: {
+            title?: string;
+            slug?: string;
+            body?: string;
+            order?: number;
         };
         /**
          * @description Partial-update command for the organization profile (PATCH mask).
@@ -15265,7 +15311,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "image/*": string;
+                    "image/*": Blob;
                 };
             };
             /** @description Authentication failed. */
@@ -15529,9 +15575,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["EventAnalytics"];
                 };
             };
             /** @description Authentication failed. */
@@ -15640,7 +15684,14 @@ export interface operations {
     };
     ctf_events_challenges_export_retrieve: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description * `bigrae` - bigrae
+                 *     * `shifter` - shifter
+                 *     * `ctfd` - ctfd
+                 */
+                fmt?: "bigrae" | "shifter" | "ctfd";
+            };
             header?: never;
             path: {
                 event_id: string;
@@ -16301,7 +16352,10 @@ export interface operations {
     };
     ctf_organizer_scoreboard: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Bracket UUID. An unknown value selects no bracket. */
+                bracket?: string;
+            };
             header?: never;
             path: {
                 event_id: string;
@@ -16800,6 +16854,8 @@ export interface operations {
     ctf_events_scoreboard_retrieve: {
         parameters: {
             query?: {
+                /** @description Bracket UUID. An unknown value selects no bracket. */
+                bracket?: string;
                 /**
                  * @description * `individual` - individual
                  *     * `team` - team
@@ -18617,11 +18673,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["EventPageWrite"];
-                "application/x-www-form-urlencoded": components["schemas"]["EventPageWrite"];
-                "multipart/form-data": components["schemas"]["EventPageWrite"];
+                "application/json": components["schemas"]["PatchedEventPageWrite"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedEventPageWrite"];
+                "multipart/form-data": components["schemas"]["PatchedEventPageWrite"];
             };
         };
         responses: {
@@ -19614,7 +19670,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-openvpn-profile": string;
+                    "application/x-openvpn-profile": Blob;
                 };
             };
             202: {
@@ -21270,7 +21326,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-openvpn-profile": string;
+                    "application/x-openvpn-profile": Blob;
                 };
             };
             202: {

@@ -7,7 +7,8 @@ import pytest
 from celpy import Environment, celtypes, json_to_cel
 
 from shared.cloud.kubernetes._job_manifest import _build_env, _build_job
-from shared.cloud.preparation_installation import PreparationInstallation, render_preparation_installation
+from shared.cloud.preparation_installation import render_preparation_installation
+from shared.cloud.preparation_installation_spec import PreparationInstallation
 from shared.cloud.preparation_runtime import preparation_task
 from tests.shared.test_preparation_grant import grant_configuration
 

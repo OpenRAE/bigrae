@@ -9,6 +9,8 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Literal, Protocol
 from urllib.parse import quote
 
+import google.auth
+import google.auth.transport.requests
 from pydantic import TypeAdapter
 from shared.contracts.gcp_range_projects import (
     MAX_BASELINE_BYTES,
@@ -21,8 +23,6 @@ from shared.contracts.gcp_range_projects import (
     ProjectID,
 )
 from shifter_adapter_sdk.runtime import decode_message
-
-from cloud.gcp.base import import_google_module
 
 if TYPE_CHECKING:
     from requests import Session
@@ -50,10 +50,8 @@ class GcpProjectInventory:
 
     def __init__(self, session: Session | None = None) -> None:
         if session is None:
-            auth = import_google_module("google.auth")
-            transport = import_google_module("google.auth.transport.requests")
-            credential, _project = auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-            session = transport.AuthorizedSession(credential)
+            credential, _project = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+            session = google.auth.transport.requests.AuthorizedSession(credential)
         if session is None:
             raise ValueError(_UNAVAILABLE)
         self._session = session

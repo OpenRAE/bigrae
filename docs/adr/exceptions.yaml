@@ -9,6 +9,42 @@
     ]
   },
   {
+    "rule_id": "ADR-001-R6",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to config/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). PortalConfig.ready() imports cms.services, ctf.services.startup, shared.audit_adapter, and the config credential reference, credential scope, organizer authority, service identity, and session credential adapters. Each of these imports a models module, so these imports stay inside ready(). Every other import in the file is at module level. The isolated CI check exempts this file. Decision: issue #2868.",
+    "expires_on": "2027-12-13",
+    "paths": [
+      "shifter/shifter_platform/config/apps.py"
+    ]
+  },
+  {
+    "rule_id": "ADR-001-R6",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to management/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). ManagementConfig.ready() imports management.services, which imports management.models, so that one import stays inside ready(). Every other import in the file is at module level. The isolated CI check exempts this file. Decision: issue #2868.",
+    "expires_on": "2027-12-13",
+    "paths": [
+      "shifter/shifter_platform/management/apps.py"
+    ]
+  },
+  {
+    "rule_id": "ADR-001-R6",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to shared/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). SharedConfig.ready() imports shared.api.schema to register its drf-spectacular extensions. That import loads the DRF default authentication classes, and shared.api_tokens.authentication imports the knox token model, so the import stays inside ready(). The isolated CI check exempts this file. Decision: issue #2868.",
+    "expires_on": "2027-12-13",
+    "paths": [
+      "shifter/shifter_platform/shared/apps.py"
+    ]
+  },
+  {
+    "rule_id": "ADR-001-R6",
+    "owner": "@Brad-Edwards",
+    "reason": "Ruff PLC0415 does not apply to workspaces/apps.py. Django imports the AppConfig module before the model registry is ready (Django applications reference, Initialization process). WorkspacesConfig.ready() imports workspaces.invitation_adapter, which imports workspaces.services and workspaces.models, so that one import stays inside ready(). The isolated CI check exempts this file. Decision: issue #2868.",
+    "expires_on": "2027-12-13",
+    "paths": [
+      "shifter/shifter_platform/workspaces/apps.py"
+    ]
+  },
+  {
     "rule_id": "ADR-004-R5",
     "owner": "@Brad-Edwards",
     "reason": "kube-linter env-var-secret: verified false positive for the guacamole-client Deployment. The check matches every environment variable whose name contains \"secret\" and has a literal value. JSON_SECRET_KEY_FILE holds only the path /run/secrets/guacamole-runtime/json-secret-key. The JSON auth key is in the read-only guacamole-runtime Secret file at that path, and Guacamole reads the property from the named file (enable-file-environment-properties). Guacamole fixes the variable name from the json-secret-key property, so the name cannot change. The `ignore-check.kube-linter.io/env-var-secret` annotation on the chart's guacamole-client Deployment points back to this entry.",
@@ -94,7 +130,7 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_144 / CKV2_AWS_62 (cross-region replication / event notifications): the portal user-uploads bucket stores ephemeral presigned-PUT data only; authoritative state is in RDS. Versioning and S3 server access logging are on since #2566, and noncurrent versions expire after one day to keep uploads ephemeral (#109). Cross-region replication was evaluated and rejected: it adds destination-bucket, KMS, and replication-role cost, and the upload data is re-creatable; see docs/_deprecated/architecture/s3-bucket-hardening-preflight.md (#143). Event notifications are omitted until a real consumer exists.",
+    "reason": "CKV_AWS_144 / CKV2_AWS_62 (cross-region replication / event notifications): the portal user-uploads bucket stores ephemeral presigned-PUT data only; authoritative state is in RDS. Versioning and S3 server access logging are on since #2566, and noncurrent versions expire after one day to keep uploads ephemeral (#109). Cross-region replication was evaluated and rejected: it adds destination-bucket, KMS, and replication-role cost, and the upload data is re-creatable; see the #218 architecture preflight and #143. Event notifications are omitted until a real consumer exists.",
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/portal/s3/"
@@ -263,6 +299,15 @@
     "rule_id": "ADR-019-R1",
     "owner": "@Brad-Edwards",
     "reason": "Provisioner responsibility packages (#2864): 165 prefixed provisioner modules moved into packages without body changes. 59 baseline entries changed only their patch-target module path, for example ngfw_terraform to ngfw.provisioning. Each test file keeps the same count for each seam, the aggregate allowance stays 407, and no new internal patch target was introduced.",
+    "expires_on": "2027-06-30",
+    "paths": [
+      "scripts/adr_guard/boundary_mock_baseline.json"
+    ]
+  },
+  {
+    "rule_id": "ADR-019-R1",
+    "owner": "@Brad-Edwards",
+    "reason": "Module-level imports in the provisioner (#2868): tests now patch each seam in the module that looks the name up. 29 baseline entries changed only their patch-target module path, for example terraform_base.run_terraform to terraform_base._run.run_terraform. One seam split across two consumer modules. Each test file keeps the same total count, the aggregate allowance stays 279, and no new internal patch target was introduced.",
     "expires_on": "2027-06-30",
     "paths": [
       "scripts/adr_guard/boundary_mock_baseline.json"

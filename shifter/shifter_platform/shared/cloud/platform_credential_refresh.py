@@ -29,7 +29,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+import boto3
 from botocore.exceptions import BotoCoreError, ClientError
+from kubernetes import client, config
+from kubernetes.client.exceptions import OpenApiException
+from kubernetes.config import ConfigException
+from urllib3.exceptions import HTTPError
 
 logger = logging.getLogger(__name__)
 
@@ -156,12 +161,6 @@ def refresh(
 
 def main() -> int:
     """Run one refresh with the native SDK credential chain and in-cluster RBAC."""
-    import boto3
-    from kubernetes import client, config
-    from kubernetes.client.exceptions import OpenApiException
-    from kubernetes.config import ConfigException
-    from urllib3.exceptions import HTTPError
-
     try:
         target = RefreshTarget(
             database_arn=parse_arn(os.environ.get("GUACAMOLE_DB_SECRET_ARN", "")),

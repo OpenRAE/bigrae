@@ -8,6 +8,8 @@ from django.conf import settings
 from django.db import migrations, models
 from django.db.migrations.exceptions import IrreversibleError
 
+from shared.deployment import resolve_audit_deployment_scope
+
 
 # Ported helper functions from replaced shared migrations.
 
@@ -78,8 +80,6 @@ def restore_audit_table_name(apps, schema_editor):
 
 
 def _init_audit_chain_head(apps, schema_editor) -> None:
-    from shared.deployment import resolve_audit_deployment_scope
-
     chain_head = apps.get_model("shared", "AuditChainHead")
     chain_head.objects.using(schema_editor.connection.alias).update_or_create(
         singleton=1,

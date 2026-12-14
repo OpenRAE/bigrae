@@ -33,7 +33,7 @@ expiry. The botocore credential chain renews the source role credentials.
 `ShifterOIDCBackend` requires `auth_time`. A Cognito login stores issuer, subject
 and `auth_time` in the session through the login signal. `session_credentials`
 applies the idle and absolute limits to Cognito sessions. At the recheck
-interval, `config.cognito_directory` calls `AdminGetUser` on the pool that the
+interval, `shared.cloud.cognito_directory` calls `AdminGetUser` on the pool that the
 issuer names. A disabled, deleted, unconfirmed or unverified user, or a subject
 mismatch, ends the session. A provider failure ends it too.
 

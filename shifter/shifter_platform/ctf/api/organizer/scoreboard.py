@@ -21,6 +21,7 @@ from ctf.api.organizer._base import (
     _resolve_owned_event,
 )
 from ctf.api.serializers import (
+    OrganizerScoreboardQuerySerializer,
     OrganizerScoreboardResponseSerializer,
     ScoreTimelineResponseSerializer,
 )
@@ -101,7 +102,11 @@ class OrganizerScoreboardView(APIView):
     permission_classes = CTF_ORGANIZER_PERMISSIONS
     required_read_scopes = _EVENT_READ
 
-    @extend_schema(operation_id="ctf_organizer_scoreboard", responses=OrganizerScoreboardResponseSerializer)
+    @extend_schema(
+        operation_id="ctf_organizer_scoreboard",
+        parameters=[OrganizerScoreboardQuerySerializer],
+        responses=OrganizerScoreboardResponseSerializer,
+    )
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the full scoreboard for an owned event, ignoring freeze/visibility."""
         try:

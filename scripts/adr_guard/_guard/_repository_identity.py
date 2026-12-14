@@ -7,12 +7,11 @@ repository and its immutable IDs. The workflow expression model and the
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from ._common import REPO_ROOT
+from ._common import REPO_ROOT, load_strict_json
 
 REPOSITORY_IDENTITY_REL = "docs/adr/repository-identity.json"
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
@@ -46,7 +45,7 @@ def load_repository_identity(repo_root: Path = REPO_ROOT) -> RepositoryIdentity:
     """Read and validate the declaration under `repo_root`."""
     path = repo_root / REPOSITORY_IDENTITY_REL
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = load_strict_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise RepositoryIdentityError(f"cannot read {REPOSITORY_IDENTITY_REL}: {exc}") from exc
     if not isinstance(data, dict):

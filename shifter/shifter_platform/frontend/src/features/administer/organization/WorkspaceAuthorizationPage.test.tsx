@@ -1,16 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 import { ApiError } from "@/api/errors";
 
 import { WorkspaceAuthorizationPage } from "./WorkspaceAuthorizationPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const WORKSPACE = "11111111-1111-1111-1111-111111111111";
 const GROUP = "22222222-2222-2222-2222-222222222222";
 const POLICY = "33333333-3333-3333-3333-333333333333";

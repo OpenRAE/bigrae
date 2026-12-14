@@ -15,7 +15,7 @@ const TARGETS = {
     { id: "e1", name: "Alpha", status: "registration", event_timezone: "UTC", event_start: "", event_end: "", parent: { kind: "workspace", id: "w1" } },
     { id: "e2", name: "Bravo", status: "active", event_timezone: "America/New_York", event_start: "", event_end: "", parent: { kind: "workspace", id: "w1" } },
   ],
-  next_offset: null,
+  next_cursor: null,
 };
 const CAMPAIGN = {
   id: "c1", title: "Kickoff", status: "draft", origin: "organizer_staff", channels: ["in_app"],
@@ -36,17 +36,21 @@ const PREVIEW = {
   allowed_link_hosts: ["docs.example.test"],
 };
 
+/** Stubs the network with a route table. Each call is recorded as `[path and query, { method, body }]`. */
 function stubApi(route: (url: string, method: string) => Reply | undefined) {
-  const fetch = vi.fn().mockImplementation(async (url: string, init: RequestInit = {}) => {
-    const [status, body] = route(url, init.method ?? "GET") ?? [404, { error: { code: "not_found", message: "Missing" } }];
-    return { status, ok: status < 400, text: async () => JSON.stringify(body) };
+  const calls = vi.fn<(url: string, init: { method: string; body: string }) => void>();
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const { pathname, search } = new URL(request.url);
+    const url = `${pathname}${search}`;
+    calls(url, { method: request.method, body: await request.text() });
+    const [status, body] = route(url, request.method) ?? [404, { error: { code: "not_found", message: "Missing" } }];
+    return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   });
-  vi.stubGlobal("fetch", fetch);
-  return fetch;
+  return calls;
 }
 
-const posts = (fetch: ReturnType<typeof vi.fn>, suffix: string) =>
-  fetch.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).endsWith(suffix));
+const posts = (fetch: ReturnType<typeof stubApi>, suffix: string) =>
+  fetch.mock.calls.filter(([url, init]) => init.method === "POST" && url.endsWith(suffix));
 
 it("clears the draft and isolates cached targets when the parent kind changes", async () => {
   const parents = [
@@ -55,13 +59,13 @@ it("clears the draft and isolates cached targets when the parent kind changes", 
   ];
   const fetch = stubApi((url, method) => {
     const query = new URL(url, "http://localhost").searchParams;
-    if (url.startsWith("/api/v1/ctf/communications/target-options/")) {
+    if (url.startsWith("/api/v2/ctf/communications/target-options/")) {
       const organization = query.has("organization");
       return [200, { parents, events: [{ ...TARGETS.events[0],
         id: organization ? "organization-event" : "account-event",
         name: organization ? "Team event" : "Personal event",
         parent: { kind: organization ? "organization" : "account", id: "same-id" },
-      }], next_offset: null }];
+      }], next_cursor: null }];
     }
     if (url.startsWith("/api/v1/ctf/communications/?")) return [200, { results: [], next_offset: null }];
     if (url === "/api/v1/ctf/communications/" && method === "POST") return [201, CAMPAIGN];
@@ -94,7 +98,7 @@ it("clears the draft and isolates cached targets when the parent kind changes", 
 it("composes with the keyboard, previews, and retries the same reviewed release", async () => {
   let releaseAttempts = 0;
   const fetch = stubApi((url, method) => {
-    if (url.startsWith("/api/v1/ctf/communications/target-options/")) return [200, TARGETS];
+    if (url.startsWith("/api/v2/ctf/communications/target-options/")) return [200, TARGETS];
     if (url === "/api/v1/ctf/communications/" && method === "POST") return [201, CAMPAIGN];
     if (url.startsWith("/api/v1/ctf/communications/?")) return [200, { results: [], next_offset: null }];
     if (url.startsWith("/api/v1/ctf/communications/c1/preview/")) return [200, PREVIEW];
@@ -143,7 +147,7 @@ it("composes with the keyboard, previews, and retries the same reviewed release"
 
 it("refuses a scheduled time that a clock change skips", async () => {
   stubApi((url) => {
-    if (url.startsWith("/api/v1/ctf/communications/target-options/")) return [200, TARGETS];
+    if (url.startsWith("/api/v2/ctf/communications/target-options/")) return [200, TARGETS];
     if (url.startsWith("/api/v1/ctf/communications/?")) return [200, { results: [], next_offset: null }];
     return undefined;
   });
@@ -226,7 +230,7 @@ async function composeDraft(user: ReturnType<typeof setupUser>) {
 it("keeps release disabled until the preview of the same revision succeeds", async () => {
   let previewCalls = 0;
   stubApi((url, method) => {
-    if (url.startsWith("/api/v1/ctf/communications/target-options/")) return [200, TARGETS];
+    if (url.startsWith("/api/v2/ctf/communications/target-options/")) return [200, TARGETS];
     if (url === "/api/v1/ctf/communications/" && method === "POST") return [201, CAMPAIGN];
     if (url.startsWith("/api/v1/ctf/communications/?")) return [200, { results: [], next_offset: null }];
     if (url.startsWith("/api/v1/ctf/communications/c1/preview/")) {
@@ -248,10 +252,11 @@ it("keeps release disabled until the preview of the same revision succeeds", asy
 it("loads further pages of events and keeps the selection", async () => {
   const fetch = stubApi((url) => {
     const query = new URL(url, "http://localhost").searchParams;
-    if (url.startsWith("/api/v1/ctf/communications/target-options/")) {
-      return query.get("offset") === "100"
-        ? [200, { ...TARGETS, events: [{ ...TARGETS.events[0], id: "e3", name: "Charlie" }], next_offset: null }]
-        : [200, { ...TARGETS, next_offset: 100 }];
+    if (url.startsWith("/api/v2/ctf/communications/target-options/")) {
+      if (!query.has("workspace")) return [200, TARGETS];
+      return query.get("cursor") === "sealed-next"
+        ? [200, { ...TARGETS, events: [{ ...TARGETS.events[0], id: "e3", name: "Charlie" }], next_cursor: null }]
+        : [200, { ...TARGETS, next_cursor: "sealed-next" }];
     }
     if (url.startsWith("/api/v1/ctf/communications/?")) return [200, { results: [], next_offset: null }];
     return undefined;
@@ -262,7 +267,38 @@ it("loads further pages of events and keeps the selection", async () => {
   await user.click(screen.getByRole("button", { name: "Load more events" }));
   expect(await screen.findByRole("checkbox", { name: /Charlie/ })).not.toBeChecked();
   expect(screen.getByRole("checkbox", { name: /Alpha/ })).toBeChecked();
-  expect(fetch.mock.calls.some(([url]) => String(url).includes("offset=100"))).toBe(true);
+  expect(fetch.mock.calls.some(([url]) => String(url).includes("cursor=sealed-next"))).toBe(true);
+});
+
+it("merges parents from every discovery page before it selects one", async () => {
+  const later = { kind: "organization", id: "o2", name: "Later" };
+  const fetch = stubApi((url) => {
+    const query = new URL(url, "http://localhost").searchParams;
+    if (url.startsWith("/api/v2/ctf/communications/target-options/")) {
+      if (query.has("workspace") || query.has("organization")) return [200, TARGETS];
+      if (query.get("cursor") === "second") {
+        return [200, { parents: [later], events: [{ ...TARGETS.events[0], id: "e9", parent: later }], next_cursor: null }];
+      }
+      if (query.get("cursor") === "first") return [200, { ...TARGETS, next_cursor: "second" }];
+      return [200, { parents: [], events: [], next_cursor: "first" }];
+    }
+    if (url.startsWith("/api/v1/ctf/communications/?")) return [200, { results: [], next_offset: null }];
+    return undefined;
+  });
+  const user = setupUser();
+  renderRoute(<CommunicationsPage />, { path: "/ctf/admin/communications", initialEntries: ["/ctf/admin/communications"] });
+  expect(await screen.findByText("No events found yet.")).toBeInTheDocument();
+  expect(screen.queryByText("You cannot send communications to any event.")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Search more events" }));
+  const select = await screen.findByLabelText("Account, organization or workspace");
+  expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual([
+    "Select an account, organization or workspace", "Ops (workspace)",
+  ]);
+  expect(screen.queryByRole("checkbox", { name: /Alpha/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Search more events" }));
+  await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(3));
+  expect(screen.queryByRole("button", { name: "Search more events" })).not.toBeInTheDocument();
+  expect(fetch.mock.calls.some(([url]) => String(url).includes("cursor=second"))).toBe(true);
 });
 
 it("loads older delivery occurrences", async () => {

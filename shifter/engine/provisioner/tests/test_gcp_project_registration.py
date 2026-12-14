@@ -1,7 +1,6 @@
 """Real native input/result parsers around synthetic database and Google SDK ports."""
 
 import json
-import sys
 from types import ModuleType
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -88,8 +87,12 @@ def native_worker(monkeypatch, routes, sdk_errors):
     storage_client = MagicMock()
     storage_client.bucket.return_value.blob.return_value = blob
     storage.Client = lambda: storage_client
-    for module in (auth, transport, storage):
-        monkeypatch.setitem(sys.modules, module.__name__, module)
+    google = ModuleType("google")
+    google.auth = auth
+    auth.transport = ModuleType("google.auth.transport")
+    auth.transport.requests = transport
+    monkeypatch.setattr("gcp.project.inventory.google", google)
+    monkeypatch.setattr("gcp.project.baselines.google_storage", storage)
     return original, operation_id, cursor, routes
 
 
@@ -165,7 +168,7 @@ def test_all_configured_keyed_image_projects_are_protected_before_inventory(nati
     # Verify a complete valid profile, rather than exercising a malformed-config refusal.
     assert _load_gce_image_key_profiles()["kali"]["synthetic-host"].machine_type == "n2-standard-8"
     inventory_factory = MagicMock(side_effect=AssertionError("Protected projects must not reach inventory"))
-    monkeypatch.setattr("gcp.project.inventory.GcpProjectInventory", inventory_factory)
+    monkeypatch.setattr("gcp.project.registration.GcpProjectInventory", inventory_factory)
     with pytest.raises(ValueError, match=r"^Registered project capture failed$"):
         run_project_registration(str(original.registration_id), str(operation_id))
     assert appended(cursor)[0][6] == "gcp_project_failed"

@@ -6,38 +6,21 @@ the sole intent and is retained unchanged beside its project leases.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-from shifter_adapter_sdk.runtime import RuntimePlan
-
 from shared.contracts.gcp_range_projects import GcpProjectLease
-from shared.contracts.gcp_runtime_nodes import cloud_only_node_addresses, native_cloud_nodes
-from shared.contracts.gcp_runtime_types import (
-    UNSUPPORTED,
-    GcpProjectWork,
-    SubjectMap,
-    TargetMap,
-    records,
-    supported,
-    token,
-)
+from shared.contracts.gcp_runtime_secrets import compile_secret_application
+from shared.contracts.gcp_runtime_types import GcpProjectWork, SubjectMap, TargetMap
+from shared.contracts.native_cloud_plan import UNSUPPORTED, native_cloud_nodes, records, supported, token
 
-__all__ = [
-    "GcpProjectWork",
-    "cloud_only_node_addresses",
-    "compile_cloud_work",
-    "native_cloud_nodes",
-    "selected_secret_payloads",
-]
+__all__ = ["GcpProjectWork", "compile_cloud_work"]
 
 
 def compile_cloud_work(
     plan: Mapping[str, Any], leases: Sequence[GcpProjectLease], contents: Mapping[str, bytes]
 ) -> tuple[GcpProjectWork, ...]:
     """Validate the complete supported graph before a provider or guest effect."""
-    from shared.contracts.gcp_runtime_secrets import compile_secret_application
-
     work = {lease.project_id: GcpProjectWork(lease) for lease in leases}
     if len(work) != len(leases):
         raise ValueError(UNSUPPORTED)
@@ -193,42 +176,6 @@ def _principal(ref: str, subjects: SubjectMap) -> str:
     if found is None or found[0].get("kind") == "role":
         raise ValueError(UNSUPPORTED)
     return found[2]
-
-
-def selected_secret_payloads(plan: Mapping[str, Any], result: RuntimePlan, concerns: Sequence[str]) -> dict[str, bytes]:
-    """Payload omission is open; an explicit native Content reference remains binding."""
-    if not result.secret_payloads:
-        return {}
-    if "runtime-platform-applications" not in concerns:
-        raise ValueError(UNSUPPORTED)
-    slots = {}
-    for ref, version in _secret_versions(plan):
-        if ref in slots:
-            raise ValueError(UNSUPPORTED)
-        slots[ref] = version
-    selected = {}
-    for value in result.secret_payloads:
-        slot = slots.get(value.version_ref)
-        if slot is None or slot.get("payload_content_ref"):
-            raise ValueError(UNSUPPORTED)
-        selected[value.version_ref] = value.value.encode("utf-8")
-    return selected
-
-
-def _secret_versions(plan: Mapping[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
-    """Retain each original native version identity while enumerating payload slots."""
-    for _address, name, runtime in native_cloud_nodes(plan):
-        for application in records(runtime.get("platform_applications", [])):
-            prefix = f"nodes.{name}.runtime.platform_applications.{application['platform_application_id']}"
-            yield from _application_versions(prefix, application)
-
-
-def _application_versions(prefix: str, application: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
-    """Enumerate nested versions without flattening or renaming their declarations."""
-    for secret in records(application.get("secrets", [])):
-        for version in records(secret.get("versions", [])):
-            ref = f"{prefix}.secrets.{secret['secret_id']}.versions.{version['version_id']}"
-            yield ref, version
 
 
 def _policies(authority: dict[str, Any], subjects: SubjectMap, targets: TargetMap) -> None:

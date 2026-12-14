@@ -9,7 +9,6 @@ remove subnet pipelines, the stale-route cleanup paths, and
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -19,8 +18,9 @@ import psycopg
 from psycopg import sql
 from shared.contracts.operation_results import NGFW_STATE_KEYS, ResultStep
 
+from cloud import get_secrets_store
 from db import OperationRef, append_operation_step_result, get_db_connection, get_user_ngfw_data
-from events import (
+from db.status import (
     STATUS_DESTROYED,
     STATUS_FAILED,
     STATUS_PAUSED,
@@ -29,11 +29,11 @@ from events import (
 )
 from executors.base import ExecutorError
 from executors.ngfw_executor import NGFWExecutor
-from log_redact import safe_log_fingerprint
 from ngfw.polling import poll_for_serial_number, wait_for_autocommit
 from orchestrators.setup import SetupOrchestrator
 from plans.base import DynamicPlan, SetupPlan
 from plans.ngfw import NGFWConfigureSubnetsPlan, NGFWRemoveSubnetsPlan
+from utils.log_redact import safe_log_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -113,45 +113,6 @@ def _resolve_ngfw_instance_uuid(request_id: str) -> str:
         if not row:
             raise ValueError(f"NGFW instance not found for request: {request_id}")
         return str(row[0])
-
-
-def update_ngfw_attachment_state(request_id: str, attached_ranges: list[dict[str, Any]]) -> None:
-    """Merge the range-attachment list into the NGFW Instance state.
-
-    Attachment bookkeeping is not a lifecycle transition: it records which ranges
-    currently use a shared NGFW. It therefore stays a direct write (it carries no
-    operation generation) but is now scoped to ``engine_instance.state`` only.
-    The previous path routed through ``update_instance_state`` and re-wrote the
-    NGFW's *current* status onto both the Instance and its App -- a no-op status
-    write whose only real effect was to require an ``engine_app`` UPDATE grant.
-    """
-    with get_db_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT i.id, i.state
-                FROM engine_request r
-                JOIN engine_instance i ON i.request_id = r.id
-                WHERE r.request_id = %s
-                  AND i.role = 'ngfw'
-                """,
-                (request_id,),
-            )
-            row = cur.fetchone()
-            if not row:
-                raise ValueError(f"NGFW instance not found for request: {request_id}")
-            instance_id = row[0]
-            state = row[1] if row[1] else {}
-            state["attached_ranges"] = attached_ranges
-            cur.execute(
-                """
-                UPDATE engine_instance
-                SET state = %s, updated_at = NOW()
-                WHERE id = %s
-                """,
-                (json.dumps(state), instance_id),
-            )
-        conn.commit()
 
 
 def find_stale_routes_by_cidr(
@@ -271,8 +232,6 @@ def configure_ngfw_subnets(
         safe_log_fingerprint(route_next_hop_ip),
     )
 
-    from cloud import get_secrets_store
-
     secrets = get_secrets_store()
     private_key = secrets.get_secret(ssh_key_secret_arn)
 
@@ -364,8 +323,6 @@ def remove_ngfw_subnets(user_id: int, subnets: list[dict[str, Any]], range_id: i
             ngfw_request_id,
         )
         return
-
-    from cloud import get_secrets_store
 
     secrets = get_secrets_store()
     private_key = secrets.get_secret(ssh_key_secret_arn)

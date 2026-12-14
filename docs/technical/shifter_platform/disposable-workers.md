@@ -33,6 +33,7 @@ Other backends fail before reservation or dispatch.
 Policy changes affect new workers only.
 
 Admission reads the selected profile once through `published_worker_profile` and records its name and digest in the batch.
+The profile digest is the shared canonical JSON digest, `canonical_payload_digest`.
 Admission can also derive the batch's apparatus documents from that profile.
 Each new worker of the batch uses that exact profile.
 Worker creation refuses a batch whose profile changed or no longer exists, and dispatch reports the entry as an error.
@@ -232,6 +233,7 @@ Live qualification requires the approved GCP operating procedure and an approved
 The updated composition allowance permits the worker ancestry resolver.
 The layer-import checker enforces this model.
 `.importlinter` also rejects an import cycle inside Engine (ADR-001-R5).
+It also rejects a runtime import cycle inside `management`, which imports at module level (ADR-001-R6).
 
 The private `engine.services._worker` package implements worker trials and custody; `engine.services._worker_lifecycle` implements admission, qualification and retirement.
 The `engine.services` facade is the only entry point for other layers.

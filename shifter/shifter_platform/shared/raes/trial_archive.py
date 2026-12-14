@@ -11,66 +11,32 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from io import BufferedIOBase, BufferedReader, RawIOBase
 from pathlib import Path, PurePosixPath
-from typing import IO, TYPE_CHECKING, cast
-
-if TYPE_CHECKING:
-    from shared.raes.trial_archive_jsonl import StructuredTraceReader
+from typing import IO, cast
 
 from pydantic import ValidationError as SchemaError
 from shifter_adapter_sdk.trial import TrialSeal
 
-from shared.raes.json_ingress import parse_bounded_json_object
+from shared.raes.trial_archive_identity import (
+    BIGRAE_SEAL,
+    LILRAE_SEAL,
+    MAX_JSON_BYTES,
+    TrialArchiveIdentity,
+    _json,
+)
+from shared.raes.trial_archive_jsonl import StructuredTraceReader
 from shared.raes.trial_archive_paths import RECORD_ERRORS, TrialArchiveError, safe_archive_path
+from shared.raes.trial_archive_records import validate_archive_records
 from shared.schemas._raes_validation import JsonObject
 
 CHUNK_BYTES = 1024 * 1024
 MAX_ARCHIVE_BYTES = 16 * 1024**3
 MAX_EXPANDED_BYTES = 64 * 1024**3
 MAX_MEMBERS = 20000
-MAX_JSON_BYTES = 4 * 1024**2
 MAX_METADATA_BYTES = 32 * 1024**2
 MANIFEST_NAME = "manifest.json"
 SEAL_NAME = "seal.json"
 CHECKSUMS_NAME = "checksums.sha256"
 _INVALID_INVENTORY_ENTRY = "Invalid sealed inventory entry"
-_SAFE_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\Z")
-#: LilRAE seals its own archives; BigRAE's seal carries a partial RAES run record.
-LILRAE_SEAL = "aptl.run-seal/v1"
-BIGRAE_SEAL = TrialSeal.model_fields["schema_version"].default
-
-
-@dataclass(frozen=True, slots=True)
-class TrialArchiveIdentity:
-    """Independently expected identifiers, never derived from submitted bytes."""
-
-    experiment_id: str
-    plan_id: str
-    entry_id: str
-    run_id: str
-    attempt_id: str
-    plan_digest: str
-    entry_digest: str
-    run_version: str
-    #: The exact trial SDL digest; required for a LilRAE trial seal, absent otherwise.
-    scenario_sha256: str = ""
-
-    def __post_init__(self) -> None:
-        """Require bounded expected identifiers and explicit admission digests."""
-        for value in (self.experiment_id, self.plan_id, self.entry_id, self.run_id, self.attempt_id, self.run_version):
-            if not isinstance(value, str) or not _SAFE_ID.fullmatch(value):
-                raise TrialArchiveError("Invalid expected archive identity")
-        for digest in (self.plan_digest, self.entry_digest):
-            if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
-                raise TrialArchiveError("Expected archive digest is required")
-        if self.scenario_sha256 and not re.fullmatch(r"sha256:[a-f0-9]{64}", self.scenario_sha256):
-            raise TrialArchiveError("Expected scenario digest is invalid")
-
-    def as_record(self) -> dict[str, str]:
-        """Return the stored identity; an absent scenario digest keeps earlier records unchanged."""
-        record = {name: getattr(self, name) for name in self.__slots__}
-        if not self.scenario_sha256:
-            del record["scenario_sha256"]
-        return record
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,8 +173,6 @@ def _structured_reader(
     kind: str, expected: TrialArchiveIdentity, metadata_budget: int, retain_usage: bool = False
 ) -> StructuredTraceReader | None:
     """Create an incremental reader only for declared JSON Lines streams."""
-    from shared.raes.trial_archive_jsonl import StructuredTraceReader
-
     if kind != "jsonl":
         return None
     return StructuredTraceReader(
@@ -370,11 +334,6 @@ def _declared_formats(marker: JsonObject, members: dict[str, tuple[int, str]]) -
     return formats
 
 
-def _json(raw: bytes) -> JsonObject:
-    """Parse a bounded JSON object with the existing strict ingress rules."""
-    return parse_bounded_json_object(raw, max_bytes=MAX_JSON_BYTES)
-
-
 def _sealed_rows(marker: JsonObject) -> list[JsonObject]:
     """Require a bounded list of inventory objects before inspecting entries."""
     rows = marker.get("inventory")
@@ -442,8 +401,6 @@ def _validated_archive(
     path: Path, expected: TrialArchiveIdentity, *, retain_usage: bool = False
 ) -> tuple[VerifiedTrialArchive, dict[str, bytes], dict[str, tuple[int, str]], JsonObject, dict[str, str]]:
     """Validate all declared bytes before any destination upload is authorized."""
-    from shared.raes.trial_archive_records import validate_archive_records
-
     try:
         if not 0 < path.stat().st_size <= MAX_ARCHIVE_BYTES:
             raise TrialArchiveError("Archive exceeds its compressed size bound")

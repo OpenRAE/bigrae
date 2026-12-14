@@ -29,11 +29,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from email.utils import parseaddr
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from django.conf import settings
+from django.core import mail
+from django.template import loader
+
+from shared.cloud.ses_email import route_through_session, ses_client_config
 from shared.email_classification import EmailOutcome, classify
-from shared.email_deadline import Deadline, deadline_session, deadline_smtp_backend, send_signed_request
+from shared.email_deadline import Deadline, deadline_session, deadline_smtp_backend
 
 if TYPE_CHECKING:
     import requests
@@ -94,8 +98,6 @@ class EmailAttempt:
 
 def delivery_available() -> bool:
     """Return True when the configured backend can hand mail to a transport."""
-    from django.conf import settings
-
     return bool(getattr(settings, "EMAIL_DELIVERY_AVAILABLE", False))
 
 
@@ -116,10 +118,8 @@ def render_template(template_path: str, context: dict[str, Any]) -> tuple[str, s
     Returns:
         ``(html_content, text_content)`` tuple.
     """
-    from django.template.loader import render_to_string
-
-    html_content = render_to_string(f"{template_path}.html", context)
-    text_content = render_to_string(f"{template_path}.txt", context)
+    html_content = loader.render_to_string(f"{template_path}.html", context)
+    text_content = loader.render_to_string(f"{template_path}.txt", context)
     return html_content, text_content
 
 
@@ -136,9 +136,7 @@ def connection_options(backend: str, timeout: float) -> dict[str, Any]:
     if backend.startswith(_ANYMAIL_PREFIX):
         options = {"requests_timeout": (half, half)}
     elif backend == _SES_BACKEND:
-        from botocore.config import Config
-
-        options = {"aws_config": Config(connect_timeout=half, read_timeout=half, retries={"total_max_attempts": 1})}
+        options = {"aws_config": ses_client_config(half)}
     return options
 
 
@@ -191,12 +189,9 @@ def _message(
     recipient: str, subject: str, html_content: str, text_content: str, message_key: str, from_email: str | None
 ) -> EmailMessage:
     """Build one single-recipient multipart message with an optional stable Message-ID."""
-    from django.conf import settings
-    from django.core.mail import EmailMultiAlternatives
-
     sender = from_email or getattr(settings, "DEFAULT_FROM_EMAIL", None)
     headers = {"Message-ID": _message_id(message_key, sender or "")} if message_key else None
-    message = EmailMultiAlternatives(
+    message = mail.EmailMultiAlternatives(
         subject=subject, body=text_content, from_email=sender, to=[recipient], headers=headers
     )
     if html_content:
@@ -206,9 +201,7 @@ def _message(
 
 def _send_once(message: EmailMessage, timeout: float, deadline: Deadline) -> int:
     """Hand ``message`` to a deadline-bound connection exactly once."""
-    from django.conf import settings
-
-    with _bounded_connection(settings.EMAIL_BACKEND, timeout, deadline) as connection:
+    with _deadline_connection(settings.EMAIL_BACKEND, timeout, deadline) as connection:
         message.connection = connection
         return message.send()
 
@@ -221,14 +214,12 @@ def _observed(message: EmailMessage, sent: int) -> EmailAttempt:
 
 
 @contextmanager
-def _bounded_connection(backend: str, timeout: float, deadline: Deadline) -> Iterator[BaseEmailBackend]:
+def _deadline_connection(backend: str, timeout: float, deadline: Deadline) -> Iterator[BaseEmailBackend]:
     """Yield a backend connection whose network I/O stops at ``deadline``.
 
     SMTP, the requests-based Anymail ESPs (SendGrid, Mailgun), and SES get the
     shared deadline. Local development and test backends do no network I/O.
     """
-    from django.core.mail import get_connection
-
     if backend == _SMTP_BACKEND:
         opened: list[smtplib.SMTP] = []
         try:
@@ -239,7 +230,7 @@ def _bounded_connection(backend: str, timeout: float, deadline: Deadline) -> Ite
             for smtp in opened:
                 smtp.close()
         return
-    connection = get_connection(fail_silently=False, **connection_options(backend, timeout))
+    connection = mail.get_connection(fail_silently=False, **connection_options(backend, timeout))
     session: requests.Session | None = None
     try:
         if backend.startswith(_ANYMAIL_PREFIX) and hasattr(connection, "create_session"):
@@ -248,7 +239,7 @@ def _bounded_connection(backend: str, timeout: float, deadline: Deadline) -> Ite
         elif backend == _SES_BACKEND:
             connection.open()
             session = deadline_session(deadline)
-            connection.connection.meta.events.register("before-send", partial(send_signed_request, session))
+            route_through_session(connection, session)
         yield connection
     finally:
         if session is not None:

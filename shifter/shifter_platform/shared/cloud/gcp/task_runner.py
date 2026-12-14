@@ -21,7 +21,6 @@ import re
 
 from django.conf import settings
 
-from shared.cloud import PROVISIONER_CONTAINER_NAME
 from shared.cloud.exceptions import CloudTaskError
 from shared.cloud.kubernetes import (
     PROVISIONER_RESOURCE_LIMITS,
@@ -31,6 +30,7 @@ from shared.cloud.kubernetes import (
     standard_provisioner_hardening,
 )
 from shared.cloud.kubernetes._profile import NativeDatabaseProxyProfile
+from shared.cloud.types import PROVISIONER_CONTAINER_NAME
 from shared.gcp_native_identity import CLOUD_SQL_PROXY_IMAGE
 
 

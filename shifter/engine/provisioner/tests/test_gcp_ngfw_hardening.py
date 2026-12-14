@@ -10,9 +10,9 @@ Two behaviours are locked in here:
    in logs, never emitted in clear text.
 
 Per ADR-019-R1 these tests mock only true process/network/cloud boundaries: the
-Google Cloud SDK is injected via ``sys.modules`` (the import boundary, since it
-is not installed in the test venv) and ``boto3.client`` is stubbed for the
-secrets fetch. No first-party seams are patched.
+Google Cloud SDK modules are replaced where ``gdc.vmseries.assets`` looks them
+up (the SDK boundary) and ``boto3.client`` is stubbed for the secrets fetch. No
+first-party seams are patched.
 """
 
 import logging
@@ -31,15 +31,12 @@ from ngfw import runtime
 
 
 def _install_fake_gcs(storage_module: ModuleType, exceptions_module: ModuleType):
-    """Inject fake google SDK modules into sys.modules (the import boundary)."""
-    fake_modules = {
-        "google": ModuleType("google"),
-        "google.cloud": ModuleType("google.cloud"),
-        "google.cloud.storage": storage_module,
-        "google.api_core": ModuleType("google.api_core"),
-        "google.api_core.exceptions": exceptions_module,
-    }
-    return patch.dict(sys.modules, fake_modules)
+    """Replace the google SDK modules that ``gdc.vmseries.assets`` uses (the SDK boundary)."""
+    return patch.multiple(
+        "gdc.vmseries.assets",
+        storage=storage_module,
+        google_exceptions=exceptions_module,
+    )
 
 
 class TestNgfwProviderClassification:

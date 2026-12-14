@@ -130,7 +130,8 @@ def prepare_content_delivery(
     refs = _source_backed_content_refs(serialized_plan)
     if not refs:
         return ()
-    _require_bucket(target)
+    if not isinstance(target.bucket, str) or not target.bucket.strip():
+        raise ContentDeliveryError("content delivery bucket is not configured")
     if not _uses_pack_projection(refs, pack_root, projection_loader) or pack_root is None:
         return tuple(_acquired(ref, acquire_feature) for ref in refs)
     inventory = (inventory_loader or build_inventory_index)(pack_root)
@@ -141,12 +142,6 @@ def prepare_content_delivery(
         else _acquired(ref, acquire_feature)
         for ref in refs
     )
-
-
-def _require_bucket(target: DeliveryTarget) -> None:
-    """Fail closed when no delivery bucket is configured."""
-    if not isinstance(target.bucket, str) or not target.bucket.strip():
-        raise ContentDeliveryError("content delivery bucket is not configured")
 
 
 def _uses_pack_projection(

@@ -49,14 +49,6 @@ Use this landing page to find current explanations, technical references, and de
 - [Principles](dev/principles.md) - Engineering philosophy
 - [ADR Enforcement](dev/adr-enforcement.md) - Architecture guardrails and policy checks
 
-## Planning & Notes
-
-These preserved records retain their own dates and applicability.
-They do not replace current operating instructions.
-
-- [Plans](https://github.com/OpenRAE/bigrae/blob/dev/docs/technical/plans/README.md) - Implementation plans
-- [Notes](https://github.com/OpenRAE/bigrae/blob/dev/docs/technical/notes/README.md) - Development notes
-
 ## Qualification and contribution
 
 - [QA protocols](../qa/index.md): choose a live verification procedure and its authority boundary.

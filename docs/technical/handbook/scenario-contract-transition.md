@@ -23,6 +23,9 @@ scenario contract. The 2026-10-25 dependency security refresh changed only
 supporting framework and tool dependencies. In that manifest, the 2026-10-28 logging and exception-handling cleanup (#2569) changed only Ruff lint rules. The 2026-11-29 CMS import cleanup (#2867) also changed only Ruff lint rules.
 The 2026-12-11 Ruff consolidation (#3054) moved the shared Ruff settings to the root `ruff.toml`.
 
+The 2026-12-14 module-level import change (#2868) changed Ruff lint rules and made the GCP SDKs base dependencies.
+It also declared the direct PyJWT dependency. It did not change the RAES package pins or the serialized plan versions.
+
 The 2026-10-28 CI change (#2582) added the `pytest-split` test dependency and raised
 the `autobahn` floor for CVE-2026-116579. These changes did not alter the RAES
 package pins, the serialized plan versions, the ownership boundary, or the
@@ -50,6 +53,16 @@ The 2026-12-12 dependency security update (#3047) raised the Django floor to
 6.0.10 for GHSA-cc89-hg86-h2hx and GHSA-gmp6-3w93-2w6x, and #2869 raised it to
 6.0.11 for CVE-2026-115868. It did not change the RAES package pins, the
 serialized plan versions, the ownership boundary, or the migration contract.
+
+The 2026-12-12 image dependency change (#3060) moved the GCP SDKs into the
+`gcp` extra and added an `oauthlib` constraint. It did not change the RAES
+package pins, the serialized plan versions, the ownership boundary, or the
+migration contract.
+
+The 2026-12-13 plan validation change (#2874) replaced the hand-written plan
+checks in the provisioner with Pydantic models. It rejects a wrong resource
+domain and malformed present values. It did not change the RAES package pins,
+the serialized plan versions, the wire format, or the ownership boundary.
 
 Only `shared.raes` and `shared.contracts.raes` import the released RAES module family. That boundary validates and
 compiles authored intent into the RAES ProvisioningPlan. The independent
@@ -115,7 +128,7 @@ Verify identity, policy, object references, cleanup authority, and provider reso
 Do not infer rollback safety from an atomic Helm upgrade or a source-only test.
 
 The [hard-cut decision](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/raes-migration-adr.md)
-and [ADR registry](https://github.com/OpenRAE/bigrae/blob/dev/docs/adr/index.yaml)
+and [ADR records](https://github.com/OpenRAE/bigrae/tree/dev/docs/adr)
 retain the detailed migration and realization constraints. Earlier preflights
 are historical records and do not override them.
 

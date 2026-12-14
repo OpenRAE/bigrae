@@ -24,10 +24,9 @@ A producer is a workflow job whose ``name`` equals the context.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from .._common import Violation, is_guard_source_path
+from .._common import Violation, is_guard_source_path, load_strict_json
 from .._workflow_model import _dw_job_if, _dw_jobs, _dw_load_workflow, _DwShapeError
 
 _CHECK = "dev-merge-queue"
@@ -259,8 +258,8 @@ def _producer_violations(context: str, rel: str, wf: dict[str, object], jobs: li
 def _load_ruleset(repo_root: Path) -> tuple[dict[str, object] | None, str]:
     """Return the dev ruleset, or None and the reason it cannot be used."""
     try:
-        ruleset = json.loads((repo_root / DEV_RULESET_REL).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        ruleset = load_strict_json((repo_root / DEV_RULESET_REL).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
         return None, f"cannot read the dev ruleset: {exc}"
     if not isinstance(ruleset, dict):
         return None, "the dev ruleset must be a JSON object"

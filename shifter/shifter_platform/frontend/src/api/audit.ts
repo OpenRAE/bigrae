@@ -13,15 +13,14 @@
  */
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "./client";
-import type { PaginatedAuditLogList } from "./types";
+import { api } from "./client";
+import { ApiError } from "./errors";
 
 /** The structured filter surface: event type (`action`), entity, actor, and time.
  *
- * `entityId` / `actorId` are carried as the raw query value, not a parsed number:
- * validation is the server's single responsibility (the DRF query serializer), so
- * a malformed id reaches the endpoint and returns the shared 400 rather than the
- * client silently dropping the filter and broadening the result. */
+ * `entityId` / `actorId` are carried as the raw query value. The schema types
+ * them as integers, so a malformed id fails the query with a 400 `ApiError` and
+ * sends no request. The client never drops the filter and broadens the result. */
 export interface AuditFilters {
   action?: string;
   entityType?: string;
@@ -40,24 +39,33 @@ export const auditKeys = {
   list: (filters: AuditFilters) => ["audit", "list", filters] as const,
 };
 
+/** A whole-number id filter: a format pre-check only (ADR-029); the server validates the value. */
+function idFilter(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^-?\d+$/.test(value)) {
+    throw new ApiError(400, { code: "invalid_filter", message: "The filter value is not valid." });
+  }
+  return Number(value);
+}
+
 export function useAuditEvents(filters: AuditFilters) {
   return useQuery({
     queryKey: auditKeys.list(filters),
     queryFn: ({ signal }) =>
-      apiFetch<PaginatedAuditLogList>("/audit/", {
+      api.get("/api/v1/audit/", {
         signal,
-        query: {
+        params: { query: {
           action: filters.action || undefined,
           entity_type: filters.entityType || undefined,
-          entity_id: filters.entityId || undefined,
+          entity_id: idFilter(filters.entityId),
           actor_type: filters.actorType || undefined,
-          actor_id: filters.actorId || undefined,
+          actor_id: idFilter(filters.actorId),
           actor_principal_uuid: filters.actorPrincipalUuid || undefined,
           request_id: filters.requestId || undefined,
           from_date: filters.fromDate || undefined,
           to_date: filters.toDate || undefined,
           page: filters.page,
-        },
+        } },
       }),
   });
 }

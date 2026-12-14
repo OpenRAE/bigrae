@@ -33,7 +33,7 @@ SITE_URL = "https://ctf.example.test"
 
 
 class _NullPublisher:
-    def put_metric_data(self, **kwargs: object) -> None:
+    def publish(self, **kwargs: object) -> None:
         return None
 
 
@@ -52,7 +52,7 @@ class RefusingBackend(BaseEmailBackend):
 
 @pytest.fixture(autouse=True)
 def _hermetic_metrics(monkeypatch):
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: _NullPublisher())
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: _NullPublisher())
 
 
 @pytest.fixture(autouse=True)

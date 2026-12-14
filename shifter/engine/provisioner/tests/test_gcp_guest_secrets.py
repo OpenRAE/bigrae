@@ -320,7 +320,7 @@ def test_read_or_create_waits_for_concurrent_winner_version(monkeypatch):
     exceptions = SimpleNamespace(NotFound=NotFound, AlreadyExists=AlreadyExists)
     sleep = MagicMock()
     monkeypatch.setattr(guest_secrets, "_secret_client", lambda: (GCPSecretsStore(client, exceptions), "project-1"))
-    monkeypatch.setattr("cloud.gcp.secrets.time.sleep", sleep)
+    monkeypatch.setattr("shared.contracts.cloud.gcp.secrets.time.sleep", sleep)
 
     _secret_ref, value = guest_secrets._read_or_create_secret("secret-id", lambda: "LOSER")
 

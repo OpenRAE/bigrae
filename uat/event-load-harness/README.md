@@ -7,7 +7,7 @@ It measures client latency, errors, and WebSocket close codes, then renders a sa
 
 It supplies measured evidence for the analytical capacity envelope in `docs/architecture/terminal-websocket-capacity-847.md`.
 Issue #846 uses that evidence for the event baseline; #910 uses it for portal sizing. Design constraints are recorded in
-`docs/_deprecated/architecture/event-load-harness-preflight-926.md`.
+[Event Load Harness Preflight (#926)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/event-load-harness-preflight-926.md).
 
 A sample of the output is committed at
 [`sample-envelope-report.md`](sample-envelope-report.md) (illustrative

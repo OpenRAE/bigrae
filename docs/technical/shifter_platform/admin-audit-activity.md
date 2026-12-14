@@ -5,7 +5,7 @@ Reference for audit read permissions, filters, and response handling.
 The administrator audit and activity history (issue #1947, PLAT-240) is a
 read-only surface over the existing durable audit record. It adds no new store,
 writer, or event vocabulary. The native API and SPA use current action policy. The binding boundaries are recorded in
-[`administrative-audit-activity-preflight-1947.md`](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/administrative-audit-activity-preflight-1947.md)
+[Administrative audit/activity preflight (#1947)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/administrative-audit-activity-preflight-1947.md)
 and constrained by PLAT-241 (cloud-agnostic, proven components).
 
 ## Read API
@@ -62,8 +62,9 @@ the audit store carries no per-row workspace scope (ADR-046-R7).
   navigation never implies that the workspace switcher scopes or authorizes the
   feed.
 - **Data access.** The `useAuditEvents` hook (`frontend/src/api/audit.ts`) calls
-  the endpoint through the shared `apiFetch` client with TanStack Query and the
-  generated types. The normalized filter and page object is the query key. Filter state lives in the page address. A refresh or shared link reproduces the query without local storage.
+  the endpoint through the schema-checked `api` client with TanStack Query.
+  The schema types `entity_id` and `actor_id` as integers. A malformed id fails
+  the query with a 400 `ApiError` and sends no request. The normalized filter and page object is the query key. Filter state lives in the page address. A refresh or shared link reproduces the query without local storage.
 - **Evidence handling.** The row detail disclosure renders `previous_state`,
   `new_state`, `context`, source address, and user agent as escaped data only,
   and only when the row is expanded. It never renders them as HTML, treats them

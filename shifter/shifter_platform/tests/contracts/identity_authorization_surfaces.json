@@ -3079,6 +3079,46 @@
       "method": "POST",
       "operation_id": "api_v1_workspace_restore",
       "path": "/api/v1/workspaces/{workspace_uuid}/restore/"
+    },
+    {
+      "authority": {
+        "decision": "organization.manage_content",
+        "scope": "sql:organization",
+        "target": "organization"
+      },
+      "method": "POST",
+      "operation_id": "cms_organizations_packs_create",
+      "path": "/api/v2/cms/organizations/{organization_uuid}/packs/"
+    },
+    {
+      "authority": {
+        "decision": "event.manage_challenges",
+        "scope": "sql:challenge",
+        "target": "event"
+      },
+      "method": "POST",
+      "operation_id": "ctf_challenges_files_create",
+      "path": "/api/v2/ctf/challenges/{challenge_id}/files/"
+    },
+    {
+      "authority": {
+        "decision": "event.manage_communications",
+        "scope": "sql:campaign_collection",
+        "target": "event"
+      },
+      "method": "GET",
+      "operation_id": "ctf_communications_target_options_scan",
+      "path": "/api/v2/ctf/communications/target-options/"
+    },
+    {
+      "authority": {
+        "decision": "event.manage_communications",
+        "scope": "sql:campaign_collection",
+        "target": "event"
+      },
+      "method": "GET",
+      "operation_id": "ctf_communications_targets_scan",
+      "path": "/api/v2/ctf/communications/targets/"
     }
   ],
   "non_http": [

@@ -3,14 +3,14 @@
 Drives the *real* path end to end -- ``cancel_range_by_request`` records the
 interrupt, ``drain_due_interrupts`` verifies + stops the task through the real
 GCP task runner, and the canonical destroy is enqueued through the real
-launch-intent path. Only the external ``kubernetes`` library is mocked (via
-``sys.modules``), per ADR-019-R1; every assertion is on observable database
-state.
+launch-intent path. Only the external ``kubernetes`` library is mocked (its
+``client`` and ``config`` modules), per ADR-019-R1; every assertion is on
+observable database state.
 """
 
 from __future__ import annotations
 
-import sys
+from contextlib import contextmanager
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -124,8 +124,14 @@ def _patch_k8s(*, observed="absent", pods=0):
     else:
         batch.read_namespaced_job.return_value = observed
     core.list_namespaced_pod.return_value = SimpleNamespace(items=[SimpleNamespace() for _ in range(pods)])
-    patcher = patch.dict(sys.modules, {"kubernetes": _fake_kubernetes(batch, core)})
-    return patcher, batch
+    return _kubernetes_replaced(_fake_kubernetes(batch, core)), batch
+
+
+@contextmanager
+def _kubernetes_replaced(fake):
+    """Replace the external library's ``client`` and ``config`` modules for one test."""
+    with patch("kubernetes.client", fake.client), patch("kubernetes.config", fake.config):
+        yield
 
 
 def _range_op(rid):

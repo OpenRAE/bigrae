@@ -31,7 +31,6 @@ from config import (
     generate_presigned_url,
     get_gcp_range_backend,
     get_range_availability_zone,
-    get_range_from_db,
     is_gce_range_cell_backend,
     load_gce_range_cell_config,
     load_gdc_network_access_config,
@@ -40,6 +39,7 @@ from config import (
     load_raes_content_delivery_config,
     load_range_network_config,
 )
+from db.core import get_range_from_db
 
 
 class TestGeneratePresignedUrl:
@@ -50,7 +50,7 @@ class TestGeneratePresignedUrl:
         mock_storage = MagicMock()
         mock_storage.generate_presigned_download_url.return_value = "https://s3.example.com/presigned-url"
 
-        with patch("cloud.get_object_storage", return_value=mock_storage):
+        with patch("config._crypto.get_object_storage", return_value=mock_storage):
             url = generate_presigned_url("my-bucket", "path/to/file.tar.gz")
 
         assert url == "https://s3.example.com/presigned-url"
@@ -63,7 +63,7 @@ class TestGeneratePresignedUrl:
         mock_storage = MagicMock()
         mock_storage.generate_presigned_download_url.return_value = "https://s3.example.com/presigned-url"
 
-        with patch("cloud.get_object_storage", return_value=mock_storage):
+        with patch("config._crypto.get_object_storage", return_value=mock_storage):
             generate_presigned_url("bucket", "key", expires_in=7200)
 
         call_kwargs = mock_storage.generate_presigned_download_url.call_args
@@ -363,7 +363,7 @@ class TestRangeNetworkEnv:
           "kubeconfig": "apiVersion: v1\\nclusters: []\\ncontexts: []\\ncurrent-context: ''\\nusers: []\\n"
         }
         """
-        mocker.patch("cloud.get_secrets_store", return_value=mock_secrets)
+        mocker.patch("config._gdc.get_secrets_store", return_value=mock_secrets)
 
         config = load_gdc_network_access_config()
 
@@ -401,7 +401,7 @@ class TestRangeNetworkEnv:
           "kubeconfig": "apiVersion: v1\\nclusters: []\\ncontexts: []\\ncurrent-context: ''\\nusers: []\\n"
         }
         """
-        mocker.patch("cloud.get_secrets_store", return_value=mock_secrets)
+        mocker.patch("config._gdc.get_secrets_store", return_value=mock_secrets)
 
         config = load_range_network_config()
 

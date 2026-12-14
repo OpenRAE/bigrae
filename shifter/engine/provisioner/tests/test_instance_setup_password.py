@@ -26,7 +26,7 @@ def _execution(*, stdout: str = "") -> password_setup.GuestExecutionContext:
 def test_resolves_password_from_active_secret_store(monkeypatch):
     secrets_store = MagicMock()
     secrets_store.get_secret.return_value = "runtime-password"
-    monkeypatch.setattr("cloud.get_secrets_store", lambda: secrets_store)
+    monkeypatch.setattr("instances.password_setup.get_secrets_store", lambda: secrets_store)
 
     assert password_setup._resolve_rdp_password_from_secret_ref(None) is None
     assert password_setup._resolve_rdp_password_from_secret_ref("arn:guest-password") == "runtime-password"
@@ -105,9 +105,9 @@ def _patch_aws_password_execution_dependencies(monkeypatch, ssh_executor):
     monkeypatch.setattr(password_setup, "_read_aws_ssh_host_key_or_raise", lambda *_a, **_kw: "ssh-ed25519 KEY")
     secrets_store = MagicMock()
     secrets_store.get_secret.return_value = "PRIVATE KEY"
-    monkeypatch.setattr("cloud.get_secrets_store", lambda: secrets_store)
+    monkeypatch.setattr("instances.password_setup.get_secrets_store", lambda: secrets_store)
     constructor = MagicMock(return_value=ssh_executor)
-    monkeypatch.setattr("executors.guest_ssh.direct.GuestSSHExecutor", constructor)
+    monkeypatch.setattr("instances.password_setup.GuestSSHExecutor", constructor)
     return constructor
 
 

@@ -1,16 +1,15 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
-import { apiFetch } from "@/api/client";
 import type { Adapter } from "@/api/adapters";
 import { ApiError } from "@/api/errors";
 import { renderRoute } from "@/test/utils";
 
 import { AdapterPackBindings } from "./AdapterPackBindings";
+import { mockApiServer } from "@/test/api";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const adapter: Adapter = {
   id: "installed-1", organization_uuid: "org-1", state: "ready", manifest_digest: "digest", failure_code: "",
   has_registry_credentials: false,
@@ -25,7 +24,7 @@ const base = "/cms/organizations/org-1/plugin-packs/";
 
 beforeEach(() => {
   mockApi.mockReset();
-  mockApi.mockImplementation(async (url) => url.includes("?page=")
+  mockApi.mockImplementation(async (_url, call) => call.query?.page !== undefined
     ? { count: 1, next: null, previous: null, results: [pack] } : detail);
 });
 
@@ -39,10 +38,10 @@ async function fillAssignment() {
 describe("pack adapter assignments", () => {
   it("requires a current organization file and saves its logical identity", async () => {
     const withFiles = { ...adapter, manifest: { ...(adapter.manifest as object), required_files: ["parameters"] } };
-    mockApi.mockImplementation(async (url) => url === "/mission-control/files/"
+    mockApi.mockImplementation(async (url, call) => url === "/mission-control/files/"
       ? { files: [{ id: 12, uuid: "file-uuid", name: "Synthetic parameters", file_size_bytes: 12,
         original_filename: "parameters.json", created_at: "2026-11-03T00:00:00Z" }] }
-      : url.includes("?page=") ? { count: 1, next: null, previous: null, results: [pack] } : detail);
+      : call.query?.page !== undefined ? { count: 1, next: null, previous: null, results: [pack] } : detail);
     renderRoute(<AdapterPackBindings organization="org-1" adapters={[withFiles]} />);
     await fillAssignment();
     expect(screen.getByRole("button", { name: "Review assignment" })).toBeDisabled();
@@ -220,9 +219,9 @@ describe("pack adapter assignments", () => {
   });
 
   it("keeps a rejected stale assignment open and shows the server's recovery message", async () => {
-    mockApi.mockImplementation(async (url, options) => {
+    mockApi.mockImplementation(async (_url, options) => {
       if (options?.method === "POST") throw new ApiError(400, { code: "plugin_invalid", message: "The pack changed; reload its current version before saving" });
-      return url.includes("?page=") ? { count: 1, next: null, previous: null, results: [pack] } : detail;
+      return options.query?.page !== undefined ? { count: 1, next: null, previous: null, results: [pack] } : detail;
     });
     renderRoute(<AdapterPackBindings organization="org-1" adapters={[adapter]} />);
     await fillAssignment();
@@ -243,9 +242,9 @@ describe("pack adapter assignments", () => {
 
   it("removes an owned pack after confirmation and reports pending cleanup truthfully", async () => {
     const owned = { ...pack, can_update: true };
-    mockApi.mockImplementation(async (url, options) => {
+    mockApi.mockImplementation(async (_url, options) => {
       if (options?.method === "POST") return { removal_id: "r-1", pack_id: "example", state: "pending", remaining_archives: 1 };
-      return url.includes("?page=") ? { count: 1, next: null, previous: null, results: [owned] } : detail;
+      return options.query?.page !== undefined ? { count: 1, next: null, previous: null, results: [owned] } : detail;
     });
     renderRoute(<AdapterPackBindings organization="org-1" adapters={[adapter]} />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove Example pack" }));
@@ -260,7 +259,7 @@ describe("pack adapter assignments", () => {
 
   it("names the references that block removal and keeps the dialog open", async () => {
     const owned = { ...pack, can_update: true };
-    mockApi.mockImplementation(async (url, options) => {
+    mockApi.mockImplementation(async (_url, options) => {
       if (options?.method === "POST") throw new ApiError(409, {
         code: "pack_in_use",
         message: "The pack is still in use by 3 active reference(s): Spring event",
@@ -272,7 +271,7 @@ describe("pack adapter assignments", () => {
           blocker_count: 3,
         },
       });
-      return url.includes("?page=") ? { count: 1, next: null, previous: null, results: [owned] } : detail;
+      return options.query?.page !== undefined ? { count: 1, next: null, previous: null, results: [owned] } : detail;
     });
     renderRoute(<AdapterPackBindings organization="org-1" adapters={[adapter]} />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove Example pack" }));

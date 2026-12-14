@@ -17,6 +17,8 @@ import json
 import logging
 from datetime import UTC, datetime
 
+from django.conf import settings
+
 # ECS version we're conforming to
 ECS_VERSION = "8.11"
 
@@ -66,10 +68,7 @@ class ECSFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         """Format a log record as ECS-compliant JSON."""
-        # Import settings lazily to avoid circular imports. Standalone
-        # processes (no DJANGO_SETTINGS_MODULE) keep the constructor value.
-        from django.conf import settings
-
+        # Standalone processes (no DJANGO_SETTINGS_MODULE) keep the constructor value.
         environment = getattr(settings, "ENVIRONMENT", self._environment) if settings.configured else self._environment
 
         # Core ECS fields (order matters per spec: @timestamp, log.level, message)

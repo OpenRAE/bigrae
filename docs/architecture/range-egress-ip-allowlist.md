@@ -4,7 +4,7 @@ Scope: PLAT-220 (#775). Wave-2 platform requirement. This document records the
 shape of the configuration surface, the default behavior on each backend, and
 the mapping into cloud-native firewall syntax. The preflight artifact for the
 implementation is at
-[../_deprecated/architecture/range-egress-ip-allowlist-preflight-775.md](../_deprecated/architecture/range-egress-ip-allowlist-preflight-775.md).
+[Range Egress IP Allowlist Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-egress-ip-allowlist-preflight-775.md).
 ADR-017 records the platform-level rules this implementation is bound by.
 
 PLAT-220's refinements (PLAT-221 scenario overrides, PLAT-222 composable sets +
@@ -14,7 +14,7 @@ Issue #958 closed the renderer gap: `shifter-config render` now generates the
 provider Terraform bridge tfvars directly from `shifter.yaml`, so the operator
 no longer transcribes the allowlist into a second file (see [Operator
 workflow](#operator-workflow) below). The renderer preflight is
-[../_deprecated/architecture/range-egress-allowlist-render-preflight-958.md](../_deprecated/architecture/range-egress-allowlist-render-preflight-958.md).
+[Range Egress Allowlist Render Preflight (#958)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-egress-allowlist-render-preflight-958.md).
 
 Issue #1015 wired that renderer into the deploy paths. Since #2573 and #2672,
 two operator deploy commands render the deployment's root config at plan and
@@ -23,7 +23,7 @@ apply time: `scripts/bootstrap/deploy.py aws-deploy` and
 allowlist thus has one source from end to end, and no deploy secret holds a
 separate copy (see [CI and scripted deploys](#ci-and-scripted-deploys) below).
 The CI-render preflight is
-[../_deprecated/architecture/range-egress-ci-render-preflight-1015.md](../_deprecated/architecture/range-egress-ci-render-preflight-1015.md).
+[Range Egress CI Render Preflight (#1015)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-egress-ci-render-preflight-1015.md).
 
 ## Public surface
 

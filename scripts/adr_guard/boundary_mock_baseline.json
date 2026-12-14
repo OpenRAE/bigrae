@@ -143,12 +143,12 @@
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_config.py",
-      "target": "cloud.get_object_storage"
+      "target": "config._crypto.get_object_storage"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_config.py",
-      "target": "cloud.get_secrets_store"
+      "target": "config._gdc.get_secrets_store"
     },
     {
       "count": 1,
@@ -178,32 +178,32 @@
     {
       "count": 4,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc.scenario_pods._build_kube_api_client"
+      "target": "gdc.scenario_pods._ops._build_kube_api_client"
     },
     {
       "count": 4,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc.scenario_pods._import_kubernetes_modules"
+      "target": "gdc.scenario_pods._ops._import_kubernetes_modules"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc.scenario_pods._wait_for_pod_deleted"
+      "target": "gdc.scenario_pods._ops._wait_for_pod_deleted"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc.scenario_pods._wait_for_pod_ready"
+      "target": "gdc.scenario_pods._ops._wait_for_pod_ready"
     },
     {
       "count": 4,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc.scenario_pods.load_gdc_network_access_config"
+      "target": "gdc.scenario_pods._ops.load_gdc_network_access_config"
     },
     {
       "count": 3,
       "path": "shifter/engine/provisioner/tests/test_gdc_scenario_pods.py",
-      "target": "gdc.scenario_pods.load_gdc_scenario_pod_config"
+      "target": "gdc.scenario_pods._ops.load_gdc_scenario_pod_config"
     },
     {
       "count": 5,
@@ -333,77 +333,77 @@
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_network_component.py",
-      "target": "cloud.get_db_auth"
+      "target": "components.network._db._get_network_inventory"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_network_component.py",
-      "target": "components.network._get_network_inventory"
+      "target": "db.connection.get_db_auth"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_ops_ngfw_retry.py",
-      "target": "range_ops.AWSExecutor"
+      "target": "range_ops._ngfw.AWSExecutor"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_ops_ngfw_retry.py",
-      "target": "range_ops.NGFWStartPlan"
+      "target": "range_ops._ngfw.NGFWStartPlan"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_ops_ngfw_retry.py",
-      "target": "range_ops.OpsOrchestrator"
+      "target": "range_ops._ngfw.OpsOrchestrator"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_ops_ngfw_retry.py",
-      "target": "range_ops._update_ngfw_status"
+      "target": "range_ops._ngfw._update_ngfw_status"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_ops_ngfw_retry.py",
-      "target": "range_ops.get_range_ngfw_info"
+      "target": "range_ops._ngfw.get_range_ngfw_info"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_ops_ngfw_retry.py",
-      "target": "range_ops.time"
+      "target": "range_ops._ngfw.time"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_range_ops_provider_guard.py",
-      "target": "range_ops._update_instance_statuses"
+      "target": "db.core.update_range_status"
+    },
+    {
+      "count": 2,
+      "path": "shifter/engine/provisioner/tests/test_range_ops_provider_guard.py",
+      "target": "range_ops._classify.get_db_connection"
+    },
+    {
+      "count": 2,
+      "path": "shifter/engine/provisioner/tests/test_range_ops_provider_guard.py",
+      "target": "range_ops._pause_resume._update_instance_statuses"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_ops_provider_guard.py",
-      "target": "range_ops.ensure_ngfw_running"
+      "target": "range_ops._pause_resume.ensure_ngfw_running"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_range_ops_provider_guard.py",
-      "target": "range_ops.get_db_connection"
+      "target": "range_ops._pause_resume.get_range_data_by_request_id"
     },
     {
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_range_ops_provider_guard.py",
-      "target": "range_ops.get_range_data_by_request_id"
-    },
-    {
-      "count": 2,
-      "path": "shifter/engine/provisioner/tests/test_range_ops_provider_guard.py",
-      "target": "range_ops.get_range_instance_ids"
+      "target": "range_ops._pause_resume.get_range_instance_ids"
     },
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_range_ops_provider_guard.py",
-      "target": "range_ops.pause_ngfw_for_range"
-    },
-    {
-      "count": 2,
-      "path": "shifter/engine/provisioner/tests/test_range_ops_provider_guard.py",
-      "target": "range_ops.update_range_status"
+      "target": "range_ops._pause_resume.pause_ngfw_for_range"
     },
     {
       "count": 1,
@@ -438,7 +438,7 @@
     {
       "count": 3,
       "path": "shifter/engine/provisioner/tests/test_range_terraform_runner.py",
-      "target": "terraform_base.run_terraform"
+      "target": "terraform_base._run.run_terraform"
     },
     {
       "count": 2,
@@ -448,22 +448,12 @@
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_base.py",
-      "target": "terraform_base.get_object_storage"
+      "target": "terraform_base._run.get_object_storage"
     },
     {
       "count": 9,
       "path": "shifter/engine/provisioner/tests/test_terraform_base.py",
-      "target": "terraform_base.run_terraform"
-    },
-    {
-      "count": 3,
-      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "cloud.get_object_storage"
-    },
-    {
-      "count": 2,
-      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "cloud.get_secrets_store"
+      "target": "terraform_base._run.run_terraform"
     },
     {
       "count": 1,
@@ -479,6 +469,16 @@
       "count": 2,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
       "target": "ngfw.deprovision._deactivate_vmseries_license"
+    },
+    {
+      "count": 3,
+      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
+      "target": "ngfw.deprovision.get_object_storage"
+    },
+    {
+      "count": 1,
+      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
+      "target": "ngfw.deprovision.get_secrets_store"
     },
     {
       "count": 1,
@@ -538,6 +538,11 @@
     {
       "count": 1,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
+      "target": "ngfw.provisioning.get_secrets_store"
+    },
+    {
+      "count": 1,
+      "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
       "target": "ngfw.provisioning.terraform_runner.apply_ngfw"
     },
     {
@@ -558,7 +563,7 @@
     {
       "count": 3,
       "path": "shifter/engine/provisioner/tests/test_terraform_runner.py",
-      "target": "terraform_base.run_terraform"
+      "target": "terraform_base._run.run_terraform"
     },
     {
       "count": 1,
@@ -634,11 +639,6 @@
       "count": 1,
       "path": "shifter/shifter_platform/tests/ctf/test_api_view_flows.py",
       "target": "ctf.services.force_delete_event"
-    },
-    {
-      "count": 1,
-      "path": "shifter/shifter_platform/tests/ctf/test_attachments.py",
-      "target": "ctf.s3.get_s3_client"
     },
     {
       "count": 1,

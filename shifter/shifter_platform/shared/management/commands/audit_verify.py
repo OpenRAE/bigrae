@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from django.core.management.base import BaseCommand, CommandError
 
-from shared.audit.integrity import AuditIntegrityError, verify_audit_chain
+from shared.audit.integrity import AuditIntegrityError
+from shared.audit_adapter import verify_audit_chain
 
 
 class Command(BaseCommand):

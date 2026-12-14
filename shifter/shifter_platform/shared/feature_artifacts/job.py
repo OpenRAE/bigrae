@@ -21,13 +21,14 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
+from shared.contracts.cloud.aws.artifact_store import S3ArtifactStore
+from shared.contracts.cloud.gcp.artifact_store import GcsArtifactStore
 from shared.feature_artifacts.npm import FetchedFile, NpmAcquisitionError, clear_workdir, fetch_file
 from shared.feature_artifacts.recipes import RecipeError, recipe_for
 
 RESULT_MARKER = "SHIFTER_FEATURE_ARTIFACT_RESULT "
-_OCTET_STREAM = "application/octet-stream"
 
 #: Upstream fetch: (package, version, member, workdir) -> verified local file.
 Fetch = Callable[[str, str, str, Path], FetchedFile]
@@ -55,46 +56,6 @@ class AcquisitionResult:
 def content_key(prefix: str, sha256: str) -> str:
     """Content-addressed key, identical to ``shared.raes.content_delivery.normalized_storage_key``."""
     return f"{prefix.strip().strip('/')}/{sha256[:2]}/{sha256}"
-
-
-class S3ArtifactStore:
-    """Minimal S3 writer for the content-addressed prefix (no Django settings)."""
-
-    def __init__(self, bucket: str, region: str, client: Any | None = None) -> None:
-        # Local import keeps the module importable without boto3 in tests.
-        import boto3
-
-        self._bucket = bucket
-        self._client = client or boto3.client("s3", region_name=region)
-
-    def put(self, path: Path, key: str) -> None:
-        with path.open("rb") as handle:
-            self._client.upload_fileobj(handle, self._bucket, key, ExtraArgs={"ContentType": _OCTET_STREAM})
-
-
-class GcsArtifactStore:
-    """Minimal GCS writer for the content-addressed prefix (no Django settings).
-
-    Writes create-only (``if_generation_match=0``): the key is the content
-    digest, so an object already there holds the same bytes, and the identity
-    needs object create only, never overwrite (which GCS authorizes as delete).
-    """
-
-    def __init__(self, bucket: str, client: Any | None = None) -> None:
-        # Local import keeps the module importable without the GCS client in tests.
-        if client is None:
-            from google.cloud import storage
-
-            client = storage.Client()
-        self._bucket = client.bucket(bucket)
-
-    def put(self, path: Path, key: str) -> None:
-        from google.api_core.exceptions import PreconditionFailed
-
-        try:
-            self._bucket.blob(key).upload_from_filename(str(path), content_type=_OCTET_STREAM, if_generation_match=0)
-        except PreconditionFailed:
-            return
 
 
 def _store_from_env() -> ArtifactStore | None:

@@ -160,14 +160,9 @@ _STATE_MAP: dict[RangeOperation, dict[str, ResourceStatus]] = {
 }
 
 
-def _coerce_intent(intent: RangeOperation | str) -> RangeOperation | None:
-    """Return the ``RangeOperation`` for ``intent`` or ``None`` when unknown."""
-    if isinstance(intent, RangeOperation):
-        return intent
-    try:
-        return RangeOperation(intent)
-    except ValueError:
-        return None
+#: Each known intent by its value. A ``StrEnum`` member hashes as its value, so a
+#: member and its string both find the member; an unknown intent finds nothing.
+_KNOWN_INTENTS: dict[str, RangeOperation] = {operation.value: operation for operation in RangeOperation}
 
 
 #: Maximum length of any diagnostic text the adapter emits to a durable surface.
@@ -282,7 +277,7 @@ def project_operation_status(
         ``ResourceStatus``; ``DUPLICATE``/``STALE``/``UNMAPPABLE`` carry
         ``target_status=None`` and must never change range state.
     """
-    resolved_intent = _coerce_intent(intent)
+    resolved_intent = _KNOWN_INTENTS.get(intent)
     decision, target_status, reason = _classify(
         resolved_intent, intent, operation_state, source_timestamp, previous_source_timestamp
     )

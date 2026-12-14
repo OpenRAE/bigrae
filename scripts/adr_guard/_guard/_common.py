@@ -86,9 +86,24 @@ def _normalize_files(files: list[str] | None, repo_root: Path) -> list[str] | No
     return sorted(set(normalized))
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build a JSON object and refuse a repeated key."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def load_strict_json(text: str) -> object:
+    """Parse JSON and reject duplicate object keys, so no value silently replaces another."""
+    return json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+
+
 def _load_json_yaml(path: Path) -> object:
-    """Load a JSON-compatible YAML document from ``path``."""
-    return json.loads(path.read_text(encoding="utf-8"))
+    """Load a JSON-compatible YAML registry from ``path``, rejecting duplicate keys."""
+    return load_strict_json(path.read_text(encoding="utf-8"))
 
 
 def load_adr_exceptions(repo_root: Path) -> list[dict[str, object]]:
@@ -97,6 +112,8 @@ def load_adr_exceptions(repo_root: Path) -> list[dict[str, object]]:
     data = _load_json_yaml(path)
     if not isinstance(data, list):
         raise ValueError("docs/adr/exceptions.yaml must contain a top-level list")
+    if not all(isinstance(item, dict) for item in data):
+        raise ValueError("docs/adr/exceptions.yaml entries must be JSON objects")
     return data
 
 

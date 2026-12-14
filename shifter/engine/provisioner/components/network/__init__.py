@@ -5,27 +5,23 @@ provider network and calls the Engine-owned coordination routines, which hold th
 PostgreSQL EXCLUSIVE table lock across drift reconciliation, candidate selection,
 and insertion. The provisioner has no direct privilege on the allocation table.
 
-The implementation is split across private submodules (``_db``, ``_allocate``) and
-re-exported here so callers continue to use ``from components.network import X``.
+The private submodules hold the implementation:
+
+- ``_db``: the database connection seam and the provider network observation.
+- ``_allocate``: subnet reservation, lookup, and release through coordination.
+- ``subnet_allocation``: the per-range CIDR lifecycle that range operations use.
+
+This package exports the three coordination calls. Other names stay in their
+defining submodules.
 """
 
-from ._allocate import (
+from components.network._allocate import (
     read_range_subnets,
     release_range_subnets,
     reserve_range_subnets,
 )
-from ._db import (
-    _get_db_connection,
-    _get_existing_subnets,
-    _get_network_inventory,
-    _publish_subnet_exhaustion_alarm,
-)
 
 __all__ = [
-    "_get_db_connection",
-    "_get_existing_subnets",
-    "_get_network_inventory",
-    "_publish_subnet_exhaustion_alarm",
     "read_range_subnets",
     "release_range_subnets",
     "reserve_range_subnets",
