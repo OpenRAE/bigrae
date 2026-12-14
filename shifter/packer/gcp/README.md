@@ -30,11 +30,14 @@ There is no GCP equivalent of the AWS `/shifter/ami/*` SSM parameter. Instead:
 
 ## Prerequisites
 
-- [Packer](https://www.packer.io/downloads) 1.9+ (`packer init .` installs the
-  `googlecompute` plugin)
+- [Packer](https://www.packer.io/downloads) 1.16.3, with the `googlecompute`
+  plugin that `../scripts/bake/install-packer-plugins.sh` installs from a
+  hash-checked archive
 - A GCP project with the Compute Engine API enabled and a build network/subnet
 - A service account with image-build permissions (Compute Instance Admin,
-  Service Account User, Storage)
+  Service Account User on the builder VM identity, Storage)
+- A builder VM service account with no IAM role. The image-build firewall rules
+  select builder VMs by it.
 - For `kali`: nothing extra; it converts the `debian-12` base to Kali (see below)
 
 ## Quick start
@@ -46,14 +49,14 @@ Private builds require the configured IAP path and permissions.
 Use the admitted workflow for validation and publication; a local build alone does not qualify an image.
 
 ```bash
-packer init .
+bash ../scripts/bake/install-packer-plugins.sh
 # Validate (uses the committed placeholder var-file)
-packer validate -var-file=dev.pkrvars.hcl .
+packer validate -var-file=dev.pkrvars.hcl -only='googlecompute.ubuntu' .
 # Build one image type. Real builds override the placeholder project/network/SA.
 packer build -only='googlecompute.ubuntu' \
   -var="project_id=my-proj" -var="zone=us-central1-a" \
   -var="network=<private-build-network>" -var="subnetwork=<private-build-subnet>" \
-  -var="service_account_email=packer-builder@my-proj.iam.gserviceaccount.com" \
+  -var="builder_service_account_email=<builder-vm-sa>@my-proj.iam.gserviceaccount.com" \
   -var="image_prefix=shifter" -var="machine_type=e2-standard-2" \
   -var="use_internal_ip=true" -var="source_revision=$(git rev-parse HEAD)" \
   -var="build_id=0-1" .
@@ -85,7 +88,7 @@ image and no `kali_source_image` / `GCP_KALI_SOURCE_IMAGE` are required:
 packer build -only='googlecompute.kali' \
   -var="project_id=my-proj" -var="zone=us-central1-a" \
   -var="network=<private-build-network>" -var="subnetwork=<private-build-subnet>" \
-  -var="service_account_email=packer-builder@my-proj.iam.gserviceaccount.com" \
+  -var="builder_service_account_email=<builder-vm-sa>@my-proj.iam.gserviceaccount.com" \
   -var="image_prefix=shifter" -var="machine_type=e2-standard-2" \
   -var="use_internal_ip=true" -var="source_revision=$(git rev-parse HEAD)" \
   -var="build_id=0-1" .
@@ -103,10 +106,15 @@ VM from a per-build `winrm_bootstrap_password`, injected by CI via
 `GCESysprep` (`scripts/windows/sysprep.ps1`) and discarded, so the credential
 never reaches the published image.
 
-Packer uses WinRM-over-TLS on port 5986. The shared `locals.pkr.hcl` bootstrap creates an HTTPS listener with a self-signed certificate. It disables HTTP Basic and unencrypted transport and opens only 5986. The
-bootstrap password therefore never crosses the wire in cleartext. `winrm_insecure`
-is set only to skip validation of the ephemeral builder's self-signed cert; the
-channel is still encrypted.
+Packer uses WinRM over TLS on port 5986, through an IAP tunnel to
+`localhost`. `../scripts/bake/winrm-tls.sh` makes a one-build CA that name
+constraints limit to `localhost`, and a server certificate from it. The script
+deletes the CA key. CI passes the certificate as the sensitive
+`PKR_VAR_winrm_tls_pfx`, protected by the bootstrap password. The shared
+`locals.pkr.hcl` bootstrap imports it, binds the HTTPS listener to it, disables
+HTTP Basic and unencrypted transport, and opens only 5986. Packer verifies the
+certificate against `trust.pem` through `SSL_CERT_FILE`, so the bootstrap
+password goes only to the guest that holds the certificate.
 
 #### Pre-promoted DC (`dc-prebaked`): un-sysprepped, so hygiene is explicit
 
@@ -125,8 +133,8 @@ equivalent hygiene by hand:
   the **live** domain Administrator credential is rotated **per range at
   runtime** by `plans/dc_setup.py` (`DC_DOMAIN_PASSWORD`), not baked.
 
-> **Live validation.** `packer validate` and the `tests/test_packer_gcp.py`
-> suite protect template/workflow shape; they do not prove a booted guest. The
+> **Live validation.** `packer validate`, the template policy tests, and the
+> script and workflow-step tests do not prove a booted guest. The
 > `packer-gcp-validate.yml` candidate-boot gate is the live-guest check. It
 > boots the exact built image in a disposable isolated VM (no external IP, IAP,
 > Shielded VM), reboots it, verifies guest/stack/AD health, and labels the image

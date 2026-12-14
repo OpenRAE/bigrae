@@ -60,7 +60,9 @@ filesystem="${selected[1]}"
 
 install -d -m 0700 "${MOUNT_ROOT}"
 cleanup() {
-  mountpoint -q "${MOUNT_ROOT}" && umount "${MOUNT_ROOT}" || true
+  if mountpoint -q "${MOUNT_ROOT}"; then
+    umount "${MOUNT_ROOT}" || true
+  fi
 }
 trap cleanup EXIT
 

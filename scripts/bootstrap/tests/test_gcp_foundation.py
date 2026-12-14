@@ -70,6 +70,17 @@ def _plan_document(inputs_path, *, extra_binding=False):
         for role in ("roles/iam.serviceAccountUser", "roles/iam.serviceAccountTokenCreator")
         if build
     ]
+    if build:
+        resources.append(
+            (
+                "google_service_account_iam_member",
+                {
+                    "service_account_id": accounts["builder_vm"],
+                    "role": "roles/iam.serviceAccountUser",
+                    "member": "serviceAccount:" + build.rsplit("/", 1)[-1],
+                },
+            )
+        )
     if any(expected["purpose_subjects"].values()):
         resources.append(
             (
@@ -147,6 +158,7 @@ def _default_outputs(project_id: str) -> dict:
             "projects/123/locations/global/workloadIdentityPools/shifter-example-github/providers/github"
         ),
         "packer_build_service_account_email": f"shifterexample-packer@{project_id}.iam.gserviceaccount.com",
+        "packer_builder_vm_service_account_email": f"shifterexample-builder@{project_id}.iam.gserviceaccount.com",
         "packer_validate_service_account_email": f"shifterexample-validate@{project_id}.iam.gserviceaccount.com",
         "image_build_network_name": "shifter-example-image-build",
         "image_build_subnetwork_name": "shifter-example-image-build",
@@ -449,6 +461,7 @@ _BUILDER_OUTPUTS = {
         "projects/123/locations/global/workloadIdentityPools/shifter-images-github/providers/github"
     ),
     "packer_build_service_account_email": "shifterimages-packer@example-builds.iam.gserviceaccount.com",
+    "packer_builder_vm_service_account_email": "shifterimages-builder@example-builds.iam.gserviceaccount.com",
     "packer_validate_service_account_email": "shifterimages-validate@example-builds.iam.gserviceaccount.com",
     "image_build_network_name": "shifter-images-image-build",
     "image_build_subnetwork_name": "shifter-images-image-build",
@@ -496,6 +509,11 @@ def test_builder_foundation_writes_the_image_environments_with_secrets_on_stdin(
         secrets[("GCP_PACKER_BUILD_SERVICE_ACCOUNT", "gcp-image-build")]
         == _BUILDER_OUTPUTS["packer_build_service_account_email"]
     )
+    assert (
+        secrets[("GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT", "gcp-image-build")]
+        == _BUILDER_OUTPUTS["packer_builder_vm_service_account_email"]
+    )
+    assert ("GCP_PACKER_BUILDER_VM_SERVICE_ACCOUNT", "gcp-image-validate") not in secrets
     assert (
         secrets[("GCP_PACKER_VALIDATE_SERVICE_ACCOUNT", "gcp-image-validate")]
         == _BUILDER_OUTPUTS["packer_validate_service_account_email"]

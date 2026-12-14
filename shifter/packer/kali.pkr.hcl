@@ -1,7 +1,7 @@
 packer {
   required_plugins {
     amazon = {
-      version = ">= 1.2.0"
+      version = "= 1.8.4"
       source  = "github.com/hashicorp/amazon"
     }
   }
@@ -63,6 +63,21 @@ source "amazon-ebs" "kali" {
 
 build {
   sources = ["source.amazon-ebs.kali"]
+
+  // The download helper that the scripts below source, and the hash locks for
+  // Caldera's Python packages: each download is kept only when its pin matches.
+  provisioner "file" {
+    source      = "scripts/common/verified-fetch.sh"
+    destination = "/tmp/shifter-verified-fetch.sh"
+  }
+  provisioner "file" {
+    source      = "scripts/kali/caldera-requirements.lock"
+    destination = "/tmp/caldera-requirements.lock"
+  }
+  provisioner "file" {
+    source      = "scripts/kali/caldera-build-requirements.lock"
+    destination = "/tmp/caldera-build-requirements.lock"
+  }
 
   provisioner "shell" {
     scripts = [

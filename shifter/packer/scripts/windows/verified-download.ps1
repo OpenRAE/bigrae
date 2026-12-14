@@ -1,29 +1,39 @@
-# Save-VerifiedFile: download a file and stop the build unless its SHA-256
-# matches the pinned value. Packer uploads this file before each script that
-# dot-sources it, and that script deletes it after it loads the function.
+# Download a pinned build input and refuse it unless its SHA-256 matches.
+#
+# A Packer file provisioner uploads this file to
+# C:\Windows\Temp\verified-download.ps1 before each script that downloads an
+# installer, archive, or driver image. That script dot-sources it and deletes it.
+# The expected hash is committed next to the pinned version in the calling
+# script, so a changed upstream file stops the build before it runs.
 
-# Each URI is a mirror of the same file. A digest mismatch stops the build at once.
-function Save-VerifiedFile {
+function Invoke-VerifiedDownload {
+    [CmdletBinding()]
     param(
-        [Parameter(Mandatory)] [string[]] $Uri,
-        [Parameter(Mandatory)] [string] $Path,
-        [Parameter(Mandatory)] [string] $Sha256
+        # One or more mirrors of the same file, tried in order.
+        [Parameter(Mandatory)][string[]]$Uri,
+        [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$Sha256,
+        [Parameter(Mandatory)][string]$OutFile
     )
-    foreach ($source in $Uri) {
+    $name = Split-Path -Leaf $OutFile
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $ProgressPreference = 'SilentlyContinue'
+    $downloaded = $false
+    foreach ($candidate in $Uri) {
         try {
-            (New-Object System.Net.WebClient).DownloadFile($source, $Path)
+            Invoke-WebRequest -Uri $candidate -OutFile $OutFile -UseBasicParsing
+            $downloaded = $true
+            break
         } catch {
-            Write-Warning "Download failed from $source"
-            continue
+            Write-Information "Download of $name failed from $candidate" -InformationAction Continue
         }
-        $actual = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
-        if ($actual -eq $Sha256) {
-            return
-        }
-        Remove-Item -Path $Path -Force -ErrorAction SilentlyContinue
-        Write-Error "FATAL: $Path SHA-256 is $actual, expected $Sha256"
-        exit 1
     }
-    Write-Error "FATAL: could not download $Path"
-    exit 1
+    if (-not $downloaded) {
+        throw "FATAL: could not download $name"
+    }
+    $actual = (Get-FileHash -Path $OutFile -Algorithm SHA256).Hash
+    if ($actual -ne $Sha256.ToUpperInvariant()) {
+        Remove-Item -Path $OutFile -Force -ErrorAction SilentlyContinue
+        throw "FATAL: $name SHA-256 is $actual, expected $($Sha256.ToUpperInvariant())"
+    }
+    Write-Information "$name SHA-256 verified" -InformationAction Continue
 }

@@ -57,7 +57,7 @@ run "impersonation_only_foundation" {
     error_message = "The scan identity must consume API quota only on its deployment project."
   }
   assert {
-    condition     = length(google_service_account.packer_build) == 0 && length(google_service_account.validate) == 0
+    condition     = length(google_service_account.packer_build) == 0 && length(google_service_account.packer_builder_vm) == 0 && length(google_service_account.validate) == 0
     error_message = "Impersonation must not enable the image purposes."
   }
   assert {

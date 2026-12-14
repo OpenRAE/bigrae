@@ -33,4 +33,19 @@ if command -v dockerd >/dev/null 2>&1; then
     rm -f /var/lib/docker/engine-id /etc/docker/key.json
 fi
 
+# A sealed image must not hold a password that logs in. Each instance gets its
+# own password after it boots. A locked ("!") or disabled ("*") field is safe.
+# An empty field is not: PAM nullok accepts it.
+usable=()
+while IFS=: read -r account password _; do
+    case "${password}" in
+        '!'* | '*'*) ;;
+        *) usable+=("${account}") ;;
+    esac
+done < <(getent shadow)
+if ((${#usable[@]})); then
+    echo "ERROR: these accounts have a usable password: ${usable[*]}" >&2
+    exit 1
+fi
+
 echo "=== Cleanup complete ==="
