@@ -124,7 +124,7 @@ passing ADR-040 compatibility gates.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/1923`
-- `docs/_deprecated/architecture/ctf-platform-administration-preflight-1923.md`
+- [CTF Platform Administration Preflight (#1923)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-platform-administration-preflight-1923.md)
 - `shifter/shifter_platform/config/_oidc_settings.py`
 - `shifter/shifter_platform/config/bootstrap_admin.py`
 - `shifter/shifter_platform/shared/verified_identity.py`

@@ -4,7 +4,7 @@ Status: design. Date: 2026-11-02.
 
 Issue #2564 is the contract. This design supersedes the Google-managed
 encryption decision of ADR-008-R5 for the Terraform-owned GCS buckets. The
-[#962 record](../_deprecated/architecture/gcp-gcs-cmek-preflight.md) stays as history.
+[#962 record](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-gcs-cmek-preflight.md) stays as history.
 
 ## Scope
 

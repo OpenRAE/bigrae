@@ -170,7 +170,7 @@ plugin, or executable message actions.
 
 ## CTF-014 customization boundaries
 
-ADR-051-R11 and the [communications preflight](../_deprecated/architecture/ctf-communications-raes-inject-preflight-2047.md)
+ADR-051-R11 and the [communications preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-communications-raes-inject-preflight-2047.md)
 already own these distinctions. `ctf.extensions.register_flag_validator` and
 `register_scoring_strategy` support trusted Django apps that the deployment
 installs. Their process-wide callable registrations are not tenant plugin

@@ -219,25 +219,25 @@ immutable compiled plan and retained pin.
 ## Evidence
 
 - `docs/architecture/uniform-content-ingestion-contract.md`
-- `docs/_deprecated/architecture/uniform-content-ingestion-preflight-1578.md`
-- `docs/_deprecated/architecture/environment-pack-consolidation-preflight-2550.md`
-- `docs/_deprecated/architecture/raes-artifact-requirement-resolution-preflight-1580.md`
-- `docs/_deprecated/architecture/raes-in-tenant-artifact-preparation-preflight-1583.md`
+- [Uniform Content Ingestion Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/uniform-content-ingestion-preflight-1578.md)
+- [Shifter-owned environment pack consolidation: architecture preflight (#2550)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/environment-pack-consolidation-preflight-2550.md)
+- [RAES Artifact-Requirement Resolution Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-artifact-requirement-resolution-preflight-1580.md)
+- [RAES In-Tenant Artifact Preparation Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-in-tenant-artifact-preparation-preflight-1583.md)
 - `docs/architecture/raes-in-tenant-artifact-preparation-design-1583.md`
 - `docs/ops/artifact-preparation.md`
 - `shifter/shifter_platform/shared/cloud/preparation_policy.py`
 - `shifter/shifter_platform/tests/shared/cloud/test_preparation_installation_readback.py`
 - `shifter/shifter_platform/tests/engine/services/test_preparation_controller.py`
 - `shifter/packer/preparation/QUALIFICATION.md`
-- `docs/_deprecated/architecture/aces-source-content-delivery-preflight-1564.md`
-- `docs/_deprecated/architecture/aces-feature-artifact-delivery-preflight-1565.md`
+- [ACES Source-Backed Content Delivery Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-source-content-delivery-preflight-1564.md)
+- [ACES Feature Artifact Delivery Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-feature-artifact-delivery-preflight-1565.md)
 - `docs/architecture/product-development-surfaces.md`
 - `docs/ops/content-ingestion.md`
 - `docs/adr/index.yaml`
 - `shifter/shifter_platform/cms/services/_tenant_pack_upload.py`
 - `shifter/shifter_platform/tests/cms/test_tenant_pack_upload.py`
-- `docs/_deprecated/architecture/raes-feature-artifact-acquisition-preflight-2463.md`
-- `docs/_deprecated/architecture/tenant-pack-removal-preflight-2520.md`
+- [RAES Feature-Artifact Acquisition Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-feature-artifact-acquisition-preflight-2463.md)
+- [Tenant pack removal architecture preflight (#2520)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/tenant-pack-removal-preflight-2520.md)
 - `shifter/shifter_platform/cms/services/_tenant_pack_removal.py`
 - `shifter/shifter_platform/cms/services/_pack_fence.py`
 - `shifter/shifter_platform/cms/services/_pack_references.py`

@@ -130,7 +130,7 @@
   {
     "rule_id": "ADR-004-R11",
     "owner": "@Brad-Edwards",
-    "reason": "CKV_AWS_144 / CKV2_AWS_62 (cross-region replication / event notifications): the portal user-uploads bucket stores ephemeral presigned-PUT data only; authoritative state is in RDS. Versioning and S3 server access logging are on since #2566, and noncurrent versions expire after one day to keep uploads ephemeral (#109). Cross-region replication was evaluated and rejected: it adds destination-bucket, KMS, and replication-role cost, and the upload data is re-creatable; see docs/_deprecated/architecture/s3-bucket-hardening-preflight.md (#143). Event notifications are omitted until a real consumer exists.",
+    "reason": "CKV_AWS_144 / CKV2_AWS_62 (cross-region replication / event notifications): the portal user-uploads bucket stores ephemeral presigned-PUT data only; authoritative state is in RDS. Versioning and S3 server access logging are on since #2566, and noncurrent versions expire after one day to keep uploads ephemeral (#109). Cross-region replication was evaluated and rejected: it adds destination-bucket, KMS, and replication-role cost, and the upload data is re-creatable; see the #218 architecture preflight and #143. Event notifications are omitted until a real consumer exists.",
     "expires_on": "2027-05-26",
     "paths": [
       "platform/terraform/modules/portal/s3/"

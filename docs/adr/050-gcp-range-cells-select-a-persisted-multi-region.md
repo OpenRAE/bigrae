@@ -55,7 +55,7 @@ and the module deriving NAT regions from the zone list.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/2029`
-- `docs/_deprecated/architecture/gcp-range-cell-zone-pool-preflight-2029.md`
+- [GCP Range-Cell Zone-Pool Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-cell-zone-pool-preflight-2029.md)
 - `shifter/shifter_platform/engine/services/_range/placement.py`
 - `shifter/shifter_platform/engine/migrations/0054_range_placement_zone.py`
 - `shifter/engine/provisioner/gcp/range_cell/placement.py`

@@ -77,9 +77,9 @@ entries, and external aptl:\* locators remain factual.
 ## Evidence
 
 - `docs/architecture/raes-migration-adr.md`
-- `docs/_deprecated/architecture/raes-hard-cutover-preflight-1862.md`
-- `docs/_deprecated/architecture/aptl-lilrae-techvault-identity-preflight-2062.md`
-- `docs/_deprecated/architecture/raes-legacy-surface-archive-preflight-1311.md`
+- [RAES hard-cutover architecture preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-hard-cutover-preflight-1862.md)
+- [APTL/LilRAE identity and TechVault boundary preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aptl-lilrae-techvault-identity-preflight-2062.md)
+- [RAES legacy-surface archive preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-legacy-surface-archive-preflight-1311.md)
 - `shifter/shifter_platform/cms/migrations/0041_raes_hard_cutover.py`
 - `shifter/shifter_platform/engine/migrations/0048_raes_hard_cutover.py`
 - `shifter/shifter_platform/shared/migrations/0008_raes_hard_cutover.py`

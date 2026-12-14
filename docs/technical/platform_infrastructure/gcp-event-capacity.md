@@ -53,5 +53,5 @@ The `access` role label, placement label, and taint are scheduling contracts.
 They are separate from the physical pool name.
 
 The binding architecture analysis is
-[GCP shared-service event capacity preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/gcp-shared-service-event-capacity-preflight-1816.md).
+[GCP shared-service event capacity preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-shared-service-event-capacity-preflight-1816.md).
 The operator procedure is [GCP event capacity profiles](../../ops/gcp-event-capacity.md).

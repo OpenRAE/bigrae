@@ -8,7 +8,7 @@ cutover: design system foundation)
 Status: Design artifact for review
 
 Architecture preflight:
-[`docs/_deprecated/architecture/spa-design-system-foundation-preflight-1299.md`](../_deprecated/architecture/spa-design-system-foundation-preflight-1299.md)
+[SPA Design System Foundation Preflight (#1299)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/spa-design-system-foundation-preflight-1299.md)
 
 (The standalone example assets from #1299 were removed in #3050; the SPA uses `frontend/src/index.css`.)
 

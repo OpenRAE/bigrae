@@ -2,7 +2,7 @@
 
 This is the deterministic, no-cloud half of the escape-validation suite. It
 inspects a rendered :data:`gcp.range_cell.plan.RangeCellPlan` for the firewall
-anti-patterns ``gcp-range-cell-boundary-controls-preflight-1345.md`` calls out:
+anti-patterns that the #1345 architecture preflight calls out:
 an ``allow`` rule whose source/destination reaches the shared range VPC beyond
 this range's own subnets (a peer-range escape path in a shared VPC) or a
 universal ``0.0.0.0/0`` / ``::/0`` allow. Findings carry the exact leaked

@@ -314,21 +314,21 @@ use shared low-level claim, capacity, lifecycle, audit, or adapter primitives.
 - `https://github.com/Brad-Edwards/bigrae/issues/28`
 - `https://github.com/Brad-Edwards/bigrae/issues/2169`
 - `docs/architecture/provider-neutral-range-substrate.md`
-- `docs/_deprecated/architecture/range-warm-pool-preflight-28.md`
-- `docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md`
-- `docs/_deprecated/architecture/ctf-openvpn-participant-access-preflight-1695.md`
-- `docs/_deprecated/architecture/non-ctf-openvpn-range-access-preflight-1696.md`
+- [Range warm-pool architecture preflight (#28)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-warm-pool-preflight-28.md)
+- [Runtime Mission Control lease policy preflight (#2169)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md)
+- [CTF OpenVPN Participant Access Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-openvpn-participant-access-preflight-1695.md)
+- [Non-CTF OpenVPN Range Access Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/non-ctf-openvpn-range-access-preflight-1696.md)
 - `docs/architecture/branch-routing-provider-coupling-inventory.md`
 - `docs/architecture/root-configured-backend-bundles.md`
 - `docs/architecture/range-isolation-model.md`
-- `docs/_deprecated/architecture/vm-guest-credential-preflight-762.md`
-- `docs/_deprecated/architecture/range-event-delivery-preflight-476.md`
-- `docs/_deprecated/architecture/gcp-range-cell-backend-preflight-1341.md`
-- `docs/_deprecated/architecture/gcp-range-cell-boundary-controls-preflight-1345.md`
-- `docs/_deprecated/architecture/scenario-gcp-range-cell-contract-preflight-1344.md`
-- `docs/_deprecated/architecture/gcp-scenario-endpoint-access-preflight-1349.md`
-- `docs/_deprecated/architecture/raes-interactive-access-gcp-preflight-1710.md`
-- `docs/_deprecated/architecture/gcp-access-workload-ingress-preflight-1711.md`
+- [VM Guest Credential Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/vm-guest-credential-preflight-762.md)
+- [Range Event Delivery Preflight (#476)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-event-delivery-preflight-476.md)
+- [GCP Range-Cell Backend Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-cell-backend-preflight-1341.md)
+- [GCP Range-Cell Boundary Controls Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-cell-boundary-controls-preflight-1345.md)
+- [Scenario-to-GCP Range-Cell Contract Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/scenario-gcp-range-cell-contract-preflight-1344.md)
+- [GCP Scenario Endpoint Access Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-scenario-endpoint-access-preflight-1349.md)
+- [RAES Interactive Access on GCP Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-interactive-access-gcp-preflight-1710.md)
+- [GCP Access-Workload Ingress Preflight (#1711)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-access-workload-ingress-preflight-1711.md)
 - `shifter/installation/contract.py`
 - `shifter/installation/registry.py`
 - `shifter/shifter_platform/engine/ecs.py`

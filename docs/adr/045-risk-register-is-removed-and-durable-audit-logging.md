@@ -68,9 +68,9 @@ write-once checkpoint exists.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/1374`
-- `docs/_deprecated/architecture/risk-register-removal-preflight-1374.md`
+- [Feature removal and audit rehome—issue 1374](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/risk-register-removal-preflight-1374.md)
 - `docs/architecture/audit-system-architecture.md`
-- `docs/_deprecated/architecture/audit-tamper-detection-preflight-327.md`
+- [Audit tamper detection preflight (#327)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/audit-tamper-detection-preflight-327.md)
 - `shifter/shifter_platform/shared/models.py`
 - `shifter/shifter_platform/shared/audit`
 - `shifter/shifter_platform/shared/audit_adapter.py`

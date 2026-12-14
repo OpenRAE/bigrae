@@ -180,7 +180,7 @@ failure. The import MUST NOT dispatch Packer or fall back to a tenant bake.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/1519`
-- `docs/_deprecated/architecture/rev1-build-deployment-provenance-preflight-1519.md`
+- [REV1 Build And Deployment Provenance Preflight (#1519)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/rev1-build-deployment-provenance-preflight-1519.md)
 - `docs/architecture/rev1-build-deployment-provenance.md`
 - `scripts/adr_guard/adr_guard.py`
 - `scripts/adr_guard/tests/test_deploy_workflow.py`
@@ -189,8 +189,8 @@ failure. The import MUST NOT dispatch Packer or fall back to a tenant bake.
 - `.github/workflows/packer-gcp-validate.yml`
 - `.github/workflows/packer-gcp.yml`
 - `docs/architecture/gcp-guest-images.md`
-- `docs/_deprecated/architecture/ghcr-vm-guest-image-preflight-2297.md`
-- `docs/_deprecated/architecture/gcp-foundation-image-bootstrap-preflight-2338.md`
+- [GHCR VM Guest Images Preflight (#2297)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ghcr-vm-guest-image-preflight-2297.md)
+- [Foundation-Only GCP Image Bootstrap Preflight (#2338)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-foundation-image-bootstrap-preflight-2338.md)
 - `docs/architecture/retired-gcp-environments-preflight-2668.md`
 - `docs/architecture/ubuntu-php-security-refresh-preflight-2556.md`
 - `docs/architecture/php-security-floor-design-2556.md`

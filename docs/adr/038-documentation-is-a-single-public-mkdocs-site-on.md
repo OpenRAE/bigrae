@@ -12,12 +12,16 @@ Accepted.
 
 Shifter documentation is authored as Markdown under top-level docs/ and
 published as one public mkdocs (Material) site on GitHub Pages. There is no
-second docs system: the in-app login-gated Django documentation app is retired
-and its product/user docs move onto the same site. Active internal design notes
+second docs system. The in-app login-gated Django documentation app is retired,
+and its product/user docs move onto the same site.
+
+Active internal design notes
 and machine registries stay in the repository but are kept off the published
-site; wholly retired or superseded design records are removed from
-docs/architecture/ and docs/design/ (preserved in Git history and owning
-issues). Doc relocations preserve content verbatim.
+site. Wholly retired or superseded design records are removed from
+docs/architecture/ and docs/design/; Git history and owning issues preserve
+them. The repository keeps no deprecated-documentation tree and no scratch notes
+or plans directories; Git history and owning issues preserve them. Doc
+relocations preserve content verbatim.
 
 ## Rules
 
@@ -30,12 +34,13 @@ app is retired rather than maintained alongside the site.
 
 ### ADR-038-R2
 
-Active internal design notes (docs/architecture/\*preflight\*.md, \*-adr.md),
-\_deprecated content, machine registries (docs/adr/\*.yaml), and scratch dirs
-(notes/, plans/) stay in the repository but are excluded from the published site
-via mkdocs exclude_docs; wholly retired or superseded design records are removed
-from docs/architecture/ and docs/design/. Every published page is reachable from
-nav and the site builds under `mkdocs build --strict`.
+Active internal design notes (docs/architecture/\*preflight\*.md, \*-adr.md) and
+machine registries (docs/adr/\*.yaml) stay in the repository. mkdocs
+exclude_docs excludes them from the published site. Wholly retired or superseded
+design records are removed from docs/architecture/ and docs/design/. Deprecated
+documentation and scratch notes and plans are removed, not retained in a
+separate tree. Every published page is reachable from nav, and the site builds
+under `mkdocs build --strict`.
 
 ### ADR-038-R3
 

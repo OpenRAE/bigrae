@@ -279,16 +279,16 @@ introduced without a later ADR.
 - `https://github.com/Brad-Edwards/bigrae/issues/1945`
 - `https://github.com/Brad-Edwards/bigrae/issues/1946`
 - `https://github.com/Brad-Edwards/bigrae/issues/2169`
-- `docs/_deprecated/architecture/organization-workspace-preflight-1325.md`
-- `docs/_deprecated/architecture/workspace-membership-roles-preflight-1326.md`
-- `docs/_deprecated/architecture/range-workspace-scoping-preflight-1327.md`
-- `docs/_deprecated/architecture/organization-workspace-admin-console-preflight-1938.md`
-- `docs/_deprecated/architecture/organization-profile-settings-preflight-1939.md`
-- `docs/_deprecated/architecture/workspace-network-egress-policy-preflight-1945.md`
-- `docs/_deprecated/architecture/workspace-resource-quotas-preflight-1946.md`
-- `docs/_deprecated/architecture/user-lifecycle-administration-preflight-1943.md`
-- `docs/_deprecated/architecture/range-workspace-scoping-administration-preflight-1944.md`
-- `docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md`
+- [Organization/workspace layer preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/organization-workspace-preflight-1325.md)
+- [Workspace membership and roles preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/workspace-membership-roles-preflight-1326.md)
+- [Range workspace scoping preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-workspace-scoping-preflight-1327.md)
+- [Organization/workspace admin console preflight (#1938)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/organization-workspace-admin-console-preflight-1938.md)
+- [Organization profile and settings preflight (#1939)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/organization-profile-settings-preflight-1939.md)
+- [Workspace Network Egress Policy Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/workspace-network-egress-policy-preflight-1945.md)
+- [Workspace resource quotas and usage preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/workspace-resource-quotas-preflight-1946.md)
+- [User lifecycle administration preflight (#1943)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/user-lifecycle-administration-preflight-1943.md)
+- [Range-to-workspace scoping administration preflight (#1944)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-workspace-scoping-administration-preflight-1944.md)
+- [Runtime Mission Control lease policy preflight (#2169)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md)
 - `scripts/check_layer_imports/layer_imports.yaml`
 - `shifter/shifter_platform/management/management/commands/check_model_fks.py`
 - `shifter/shifter_platform/cms/models/provisioning.py`

@@ -97,8 +97,8 @@ negative staff flags are not substitutes for the marker.
 - `platform/terraform/gcp/modules/platform-core/main.tf`
 - `platform/terraform/gcp/modules/platform-core/outputs.tf`
 - `docs/architecture/root-configured-backend-bundles.md`
-- `docs/_deprecated/architecture/verified-oidc-admin-bootstrap-preflight-1521.md`
-- `docs/_deprecated/architecture/ctf-isolated-participant-accounts-preflight-1206.md`
-- `docs/_deprecated/architecture/ctf-participant-lifecycle-preflight-535.md`
+- [Verified OIDC Administrator Bootstrap Preflight (#1521)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/verified-oidc-admin-bootstrap-preflight-1521.md)
+- [Isolated Temporary CTF Participant Accounts Preflight (#1206)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-isolated-participant-accounts-preflight-1206.md)
+- [CTF Participant Lifecycle Preflight (#535 / CTF-006)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-participant-lifecycle-preflight-535.md)
 - `docs/technical/architecture.md`
 - `docs/technical/dev/secrets.md`

@@ -6,7 +6,7 @@ Date: 2026-06-07
 
 Tracking issue: <https://github.com/Brad-Edwards/bigrae/issues/852>
 
-Companion preflight: [`../_deprecated/architecture/portal-context-processor-preflight-852.md`](../_deprecated/architecture/portal-context-processor-preflight-852.md)
+Companion preflight: [Portal Context Processor Preflight (#852)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/portal-context-processor-preflight-852.md)
 
 ## Method and scope
 

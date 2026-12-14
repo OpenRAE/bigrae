@@ -85,7 +85,7 @@ See [lifecycle contracts](identity-lifecycle-contracts.md) for the complete resu
 The warm pool keeps system-owned, pre-provisioned range generations that an initial
 launch can atomically claim, reducing cold-start latency without bypassing capacity,
 tenancy, or lifecycle controls. Its architecture is fixed by
-`docs/_deprecated/architecture/range-warm-pool-preflight-28.md` and the optional
+[Range warm-pool architecture preflight (#28)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-warm-pool-preflight-28.md) and the optional
 `range-warm-activation/v1` capability in `docs/architecture/provider-neutral-range-substrate.md`.
 
 Key seams:

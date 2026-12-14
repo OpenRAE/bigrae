@@ -425,26 +425,26 @@ withdrawn). Registry validation alone does not prove runtime delivery.
 - `docs/architecture/ctf-participant-inbox-design-2053.md`
 - `https://github.com/Brad-Edwards/bigrae/issues/2047`
 - `https://github.com/Brad-Edwards/bigrae/issues/2048`
-- `docs/_deprecated/architecture/ctf-communications-raes-inject-preflight-2047.md`
-- `docs/_deprecated/architecture/ctf-communication-delivery-engine-preflight-2049.md`
+- [CTF Communications And RAES Inject Realization Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-communications-raes-inject-preflight-2047.md)
+- [CTF Durable Communication Delivery Engine Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-communication-delivery-engine-preflight-2049.md)
 - `docs/architecture/ctf-email-durable-delivery-preflight-1525.md`
 - `docs/architecture/ctf-participant-email-preflight-664.md`
 - `docs/architecture/email-delivery-design-1525.md`
-- `docs/_deprecated/architecture/ctf-communication-api-cutover-preflight-2100.md`
+- [CTF Communication API And Legacy Cutover Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-communication-api-cutover-preflight-2100.md)
 - `docs/design/ctf-communications-console-boundaries-2052.md`
 - `docs/architecture/ctf-api-integration-preflight-2052.md`
-- `docs/_deprecated/architecture/ctf-multi-event-communications-preflight-2052.md`
+- [Multi-event communications and scheduling boundaries (#2052)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-multi-event-communications-preflight-2052.md)
 - `docs/architecture/ctf-communications-console-design-2052.md`
-- `docs/_deprecated/architecture/email-templating-delivery-preflight-581.md`
-- `docs/_deprecated/architecture/notifications-websocket-fanout-preflight-941.md`
-- `docs/_deprecated/architecture/ctf-realtime-notifications-preflight-665.md`
+- [Email Templating And Delivery Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/email-templating-delivery-preflight-581.md)
+- [Shared WebSocket Notification Fan-Out Preflight (#941)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/notifications-websocket-fanout-preflight-941.md)
+- [CTF real-time notifications preflight (#665 / CTF-802)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-realtime-notifications-preflight-665.md)
 - `docs/design/ctf-email-template-rendering-preflight-1095.md`
 - `docs/design/ctf-ledger-email-template-boundaries-580.md`
 - `docs/design/ctf-reminder-content-preflight-582.md`
 - `docs/design/ctf-recipient-time-zone-582.md`
 - `docs/architecture/audit-system-architecture.md`
 - `docs/architecture/raes-migration-adr.md`
-- `docs/_deprecated/architecture/organization-workspace-preflight-1325.md`
+- [Organization/workspace layer preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/organization-workspace-preflight-1325.md)
 - `shifter/shifter_platform/ctf/services/notification`
 - `shifter/shifter_platform/ctf/extensions.py`
 - `shifter/shifter_platform/ctf/models/event.py`

@@ -88,12 +88,12 @@ dedicated non-user demo/BAS or operator-validation path.
 - `https://github.com/Brad-Edwards/bigrae/issues/1348`
 - `https://github.com/Brad-Edwards/bigrae/issues/1354`
 - `docs/architecture/gdc-windows-dc-image-build.md`
-- `docs/_deprecated/architecture/gdc-vm-runtime-live-fire-gate-preflight-1348.md`
-- `docs/_deprecated/architecture/range-instantiation-policy-control-preflight-1354.md`
+- [GDC VM Runtime Live-Fire Gate Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gdc-vm-runtime-live-fire-gate-preflight-1348.md)
+- [Range Instantiation Policy Control Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-instantiation-policy-control-preflight-1354.md)
 - `docs/architecture/range-isolation-model.md`
-- `docs/_deprecated/architecture/gcp-range-cell-boundary-controls-preflight-1345.md`
-- `docs/_deprecated/architecture/scenario-gcp-range-cell-contract-preflight-1344.md`
-- `docs/_deprecated/architecture/gcp-normal-scenario-range-cell-migration-preflight-1350.md`
+- [GCP Range-Cell Boundary Controls Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-cell-boundary-controls-preflight-1345.md)
+- [Scenario-to-GCP Range-Cell Contract Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/scenario-gcp-range-cell-contract-preflight-1344.md)
+- [Normal GCP Scenario Range-Cell Migration Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-normal-scenario-range-cell-migration-preflight-1350.md)
 - `shifter/engine/provisioner/range_terraform/runner.py`
 - `shifter/engine/provisioner/gdc/networks.py`
 - `shifter/engine/provisioner/gdc/vm_runtime/assets.py`

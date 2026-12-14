@@ -15,7 +15,7 @@ Related artifacts:
 - `docs/design/ux-003-oss-shifter-research-personas.md` (personas and JTBD).
 - `docs/design/spa-design-system-foundation-1299.md` (the locked Apple-dark
   Tailwind v4 plus shadcn/ui system).
-- `docs/_deprecated/architecture/spa-cohesive-ux-preflight-1368.md` (binding guardrails).
+- [SPA Cohesive UX Preflight (#1368)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/spa-cohesive-ux-preflight-1368.md) (binding guardrails).
 
 ## Purpose and Scope
 

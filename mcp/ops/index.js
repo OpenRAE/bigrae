@@ -8,7 +8,7 @@
 // All tool definitions live in `tools/*`, request shapes in
 // `schemas.js`, AWS execution in `aws.js`, and GitHub Actions dispatch
 // in `github-actions.js`.
-// See docs/_deprecated/architecture/mcp-ops-modularization-preflight-690.md.
+// See the #690 architecture preflight.
 //
 // The entrypoint guard at the bottom keeps importing this module
 // (e.g. from tool-surface.test.js) side-effect-free: no server, no

@@ -114,7 +114,7 @@ admission uses the deployment-wide durable policy mutex.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/680`
-- `docs/_deprecated/architecture/capacity-aware-provisioning-preflight-680.md`
+- [Capacity-Aware Provisioning Preflight—Issue 680](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/capacity-aware-provisioning-preflight-680.md)
 - `shifter/shifter_platform/shared/capacity`
 - `shifter/shifter_platform/shared/cloud/aws/capacity_inventory.py`
 - `shifter/shifter_platform/shared/cloud/gcp/capacity_inventory.py`

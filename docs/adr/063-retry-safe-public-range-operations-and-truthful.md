@@ -30,7 +30,7 @@ review's proposed operable-lifecycle ADR; it does not overwrite or renumber the
 accepted ADR-057 (GCP east-west isolation / deferred service mesh) and does not
 adopt the proposal's broader release/restore qualification program. Design
 guidance and boundary inventory:
-docs/\_deprecated/architecture/public-range-operations-preflight-2086.md.
+[Retry-safe public range operations: architecture preflight #2086](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/public-range-operations-preflight-2086.md).
 
 ## Rules
 
@@ -187,7 +187,7 @@ Worker custody cannot be transferred or reset for another trial.
 
 - `https://github.com/Brad-Edwards/bigrae/issues/2086`
 - `https://github.com/Brad-Edwards/bigrae/issues/1919`
-- `docs/_deprecated/architecture/public-range-operations-preflight-2086.md`
+- [Retry-safe public range operations: architecture preflight #2086](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/public-range-operations-preflight-2086.md)
 - `docs/features/retry-safe-range-operations.md`
 - `docs/technical/shifter_platform/retry-safe-range-operations.md`
 - `shifter/shifter_platform/engine/services/_launch/intents.py`

@@ -107,7 +107,7 @@ decision yet); the zero-egress admitted-broker exception and the
 demand-strategy/allocation threading are revisited when the broker capability
 lands.
 
-The [M03 allocation preflight](https://github.com/OpenRAE/bigrae/blob/dev/docs/_deprecated/architecture/model-access/allocation-preflight-2120.md)
+The [M03 allocation preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/allocation-preflight-2120.md)
 records the current repository gaps and applies this decision to atomic
 launch-intent persistence, real-quota serialization, authoritative sharing
 resolution, generation-scoped release and configuration/error boundaries.
@@ -187,6 +187,6 @@ unresolved liability. Each range remains independently revocable.
 
 - `https://github.com/Brad-Edwards/bigrae/issues/681`
 - `docs/adr/060-model-access-allocation-accounting.md`
-- `docs/_deprecated/architecture/model-access/allocation-preflight-2120.md`
-- `docs/_deprecated/architecture/model-access/request-accounting-preflight-2121.md`
-- `docs/_deprecated/architecture/model-access/sharing-authority-preflight-2140.md`
+- [Quota allocation and pending grant preflight—#2120 / M03](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/allocation-preflight-2120.md)
+- [Request accounting and dispatch lease preflight: #2121 / M04](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/request-accounting-preflight-2121.md)
+- [Sharing membership and authority preflight—#2140 / M20](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/model-access/sharing-authority-preflight-2140.md)

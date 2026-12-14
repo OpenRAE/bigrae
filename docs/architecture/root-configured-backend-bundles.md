@@ -26,13 +26,13 @@ The implementation lives in `shifter/installation/`:
 - `examples/` contains validated AWS and GCP examples.
 
 Contract publication guidance for issue #1323 lives in
-`docs/_deprecated/architecture/backend-bundle-contract-publication-preflight-1323.md`.
+[Backend Bundle Contract Publication Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/backend-bundle-contract-publication-preflight-1323.md).
 Cross-backend Helm packaging and AWS EKS bundle constraints for issue #1324
-live in `docs/_deprecated/architecture/aws-eks-helm-packaging-preflight-1324.md`.
+live in [AWS EKS And Backend-Neutral Helm Packaging Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aws-eks-helm-packaging-preflight-1324.md).
 GCP migration constraints for issue #729 live in
-`docs/_deprecated/architecture/gcp-backend-bundle-migration-preflight-729.md`.
+[GCP Backend Bundle Migration Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-backend-bundle-migration-preflight-729.md).
 Backend-aware setup and doctor UX constraints for issue #727 live in
-`docs/_deprecated/architecture/backend-aware-setup-doctor-preflight-727.md`.
+[Backend-Aware Setup And Doctor Preflight (#727)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/backend-aware-setup-doctor-preflight-727.md).
 
 Published operator docs:
 

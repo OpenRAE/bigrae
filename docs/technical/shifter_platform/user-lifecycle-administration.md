@@ -6,7 +6,7 @@ This note describes the implementation of user lifecycle administration
 (PLAT-236, issue #1943): account state transitions, administrator-triggered
 password reset, and bounded ownership transfer. It is constrained by PLAT-241
 (cloud-agnostic, proven components) and the architecture preflight at
-`docs/_deprecated/architecture/user-lifecycle-administration-preflight-1943.md`.
+[User lifecycle administration preflight (#1943)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/user-lifecycle-administration-preflight-1943.md).
 
 ## Account state model
 

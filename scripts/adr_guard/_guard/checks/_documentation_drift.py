@@ -11,12 +11,11 @@ from .._common import Violation, _boundary_mock_base_reference_candidates, _git_
 
 DOCS_COVERAGE_MANIFEST = "docs/adr/documentation-coverage.yaml"
 DOCS_COVERAGE_RULE_ID = "ADR-022-R1"
-_DOCS_EXCLUDED_PART = "_deprecated"
 
 
 def _doc_path_is_excluded(slug: str) -> bool:
-    """A doc under a deprecated or hidden path part is not serveable."""
-    return any(part == _DOCS_EXCLUDED_PART or part.startswith(".") for part in slug.split("/") if part)
+    """A doc under a hidden path part is not serveable."""
+    return any(part.startswith(".") for part in slug.split("/") if part)
 
 
 def _drift_violation(message: str) -> Violation:

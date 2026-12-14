@@ -103,6 +103,6 @@ the platform contains no entitlement system (see ADR-034).
 
 - `https://github.com/Brad-Edwards/bigrae/issues/2075`
 - `docs/architecture/product-development-surfaces.md`
-- `docs/_deprecated/architecture/bigrae-consume-development-boundary-preflight-2075.md`
+- [BigRAE Consume And Development Boundary Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/bigrae-consume-development-boundary-preflight-2075.md)
 - `docs/adr/index.yaml`
 - `docs/adr/070-github-less-gcp-deployment.md`

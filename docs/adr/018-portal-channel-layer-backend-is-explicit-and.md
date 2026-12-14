@@ -68,4 +68,4 @@ Enforced by shifter/shifter_platform/tests/config/test_channel_layers.py in CI.
 - `platform/terraform/environments/prod/portal/terraform.tfvars`
 - `.github/workflows/_shifter-platform.yml`
 - `docs/architecture/portal-channel-layer-backend.md`
-- `docs/_deprecated/architecture/aws-portal-redis-channel-layer-preflight-849.md`
+- [AWS Portal Redis Channel-Layer Preflight (#849)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aws-portal-redis-channel-layer-preflight-849.md)

@@ -81,6 +81,6 @@ policy and therefore are exceptional.
 
 - `https://github.com/Brad-Edwards/bigrae/issues/1520`
 - `docs/architecture/rev1/security.md`
-- `docs/_deprecated/architecture/browser-security-policy-preflight-1520.md`
+- [Browser Security Policy Preflight (#1520)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/browser-security-policy-preflight-1520.md)
 - `docs/architecture/browser-csp-enforcement-design-2090.md`
 - `https://docs.djangoproject.com/en/6.0/ref/csp/`

@@ -1,7 +1,7 @@
 # Challenge statistics visibility
 
 Issue #522 uses the existing participant and organizer challenge detail pages. CTF-013 places organizer administration in Mission Control. CTF-407 defines four statistics and the 30-second refresh bound. This preflight describes the design against revision `ac074ac13`. [Administration](../requirements/CTF-013/requirement.md) · [Challenge statistics](../requirements/CTF-407/requirement.md)
-The [earlier preflight](../_deprecated/architecture/ctf-challenge-statistics-preflight-539.md) predates the current API and React pages.
+The [earlier preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-challenge-statistics-preflight-539.md) predates the current API and React pages.
 
 ## Event setting and access
 

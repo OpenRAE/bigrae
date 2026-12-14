@@ -394,7 +394,7 @@ and scripts/bootstrap/aws_env_destroy.py resolves managed, exceptional-default,
 and explicit external topology from positive state evidence, failing closed when
 it cannot. Live migration of existing runners and its operational evidence
 remain outstanding and are not claimed complete by this ADR. See
-docs/\_deprecated/architecture/github-runner-placement-preflight-1437.md for
+[AWS runner placement preflight (#1437)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/github-runner-placement-preflight-1437.md) for
 concrete validation, IAM, secret-transport, lifecycle, and evidence gaps.
 Established by #1222; escape hatch added by #1425; durable direction recorded by #1437.
 
@@ -449,7 +449,7 @@ global-IAM output and wired to the `AWS_IMAGE_ROLE_ARN_<ENV>` GitHub secret; the
 actual global-IAM `terraform apply` + secret creation + OIDC-subject
 verification is a post-merge operator cutover, not part of the implementation
 PR. Binding design note:
-`docs/_deprecated/architecture/packer-base-build-privilege-boundary-preflight-1656.md`.
+[Packer Base-Build Privilege Boundary Preflight (#1656)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/packer-base-build-privilege-boundary-preflight-1656.md).
 Established by #1656. Rename amendment (#2555): the legacy literal subjects may
 use the reviewed github_subject_prefix expression, which selects exactly one
 legacy or immutable owner/repository-ID format. The guard reuses its HCL
@@ -510,9 +510,9 @@ inventory every credentialed caller (`release-gcp.yml`, `packer-gcp.yml`,
 OIDC/IAM/WIF and GitHub Environment policy activation is a documented post-merge
 operator cutover with readback, not an effect of merging Terraform. Binding
 design notes:
-`docs/_deprecated/architecture/credentialed-workflow-dispatch-trust-preflight-1690.md`
+[Credentialed Workflow Dispatch Trust Preflight (#1690)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/credentialed-workflow-dispatch-trust-preflight-1690.md)
 and
-`docs/_deprecated/architecture/gcp-ci-purpose-identities-promotion-integrity-preflight-1699.md`.
+[GCP CI Purpose Identities And Promotion Integrity Preflight (#1699)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-ci-purpose-identities-promotion-integrity-preflight-1699.md).
 Established by the architecture preflights for #1690 and #1699. For external
 deployment inventory (common contract owned by the deployment-inventory design),
 deployment IDs are data and purpose capabilities remain closed product policy.
@@ -633,7 +633,7 @@ sends `local.common_tags` in the create request.
 these exact boundary, ARN, action, condition, and listener-tag shapes with
 focused negative tests; `_quality.yml` CI inspects both the policy and runtime
 Terraform inputs. Binding design note:
-`docs/_deprecated/architecture/proof-vpn-gateway-permissions-preflight-1755.md`.
+[Proof VPN Gateway Permissions Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/proof-vpn-gateway-permissions-preflight-1755.md).
 Established by #1755.
 
 ### ADR-004-R26
@@ -703,10 +703,10 @@ GEN-002 (Executable Architecture Governance). Established by #247.
 - `platform/terraform/.checkov.yaml`
 - `docs/architecture/terraform-unused-boundary-3055.md`
 - `docs/adr/exceptions.yaml`
-- `docs/_deprecated/architecture/credentialed-workflow-dispatch-trust-preflight-1690.md`
-- `docs/_deprecated/architecture/gcp-ci-purpose-identities-promotion-integrity-preflight-1699.md`
-- `docs/_deprecated/architecture/checkov-soft-fail-preflight-757.md`
-- `docs/_deprecated/architecture/proof-vpn-gateway-permissions-preflight-1755.md`
+- [Credentialed Workflow Dispatch Trust Preflight (#1690)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/credentialed-workflow-dispatch-trust-preflight-1690.md)
+- [GCP CI Purpose Identities And Promotion Integrity Preflight (#1699)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-ci-purpose-identities-promotion-integrity-preflight-1699.md)
+- [Checkov Soft-Fail Policy (ADR-004-R11)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/checkov-soft-fail-preflight-757.md)
+- [Proof VPN Gateway Permissions Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/proof-vpn-gateway-permissions-preflight-1755.md)
 - `docs/technical/dev/adr-enforcement.md`
 - `docs/technical/dev/ci-cd.md`
 - `platform/terraform/gcp/modules/cicd-oidc-identity/main.tf`

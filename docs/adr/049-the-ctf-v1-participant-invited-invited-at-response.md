@@ -45,7 +45,7 @@ projection fails closed if any is restored.
 ## Evidence
 
 - `https://github.com/Brad-Edwards/bigrae/issues/535`
-- `docs/_deprecated/architecture/ctf-participant-lifecycle-preflight-535.md`
+- [CTF Participant Lifecycle Preflight (#535 / CTF-006)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/ctf-participant-lifecycle-preflight-535.md)
 - `shifter/shifter_platform/openapi/v1.retirements.json`
 - `shifter/shifter_platform/ctf/api/serializers/organizer_ops.py`
 - `shifter/shifter_platform/ctf/migrations/0048_participant_lifecycle_535.py`

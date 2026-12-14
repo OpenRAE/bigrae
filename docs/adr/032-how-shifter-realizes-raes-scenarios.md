@@ -314,17 +314,17 @@ authority.
 - `https://github.com/Brad-Edwards/bigrae/issues/1937`
 - `https://github.com/OpenRAE/rae/issues/713`
 - `https://github.com/OpenRAE/rae/pull/1041`
-- `docs/_deprecated/architecture/aces-runtime-target-backend-manifest-preflight-1233.md`
-- `docs/_deprecated/architecture/aces-provisioning-plan-transport-preflight-1522.md`
-- `docs/_deprecated/architecture/raes-provisioning-plan-accessor-boundary-preflight-1937.md`
-- `docs/_deprecated/architecture/aces-backend-manifest-realizability-preflight-1563.md`
-- `docs/_deprecated/architecture/aces-source-content-delivery-preflight-1564.md`
-- `docs/_deprecated/architecture/aces-feature-artifact-delivery-preflight-1565.md`
-- `docs/_deprecated/architecture/aces-composition-realization-verification-preflight-1569.md`
-- `docs/_deprecated/architecture/aces-service-reachability-preflight-1562.md`
-- `docs/_deprecated/architecture/aces-account-credentials-preflight-1560.md`
-- `docs/_deprecated/architecture/aces-domain-topology-preflight-1606.md`
-- `docs/_deprecated/architecture/raes-interactive-access-gcp-preflight-1710.md`
+- [ACES RuntimeTarget and Backend Manifest Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-runtime-target-backend-manifest-preflight-1233.md)
+- [ACES Provisioning Plan Transport Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-provisioning-plan-transport-preflight-1522.md)
+- [RAES ProvisioningPlan accessor boundary decision (#1937)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-provisioning-plan-accessor-boundary-preflight-1937.md)
+- [ACES Backend Manifest Realizability Ledger Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-backend-manifest-realizability-preflight-1563.md)
+- [ACES Source-Backed Content Delivery Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-source-content-delivery-preflight-1564.md)
+- [ACES Feature Artifact Delivery Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-feature-artifact-delivery-preflight-1565.md)
+- [ACES Composition Realization Verification Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-composition-realization-verification-preflight-1569.md)
+- [ACES Authored Service Reachability Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-service-reachability-preflight-1562.md)
+- [ACES Account Credential Realization Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-account-credentials-preflight-1560.md)
+- [ACES Domain-Topology Expressivity Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/aces-domain-topology-preflight-1606.md)
+- [RAES Interactive Access on GCP Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-interactive-access-gcp-preflight-1710.md)
 - `.importlinter`
 - `docs/requirements/GEN-002/requirement.md`
 - `scripts/adr_guard/_guard/checks/adr_registry.py`
@@ -333,7 +333,7 @@ authority.
 - `shifter/shifter_platform/shared/raes/domain_topology.py`
 - `shifter/shifter_platform/shared/raes/runtime_target.py`
 - `docs/architecture/native-ec2-runtime.md`
-- `docs/_deprecated/architecture/raes-feature-artifact-acquisition-preflight-2463.md`
+- [RAES Feature-Artifact Acquisition Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/raes-feature-artifact-acquisition-preflight-2463.md)
 - `docs/architecture/registered-gcp-range-projects-2716.md`
 - `shifter/shifter_platform/shared/gcp_range_projects.py`
 - `shifter/shifter_platform/engine/models/_gcp_range_projects.py`

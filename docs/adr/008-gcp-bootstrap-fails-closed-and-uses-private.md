@@ -239,20 +239,20 @@ WAF-inspected.
 - `docs/technical/platform_infrastructure/networking.md`
 - `shifter/shifter_platform/config/settings.py`
 - `shifter/shifter_platform/entrypoint.sh`
-- `docs/_deprecated/architecture/gke-control-plane-access-preflight.md`
-- `docs/_deprecated/architecture/gcp-vpc-firewall-preflight.md`
-- `docs/_deprecated/architecture/gcp-cloud-sql-deletion-protection-preflight.md`
-- `docs/_deprecated/architecture/gcp-workload-resource-iam-preflight-1517.md`
-- `docs/_deprecated/architecture/gcp-range-secret-project-boundary-preflight-1586.md`
-- `docs/_deprecated/architecture/gcp-native-identity-authority-preflight-2320.md`
-- `docs/_deprecated/architecture/gcp-range-host-artifact-delivery-preflight-1644.md`
+- [GKE Control-Plane Access Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gke-control-plane-access-preflight.md)
+- [GCP VPC Firewall Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-vpc-firewall-preflight.md)
+- [GCP Cloud SQL Deletion Protection Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-cloud-sql-deletion-protection-preflight.md)
+- [GCP workload resource IAM preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-workload-resource-iam-preflight-1517.md)
+- [GCP range-secret project boundary preflight (#1586)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-secret-project-boundary-preflight-1586.md)
+- [GCP native identity and operator authority preflight (#2320)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-native-identity-authority-preflight-2320.md)
+- [GCP range-host artifact delivery preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-range-host-artifact-delivery-preflight-1644.md)
 - `scripts/check_tf_gcp_iam_resource_scope/check_tf_gcp_iam_resource_scope.py`
-- `docs/_deprecated/architecture/gcp-gcs-cmek-preflight.md`
+- [GCP GCS CMEK Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-gcs-cmek-preflight.md)
 - `docs/architecture/gcp-gcs-cmek-design-2564.md`
 - `platform/terraform/gcp/modules/gcs-cmek/main.tf`
 - `scripts/bootstrap/gcp_storage_cmek.py`
-- `docs/_deprecated/architecture/gcp-redis-auth-tls-preflight.md`
+- [GCP Redis AUTH/TLS Preflight](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-redis-auth-tls-preflight.md)
 - `scripts/check_tf_gcp_runner_network/check_tf_gcp_runner_network.py`
 - `platform/terraform/gcp/modules/github-runner-network/main.tf`
 - `platform/terraform/gcp/global/github-runner/main.tf`
-- `docs/_deprecated/architecture/gcp-native-github-runner-preflight-1546.md`
+- [GCP-Native GitHub Runner Preflight (#1546)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-native-github-runner-preflight-1546.md)

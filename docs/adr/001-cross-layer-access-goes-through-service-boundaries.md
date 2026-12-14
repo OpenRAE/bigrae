@@ -129,7 +129,7 @@ package, and excludes `debugpy` from runtime dependencies.
 - `scripts/adr_guard/adr_guard.py`
 - `.importlinter`
 - `shifter/shifter_platform/management/management/commands/check_model_fks.py`
-- `docs/_deprecated/architecture/mission-control-runtime-service-boundary-preflight-994.md`
+- [Mission Control Runtime Service Boundary Preflight (#994)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/mission-control-runtime-service-boundary-preflight-994.md)
 - `shifter/shifter_platform/config/credential_scope.py`
 - `shifter/shifter_platform/engine/services/_worker_lifecycle/disposable.py`
 - `shifter/shifter_platform/scripts/import_contracts.py`
