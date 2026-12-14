@@ -1045,6 +1045,31 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
 
+      - uses: ./.github/actions/install-shellcheck
+
+      - name: Lint shell scripts
+        working-directory: shifter/packer
+        run: |
+          find scripts gcp/scripts -name '*.sh' -print0 | xargs -0 shellcheck
+          uv run python -m lint.shell_downloads scripts gcp/scripts
+
+      # The runner image supplies PowerShell. The analyzer version is pinned here,
+      # and its rules are in shifter/packer/PSScriptAnalyzerSettings.psd1.
+      - name: Lint PowerShell scripts
+        working-directory: shifter/packer
+        shell: pwsh
+        env:
+          PSSCRIPTANALYZER_VERSION: 1.25.0
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-PSResource -Name PSScriptAnalyzer -Version $env:PSSCRIPTANALYZER_VERSION -Repository PSGallery -TrustRepository -Scope CurrentUser -Quiet
+          Import-Module PSScriptAnalyzer -RequiredVersion $env:PSSCRIPTANALYZER_VERSION
+          $findings = @('scripts', 'gcp/scripts') | ForEach-Object {
+            Invoke-ScriptAnalyzer -Path $_ -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+          }
+          $findings | Format-Table RuleName, Severity, ScriptPath, Line -AutoSize | Out-String -Width 200
+          if (@($findings).Count -gt 0) { exit 1 }
+
   openvpn-lint:
     permissions:
       contents: read
@@ -1925,6 +1950,17 @@ jobs:
       - name: Install dependencies
         working-directory: shifter/packer
         run: uv sync --group dev
+
+      # The tests run `packer validate`; CI fails them when Packer or a locked plugin is absent.
+      - name: Setup Packer
+        uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
+        with:
+          version: 1.16.3
+
+      # Install the plugin versions in packer-plugins.lock from hash-checked archives.
+      - name: Install Packer plugins
+        working-directory: shifter/packer
+        run: bash scripts/bake/install-packer-plugins.sh
 
       # The package now owns the preparation worker runtime as well as Packer
       # HCL, so its Python tests publish the runtime's coverage to Sonar.

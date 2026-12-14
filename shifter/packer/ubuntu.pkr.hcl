@@ -40,6 +40,12 @@ source "amazon-ebs" "ubuntu" {
 build {
   sources = ["source.amazon-ebs.ubuntu"]
 
+  // The download helper that tools.sh sources: apt trusts only pinned keys.
+  provisioner "file" {
+    source      = "scripts/common/verified-fetch.sh"
+    destination = "/tmp/shifter-verified-fetch.sh"
+  }
+
   provisioner "shell" {
     scripts = [
       "scripts/ubuntu/base.sh",

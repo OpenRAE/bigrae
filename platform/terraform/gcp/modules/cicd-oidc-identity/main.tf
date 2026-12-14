@@ -17,6 +17,7 @@ locals {
 
   service_account_ids = {
     build        = "${replace(var.name_prefix, "-", "")}-packer"
+    builder_vm   = "${replace(var.name_prefix, "-", "")}-builder"
     validate     = "${replace(var.name_prefix, "-", "")}-validate"
     release_scan = "${replace(var.name_prefix, "-", "")}-scan"
     deploy       = "${replace(var.name_prefix, "-", "")}-deploy"
@@ -136,6 +137,16 @@ moved {
   to   = google_service_account.packer_build[0]
 }
 
+# The builder VMs run as this identity (#3063). It has no IAM role, so a token
+# from a builder's metadata server reaches no Google Cloud resource. The
+# image-build firewall rules select builder VMs by this identity.
+resource "google_service_account" "packer_builder_vm" {
+  count        = local.builder_enabled ? 1 : 0
+  project      = var.project_id
+  account_id   = local.service_account_ids.builder_vm
+  display_name = "Shifter ${var.environment} GCE builder VM (no roles)"
+}
+
 resource "google_service_account" "validate" {
   count        = local.validate_enabled ? 1 : 0
   project      = var.project_id
@@ -195,6 +206,15 @@ resource "google_service_account_iam_member" "packer_build_act_as_self" {
   count              = local.build_enabled ? 1 : 0
   depends_on         = [google_service_account.packer_build]
   service_account_id = local.service_account_names.build
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${local.service_account_emails.build}"
+}
+
+# The build identity attaches the role-less identity to the builder VMs it creates.
+resource "google_service_account_iam_member" "packer_build_act_as_builder_vm" {
+  count              = local.build_enabled ? 1 : 0
+  depends_on         = [google_service_account.packer_build, google_service_account.packer_builder_vm]
+  service_account_id = local.service_account_names.builder_vm
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${local.service_account_emails.build}"
 }

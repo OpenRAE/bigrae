@@ -1,0 +1,10 @@
+# Packer plugins for the AWS and GCP builds.
+# scripts/bake/install-packer-plugins.sh installs each plugin from its release
+# archive only when the archive SHA-256 matches this file. Each required_plugins
+# version in the templates must equal the version here.
+# Each SHA-256 matches the release SHA256SUMS file that HashiCorp signs with key
+# C874011F0AB405110D02105534365D9472D7468F.
+#
+# source                            version  linux_amd64 archive SHA-256
+github.com/hashicorp/amazon         1.8.4    8c86e53023a436d7b3e1ee41f48e0ac7a563200ebc01d3c1dfae82500d1e4332
+github.com/hashicorp/googlecompute  1.2.9    3224f362b8f6eeba7c22045e6ffad2944df4aa7d038a720a006360e1c6bf55d5
