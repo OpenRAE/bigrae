@@ -209,3 +209,58 @@ def test_result_contains_only_outer_lifecycle_membership_and_logical_access():
     assert set(result["access"][0]) == {"target_ref", "channel", "address", "port", "credential_ref"}
     assert "role" not in repr(result)
     assert "os_type" not in repr(result)
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        (("operation", "range_id"), True, "operation.range_id must be an integer"),
+        (("operation", "range_id"), 0, "operation.range_id"),
+        (("operation", "request_id"), "  ", "operation.request_id must be a non-empty"),
+        (("operation", "egress_mode"), "open", "operation.egress_mode must be one of"),
+        (("network_bindings",), {}, "network_bindings must be a list"),
+        (("access_declarations",), [{"target_ref": "instance-a", "channel": "vnc"}], "channel is unsupported"),
+        (("scenario_artifact", "digest"), "sha256:" + "0" * 64, "scenario artifact digest mismatch"),
+    ],
+)
+def test_request_fields_are_strict_and_located(path, value, message):
+    request = deepcopy(_request())
+    target = request
+    for key in path[:-1]:
+        target = target[key]  # type: ignore[index,assignment]
+    target[path[-1]] = value  # type: ignore[index]
+
+    with pytest.raises(RangeCellContractError) as caught:
+        validate_gcp_vm_range_cell_request(request)
+
+    assert message in str(caught.value)
+
+
+def test_request_without_egress_mode_resolves_to_status_quo():
+    request = deepcopy(_request())
+    del request["operation"]["egress_mode"]  # type: ignore[attr-defined]
+
+    assert validate_gcp_vm_range_cell_request(request)["operation"] == {
+        "request_id": "request-a",
+        "range_id": 42,
+        "egress_mode": "status-quo",
+    }
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("port", "22", "access[0].port must be an integer"),
+        ("port", True, "access[0].port must be an integer"),
+        ("address", "host.example", "access[0].address must be a resolved IP address"),
+        ("credential_ref", "plain-secret", "access[0].credential_ref must be a GCP Secret Manager reference"),
+    ],
+)
+def test_result_access_is_strict_and_never_echoes_the_value(field, value, message):
+    result = deepcopy(_result())
+    result["access"][0][field] = value  # type: ignore[index]
+
+    with pytest.raises(RangeCellContractError) as caught:
+        validate_gcp_vm_range_cell_result(result)
+
+    assert str(caught.value) == f"range-cell result {message}"

@@ -7,9 +7,10 @@ from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from pydantic import Field, model_validator
-from shifter_adapter_sdk.runtime import ClosedModel, Digest, ProvisioningValue, RuntimePlan, canonical_digest
+from shifter_adapter_sdk.runtime import ClosedModel, Digest, ProvisioningValue, RuntimePlan
 
 from shared.contracts.gcp_range_projects import MAX_PROJECTS_PER_RANGE, GcpProjectLease
+from shared.contracts.operation_envelope import canonical_payload_digest
 
 _UNAVAILABLE = "Preparation mapping is unavailable or outside its declared scope"
 
@@ -147,14 +148,16 @@ def _apply_edit(
         raise ValueError(_UNAVAILABLE)
     payload = resource["payload"]
     operation = _operation_payload(original, edit.address)
-    if canonical_digest(operation) != canonical_digest(payload):
+    if canonical_payload_digest(operation, allow_nan=False) != canonical_payload_digest(payload, allow_nan=False):
         raise ValueError(_UNAVAILABLE)
     authorities = governing_authorities(original, edit)
     matching = [row for row in authorities if row.get("requirement_kind") == edit.concern]
     if edit.concern not in concerns or len(matching) != 1:
         raise ValueError(_UNAVAILABLE)
     old_value = pointer_value(payload, edit.payload_pointer)
-    changed = canonical_digest(old_value) != canonical_digest(edit.value)
+    changed = canonical_payload_digest(old_value, allow_nan=False) != canonical_payload_digest(
+        edit.value, allow_nan=False
+    )
     if changed and any(row.get("mode") not in {"open", "constrained"} for row in authorities):
         raise ValueError(_UNAVAILABLE)
     _replace_scalar(candidate["resources"][edit.address]["payload"], edit)

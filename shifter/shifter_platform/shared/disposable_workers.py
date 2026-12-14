@@ -5,8 +5,9 @@ from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
-from shifter_adapter_sdk.runtime import ClosedModel, Digest, canonical_digest
+from shifter_adapter_sdk.runtime import ClosedModel, Digest
 
+from shared.contracts.operation_envelope import canonical_payload_digest
 from shared.raes.worker_host import WorkerNode, worker_host_nodes
 from shared.runtime_plugin_binding import PluginTargetBindings, RuntimeTargetImageProfile
 
@@ -80,7 +81,7 @@ class WorkerHostProfile(ClosedModel):
     @property
     def digest(self) -> str:
         """Identify the exact admitted apparatus snapshot."""
-        return canonical_digest(self.model_dump(mode="json"))
+        return canonical_payload_digest(self.model_dump(mode="json"), allow_nan=False)
 
     @property
     def nodes(self) -> tuple[WorkerNode, ...]:

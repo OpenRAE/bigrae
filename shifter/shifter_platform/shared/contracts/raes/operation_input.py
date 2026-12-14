@@ -32,11 +32,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any, cast
 from uuid import UUID
+
+from pydantic import BaseModel, Field
 
 from shared.contracts.gcp_cloud_content import CloudContentEnvelope
 from shared.contracts.gcp_range_projects import GcpProjectLease
+from shared.contracts.model_validation import CLOSED_MAPPING, one_of, validate_contract
 from shared.contracts.raes.artifact_binding import MAX_ARTIFACT_BINDINGS, ArtifactBinding, ArtifactBindingError
 from shared.contracts.raes.content_delivery import ContentDeliveryError, DeliveryBinding
 from shared.contracts.raes.participant_access import (
@@ -52,9 +55,6 @@ from .operation_input_identity import (
     RaesOperationInputError,
     RaesRangeIdentity,
     _optional_str,
-    _require,
-    _require_exact_keys,
-    _require_mapping,
     candidate_key,
     image_lookup_key,
     plan_image_lookup_keys,
@@ -106,55 +106,8 @@ class RaesInputBindings:
 # registry dump or a full topology snapshot.
 MAX_DELIVERY_BINDINGS = 512
 
-_INPUT_KEYS = frozenset(
-    {
-        "plan",
-        "delivery_bindings",
-        "access_bindings",
-        "artifact_bindings",
-        "image_candidates",
-        "range_backend",
-        "instantiation_purpose",
-        "legacy_range_id",
-        "egress_mode",
-        "runtime_plugin",
-        "runtime_preparation",
-        "resource_generation",
-        "remote_access",
-        "management_targets",
-        "gcp_projects",
-        "cloud_content",
-    }
-)
-
-# Optional for rolling-deploy compatibility (#1580 / codex review): a newer producer
-# emits ``artifact_bindings`` only when a plan actually carries an artifact
-# requirement, and a newer consumer tolerates its absence in an older queued input.
-# The field is never required, so no OperationInput/envelope version bump is needed.
-# Optional for rolling-deploy compatibility (PLAT-238, ADR-043 window): a newer
-# producer always emits ``egress_mode``, but an older queued input minted before
-# this deploy carries none. Absence resolves to ``status-quo`` (inherit the
-# deployment baseline) -- the exact pre-feature behavior, never a silent
-# *weakening*: a ``none`` zero-egress or an active egress posture is always carried
-# explicitly, so a missing field can never be read as "allow egress".
-# ``remote_access`` (#2030) is emitted only for a range holding an OpenVPN
-# capability, so every other input stays byte-identical to the prior shape.
-_OPTIONAL_INPUT_KEYS = frozenset(
-    {
-        "artifact_bindings",
-        "egress_mode",
-        "runtime_plugin",
-        "runtime_preparation",
-        "resource_generation",
-        "remote_access",
-        "management_targets",
-        "gcp_projects",
-        "cloud_content",
-    }
-)
-
 # Mirrors ``installation.range_egress.RangeEgressMode`` without importing it (the
-# provisioner image does not load the installation/pydantic machinery, exactly as
+# provisioner image does not load the installation machinery, exactly as
 # ``_VALID_RANGE_BACKENDS`` mirrors the backend vocabulary). Closed here so an
 # unknown egress mode fails at the wire.
 _VALID_EGRESS_MODES = frozenset({"status-quo", "deny-all", "allowlist", "none"})
@@ -164,6 +117,46 @@ _DEFAULT_EGRESS_MODE = "status-quo"
 # pulls settings/policy machinery the provisioner image does not load. The
 # vocabulary is closed here so an unknown backend fails at the wire.
 _VALID_RANGE_BACKENDS = frozenset({"gce", "gdc", "ec2"})
+
+_Rows = list[dict[str, Any]]
+
+
+class _RaesInput(BaseModel):
+    """The closed key set and scalar fields of one RAES operation input.
+
+    Each binding row and the image candidates go on to their own closed parsers.
+
+    Optional keys keep rolling deploys compatible: a newer producer can emit one
+    and an older queued input can lack it. ``artifact_bindings`` rides only when
+    a plan carries an artifact requirement (#1580). ``remote_access`` rides only
+    for a range holding an OpenVPN capability (#2030), so every other input stays
+    byte-identical to the prior shape. An absent ``egress_mode`` is an input
+    minted before PLAT-238 and resolves to ``status-quo``, the exact pre-feature
+    behavior: a ``none`` zero-egress or an active posture is always carried
+    explicitly, so a missing field can never be read as "allow egress".
+    """
+
+    model_config = CLOSED_MAPPING
+
+    plan: dict[str, Any]
+    delivery_bindings: Annotated[_Rows, Field(max_length=MAX_DELIVERY_BINDINGS)]
+    access_bindings: Annotated[_Rows, Field(max_length=MAX_ACCESS_BINDINGS)]
+    artifact_bindings: Annotated[_Rows, Field(max_length=MAX_ARTIFACT_BINDINGS)] = []
+    image_candidates: object
+    range_backend: Annotated[Annotated[str, one_of(_VALID_RANGE_BACKENDS)] | None, Field(strict=True)]
+    instantiation_purpose: object
+    # An opaque naming key that rebuilds deterministic cloud-resource and secret
+    # names from ``Range.id``. It never selects or authorizes an Engine row --
+    # ``request_id`` plus the locked generation do that.
+    legacy_range_id: Annotated[int, Field(strict=True, gt=0)]
+    egress_mode: Annotated[Annotated[str, one_of(_VALID_EGRESS_MODES)] | None, Field(strict=True)] = None
+    runtime_plugin: object = None
+    runtime_preparation: object = None
+    resource_generation: object = None
+    remote_access: object = None
+    management_targets: object = None
+    gcp_projects: object = None
+    cloud_content: object = None
 
 
 @dataclass(frozen=True)
@@ -221,60 +214,10 @@ class RaesOperationInput:
         return [binding.to_transport() for binding in self.access_bindings]
 
 
-def _validated_egress_mode(value: object) -> str:
-    """Return the pinned effective egress mode, defaulting an absent field to status-quo.
-
-    A ``None`` (absent key) is an older queued input from before this deploy; it
-    resolves to ``status-quo`` -- inherit the deployment baseline -- which is the
-    exact pre-feature behavior and never a silent weakening (a ``none`` or active
-    posture is always carried explicitly). A *present but unrecognized* value fails
-    closed at the wire rather than being coerced, so a tampered input cannot smuggle
-    an unknown posture past the boundary.
-    """
-    if value is None:
-        return _DEFAULT_EGRESS_MODE
-    _require(isinstance(value, str) and value in _VALID_EGRESS_MODES, "raes operation input egress_mode is invalid")
-    return str(value)
-
-
-def _validated_backend(value: object) -> str | None:
-    """Return a normalized range backend, or None when the range carries no binding."""
-    if value is None:
-        return None
-    _require(isinstance(value, str), "raes operation input range_backend must be a string or null")
-    _require(
-        value in _VALID_RANGE_BACKENDS,
-        f"raes operation input range_backend must be one of: {', '.join(sorted(_VALID_RANGE_BACKENDS))}",
-    )
-    return str(value)
-
-
-def _validated_legacy_range_id(value: object) -> int:
-    """Return the opaque legacy naming key, or fail closed.
-
-    This integer reconstructs deterministic cloud-resource and secret names that
-    RAES already derives from ``Range.id``. It is never used to select or
-    authorize an Engine row -- ``request_id`` plus the locked generation do that.
-    """
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise RaesOperationInputError("raes operation input legacy_range_id must be an int")
-    if value <= 0:
-        raise RaesOperationInputError("raes operation input legacy_range_id must be positive")
-    return value
-
-
-def _validated_bindings(value: object) -> tuple[DeliveryBinding, ...]:
+def _validated_bindings(rows: _Rows) -> tuple[DeliveryBinding, ...]:
     """Rebuild every delivery binding through its own closed parser."""
-    if not isinstance(value, Sequence) or isinstance(value, str | bytes):
-        raise RaesOperationInputError("raes operation input delivery_bindings must be a list")
-    rows = list(value)
-    _require(
-        len(rows) <= MAX_DELIVERY_BINDINGS,
-        f"raes operation input carries more than {MAX_DELIVERY_BINDINGS} delivery bindings",
-    )
     bindings: list[DeliveryBinding] = []
-    for index, row in enumerate(rows):
-        raw = _require_mapping(row, f"raes operation input delivery_bindings[{index}]")
+    for index, raw in enumerate(rows):
         try:
             # DeliveryBinding.from_transport is the gate: it rejects unknown keys,
             # so a smuggled bucket / URL / signed-URL / bytes field cannot ride
@@ -285,7 +228,7 @@ def _validated_bindings(value: object) -> tuple[DeliveryBinding, ...]:
     return tuple(bindings)
 
 
-def _validated_access_bindings(value: object) -> tuple[ParticipantAccessBinding, ...]:
+def _validated_access_bindings(rows: _Rows) -> tuple[ParticipantAccessBinding, ...]:
     """Rebuild every participant-access binding through its own closed parser.
 
     ``ParticipantAccessBinding.from_transport`` is the gate: it rejects unknown
@@ -295,32 +238,24 @@ def _validated_access_bindings(value: object) -> tuple[ParticipantAccessBinding,
     the sidecar is the declaration of record the realized access is compared
     against (ADR-032-R10).
     """
-    if not isinstance(value, Sequence) or isinstance(value, str | bytes):
-        raise RaesOperationInputError("raes operation input access_bindings must be a list")
-    rows = list(value)
-    _require(
-        len(rows) <= MAX_ACCESS_BINDINGS,
-        f"raes operation input carries more than {MAX_ACCESS_BINDINGS} access bindings",
-    )
     bindings: list[ParticipantAccessBinding] = []
     seen: set[tuple[str, str]] = set()
-    for index, row in enumerate(rows):
-        raw = _require_mapping(row, f"raes operation input access_bindings[{index}]")
+    for index, raw in enumerate(rows):
         try:
             binding = ParticipantAccessBinding.from_transport(raw)
         except ParticipantAccessError as exc:
             raise RaesOperationInputError(f"raes operation input access_bindings[{index}]: {exc}") from None
         endpoint = (binding.target_address, binding.channel)
-        _require(
-            endpoint not in seen,
-            f"raes operation input access_bindings[{index}] duplicates {binding.target_address}/{binding.channel}",
-        )
+        if endpoint in seen:
+            raise RaesOperationInputError(
+                f"raes operation input access_bindings[{index}] duplicates {binding.target_address}/{binding.channel}"
+            )
         seen.add(endpoint)
         bindings.append(binding)
     return tuple(bindings)
 
 
-def _validated_artifact_bindings(value: object) -> tuple[ArtifactBinding, ...]:
+def _validated_artifact_bindings(rows: _Rows) -> tuple[ArtifactBinding, ...]:
     """Rebuild every fenced artifact binding through its own closed parser.
 
     ``ArtifactBinding.from_transport`` is the gate: it rejects unknown keys, so a
@@ -329,25 +264,17 @@ def _validated_artifact_bindings(value: object) -> tuple[ArtifactBinding, ...]:
     ``target`` is rejected because the provisioner resolves one binding per node,
     and a second binding for the same node is ambiguous.
     """
-    if not isinstance(value, Sequence) or isinstance(value, str | bytes):
-        raise RaesOperationInputError("raes operation input artifact_bindings must be a list")
-    rows = list(value)
-    _require(
-        len(rows) <= MAX_ARTIFACT_BINDINGS,
-        f"raes operation input carries more than {MAX_ARTIFACT_BINDINGS} artifact bindings",
-    )
     bindings: list[ArtifactBinding] = []
     seen: set[str] = set()
-    for index, row in enumerate(rows):
-        raw = _require_mapping(row, f"raes operation input artifact_bindings[{index}]")
+    for index, raw in enumerate(rows):
         try:
             binding = ArtifactBinding.from_transport(raw)
         except ArtifactBindingError as exc:
             raise RaesOperationInputError(f"raes operation input artifact_bindings[{index}]: {exc}") from None
-        _require(
-            binding.target not in seen,
-            f"raes operation input artifact_bindings[{index}] duplicates target {binding.target}",
-        )
+        if binding.target in seen:
+            raise RaesOperationInputError(
+                f"raes operation input artifact_bindings[{index}] duplicates target {binding.target}"
+            )
         seen.add(binding.target)
         bindings.append(binding)
     return tuple(bindings)
@@ -361,9 +288,11 @@ def _validated_preparation(obj: Mapping[str, Any], plugin: RuntimePin | None) ->
             preparation = RuntimePreparation.model_validate(obj["runtime_preparation"])
             if plugin is None or "provision.prepare" not in plugin.manifest.capabilities:
                 raise ValueError("Missing preparation capability")
-            from shifter_adapter_sdk.runtime import canonical_digest
+            from shared.contracts.operation_envelope import canonical_payload_digest
 
-            if preparation.pin_digest != plugin.digest or preparation.plan_digest != canonical_digest(obj["plan"]):
+            if preparation.pin_digest != plugin.digest or preparation.plan_digest != canonical_payload_digest(
+                obj["plan"], allow_nan=False
+            ):
                 raise ValueError("Preparation identity changed")
         except ValueError:
             raise RaesOperationInputError("raes operation input runtime preparation is invalid") from None
@@ -378,8 +307,8 @@ def parse_raes_operation_input(payload: object) -> RaesOperationInput:
     registry row carrying management metadata, a malformed candidate key, an
     unknown backend, or a non-positive legacy naming key.
     """
-    obj = _require_mapping(payload, "raes operation input")
-    _require_exact_keys(obj, _INPUT_KEYS, "raes operation input", optional=_OPTIONAL_INPUT_KEYS)
+    parsed = validate_contract(_RaesInput, payload, error=RaesOperationInputError, label="raes operation input")
+    obj = dict(cast("Mapping[str, Any]", payload))
     plugin = None
     if "runtime_plugin" in obj:
         try:
@@ -389,32 +318,33 @@ def parse_raes_operation_input(payload: object) -> RaesOperationInput:
             raise RaesOperationInputError("raes operation input runtime plugin binding is invalid") from None
     preparation = _validated_preparation(obj, plugin)
     resource_generation = obj.get("resource_generation")
-    if resource_generation is not None or obj["range_backend"] == "ec2":
+    if resource_generation is not None or parsed.range_backend == "ec2":
         try:
             valid_epoch = isinstance(resource_generation, str) and str(UUID(resource_generation)) == resource_generation
         except ValueError:
             valid_epoch = False
-        _require(valid_epoch, "raes operation input resource generation is missing or invalid")
-    access_bindings = _validated_access_bindings(obj["access_bindings"])
+        if not valid_epoch:
+            raise RaesOperationInputError("raes operation input resource generation is missing or invalid")
+    access_bindings = _validated_access_bindings(parsed.access_bindings)
     remote_access = parse_remote_access(obj["remote_access"]) if "remote_access" in obj else None
-    _require(
-        remote_access is None
-        or set(remote_access.target_refs) <= {f"{binding.target_address}#0" for binding in access_bindings},
-        "raes operation input remote access targets are not declared participant-access targets",
-    )
+    declared = {f"{binding.target_address}#0" for binding in access_bindings}
+    if remote_access is not None and not set(remote_access.target_refs) <= declared:
+        raise RaesOperationInputError(
+            "raes operation input remote access targets are not declared participant-access targets"
+        )
     from shared.contracts.range_management import validate_management_targets
 
-    management_targets = validate_management_targets(obj.get("management_targets", []), obj["plan"])
+    management_targets = validate_management_targets(obj.get("management_targets", []), parsed.plan)
     return RaesOperationInput(
-        plan=_require_mapping(obj["plan"], "raes operation input plan"),
-        delivery_bindings=_validated_bindings(obj["delivery_bindings"]),
+        plan=parsed.plan,
+        delivery_bindings=_validated_bindings(parsed.delivery_bindings),
         access_bindings=access_bindings,
-        artifact_bindings=_validated_artifact_bindings(obj.get("artifact_bindings", [])),
-        range_backend=_validated_backend(obj["range_backend"]),
-        instantiation_purpose=_optional_str(obj["instantiation_purpose"]),
-        legacy_range_id=_validated_legacy_range_id(obj["legacy_range_id"]),
-        egress_mode=_validated_egress_mode(obj.get("egress_mode")),
-        _image_candidates=_validated_candidates(obj["image_candidates"]),
+        artifact_bindings=_validated_artifact_bindings(parsed.artifact_bindings),
+        range_backend=parsed.range_backend,
+        instantiation_purpose=_optional_str(parsed.instantiation_purpose),
+        legacy_range_id=parsed.legacy_range_id,
+        egress_mode=parsed.egress_mode or _DEFAULT_EGRESS_MODE,
+        _image_candidates=_validated_candidates(parsed.image_candidates),
         runtime_plugin=plugin,
         runtime_preparation=preparation,
         resource_generation=resource_generation,

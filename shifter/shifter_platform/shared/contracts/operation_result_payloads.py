@@ -18,11 +18,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
-from uuid import UUID
+from typing import Annotated, Any
+
+from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, field_validator
 
 from shared.contracts.enums import ResourceStatus
 from shared.contracts.exceptions import ValidationError as OperationResultError
+from shared.contracts.model_validation import CLOSED_STRICT, NotNull, UuidText, one_of, validate_contract
 from shared.contracts.operation_result_members import _parse_private_host_results, _parse_raes_members
 from shared.contracts.raes.status import RAES_OPERATION_STATES, RAES_STATE_SUCCEEDED
 from shared.contracts.range_credentials import parse_rotation_result
@@ -207,232 +209,193 @@ def raes_snapshot(rank: int) -> StepSpec:
     return StepSpec(rank=rank, result_kind=_RESOURCE_STATE, shape=Shape.RAES_SNAPSHOT, status=None)
 
 
-def _require_dict(value: object, field: str) -> dict[str, Any]:
-    """Return ``value`` if it is a mapping, else fail closed."""
-    if not isinstance(value, dict):
-        raise OperationResultError(f"{field} must be an object")
-    return value
-
-
-def _require_exact_keys(value: dict[str, Any], allowed: frozenset[str], field: str) -> None:
-    """Fail closed unless ``value`` carries exactly ``allowed``."""
-    actual = frozenset(value)
-    unexpected = sorted(actual - allowed)
-    if unexpected:
-        raise OperationResultError(f"{field} has unexpected field(s): {', '.join(unexpected)}")
-    missing = sorted(allowed - actual)
-    if missing:
-        raise OperationResultError(f"{field} is missing field(s): {', '.join(missing)}")
-
-
-def _require_uuid(value: object, field: str) -> str:
-    """Return the canonical UUID string, else fail closed."""
-    if not isinstance(value, str):
-        raise OperationResultError(f"{field} must be a UUID string")
-    try:
-        return str(UUID(value))
-    except (ValueError, AttributeError, TypeError) as exc:
-        raise OperationResultError(f"{field} must be a valid UUID") from exc
-
-
-def _require_status(value: object, expected: ResourceStatus | None, field: str) -> str:
-    """Return a known status, optionally pinned to the one the step reports."""
-    if not isinstance(value, str):
-        raise OperationResultError(f"{field} must be a status string")
+def _pinned_status(value: str, info: ValidationInfo) -> str:
+    """Return a known status, pinned to the one the step reports when it declares one."""
     try:
         status = ResourceStatus(value)
     except ValueError:
-        raise OperationResultError(f"{field} is not a known resource status") from None
+        raise ValueError("is not a known resource status") from None
+    expected = (info.context or {}).get("spec", _UNPINNED).status
     if expected is not None and status != expected:
-        raise OperationResultError(f"{field} must be '{expected.value}' for this step, got '{status.value}'")
+        raise ValueError(f"must be '{expected.value}' for this step, got '{status.value}'")
     return status.value
 
 
-def _parse_instances(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
-    """Parse a bounded set of per-instance outcomes."""
-    _require_exact_keys(payload, frozenset({"instances"}), _PAYLOAD_FIELD)
-    raw = payload["instances"]
-    if not isinstance(raw, list):
-        raise OperationResultError("result payload instances must be a list")
-    if len(raw) > MAX_INSTANCE_OUTCOMES:
-        raise OperationResultError(f"result payload carries more than {MAX_INSTANCE_OUTCOMES} instance outcomes")
-    outcomes = []
-    for index, item in enumerate(raw):
-        entry = _require_dict(item, f"result payload instances[{index}]")
-        _require_exact_keys(entry, frozenset({"instance_uuid", "status"}), f"result payload instances[{index}]")
-        outcomes.append(
-            {
-                "instance_uuid": _require_uuid(entry["instance_uuid"], f"result payload instances[{index}] uuid"),
-                "status": _require_status(entry["status"], spec.status, f"result payload instances[{index}] status"),
-            }
-        )
-    return {"instances": outcomes}
+def _pinned_raes_state(value: str, info: ValidationInfo) -> str:
+    """Return an RAES state, pinned to the step's declared state when it declares one."""
+    expected = (info.context or {}).get("spec", _UNPINNED).raes_state
+    if expected is not None and value != expected:
+        raise ValueError(f"must be '{expected}' for this step")
+    return value
 
 
-def _parse_ngfw_state(value: object) -> dict[str, Any]:
-    """Parse the normalized, provider-neutral NGFW state block."""
-    state = _require_dict(value, "result payload ngfw_state")
-    unexpected = sorted(frozenset(state) - NGFW_STATE_KEYS)
-    if unexpected:
-        raise OperationResultError(f"result payload ngfw_state has unexpected field(s): {', '.join(unexpected)}")
-    return dict(state)
+_UNPINNED = StepSpec(rank=0, result_kind=_RESOURCE_STATE, shape=Shape.FAILURE, status=None)
+_Status = Annotated[str, AfterValidator(_pinned_status)]
+_Text = Annotated[str, Field(min_length=1)]
+_Bounded = Annotated[str, Field(max_length=MAX_DIAGNOSTIC_CHARS)]
 
 
-def _parse_ngfw(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
-    """Parse an NGFW transition result, with optional normalized state."""
-    required = frozenset({"ngfw_instance_uuid", "status"})
-    unexpected = sorted(frozenset(payload) - (required | {"ngfw_state"}))
-    if unexpected:
-        raise OperationResultError(f"result payload has unexpected field(s): {', '.join(unexpected)}")
-    missing = sorted(required - frozenset(payload))
-    if missing:
-        raise OperationResultError(f"result payload is missing field(s): {', '.join(missing)}")
-    parsed: dict[str, Any] = {
-        "ngfw_instance_uuid": _require_uuid(payload["ngfw_instance_uuid"], "result payload ngfw_instance_uuid"),
-        "status": _require_status(payload["status"], spec.status, "result payload status"),
-    }
-    if "ngfw_state" in payload:
-        parsed["ngfw_state"] = _parse_ngfw_state(payload["ngfw_state"])
-    return parsed
+class _InstanceOutcome(BaseModel):
+    """The outcome of one instance in an instance-batch result."""
+
+    model_config = CLOSED_STRICT
+
+    instance_uuid: UuidText
+    status: _Status
 
 
-def _parse_range_terminal(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
-    """Parse a range operation's terminal status result."""
-    _require_exact_keys(payload, frozenset({"status"}), _PAYLOAD_FIELD)
-    return {"status": _require_status(payload["status"], spec.status, "result payload status")}
+class _Instances(BaseModel):
+    """A bounded list of instance outcomes."""
+
+    model_config = CLOSED_STRICT
+
+    instances: Annotated[list[_InstanceOutcome], Field(max_length=MAX_INSTANCE_OUTCOMES)]
 
 
-def _parse_failure(payload: dict[str, Any], _spec_unused: StepSpec) -> dict[str, Any]:
-    """Parse a terminal failure: authored reason code plus bounded diagnostic."""
-    _require_exact_keys(payload, frozenset({"reason_code", "diagnostic"}), _PAYLOAD_FIELD)
-    reason_code = payload["reason_code"]
-    if not isinstance(reason_code, str) or reason_code not in REASON_CODES:
-        raise OperationResultError(f"result payload reason_code must be one of: {', '.join(sorted(REASON_CODES))}")
-    diagnostic = payload["diagnostic"]
-    if not isinstance(diagnostic, str):
-        raise OperationResultError("result payload diagnostic must be a string")
-    if len(diagnostic) > MAX_DIAGNOSTIC_CHARS:
-        raise OperationResultError(f"result payload diagnostic exceeds {MAX_DIAGNOSTIC_CHARS} characters")
-    return {"reason_code": reason_code, "diagnostic": diagnostic}
+class _Ngfw(BaseModel):
+    """An NGFW step result: the instance and its optional state."""
+
+    model_config = CLOSED_STRICT
+
+    ngfw_instance_uuid: UuidText
+    status: _Status
+    ngfw_state: Annotated[dict[str, Any] | None, NotNull] = None
+
+    @field_validator("ngfw_state")
+    @classmethod
+    def _normalized_state(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Admit only the provider-neutral fields; raw Terraform output never crosses."""
+        unexpected = sorted(frozenset(value or {}) - NGFW_STATE_KEYS)
+        if unexpected:
+            raise ValueError(f"has unexpected field(s): {', '.join(unexpected)}")
+        return value
 
 
-def _parse_raes_operation(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
-    """Parse an RAES operation observation, with an optional bounded reason.
+class _RangeTerminal(BaseModel):
+    """A range result that carries only its terminal status."""
 
-    ``raes_status`` is pinned to the step's declared state: the RAES vocabulary
-    is coarse and direction-free, so an unpinned body would let a late
-    ``running`` result be recorded under a terminal step (or the reverse).
-    """
-    # ``cleanup_inventory`` (#2086, ADR-063-R4) is the optional scoped provider
-    # inventory/readback evidence carried by a terminal destroy result.
-    _require_raes_keys(payload)
-    parsed: dict[str, Any] = {"raes_status": _validated_raes_state(payload, spec)}
-    reason = _parse_optional_status_reason(payload)
-    if reason is not None:
-        parsed["status_reason"] = reason
-    if "cleanup_inventory" in payload:
-        parsed["cleanup_inventory"] = _parse_cleanup_inventory(payload["cleanup_inventory"])
-    return parsed
+    model_config = CLOSED_STRICT
+
+    status: _Status
 
 
-def _require_raes_keys(payload: dict[str, Any]) -> None:
-    """Reject unexpected keys and require ``raes_status`` on an RAES result payload."""
-    unexpected = sorted(frozenset(payload) - frozenset({"raes_status", "status_reason", "cleanup_inventory"}))
-    if unexpected:
-        raise OperationResultError(f"{_PAYLOAD_FIELD} has unexpected field(s): {', '.join(unexpected)}")
-    if "raes_status" not in payload:
-        raise OperationResultError(f"{_PAYLOAD_FIELD} is missing field(s): raes_status")
+class _Failure(BaseModel):
+    """A failed step result with a closed reason code."""
+
+    model_config = CLOSED_STRICT
+
+    reason_code: Annotated[str, one_of(REASON_CODES)]
+    diagnostic: _Bounded
 
 
-def _validated_raes_state(payload: dict[str, Any], spec: StepSpec) -> str:
-    """Return the ``raes_status`` value, pinned to the step's declared state."""
-    state = payload["raes_status"]
-    if not isinstance(state, str) or state not in RAES_OPERATION_STATES:
-        raise OperationResultError(
-            f"{_PAYLOAD_FIELD} raes_status must be one of: {', '.join(sorted(RAES_OPERATION_STATES))}"
-        )
-    if spec.raes_state is not None and state != spec.raes_state:
-        raise OperationResultError(f"{_PAYLOAD_FIELD} raes_status must be '{spec.raes_state}' for this step")
-    return state
+class _ResidualCategory(BaseModel):
+    """The closed key set of one residual category; this contract does not check the values."""
 
+    model_config = CLOSED_STRICT
 
-def _parse_optional_status_reason(payload: dict[str, Any]) -> str | None:
-    """Return the bounded ``status_reason`` string when present, else ``None``."""
-    if "status_reason" not in payload:
-        return None
-    reason = payload["status_reason"]
-    if not isinstance(reason, str):
-        raise OperationResultError(f"{_PAYLOAD_FIELD} status_reason must be a string")
-    if len(reason) > MAX_DIAGNOSTIC_CHARS:
-        raise OperationResultError(f"{_PAYLOAD_FIELD} status_reason exceeds {MAX_DIAGNOSTIC_CHARS} characters")
-    return reason
+    category: object
+    count: object
 
 
 _CLEANUP_OUTCOMES = frozenset({"VERIFIED_ABSENT", "RESIDUALS_FOUND", "INCOMPLETE"})
 _CLEANUP_MAX_RESIDUAL_CATEGORIES = 32
 
 
-def _parse_cleanup_inventory(value: object) -> dict[str, Any]:
-    """Validate the bounded provider inventory/readback evidence (#2086, ADR-063-R4)."""
-    if not isinstance(value, dict):
-        raise OperationResultError(f"{_PAYLOAD_FIELD} cleanup_inventory must be an object")
-    _require_exact_keys(
-        value, frozenset({"outcome", "residual_categories", "scope"}), f"{_PAYLOAD_FIELD} cleanup_inventory"
-    )
-    outcome = value["outcome"]
-    if outcome not in _CLEANUP_OUTCOMES:
-        raise OperationResultError(
-            f"{_PAYLOAD_FIELD} cleanup_inventory outcome must be one of: {', '.join(sorted(_CLEANUP_OUTCOMES))}"
-        )
-    residuals = value["residual_categories"]
-    if not isinstance(residuals, list) or len(residuals) > _CLEANUP_MAX_RESIDUAL_CATEGORIES:
-        raise OperationResultError(f"{_PAYLOAD_FIELD} cleanup_inventory residual_categories must be a bounded list")
-    for index, entry in enumerate(residuals):
-        if not isinstance(entry, dict):
-            raise OperationResultError(
-                f"{_PAYLOAD_FIELD} cleanup_inventory residual_categories[{index}] must be an object"
-            )
-        _require_exact_keys(
-            entry, frozenset({"category", "count"}), f"{_PAYLOAD_FIELD} cleanup_inventory residual_categories[{index}]"
-        )
-    if not isinstance(value["scope"], dict):
-        raise OperationResultError(f"{_PAYLOAD_FIELD} cleanup_inventory scope must be an object")
-    return {"outcome": outcome, "residual_categories": residuals, "scope": value["scope"]}
+class _CleanupInventory(BaseModel):
+    """The bounded provider inventory/readback evidence (#2086, ADR-063-R4)."""
+
+    model_config = CLOSED_STRICT
+
+    outcome: Annotated[str, one_of(_CLEANUP_OUTCOMES)]
+    residual_categories: Annotated[list[_ResidualCategory], Field(max_length=_CLEANUP_MAX_RESIDUAL_CATEGORIES)]
+    scope: dict[str, Any]
 
 
-def _parse_raes_snapshot(payload: dict[str, Any], _spec_unused: StepSpec) -> dict[str, Any]:
+class _RaesOperation(BaseModel):
+    """An RAES operation observation, with an optional bounded reason and cleanup evidence.
+
+    ``raes_status`` is pinned to the step's declared state: the RAES vocabulary
+    is coarse and direction-free, so an unpinned body would let a late
+    ``running`` result be recorded under a terminal step (or the reverse).
+    """
+
+    model_config = CLOSED_STRICT
+
+    raes_status: Annotated[str, one_of(RAES_OPERATION_STATES), AfterValidator(_pinned_raes_state)]
+    status_reason: Annotated[_Bounded | None, NotNull] = None
+    cleanup_inventory: Annotated[_CleanupInventory | None, NotNull] = None
+
+
+class _RaesReady(BaseModel):
+    """The closed key set of an RAES terminal-ready result; owning parsers check each value."""
+
+    model_config = CLOSED_STRICT
+
+    raes_status: object
+    members: object
+    status_reason: object = None
+    completion: object = None
+    vpn_access: object = None
+    management_access: object = None
+    worker_observations: object = None
+
+
+class _SnapshotResource(BaseModel):
+    """One resource in an RAES runtime snapshot result."""
+
+    model_config = CLOSED_STRICT
+
+    address: _Text
+    resource_type: _Text
+    status: _Text
+
+
+class _RaesSnapshot(BaseModel):
+    """A bounded RAES runtime snapshot result."""
+
+    model_config = CLOSED_STRICT
+
+    resources: Annotated[list[_SnapshotResource], Field(max_length=MAX_SNAPSHOT_RESOURCES)]
+
+
+def _validated[ModelT: BaseModel](model: type[ModelT], payload: dict[str, Any], spec: StepSpec) -> ModelT:
+    """Validate one result payload against its closed shape for this step."""
+    return validate_contract(model, payload, error=OperationResultError, label=_PAYLOAD_FIELD, context={"spec": spec})
+
+
+def _parse_instances(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
+    """Parse a bounded set of per-instance outcomes."""
+    return _validated(_Instances, payload, spec).model_dump()
+
+
+def _parse_ngfw(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
+    """Parse an NGFW transition result, with optional normalized state."""
+    return _validated(_Ngfw, payload, spec).model_dump(exclude_unset=True)
+
+
+def _parse_range_terminal(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
+    """Parse a range operation's terminal status result."""
+    return _validated(_RangeTerminal, payload, spec).model_dump()
+
+
+def _parse_failure(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
+    """Parse a terminal failure: authored reason code plus bounded diagnostic."""
+    return _validated(_Failure, payload, spec).model_dump()
+
+
+def _parse_raes_operation(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
+    """Parse an RAES operation observation; absent optional fields stay absent."""
+    return _validated(_RaesOperation, payload, spec).model_dump(exclude_unset=True)
+
+
+def _parse_raes_snapshot(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
     """Parse the bounded RAES runtime-snapshot evidence."""
-    _require_exact_keys(payload, frozenset({"resources"}), _PAYLOAD_FIELD)
-    raw = payload["resources"]
-    if not isinstance(raw, list):
-        raise OperationResultError(f"{_PAYLOAD_FIELD} resources must be a list")
-    if len(raw) > MAX_SNAPSHOT_RESOURCES:
-        raise OperationResultError(f"{_PAYLOAD_FIELD} carries more than {MAX_SNAPSHOT_RESOURCES} snapshot resources")
-    resources = []
-    for index, item in enumerate(raw):
-        field = f"{_PAYLOAD_FIELD} resources[{index}]"
-        entry = _require_dict(item, field)
-        _require_exact_keys(entry, SNAPSHOT_ENTRY_KEYS, field)
-        for key in sorted(SNAPSHOT_ENTRY_KEYS):
-            if not isinstance(entry[key], str) or not entry[key]:
-                raise OperationResultError(f"{field} {key} must be a non-empty string")
-        resources.append({key: entry[key] for key in sorted(SNAPSHOT_ENTRY_KEYS)})
-    return {"resources": resources}
+    return _validated(_RaesSnapshot, payload, spec).model_dump()
 
 
 def _parse_raes_ready(payload: dict[str, Any], spec: StepSpec) -> dict[str, Any]:
     """Parse an RAES terminal-ready result plus its realized access projection."""
-    required = frozenset({"raes_status", "members"})
-    unexpected = sorted(
-        frozenset(payload)
-        - (required | {"status_reason", "completion", "vpn_access", "management_access", "worker_observations"})
-    )
-    if unexpected:
-        raise OperationResultError(f"{_PAYLOAD_FIELD} has unexpected field(s): {', '.join(unexpected)}")
-    missing = sorted(required - frozenset(payload))
-    if missing:
-        raise OperationResultError(f"{_PAYLOAD_FIELD} is missing field(s): {', '.join(missing)}")
-
+    _validated(_RaesReady, payload, spec)
     operation = _parse_raes_operation(
         {
             key: payload[key]

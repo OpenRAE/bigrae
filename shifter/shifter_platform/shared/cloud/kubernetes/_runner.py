@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 _TASK_CLEANUP_IDENTITY_MISMATCH = "Task cleanup identity mismatch"
 
 
-def _require_absent_task(
+def _verify_task_absent(
     core_api: object, namespace: str, job_name: str, expected: dict[str, Any], api_exception: type[Exception]
 ) -> None:
     """Missing Job metadata cannot hide a still-running owned pod."""
@@ -178,7 +178,7 @@ class KubernetesTaskRunner:
             batch_api, core_api, client_lib, api_exception = self._load_kubernetes_api()
             job = _read_job_status(batch_api, namespace, job_name, api_exception)
             if job is None:
-                _require_absent_task(core_api, namespace, job_name, expected_identity, api_exception)
+                _verify_task_absent(core_api, namespace, job_name, expected_identity, api_exception)
                 return
             if not _is_reserved_intent(job, job_name, expected_identity):
                 raise CloudTaskError(_TASK_CLEANUP_IDENTITY_MISMATCH)

@@ -20,7 +20,11 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import AfterValidator, BaseModel, Field
+
+from shared.contracts.model_validation import CLOSED_MAPPING, NonBlankText, checked_by, one_of, validate_contract
 
 from .image_policy import validate_management_ssh_port, validate_management_ssh_username, validate_provider_image_id
 
@@ -34,26 +38,42 @@ _SHA256_DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
 _ACQUISITIONS = frozenset({"pull", "copy", "import", "local-lookup", "none"})
 _TIMINGS = frozenset({"publication", "pack-ingestion", "backend-preparation", "realization"})
 
-_KEYS = frozenset(
-    {
-        "target",
-        "requirement_id",
-        "artifact_id",
-        "version",
-        "digest",
-        "media_type",
-        "mechanism",
-        "acquisition",
-        "timing",
-        "image_ref",
-        "image_id",
-        "machine_type",
-        "disk_size_gb",
-        "disk_type",
-        "management_ssh_port",
-        "management_ssh_username",
-    }
-)
+
+def _canonical_digest(value: str) -> str:
+    """Require a canonical ``sha256:<64 hex>`` digest."""
+    if not _SHA256_DIGEST.fullmatch(value):
+        raise ValueError("must be a canonical 'sha256:<64 hex>' value")
+    return value
+
+
+_Text = Annotated[NonBlankText, Field(strict=True)]
+
+
+class _Transport(BaseModel):
+    """The closed transport row; sizing and management fields are optional."""
+
+    model_config = CLOSED_MAPPING
+
+    target: _Text
+    requirement_id: _Text
+    artifact_id: _Text
+    version: _Text
+    digest: Annotated[_Text, AfterValidator(_canonical_digest)]
+    media_type: _Text
+    mechanism: _Text
+    acquisition: Annotated[_Text, one_of(_ACQUISITIONS)]
+    timing: Annotated[_Text, one_of(_TIMINGS)]
+    image_ref: _Text
+    image_id: Annotated[Any, checked_by(validate_provider_image_id, "must be an immutable GCE numeric identity")] = ""
+    machine_type: object = None
+    disk_size_gb: Annotated[int | None, Field(strict=True, gt=0)] = None
+    disk_type: object = None
+    management_ssh_port: Annotated[
+        Any, checked_by(validate_management_ssh_port, "must be an integer between 1 and 65535")
+    ] = 22
+    management_ssh_username: Annotated[
+        Any, checked_by(validate_management_ssh_username, "must be a local OS username or blank")
+    ] = ""
 
 
 class ArtifactBindingError(Exception):
@@ -91,57 +111,12 @@ class ArtifactBinding:
     @classmethod
     def from_transport(cls, raw: Mapping[str, Any]) -> ArtifactBinding:
         """Rebuild a binding from transport, rejecting unknown keys and bad shapes."""
-        if not isinstance(raw, Mapping):
-            raise ArtifactBindingError("artifact binding must be an object")
-        actual = frozenset(raw)
-        unexpected = sorted(actual - _KEYS)
-        if unexpected:
-            raise ArtifactBindingError(f"artifact binding has unexpected field(s): {', '.join(unexpected)}")
-        required = _KEYS - {
-            "machine_type",
-            "disk_size_gb",
-            "disk_type",
-            "image_id",
-            "management_ssh_port",
-            "management_ssh_username",
-        }
-        missing = sorted(required - actual)
-        if missing:
-            raise ArtifactBindingError(f"artifact binding is missing field(s): {', '.join(missing)}")
-
-        digest = _require_str(raw, "digest")
-        if not _SHA256_DIGEST.fullmatch(digest):
-            raise ArtifactBindingError("artifact binding digest must be a canonical 'sha256:<64 hex>' value")
-        acquisition = _require_str(raw, "acquisition")
-        if acquisition not in _ACQUISITIONS:
-            raise ArtifactBindingError(f"artifact binding acquisition must be one of {sorted(_ACQUISITIONS)}")
-        timing = _require_str(raw, "timing")
-        if timing not in _TIMINGS:
-            raise ArtifactBindingError(f"artifact binding timing must be one of {sorted(_TIMINGS)}")
-
-        try:
-            management_port = validate_management_ssh_port(raw.get("management_ssh_port", 22))
-            management_user = validate_management_ssh_username(raw.get("management_ssh_username", ""))
-        except ValueError as exc:
-            raise ArtifactBindingError(str(exc)) from None
-
+        row = validate_contract(_Transport, raw, error=ArtifactBindingError, label="artifact binding")
         return cls(
-            target=_require_str(raw, "target"),
-            requirement_id=_require_str(raw, "requirement_id"),
-            artifact_id=_require_str(raw, "artifact_id"),
-            version=_require_str(raw, "version"),
-            digest=digest,
-            media_type=_require_str(raw, "media_type"),
-            mechanism=_require_str(raw, "mechanism"),
-            acquisition=acquisition,
-            timing=timing,
-            image_ref=_require_str(raw, "image_ref"),
-            image_id=_provider_image_id(raw.get("image_id", "")),
-            machine_type=_optional_str(raw.get("machine_type")),
-            disk_size_gb=_optional_positive_int(raw.get("disk_size_gb")),
-            disk_type=_optional_str(raw.get("disk_type")),
-            management_ssh_port=management_port,
-            management_ssh_username=management_user,
+            **row.model_dump(exclude={"image_id", "machine_type", "disk_type"}),
+            image_id=row.image_id,
+            machine_type=_optional_str(row.machine_type),
+            disk_type=_optional_str(row.disk_type),
         )
 
     def to_transport(self) -> dict[str, Any]:
@@ -166,31 +141,6 @@ class ArtifactBinding:
         }
 
 
-def _provider_image_id(value: object) -> str:
-    """Legacy inventory has no provider ID; a supplied immutable ID must be valid."""
-    try:
-        return validate_provider_image_id(value)
-    except ValueError:
-        raise ArtifactBindingError("artifact image_id must be an immutable GCE numeric identity") from None
-
-
-def _require_str(raw: Mapping[str, Any], field: str) -> str:
-    """Return a non-empty string field, else fail closed."""
-    value = raw.get(field)
-    if not isinstance(value, str) or not value.strip():
-        raise ArtifactBindingError(f"artifact binding {field} must be a non-empty string")
-    return value
-
-
 def _optional_str(value: object) -> str:
     """Return a stripped string, or '' for absent/blank/non-string values."""
     return value if isinstance(value, str) and value.strip() else ""
-
-
-def _optional_positive_int(value: object) -> int | None:
-    """Return a positive int, or None; reject other shapes fail-closed."""
-    if value is None:
-        return None
-    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-        raise ArtifactBindingError("artifact binding disk_size_gb must be a positive int or null")
-    return value

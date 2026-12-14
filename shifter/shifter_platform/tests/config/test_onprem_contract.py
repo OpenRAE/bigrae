@@ -20,13 +20,13 @@ def test_contract_only_backend_refused_before_runtime_defaults(testing):
 def test_onprem_factories_deny_all_capabilities(settings):
     from installation.contract import BackendCapability
 
-    from shared.cloud import _require_capability, get_object_storage
+    from shared.cloud import _provider_with_capability, get_object_storage
     from shared.cloud.exceptions import CloudProviderNotImplementedError
 
     settings.CLOUD_PROVIDER = "onprem"
     for capability in BackendCapability:
         with pytest.raises(CloudProviderNotImplementedError):
-            _require_capability(capability)
+            _provider_with_capability(capability)
     with pytest.raises(CloudProviderNotImplementedError):
         get_object_storage()
 

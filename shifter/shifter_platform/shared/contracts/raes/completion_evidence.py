@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Mapping
 from typing import Any
 
 from shared.contracts.gcp_project_completion import GcpProjectCompletion
 from shared.contracts.gcp_range_projects import MAX_PROJECTS_PER_RANGE
+from shared.contracts.operation_envelope import canonical_payload_digest
 
 _KEYS = {
     "schema_version",
@@ -26,8 +26,7 @@ _MAX_BYTES = 262144
 
 def plan_digest(plan: Mapping[str, Any]) -> str:
     """Bind observations to the exact immutable serialized input."""
-    body = json.dumps(dict(plan), sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-    return "sha256:" + hashlib.sha256(body).hexdigest()
+    return canonical_payload_digest(dict(plan), allow_nan=False)
 
 
 def validate_completion_evidence(value: object) -> dict[str, Any]:

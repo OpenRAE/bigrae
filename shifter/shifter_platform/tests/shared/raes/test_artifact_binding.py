@@ -104,3 +104,28 @@ def test_rejects_non_positive_disk_size():
 
 def test_bound_is_declared():
     assert MAX_ARTIFACT_BINDINGS >= 1
+
+
+def test_read_only_mapping_round_trips_to_the_same_transport_row():
+    from types import MappingProxyType
+
+    binding = ArtifactBinding.from_transport(MappingProxyType(_row()))
+
+    assert ArtifactBinding.from_transport(binding.to_transport()) == binding
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"disk_size_gb": True}, "artifact binding disk_size_gb must be an integer"),
+        ({"target": "  "}, "artifact binding target must be a non-empty string"),
+        ({"acquisition": "steal"}, "artifact binding acquisition must be one of:"),
+        ({"image_id": "img-01"}, "artifact binding image_id must be an immutable GCE numeric identity"),
+    ],
+)
+def test_transport_fields_are_strict_and_never_echo_their_value(overrides, message):
+    with pytest.raises(ArtifactBindingError) as caught:
+        ArtifactBinding.from_transport(_row(**overrides))
+
+    assert str(caught.value).startswith(message)
+    assert all(str(value).strip() not in str(caught.value) for value in overrides.values() if str(value).strip())

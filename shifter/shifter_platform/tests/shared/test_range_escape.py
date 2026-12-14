@@ -246,3 +246,35 @@ class TestSanitization:
         # pre-commit hook); the runtime string is the real PEM header.
         assert contains_secret_shape("-----BEGIN " + "PRIVATE KEY-----")
         assert not contains_secret_shape("cross_range_private_ip unreachable after 2s")
+
+
+class TestClosedWireShape:
+    @pytest.mark.parametrize(
+        ("mutate", "message"),
+        [
+            (lambda data: data.update(extra=True), "report has unexpected field(s): extra"),
+            (lambda data: data.pop("suite_id"), "report is missing field(s): suite_id"),
+            (lambda data: data.update(range_id="1"), "report range_id must be an integer"),
+            (lambda data: data["checks"][0].update(elapsed_ms="5"), "report checks[0].elapsed_ms must be an integer"),
+            (lambda data: data["checks"].insert(0, "check"), "report checks[0] must be an object"),
+            (lambda data: data["checks"][0].update(check_id=""), "report checks[0].check_id"),
+        ],
+    )
+    def test_from_dict_rejects_open_or_mistyped_reports(self, mutate, message) -> None:
+        data = _report(SuiteMode.ONE_RANGE, _all_required_core_pass()).to_dict()
+        mutate(data)
+
+        with pytest.raises(EscapeContractError) as caught:
+            EscapeReport.from_dict(data)
+
+        assert str(caught.value).startswith(message)
+
+    def test_unknown_enum_value_is_not_echoed(self) -> None:
+        data = _report(SuiteMode.ONE_RANGE, _all_required_core_pass()).to_dict()
+        data["checks"][0]["boundary_code"] = "secret-looking-value"
+
+        with pytest.raises(EscapeContractError) as caught:
+            EscapeReport.from_dict(data)
+
+        assert "secret-looking-value" not in str(caught.value)
+        assert caught.value.__cause__ is None

@@ -21,14 +21,14 @@ binding identity, never per-run parameter values, SDL fragments, or secrets
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from raes import SDLError, parse_sdl_file
 from raes.instantiate import SDLInstantiationError, instantiate_scenario
+
+from shared.contracts.operation_envelope import canonical_payload_digest
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -107,7 +107,7 @@ class RunBindingResult:
     diagnostics: tuple[str, ...] = field(default_factory=tuple)
 
 
-def _bounded(text: object) -> str:
+def _diagnostic_text(text: object) -> str:
     """Collapse whitespace and cap a diagnostic string (never leaks bodies)."""
     return " ".join(str(text).split())[:_DIAGNOSTIC_CAP]
 
@@ -146,13 +146,7 @@ def is_parameterized(scenario_path: Path) -> bool:
 
 def _binding_identity(scenario_id: str, profile: str, parameters: Mapping[str, object]) -> str:
     """Return a stable one-way identity for a run binding (no raw values leak)."""
-    canonical = json.dumps(
-        {"scenario_id": scenario_id, "profile": profile, "parameters": dict(parameters)},
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
-    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return canonical_payload_digest({"scenario_id": scenario_id, "profile": profile, "parameters": dict(parameters)})
 
 
 def validate_run_binding(
@@ -190,12 +184,12 @@ def validate_run_binding(
         instantiate_scenario(scenario, binding, normalized_profile or None)
     except SDLInstantiationError as exc:
         scenario = None
-        diagnostics = tuple(_bounded(error) for error in exc.errors[:_MAX_DIAGNOSTICS]) or (
-            _bounded(type(exc).__name__),
+        diagnostics = tuple(_diagnostic_text(error) for error in exc.errors[:_MAX_DIAGNOSTICS]) or (
+            _diagnostic_text(type(exc).__name__),
         )
     except _SDL_READ_ERRORS as exc:
         scenario = None
-        diagnostics = (_bounded(type(exc).__name__),)
+        diagnostics = (_diagnostic_text(type(exc).__name__),)
 
     if scenario is None:
         return RunBindingResult(ok=False, diagnostics=diagnostics)

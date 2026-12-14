@@ -398,3 +398,20 @@ def test_manifest_accepts_only_empty_model_bindings(manifest):
     assert PluginManifest.model_validate(stored) == manifest
     with pytest.raises(ValueError):
         PluginManifest.model_validate(stored | {"model_bindings": {"participant": "server"}})
+
+
+def test_canonical_digest_defaults_escape_non_ascii_and_reject_non_finite_numbers():
+    value = {"b": "café", "a": 1}
+
+    assert canonical_digest(value) == "sha256:" + hashlib.sha256(b'{"a":1,"b":"caf\\u00e9"}').hexdigest()
+    with pytest.raises(ValueError):
+        canonical_digest({"a": float("nan")})
+
+
+def test_canonical_digest_options_select_literal_unicode_and_non_finite_numbers():
+    literal = canonical_digest({"b": "café", "a": 1}, ensure_ascii=False)
+
+    assert literal == "sha256:" + hashlib.sha256('{"a":1,"b":"café"}'.encode()).hexdigest()
+    assert canonical_digest({"a": float("nan")}, allow_nan=True) == (
+        "sha256:" + hashlib.sha256(b'{"a":NaN}').hexdigest()
+    )

@@ -8,7 +8,9 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, JsonValue, model_validator
-from shifter_adapter_sdk.runtime import ClosedModel, Digest, canonical_digest, decode_message
+from shifter_adapter_sdk.runtime import ClosedModel, Digest, decode_message
+
+from shared.contracts.operation_envelope import canonical_payload_digest
 
 MAX_BASELINE_BYTES = 1_048_576
 MAX_BASELINE_CIPHERTEXT_BYTES = 1_500_000
@@ -139,7 +141,7 @@ class GcpProjectState(ClosedModel):
     @property
     def digest(self) -> str:
         """Bind every semantic value; provider change tokens are not desired state."""
-        return canonical_digest(_state_comparison(self))
+        return canonical_payload_digest(_state_comparison(self), allow_nan=False)
 
 
 class GcpProjectBaseline(ClosedModel):
@@ -212,7 +214,7 @@ def _sorted_field(value: JsonObject, name: str) -> None:
     if items is not None:
         if not isinstance(items, list):
             raise ValueError(_INVALID)
-        value[name] = sorted(items, key=canonical_digest)
+        value[name] = sorted(items, key=lambda item: canonical_payload_digest(item, allow_nan=False))
 
 
 def _policy_comparison(policy: JsonObject) -> JsonObject:
@@ -253,7 +255,10 @@ def _state_comparison(state: GcpProjectState) -> JsonObject:
         name: {
             "resource": _resource_comparison(account.resource),
             "policy": _policy_comparison(account.policy),
-            "user_keys": sorted((_resource_comparison(key) for key in account.user_keys), key=canonical_digest),
+            "user_keys": sorted(
+                (_resource_comparison(key) for key in account.user_keys),
+                key=lambda item: canonical_payload_digest(item, allow_nan=False),
+            ),
         }
         for name, account in state.service_accounts.items()
     }
