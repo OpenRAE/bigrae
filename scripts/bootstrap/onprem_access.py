@@ -1,0 +1,122 @@
+"""Narrow operator references and fingerprint-authenticated host transport."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+import re
+import shlex
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+
+from installation.settings_onprem import ONPREM_REFERENCE_PATTERN, OnpremSettings
+
+from gcp_inputs import DeploymentInputError, write_private_file
+from gcp_process import ProcessResult, ProcessRunner
+
+
+def reference_value(reference: str, root: Path) -> str:
+    """Resolve only admitted references without symlinks or directory escapes."""
+    if re.fullmatch(ONPREM_REFERENCE_PATTERN, reference) is None:
+        raise DeploymentInputError("operator reference is not admitted")
+    if reference.startswith("env:"):
+        value = os.environ.get(reference[4:], "")
+        if value and len(value) <= 65536:
+            return value
+        raise DeploymentInputError("required operator reference is unavailable")
+    if not reference.startswith("file:"):
+        raise DeploymentInputError("bootstrap needs an explicit available operator reference")
+    parts = Path(reference[5:]).parts
+    descriptors = []
+    try:
+        current = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        descriptors.append(current)
+        for part in parts[:-1]:
+            current = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=current)
+            descriptors.append(current)
+        descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=current)
+        with os.fdopen(descriptor, encoding="utf-8") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+                raise DeploymentInputError("operator material must be a regular private file")
+            value = handle.read(65537)
+            if not value or len(value) > 65536:
+                raise DeploymentInputError("operator material is empty or exceeds its bound")
+            return value
+    except (OSError, UnicodeError, IndexError):
+        raise DeploymentInputError("operator reference is unavailable or unsafe") from None
+    finally:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
+
+
+@dataclass(frozen=True)
+class HostAccess:
+    """A fixed SSH configuration; secrets never enter command arguments."""
+
+    runner: ProcessRunner
+    config: Path
+    host: str
+
+    def run(self, argv: list[str], *, input_text: str | None = None, check: bool = True) -> ProcessResult:
+        """Run one command as root on the host through the fixed SSH configuration."""
+        return self.runner.run(
+            ["ssh", "-F", str(self.config), self.host, shlex.join(["sudo", "-n", *argv])],
+            input_text=input_text,
+            sensitive=True,
+            timeout=900,
+            check=check,
+        )
+
+    def kubectl(self, *argv: str, input_text: str | None = None, check: bool = True) -> ProcessResult:
+        """Run kubectl on the host with the local RKE2 administrator configuration."""
+        return self.run(
+            ["/var/lib/rancher/rke2/bin/kubectl", "--kubeconfig", "/etc/rancher/rke2/rke2.yaml", *argv],
+            input_text=input_text,
+            check=check,
+        )
+
+
+def authenticated_access(
+    settings: OnpremSettings, root: Path, workdir: Path, key_reference: str, runner: ProcessRunner
+) -> dict[str, HostAccess]:
+    """A scan supplies a candidate key; only its declared fingerprint grants trust."""
+    if any(character in str(workdir) for character in ('"', "\\", "\n", "\r")):
+        raise DeploymentInputError("operator custody path is unsafe for the fixed SSH configuration")
+    key = write_private_file(workdir / "operator-key", reference_value(key_reference, root))
+    known = []
+    hosts = []
+    foundation = settings.foundation
+    assert foundation is not None
+    for host in settings.inventory.platform_hosts:
+        result = runner.run(
+            ["ssh-keyscan", "-T", "5", "-t", "ed25519", str(host.management_address)],
+            sensitive=True,
+            timeout=15,
+        )
+        candidates = [line.split() for line in result.stdout.splitlines() if not line.startswith("#")]
+        if len(candidates) != 1 or len(candidates[0]) != 3 or candidates[0][1] != "ssh-ed25519":
+            raise DeploymentInputError("platform host has no unambiguous SSH identity")
+        address, kind, encoded = candidates[0]
+        try:
+            fingerprint = "SHA256:" + base64.b64encode(
+                hashlib.sha256(base64.b64decode(encoded, validate=True)).digest()
+            ).decode().rstrip("=")
+        except ValueError:
+            raise DeploymentInputError("platform SSH identity is malformed") from None
+        if address != str(host.management_address) or fingerprint != host.ssh_host_key_sha256:
+            raise DeploymentInputError("platform SSH identity does not match the admitted fingerprint")
+        known.append(f"{address} {kind} {encoded}")
+        hosts.append(host)
+    known_hosts = write_private_file(workdir / "known-hosts", "\n".join(known) + "\n")
+    body = "\n".join(
+        f"Host {host.name}\n  HostName {host.management_address}\n  User {foundation.operator_user}\n" for host in hosts
+    )
+    body += (
+        "Host *\n  BatchMode yes\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  PasswordAuthentication no\n"
+        f'  IdentityFile "{key}"\n  UserKnownHostsFile "{known_hosts}"\n  GlobalKnownHostsFile /dev/null\n'
+    )
+    config = write_private_file(workdir / "ssh-config", body)
+    return {host.name: HostAccess(runner, config, host.name) for host in hosts}

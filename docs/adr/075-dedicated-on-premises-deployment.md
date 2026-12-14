@@ -106,3 +106,9 @@ It grants no runtime capabilities, lifecycle commands, identity bindings, or qua
 The [contract explanation](../architecture/on-prem-installation-contract.md) describes the implemented parsing and denial boundaries.
 The documentation coverage registry links its operator validation guide and technical reference.
 Frozen backend-contract snapshots and existing infrastructure admission policies remain unchanged.
+
+## P02 foundation design constraints
+
+The [platform foundation preflight](../architecture/on-prem-platform-foundation-preflight-3094.md) applies this decision to issue #3094 before implementation.
+It identifies existing contract and deployment helpers, missing platform-network bindings, storage ownership, and effective admission boundaries.
+P02 must deliver the scoped ADR-006 amendment with its controls and verification; this preflight grants no active exception.

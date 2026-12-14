@@ -4822,6 +4822,63 @@
             "title": "DataHost",
             "type": "object"
           },
+          "FoundationSettings": {
+            "additionalProperties": false,
+            "description": "Bounded host access and infrastructure destinations, without credentials.",
+            "properties": {
+              "dns_servers": {
+                "items": {
+                  "format": "ipv4",
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "Dns Servers",
+                "type": "array"
+              },
+              "mtu": {
+                "maximum": 9000,
+                "minimum": 1280,
+                "title": "Mtu",
+                "type": "integer"
+              },
+              "operator_cidrs": {
+                "items": {
+                  "format": "ipv4-network",
+                  "pattern": "^[0-9.]+/[0-9]{1,2}$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Operator Cidrs",
+                "type": "array"
+              },
+              "operator_user": {
+                "pattern": "^[a-z_][a-z0-9_-]{0,31}$",
+                "title": "Operator User",
+                "type": "string"
+              },
+              "time_servers": {
+                "items": {
+                  "format": "ipv4",
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "Time Servers",
+                "type": "array"
+              }
+            },
+            "required": [
+              "operator_user",
+              "operator_cidrs",
+              "dns_servers",
+              "time_servers",
+              "mtu"
+            ],
+            "title": "FoundationSettings",
+            "type": "object"
+          },
           "GcpReleaseTrustSettings": {
             "additionalProperties": false,
             "description": "Immutable repository identity that signs release provenance (ADR-069-R3, ADR-070).",
@@ -4855,7 +4912,7 @@
               },
               "platform_hosts": {
                 "items": {
-                  "$ref": "#/$defs/DataHost"
+                  "$ref": "#/$defs/PlatformHost"
                 },
                 "maxItems": 3,
                 "minItems": 3,
@@ -4948,6 +5005,86 @@
               "range_pool_end"
             ],
             "title": "OnpremNetwork",
+            "type": "object"
+          },
+          "PlatformHost": {
+            "additionalProperties": false,
+            "description": "Optional foundation bindings; contract-only inventories remain valid.",
+            "properties": {
+              "boot_disk_serial": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Boot Disk Serial",
+                "type": "string"
+              },
+              "data_disk_serial": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Data Disk Serial",
+                "type": "string"
+              },
+              "hardware_id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Hardware Id",
+                "type": "string"
+              },
+              "management_address": {
+                "format": "ipv4",
+                "title": "Management Address",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$",
+                "title": "Name",
+                "type": "string"
+              },
+              "platform_address": {
+                "anyOf": [
+                  {
+                    "format": "ipv4",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Platform Address"
+              },
+              "platform_interface": {
+                "anyOf": [
+                  {
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Platform Interface"
+              },
+              "ssh_host_key_sha256": {
+                "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+                "title": "Ssh Host Key Sha256",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "hardware_id",
+              "management_address",
+              "ssh_host_key_sha256",
+              "boot_disk_serial",
+              "data_disk_serial"
+            ],
+            "title": "PlatformHost",
             "type": "object"
           },
           "RangeHost": {
@@ -5044,6 +5181,17 @@
             "pattern": "^(?:(?:env:[A-Z][A-Z0-9_]*|file:[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*))$",
             "title": "Ca Bundle Ref",
             "type": "string"
+          },
+          "foundation": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FoundationSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "inventory": {
             "$ref": "#/$defs/OnpremInventory"

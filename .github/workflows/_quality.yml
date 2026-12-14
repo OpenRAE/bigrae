@@ -2211,7 +2211,7 @@ jobs:
       contents: read
     name: Tests (admission policies on kube-apiserver)
     needs: [paths]
-    if: ${{ !inputs.skip_tests && (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.provisioner_admission == 'true') }}
+    if: ${{ !inputs.skip_tests && (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.provisioner_admission == 'true' || needs.paths.outputs.bootstrap == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -2263,6 +2263,12 @@ jobs:
         env:
           ADMISSION_KUBECONFIG: ${{ runner.temp }}/apiserver/kubeconfig
         run: uv run pytest tests/platform/test_admission_policy_apiserver.py -m apiserver -p no:randomly -p no:cacheprovider
+
+      - name: Run dedicated foundation admission tests
+        working-directory: scripts/bootstrap
+        env:
+          ADMISSION_KUBECONFIG: ${{ runner.temp }}/apiserver/kubeconfig
+        run: uv run pytest tests/test_onprem_policy_apiserver.py -m integration
 
   check-layer-imports-tests:
     permissions:
