@@ -31,7 +31,7 @@ direct role authority in this data model.
 
 Organization, Workspace, and WorkspaceMembership are owned by one classified
 domain app and exposed to other layers only through its public service facade.
-The models may relate to Django auth.User, but no other domain may import them
+The models may relate to Django `auth.User`, but no other domain may import them
 or add a cross-layer ForeignKey. Do not duplicate the schema in management, CMS,
 Engine, CTF, shared, frontend state, provider tags, or JSON blobs.
 
@@ -40,7 +40,7 @@ Engine, CTF, shared, frontend state, provider tags, or JSON blobs.
 A workspace belongs to exactly one organization and has at most one membership
 per user. Membership role is a closed domain value; its operation-to-role policy
 is owned by the workspace authorization service. Workspace membership does not
-replace Range.user, cms.Request.user, CMS range provenance, CTF
+replace `Range.user`, `cms.Request.user`, CMS range provenance, CTF
 participant/event/team membership, API-token scope, or per-range remote-access
 checks. A workspace role grants no implicit SSH, RDP, VPN, Guacamole, or
 CTF-event access to another user's range.
@@ -73,7 +73,7 @@ audience, authorized-party, subject, and verified-email gates bind the Django
 user. Provider group names are external evidence, not workspace IDs or role
 strings; any later mapping is allowlisted/configured at the identity adapter,
 provenance-aware, auditable, revocable, and cannot let a self-mutable claim or
-Django auth.Group create workspace authority.
+Django `auth.Group` create workspace authority.
 
 ### ADR-046-R6
 
@@ -252,7 +252,7 @@ guest metadata.
 Mission Control runtime lease policy (#2169) is a CMS-owned product policy, not
 workspace tenancy. Its tenant scope is the standalone deployment; its optional
 group layer selects from committed membership in administrator-controlled,
-policy-eligible Django auth.Group rows and never from workspace/organization
+policy-eligible Django `auth.Group` rows and never from workspace/organization
 roles, raw provider/self-service claim strings, CTF teams/events, staff flags,
 cloud groups, or caller-supplied names/IDs. Self-service-synchronized groups are
 ineligible. Group policy can restrict the lease of an otherwise authorized owner

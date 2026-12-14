@@ -79,7 +79,7 @@ contract, and VM-disk boundary are explicit.
 ### ADR-037-R6
 
 Before mutating Kubernetes rollout, deployment MUST verify provenance for the
-exact fully-qualified image@sha256 it will deploy. The AWS deploy (`deploy.py
+exact fully qualified image@sha256 it will deploy. The AWS deploy (`deploy.py
 aws-deploy`, ADR-073) and the GCP deploy (`deploy.py gcp-deploy`, ADR-070) read
 the Sigstore bundles stored with each release image as OCI referrers and verify
 them with the Sigstore public-good trust root, without the GitHub API. The
@@ -95,12 +95,12 @@ exit; there is no first-deploy, continue-on-error, or other bypass.
 
 ### ADR-037-R7
 
-Cloud-credentialed validation workflows that mint trusted labels (e.g.
+Cloud-credentialed validation workflows that mint trusted labels (for example,
 validated=passed) MUST be restricted to protected integration branches at two
 independent enforcement layers: (1) a ref-allowlist in the workflow job that
 rejects non-protected refs before cloud auth is attempted (defense-in-depth),
 and (2) a ref condition in the OIDC/WIF attribute_condition that rejects tokens
-from any ref outside the allowlist at the provider level — outside any
+from any ref outside the allowlist at the provider level—outside any
 branch-controlled workflow code. The GCP WIF module enforces this through the
 exact ref and workflow_ref of each purpose_contexts tuple
 (platform/terraform/gcp/modules/cicd-oidc-identity). The GCP release workflow

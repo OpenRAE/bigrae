@@ -65,7 +65,7 @@ framework is adopted by default (#2080).
 Committed NetworkPolicy is not credited as a boundary unless an enabling GKE
 datapath (Dataplane V2, or Calico) is declared so the policies are enforced
 rather than merely rendered. This realizes ADR-008-R6 for the GCP control plane;
-release evidence proves the enforcing provider, not just the presence of policy
+release evidence proves the enforcing provider, not only the presence of policy
 objects.
 
 ### ADR-057-R3

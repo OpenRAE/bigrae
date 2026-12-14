@@ -296,7 +296,7 @@ Only the principals in impersonation_principals receive
 roles/iam.serviceAccountTokenCreator, each only on the identity of its own
 purpose (ADR-004-R23). GitHub federation is optional: an empty purpose_contexts
 creates no WIF pool or provider, and `purpose_contexts` admits only the
-developer guest-image `build` and `validate` purposes — federated `deploy`,
+developer guest-image `build` and `validate` purposes—federated `deploy`,
 `release_scan`, and `destroy` bindings are removed (#2668, #2672). Existing GCP
 projects that previously federated lifecycle purposes must re-apply `deploy.py
 gcp-foundation` with GitHub-less inputs and read back live IAM to confirm zero

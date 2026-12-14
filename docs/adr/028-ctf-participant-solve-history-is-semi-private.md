@@ -67,7 +67,7 @@ filter or replace them.
 ### ADR-028-R3
 
 A published score progression must contain only times and cumulative scores for
-at most ctf.services.scoring.PROGRESSION_LIMIT leading rows. It must not name a
+at most `ctf.services.scoring.PROGRESSION_LIMIT` leading rows. It must not name a
 challenge or an award reason. It must use the same publication gate, freeze
 cutoff, bracket filter, and ranking eligibility as the rankings it accompanies.
 Build it only through ctf.services.scoring.get_score_progression.

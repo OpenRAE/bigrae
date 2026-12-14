@@ -15,7 +15,7 @@ MCP servers in this repo fall into two classes. General-purpose MCP servers
 non-secret, non-mutating observability; privileged operations on those surfaces
 require a separate approved operator workflow with authenticated actor context,
 per-tool RBAC, environment allowlisting, and auditability, and otherwise must
-not be registered as tools. Operator agent surfaces (e.g. `mcp/ops`, where the
+not be registered as tools. Operator agent surfaces (for example, `mcp/ops`, where the
 intended client IS the operator's own agent loop and agents are meant to perform
 writes, mutations, secret retrieval, and remote execution as routine work) MAY
 expose privileged capability, but MUST gate it through a structured per-tool
@@ -93,11 +93,11 @@ registered while the description text is sanitized.
 
 Operator agent MCP surfaces that connect to managed databases through
 transport-layer tunneling MUST preserve TLS verification end-to-end. `mcp/ops`
-connects to RDS Postgres via an SSM port forward; the pg.Pool configuration MUST
+connects to RDS Postgres via an SSM port forward; the `pg.Pool` configuration MUST
 keep `rejectUnauthorized: true` and target the real DB endpoint for SNI /
 hostname verification (via `ssl.servername` or an equivalent verified path).
-Disabling verification (`rejectUnauthorized: false`) — even with a documented
-exception — is not an acceptable answer to the hostname-mismatch problem the
+Disabling verification (`rejectUnauthorized: false`)—even with a documented
+exception—is not an acceptable answer to the hostname-mismatch problem the
 tunnel creates.
 
 ## Enforcement

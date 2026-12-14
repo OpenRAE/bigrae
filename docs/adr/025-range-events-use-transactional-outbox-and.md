@@ -13,12 +13,12 @@ Accepted.
 PostgreSQL is the authoritative state store for range, request, and instance
 state. Range events are correctness-critical propagation signals, not
 best-effort notifications. Every such event is made recoverable through two
-complementary layers: (1) a transactional outbox — the provisioner enqueues each
+complementary layers: (1) a transactional outbox—the provisioner enqueues each
 event into `engine_range_event_outbox` in the same DB transaction as the
 authoritative state write, and the `drain_range_event_outbox` portal management
 command publishes PENDING rows to the SNS topic / Pub/Sub with
 exponential-backoff retry and a DLQ terminal state after max_attempts; (2) a
-DB-authoritative reconciler — the `reconcile_range_events` portal management
+DB-authoritative reconciler—the `reconcile_range_events` portal management
 command re-reads authoritative `engine.Range` state and idempotently re-drives
 stale CMS `RangeInstance` projections through the existing handler seam.
 Consumer handlers propagate transient failures rather than swallowing them,
@@ -46,7 +46,7 @@ operator alert; or (b) idempotent DB-authoritative reconciliation that re-reads
 `engine.Range` state and re-drives the affected domain projections through
 existing handler/orchestrator/bridge seams. The two paths are complementary and
 both are present in the shipping implementation. CMS-to-CTF status delivery is
-persisted atomically with the CMS status in cms.RangeStatusDelivery. CTF
+persisted atomically with the CMS status in `cms.RangeStatusDelivery`. CTF
 receivers execute only after the outermost CMS transaction commits, in a
 separate delivery transaction; a savepoint inside the source transaction is
 insufficient. Receiver execution must not retain a CMS status-row lock that

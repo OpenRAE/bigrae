@@ -151,7 +151,7 @@ from platform/terraform/.checkov.yaml.
 
 The launcher loop queues a range-credentials rotate operation for each ready
 native EC2 RAES range whose credentials are older than
-shared.range_credentials.ROTATION_INTERVAL. The launch intent records a
+`shared.range_credentials.ROTATION_INTERVAL`. The launch intent records a
 maintenance authority copied from the range's current admission evidence;
 dispatch rechecks it against unchanged range custody, and a range without
 principal custody records no authority. The operation never changes the range's

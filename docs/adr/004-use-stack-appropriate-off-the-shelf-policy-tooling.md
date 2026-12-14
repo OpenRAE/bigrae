@@ -92,7 +92,7 @@ The bracketed forms are an explicit fixed set, NOT a \<...> pattern, to prevent
 hiding a real credential as \<attacker-known-password>. Real runtime secrets
 must flow in at deploy time from GCP Secret Manager, a gitignored local env
 file, or a deploy-time Kubernetes Secret. Containment uses git ls-files so
-gitignored local-dev files (e.g. \*.local.env) are intentionally not scanned.
+gitignored local-dev files (for example, \*.local.env) are intentionally not scanned.
 The parser splits on the first '=' so non-identifier key shapes
 (db.password=..., api-token=..., export DB_PASSWORD=...) still flow through the
 value check. Inline '# comment' is NOT honored (the env-file format treats '#'
@@ -107,7 +107,7 @@ failure mode resolved by #1207 / #1195.
 
 Every Terraform module that defines an `aws_iam_role` whose attached
 `aws_iam_role_policy` grants `secretsmanager:GetSecretValue` (or any wildcard
-that covers it — `secretsmanager:*`, `secretsmanager:Get*`, `*`) on a secret
+that covers it—`secretsmanager:*`, `secretsmanager:Get*`, `*`) on a secret
 encrypted with the portal Secrets Manager CMK must also attach a single
 `aws_iam_role_policy` statement granting `kms:Decrypt` on that CMK. The grant
 must satisfy all three predicates in the SAME IAM Statement: Action covering
@@ -118,7 +118,7 @@ service condition); Condition `StringEquals` (or `StringLike`) `kms:ViaService =
 "secretsmanager.<region>.amazonaws.com"`. Spreading the three predicates across
 separate statements does NOT satisfy IAM evaluation. Additionally, any IAM
 statement granting `kms:Decrypt` on `Resource="*"` (or `["*"]`) must carry a
-`kms:ViaService` condition pinning to some service — unconditioned wildcard
+`kms:ViaService` condition pinning to some service—unconditioned wildcard
 `kms:Decrypt` is too broad. The check is implemented in
 `scripts/check_tf_kms_secrets_grant/check_tf_kms_secrets_grant.py` and wired as
 a blocking CI step in `.github/workflows/_quality.yml`. Currently scoped to
@@ -158,7 +158,7 @@ every root, and fails on any finding. Trivy exceptions use exact-resource
 `trivy:ignore` comments, or `.trivyignore-config.yaml` for absence checks, each
 with a matching `docs/adr/exceptions.yaml` entry and the same expiry. If non-GCP
 rule-level policy grows beyond a flat skip list, centralize it in
-`platform/terraform/.checkov.yaml` only — do NOT duplicate skip semantics across
+`platform/terraform/.checkov.yaml` only—do NOT duplicate skip semantics across
 pre-commit args and workflow inputs. Rename amendment (#2555): CI loads a narrow
 immutable-subject syntax adapter through the pinned Checkov external-check hook.
 It requires package 3.2.494 from the existing action image tag 3.2.495 and the
@@ -210,9 +210,9 @@ Tracked files MUST NOT contain live AWS infrastructure identifiers: 12-digit AWS
 account IDs, VPC IDs (`vpc-<hex>`), subnet IDs (`subnet-<hex>`), or Shifter S3
 bucket names that are account-ID-suffixed (`shifter-...-<12 digits>`) or
 UUID-suffixed infra/state buckets (`shifter-[dev-]infra-<uuid>`); and, in IaC
-files (`.tf`/`.tfvars`/`.hcl`) only, globally-routable public IPv4 addresses in
+files (`.tf`/`.tfvars`/`.hcl`) only, globally routable public IPv4 addresses in
 code (comments excluded), which are almost always an operator/participant
-allow-CIDR — a home/office IP, i.e. PII. Public-IP detection uses
+allow-CIDR—a home/office IP, that is, PII. Public-IP detection uses
 `ipaddress.is_global`, so private (RFC1918), loopback, link-local, CGNAT, and
 documentation (RFC5737: 192.0.2/198.51.100/203.0.113) ranges pass; a small
 in-code allowlist covers well-known public infra constants (Google/Cloudflare
@@ -236,7 +236,7 @@ init` (`*.s3.tfbackend`, the remote-state data sources in
 state-bucket map in `mcp/ops/index.js`), and synthetic 12-digit PAN firewall
 serial-number fixtures in `shifter/engine/provisioner/tests/test_main.py`.
 `.lock` files and binary assets are skipped. Violation messages name the
-repo-relative path, line, and identifier kind only — never the value. Dependency
+repo-relative path, line, and identifier kind only—never the value. Dependency
 lock files and binary assets are not scanned. The check runs at the `fast` and
 `ci` levels and is wired into `.github/workflows/_quality.yml` as a blocking CI
 guard. Closes the #911 SEC-2 / NET-10 / DP-7 identifier-strip gap and blocks
@@ -274,7 +274,7 @@ documented format hint), and environment packs under
 Challenge answers belong to the CTF/CTFd content domain, not the Mission Control
 application path. CTF flags are low-entropy and are not caught by gitleaks
 (which targets high-entropy secrets); this is the complementary repo-specific
-backstop. Violation messages name the repo-relative path and line only — never
+backstop. Violation messages name the repo-relative path and line only—never
 the matched value. The check runs at the `fast` and `ci` levels via the existing
 `python3 scripts/adr_guard/adr_guard.py --all --level ci` invocation in
 pre-commit and `.github/workflows/_quality.yml`. Closes the #560 regression gap
@@ -644,7 +644,7 @@ operator applies platform/terraform/global/iam with deploy.py aws-foundation
 OIDC deploy-role stack `platform/terraform/global/iam` is applied out-of-band
 (not by the deploy pipeline), so a merged `github-oidc.tf` change can go
 un-applied and the live role drifts behind committed config - the recurring "new
-resource -> next deploy 403s" churn (issue #247). A CI drift-check workflow at
+resource -> next deploy returns HTTP 403" churn (issue #247). A CI drift-check workflow at
 `.github/workflows/iam-drift-check.yml` MUST run `terraform plan
 -detailed-exitcode -refresh=false` scoped to `platform/terraform/global/iam` and
 fail the build on a non-empty plan (exit code 2 = committed config diverged from

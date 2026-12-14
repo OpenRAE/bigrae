@@ -21,7 +21,7 @@ RAES-native realization.range.ops apply/destroy lifecycles bind the range-cell
 config to the stored zone and never recompute from the pool. Deciding placement
 at creation makes it a durable property of the range, so teardown reconstructs
 the exact zone even if the pool is later reordered or resized, there is no
-apply-time race (creation is single and transactional), and an empty
+race at apply time (creation is single and transactional), and an empty
 placement_zone unambiguously means a pre-#2029 single-zone range that stays on
 the scalar RANGE_NETWORK_ZONE. Cross-region cells keep an egress path:
 platform/terraform/gcp/modules/range/vpc provisions a Cloud Router + external

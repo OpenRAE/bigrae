@@ -13,7 +13,7 @@ Accepted.
 Every MCP server (mcp/\*) that shells out to an external CLI (aws, kubectl,
 gcloud, docker, etc.) executes the binary via spawn/spawnSync/execFile with an
 argv array. Shell strings concatenated into execSync are forbidden.
-Tool-argument values that must be interpreted as remote shell content (e.g. ssm
+Tool-argument values that must be interpreted as remote shell content (for example, ssm
 send-command --parameters) ride as a single argv element, not as a quoted shell
 substring.
 
@@ -22,12 +22,12 @@ substring.
 ### ADR-010-R1
 
 MCP servers must not import execSync from child_process; AWS CLI invocations run
-through argv-array helpers (e.g. mcp/ops/lib.js
+through argv-array helpers (for example, mcp/ops/lib.js
 buildAwsArgv/awsExec/awsJson/awsText).
 
 ### ADR-010-R2
 
-JSON payloads for CLI parameters (e.g. ssm send-command --parameters) are
+JSON payloads for CLI parameters (for example, ssm send-command --parameters) are
 JSON.stringify'd into a single argv element. Shell escaping is not an acceptable
 remediation strategy for command-execution boundaries.
 

@@ -72,7 +72,7 @@ interrupt/shutdown.
 Explicit approval, authorization, execution admission and audit are independent.
 Approval binds the exact proposal/action/target/policy/configuration and finite
 validity interval; preserve denial and expiry. Require current
-EventCapability.RANGES through resolve_event_authority, bearer-first/session
+`EventCapability.RANGES` through resolve_event_authority, bearer-first/session
 authentication, CSRF and exact ctf:event:write scope, plus CMS
 ownership/workspace gates and strict audit for every authority source. Keep the
 real approver/source separate from participant.user; admin_external_audit alone

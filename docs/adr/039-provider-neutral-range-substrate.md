@@ -97,7 +97,7 @@ profile requiring it.
 ### ADR-039-R7
 
 The installation backend-bundle registry selects the provider family, and
-shared.range_instantiation_policy.RANGE_BACKENDS plus the persisted
+`shared.range_instantiation_policy.RANGE_BACKENDS` plus the persisted
 Range.range_backend binding are the sole range-adapter selection seam within a
 provider. AWS Terraform, GCP GCE, and GCP GDC are the initial adapters. GCE is
 the default approved live-fire GCP backend; GDC remains limited by ADR-030 to

@@ -16,7 +16,7 @@ license identifier (MIT). The format follows the REUSE specification so license
 scanners (REUSE, ScanCode, ClearlyDefined, SonarCloud) read it without
 per-project rules. The literal header text is centralized in
 `sonar-project.properties` (`sonar.html.fileHeader`) and `LICENSE`; per-language
-comment syntax wraps the same payload (e.g. `# ` for Python/shell, `{# #}` for
+comment syntax wraps the same payload (for example, `# ` for Python/shell, `{# #}` for
 Django templates, `// ` for JS/CSS). Django HTML templates use Django
 server-side comments rather than HTML `<!-- -->` so the header never appears in
 rendered responses. Adoption is enforced on HTML templates via SonarCloud's
