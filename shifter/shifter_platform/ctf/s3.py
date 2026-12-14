@@ -1,24 +1,31 @@
-"""S3 storage operations for CTF challenge file attachments."""
+"""Object storage operations for CTF challenge file attachments."""
 
 from __future__ import annotations
 
 import hashlib
 import logging
 import re
-from typing import Protocol
+from typing import BinaryIO, Protocol, cast
 from urllib.parse import urlparse
 from uuid import uuid4
 
-from botocore.exceptions import ClientError
 from django.conf import settings
 
+from shared.cloud import get_object_storage
+from shared.cloud.exceptions import CloudStorageError
 from shared.log_sanitize import safe_log_value
-from shared.s3 import get_s3_client, sanitize_s3_filename
+from shared.s3 import sanitize_s3_filename
 
 # SonarCloud S1192: extracted duplicated string literals.
 BUCKET_NOT_CONFIGURED_MSG = "AWS_S3_BUCKET_NAME is not configured"
 
 logger = logging.getLogger(__name__)
+
+# Hosts of signed download URLs for each storage backend, and local development
+# endpoints for any backend.
+_AWS_HOST_SUFFIX = ".amazonaws.com"
+_GCS_HOST = "storage.googleapis.com"
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
 
 # Constraints
 # 50 MB
@@ -118,12 +125,12 @@ def upload_challenge_file(
     challenge_id: str,
     filename: str,
 ) -> tuple[str, str, int]:
-    """Upload a challenge file to S3.
+    """Upload a challenge file to object storage.
 
     Args:
         file_obj: File-like object to upload.
-        event_id: UUID of the event (for S3 key path).
-        challenge_id: UUID of the challenge (for S3 key path).
+        event_id: UUID of the event (for the object key path).
+        challenge_id: UUID of the challenge (for the object key path).
         filename: Original filename.
 
     Returns:
@@ -152,26 +159,25 @@ def upload_challenge_file(
     file_obj.seek(0)
 
     try:
-        client = get_s3_client()
-        client.upload_fileobj(
-            file_obj,
+        get_object_storage().upload_file(
+            cast("BinaryIO", file_obj),
             settings.AWS_S3_BUCKET_NAME,
             s3_key,
-            ExtraArgs={"ContentType": "application/octet-stream"},
+            content_type="application/octet-stream",
         )
-    except ClientError as e:
+    except CloudStorageError as e:
         logger.exception("CTF file upload failed: s3_key=%s", safe_log_value(s3_key))
-        raise CTFFileError(f"Failed to upload to S3: {e}") from e
+        raise CTFFileError(f"Failed to upload to storage: {e}") from e
 
     logger.info("CTF file uploaded: s3_key=%s size=%d", safe_log_value(s3_key), file_size)
     return s3_key, sha256_hash, file_size
 
 
 def delete_challenge_file(s3_key: str) -> None:
-    """Delete a challenge file from S3.
+    """Delete a challenge file from object storage.
 
     Args:
-        s3_key: S3 object key.
+        s3_key: Object key.
 
     Raises:
         CTFFileError: If delete fails.
@@ -180,11 +186,10 @@ def delete_challenge_file(s3_key: str) -> None:
         raise CTFFileError(BUCKET_NOT_CONFIGURED_MSG)
 
     try:
-        client = get_s3_client()
-        client.delete_object(Bucket=settings.AWS_S3_BUCKET_NAME, Key=s3_key)
-    except ClientError as e:
+        get_object_storage().delete_object(settings.AWS_S3_BUCKET_NAME, s3_key)
+    except CloudStorageError as e:
         logger.exception("CTF file delete failed: s3_key=%s", safe_log_value(s3_key))
-        raise CTFFileError(f"Failed to delete from S3: {e}") from e  # nosec B608  # NOSONAR — bandit suppression must stay inline (S139)
+        raise CTFFileError(f"Storage delete failed: {e}") from e
 
     logger.info("CTF file deleted: s3_key=%s", safe_log_value(s3_key))
 
@@ -193,7 +198,7 @@ def generate_download_url(s3_key: str, filename: str, expires_in: int = 300) -> 
     """Generate a presigned download URL for a challenge file.
 
     Args:
-        s3_key: S3 object key.
+        s3_key: Object key.
         filename: Filename for Content-Disposition header.
         expires_in: URL expiration in seconds (default 5 minutes).
 
@@ -212,36 +217,43 @@ def generate_download_url(s3_key: str, filename: str, expires_in: int = 300) -> 
     safe_filename = re.sub(r"[^a-zA-Z0-9._\- ]", "_", safe_filename)
 
     try:
-        client = get_s3_client()
-        url = client.generate_presigned_url(
-            ClientMethod="get_object",
-            Params={
-                "Bucket": settings.AWS_S3_BUCKET_NAME,
-                "Key": s3_key,
-                "ResponseContentDisposition": f'attachment; filename="{safe_filename}"',
-            },
-            ExpiresIn=expires_in,
+        url = get_object_storage().generate_presigned_download_url(
+            settings.AWS_S3_BUCKET_NAME,
+            s3_key,
+            expires_in,
+            download_filename=safe_filename,
         )
-    except ClientError as e:
+    except CloudStorageError as e:
         logger.exception("CTF download URL generation failed: s3_key=%s", safe_log_value(s3_key))
         raise CTFFileError(f"Failed to generate download URL: {e}") from e
 
-    # Validate the presigned URL points to the expected S3 host
-    _validate_s3_url(url)
+    # Validate the presigned URL points to a trusted storage host
+    _validate_download_url(url)
     return url
 
 
-def _validate_s3_url(url: str) -> None:
-    """Validate that a presigned URL points to a trusted S3 endpoint.
+def _validate_download_url(url: str) -> None:
+    """Validate that a presigned URL points to a trusted storage endpoint.
 
     Prevents open-redirect if the URL were somehow tampered with.
 
     Raises:
-        CTFFileError: If the URL host is not a trusted S3 endpoint.
+        CTFFileError: If the URL host is not a trusted storage endpoint.
     """
-    parsed = urlparse(url)
-    host = parsed.hostname or ""
-    # Accept: s3.region.amazonaws.com, bucket.s3.region.amazonaws.com, localhost (dev)
-    if host.endswith(".amazonaws.com") or host in ("localhost", "127.0.0.1"):
-        return
-    raise CTFFileError(f"Presigned URL has unexpected host: {host}")
+    host = urlparse(url).hostname or ""
+    if host not in _LOCAL_HOSTS and not _is_backend_storage_host(host):
+        raise CTFFileError(f"Presigned URL has unexpected host: {host}")
+
+
+def _is_backend_storage_host(host: str) -> bool:
+    """Return True when ``host`` is a signing host of the configured storage backend.
+
+    AWS accepts ``s3.region.amazonaws.com`` and ``bucket.s3.region.amazonaws.com``.
+    GCP accepts only the exact V4 signing host.
+    """
+    provider = str(settings.CLOUD_PROVIDER).lower()
+    if provider == "aws":
+        return host.endswith(_AWS_HOST_SUFFIX)
+    if provider == "gcp":
+        return host == _GCS_HOST
+    return False

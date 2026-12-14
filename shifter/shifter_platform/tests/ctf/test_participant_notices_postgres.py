@@ -23,7 +23,7 @@ pytestmark = [pytest.mark.postgres, pytest.mark.django_db(transaction=True)]
 
 def test_ready_delivery_and_event_first_claim_do_not_deadlock(ctf_event_active, settings, monkeypatch):
     settings.EMAIL_DELIVERY_AVAILABLE = True
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: None)
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: None)
     participant = CTFParticipant.objects.create(
         event=ctf_event_active,
         email="racer@test.com",

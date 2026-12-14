@@ -8,18 +8,13 @@ import hashlib
 import json
 import os
 from datetime import timedelta
-from typing import TYPE_CHECKING
 
-import boto3
-from botocore.exceptions import ClientError
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandParser
 from django.utils import timezone
 
+from shared.cloud.s3_audit_archive import ArchiveWrite, S3AuditArchive, caller_account_id
 from shared.models import AuditLog
-
-if TYPE_CHECKING:
-    from botocore.client import BaseClient
 
 
 class Command(BaseCommand):
@@ -88,8 +83,7 @@ class Command(BaseCommand):
         if expected_bucket_owner:
             return expected_bucket_owner
         try:
-            sts_client = boto3.client("sts")
-            return sts_client.get_caller_identity()["Account"]
+            return caller_account_id()
         except Exception:  # noqa: BLE001  # optional owner check; the command reports the skip and continues
             self.stdout.write(self.style.WARNING("  ExpectedBucketOwner check disabled (STS GetCallerIdentity failed)"))
             return ""
@@ -137,9 +131,8 @@ class Command(BaseCommand):
 
     def _archive_one_batch(
         self,
-        s3_client: BaseClient,
+        archive: S3AuditArchive,
         batch: list[AuditLog],
-        bucket_name: str,
         expected_bucket_owner: str,
         batch_num: int,
         no_delete: bool,
@@ -157,39 +150,17 @@ class Command(BaseCommand):
         )
         compressed = self._serialize_batch(batch)
         checksum = base64.b64encode(hashlib.sha256(compressed).digest()).decode("ascii")
-        put_kwargs = {
-            "Bucket": bucket_name,
-            "Key": s3_key,
-            "Body": compressed,
-            "ContentType": "application/x-ndjson",
-            "ContentEncoding": "gzip",
-            "ChecksumAlgorithm": "SHA256",
-            "ChecksumSHA256": checksum,
-            "IfNoneMatch": "*",
-        }
-        if expected_bucket_owner:
-            put_kwargs["ExpectedBucketOwner"] = expected_bucket_owner
-        try:
-            s3_client.put_object(**put_kwargs)
-        except ClientError as e:
-            error_code = str(e.response.get("Error", {}).get("Code", ""))
-            if error_code not in {"PreconditionFailed", "412"}:
-                self.stdout.write(self.style.ERROR(f"  Batch {batch_num}: S3 upload failed"))
-                upload_ok = False
-            else:
-                upload_ok = self._existing_archive_matches(
-                    s3_client,
-                    bucket_name,
-                    s3_key,
-                    expected_bucket_owner,
-                    checksum,
-                    batch_num,
-                )
+        written = archive.put_new(s3_key, compressed, checksum, expected_bucket_owner=expected_bucket_owner)
+        if written is ArchiveWrite.FAILED:
+            self.stdout.write(self.style.ERROR(f"  Batch {batch_num}: S3 upload failed"))
+            upload_ok = False
+        elif written is ArchiveWrite.EXISTS:
+            upload_ok = self._existing_archive_matches(archive, s3_key, expected_bucket_owner, checksum, batch_num)
         else:
             upload_ok = True
 
         if upload_ok:
-            self.stdout.write(f"  Batch {batch_num}: Uploaded {len(batch)} records to s3://{bucket_name}/{s3_key}")
+            self.stdout.write(f"  Batch {batch_num}: Uploaded {len(batch)} records to s3://{archive.bucket}/{s3_key}")
             if not no_delete:
                 self.stdout.write(
                     self.style.WARNING(
@@ -200,40 +171,35 @@ class Command(BaseCommand):
 
     def _existing_archive_matches(
         self,
-        s3_client: BaseClient,
-        bucket_name: str,
+        archive: S3AuditArchive,
         s3_key: str,
         expected_bucket_owner: str,
         checksum: str,
         batch_num: int,
     ) -> bool:
         """Verify that an immutable pre-existing object has the expected bytes."""
-        head_kwargs = {"Bucket": bucket_name, "Key": s3_key, "ChecksumMode": "ENABLED"}
-        if expected_bucket_owner:
-            head_kwargs["ExpectedBucketOwner"] = expected_bucket_owner
-        try:
-            existing = s3_client.head_object(**head_kwargs)
-        except ClientError:
+        stored = archive.stored_checksum(s3_key, expected_bucket_owner=expected_bucket_owner)
+        if stored is None:
             self.stdout.write(self.style.ERROR(f"  Batch {batch_num}: existing object could not be verified"))
             return False
-        matches = existing.get("ChecksumSHA256") == checksum
+        matches = stored == checksum
         if not matches:
             self.stdout.write(self.style.ERROR(f"  Batch {batch_num}: immutable object checksum mismatch"))
         return matches
 
-    def _prepare_upload(self) -> tuple[BaseClient, str, str] | None:
-        """Resolve the bucket and build the S3 client + owner check.
+    def _prepare_upload(self) -> tuple[S3AuditArchive, str] | None:
+        """Resolve the bucket, build the S3 archive writer, and resolve the owner check.
 
-        Returns ``(s3_client, bucket_name, expected_bucket_owner)`` or ``None`` when
-        the archive cannot proceed (bucket unset).
+        Returns ``(archive, expected_bucket_owner)`` or ``None`` when the archive
+        cannot proceed (bucket unset).
         """
         bucket_name = self._resolve_archive_bucket()
         if not bucket_name:
             return None
 
-        s3_client = boto3.client("s3")
+        archive = S3AuditArchive(bucket_name)
         expected_bucket_owner = self._resolve_expected_bucket_owner()
-        return s3_client, bucket_name, expected_bucket_owner
+        return archive, expected_bucket_owner
 
     def handle(self, *args, **options) -> None:
         dry_run = options["dry_run"]
@@ -269,7 +235,7 @@ class Command(BaseCommand):
         prepared = self._prepare_upload()
         if prepared is None:
             return
-        s3_client, bucket_name, expected_bucket_owner = prepared
+        archive, expected_bucket_owner = prepared
 
         archived_count = 0
         deleted_count = 0
@@ -281,9 +247,8 @@ class Command(BaseCommand):
                 break
             batch_num += 1
             archived, deleted, ok = self._archive_one_batch(
-                s3_client,
+                archive,
                 batch,
-                bucket_name,
                 expected_bucket_owner,
                 batch_num,
                 no_delete,

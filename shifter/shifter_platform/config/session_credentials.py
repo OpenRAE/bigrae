@@ -18,11 +18,11 @@ from django.contrib.auth.signals import user_logged_in
 from django.contrib.sessions.backends.base import SessionBase
 from django.http import HttpRequest, HttpResponse
 
-from config import cognito_directory
 from config.identity_platform import provider_user_state
 from config.socket_authority import binds_session_credential
 from management.services import resolve_user_by_provider_identity, save_session_assurance, session_for_credential
 from shared.authorization import ACTION_CATALOG, CredentialCeiling
+from shared.cloud import cognito_directory
 from shared.credentials import CredentialContext, resolve_current_credential, temporary_credential
 from shared.principal_port import PrincipalResolutionError, principal_for_user
 

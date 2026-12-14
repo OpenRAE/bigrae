@@ -642,11 +642,6 @@
     },
     {
       "count": 1,
-      "path": "shifter/shifter_platform/tests/ctf/test_attachments.py",
-      "target": "ctf.s3.get_s3_client"
-    },
-    {
-      "count": 1,
       "path": "shifter/shifter_platform/tests/ctf/test_auth.py",
       "target": "ctf.models.CTFEvent.objects"
     },

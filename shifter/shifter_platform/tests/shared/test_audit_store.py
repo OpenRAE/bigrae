@@ -9,6 +9,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock
 
 import pytest
+from botocore.exceptions import ClientError
 from django.core.management import call_command
 from django.db import transaction
 from django.utils import timezone
@@ -354,3 +355,69 @@ def test_audit_archive_uploads_each_row_once(monkeypatch, no_delete, settings):
     assert archived_row["context"] == "archive me"
     assert archived_row["record_digest"] == row.record_digest
     assert AuditLog.objects.filter(pk=row.pk).exists()
+
+
+def _archive_with(monkeypatch, settings, s3_client, sts_client):
+    _create_audit_log(
+        entity_type=AuditEntityType.RANGE,
+        entity_id=10,
+        action=AuditAction.PROVISION,
+        actor_type=AuditActorType.SYSTEM,
+        context="archive me",
+        recorded_at=timezone.now() - timedelta(days=2),
+    )
+    monkeypatch.setattr("boto3.client", lambda service_name: {"s3": s3_client, "sts": sts_client}[service_name])
+    monkeypatch.delenv("AWS_ACCOUNT_ID", raising=False)
+    settings.LOGS_BUCKET_NAME = "audit-bucket"
+    call_command("audit_archive", retention_days=1, batch_size=1, no_delete=True)
+
+
+def _precondition_failed() -> ClientError:
+    return ClientError({"Error": {"Code": "PreconditionFailed", "Message": "exists"}}, "PutObject")
+
+
+@pytest.mark.parametrize(
+    ("head", "expected"),
+    [
+        ("same", "Uploaded 1 records"),
+        ({"ChecksumSHA256": "different"}, "immutable object checksum mismatch"),
+        (ClientError({"Error": {"Code": "403", "Message": "denied"}}, "HeadObject"), "could not be verified"),
+    ],
+)
+def test_audit_archive_verifies_an_existing_object_by_checksum(monkeypatch, settings, capsys, head, expected):
+    s3_client = MagicMock()
+    s3_client.put_object.side_effect = _precondition_failed()
+    if head == "same":
+        s3_client.head_object.side_effect = lambda **_: {
+            "ChecksumSHA256": s3_client.put_object.call_args.kwargs["ChecksumSHA256"]
+        }
+    elif isinstance(head, Exception):
+        s3_client.head_object.side_effect = head
+    else:
+        s3_client.head_object.return_value = head
+    sts_client = MagicMock()
+    sts_client.get_caller_identity.return_value = {"Account": "123456789012"}
+
+    _archive_with(monkeypatch, settings, s3_client, sts_client)
+
+    assert expected in capsys.readouterr().out
+    assert s3_client.head_object.call_args.kwargs == {
+        "Bucket": "audit-bucket",
+        "Key": s3_client.put_object.call_args.kwargs["Key"],
+        "ChecksumMode": "ENABLED",
+        "ExpectedBucketOwner": "123456789012",
+    }
+
+
+def test_audit_archive_reports_a_failed_write_and_skips_the_owner_check_without_sts(monkeypatch, settings, capsys):
+    s3_client = MagicMock()
+    s3_client.put_object.side_effect = ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "PutObject")
+    sts_client = MagicMock()
+    sts_client.get_caller_identity.side_effect = RuntimeError("no credentials")
+
+    _archive_with(monkeypatch, settings, s3_client, sts_client)
+
+    out = capsys.readouterr().out
+    assert "ExpectedBucketOwner check disabled (STS GetCallerIdentity failed)" in out
+    assert "S3 upload failed" in out
+    assert "ExpectedBucketOwner" not in s3_client.put_object.call_args.kwargs

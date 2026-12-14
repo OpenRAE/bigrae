@@ -6,6 +6,7 @@ defines platform-only task, queue, and capacity protocols.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from shared.contracts.cloud.types import (
@@ -106,9 +107,37 @@ class CapacityInventory(Protocol):
     def observe(self, spec: CapacityMetricSpec, partition: PartitionRef) -> ObservationResult: ...
 
 
+@runtime_checkable
+class MetricPublisher(Protocol):
+    """Protocol for publishing CloudWatch-shaped metric data (CloudWatch, Cloud Monitoring, etc.).
+
+    ``MetricData`` entries carry ``MetricName``, ``Dimensions``, ``Value``, and ``Unit``.
+    """
+
+    def publish(self, *, namespace: str, metric_data: list[dict[str, Any]]) -> object:
+        """Publish ``metric_data`` under ``namespace``."""
+        ...
+
+
+@dataclass(frozen=True)
+class MetricSeriesNaming:
+    """How a provider without metric namespaces names a published series.
+
+    ``type_prefix`` replaces the prefix that the namespace gives. ``lowercase_names``
+    lowercases the metric name. ``snake_case_labels`` converts dimension names to
+    snake-case label keys. CloudWatch uses the namespace and names directly.
+    """
+
+    type_prefix: str = ""
+    lowercase_names: bool = True
+    snake_case_labels: bool = False
+
+
 __all__ = [
     "CapacityInventory",
     "EventBus",
+    "MetricPublisher",
+    "MetricSeriesNaming",
     "ObjectStorage",
     "QueueConsumer",
     "QueuePublisher",

@@ -6,6 +6,8 @@ import boto3
 from botocore.config import Config
 from botocore.session import Session
 
+__all__ = ["bounded_aws_session"]
+
 
 def bounded_aws_session(region: str, *, proxy: str | None = None) -> boto3.Session:
     """Apply transport bounds to implicit web-identity refresh as well as STS.

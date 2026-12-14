@@ -261,7 +261,7 @@ def test_worker_suppresses_a_former_co_organizer(staffed_event, monkeypatch):
     from ctf.enums_communication import DeliveryStatus
     from ctf.services.communication import delivery as delivery_svc
 
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: None)
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: None)
     event, co_organizer, _ = staffed_event
     _run_release(_declare(event))
     cfg = delivery_svc.WorkerConfig.from_settings()
@@ -437,7 +437,7 @@ def test_worker_rechecks_native_policy_before_organizer_delivery(staffed_event, 
     from ctf.services.communication import delivery as delivery_svc
     from shared.authorization import AuthorizationDecision, DecisionKind
 
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: None)
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: None)
     event, co_organizer, _ = staffed_event
     _run_release(_declare(event, kind="ranges_not_ready", action="event.manage_ranges"))
     cfg = delivery_svc.WorkerConfig.from_settings()
@@ -460,7 +460,7 @@ def test_worker_keeps_organizer_work_retriable_during_a_policy_outage(staffed_ev
     from ctf.enums_communication import DeliveryStatus
     from ctf.services.communication import delivery as delivery_svc
 
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: None)
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: None)
     event, *_ = staffed_event
     _run_release(_declare(event))
     cfg = delivery_svc.WorkerConfig.from_settings()
@@ -481,7 +481,7 @@ def test_organizer_alert_email_uses_the_organizer_template_and_alerts_link(
 ):
     from ctf.services.communication import delivery as delivery_svc
 
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: None)
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: None)
     settings.SITE_URL = "https://ctf.example.test"
     settings.EMAIL_DELIVERY_AVAILABLE = True
     event, co_organizer, moderator = staffed_event

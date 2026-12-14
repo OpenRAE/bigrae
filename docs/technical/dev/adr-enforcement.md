@@ -347,6 +347,8 @@ The first slice intentionally stays small:
   The [remaining package imports design (#2868)](../../architecture/remaining-package-imports-design-2868.md) describes both checks.
   The `shared-contracts-django-free` forbidden contract rejects direct and indirect imports of `django` and `rest_framework` from `shared.contracts` (ADR-001-R7, #2869).
   The [Django-free contracts design (#2869)](../../architecture/django-free-contracts-design-2869.md) defines the package and provisioner image boundaries.
+  The `cloud-sdk-confined-to-adapters` protected contract allows only `shared.cloud` and `shared.contracts.cloud` to import `boto3`, `botocore`, `google`, and `firebase_admin` (ADR-005-R4, #2871).
+  The contract checks direct imports, so application code can call an adapter that imports an SDK.
 
 - Ruff `C901`
   Enforces ADR-012-R1. The repository-root `ruff.toml` enables the rule and sets the McCabe limit to 15.

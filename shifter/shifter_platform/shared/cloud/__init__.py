@@ -17,6 +17,8 @@ Usage:
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -27,6 +29,7 @@ from installation.registry import get_backend_bundle
 from shared.cloud.aws.capacity_inventory import AWSCapacityInventory
 from shared.cloud.aws.config import secrets_client_config
 from shared.cloud.aws.event_bus import AWSEventBus
+from shared.cloud.aws.metrics import CloudWatchMetricPublisher
 from shared.cloud.aws.queue import AWSQueueConsumer, AWSQueuePublisher
 from shared.cloud.aws.secrets import AWSSecretsStore
 from shared.cloud.aws.storage import AWSObjectStorage
@@ -36,6 +39,7 @@ from shared.cloud.gcp.base import get_project_id
 from shared.cloud.gcp.capacity_inventory import GCPCapacityInventory
 from shared.cloud.gcp.config import secrets_request_timeout
 from shared.cloud.gcp.event_bus import GCPEventBus
+from shared.cloud.gcp.metrics import GCPMetricPublisher
 from shared.cloud.gcp.queue import GCPQueueConsumer, GCPQueuePublisher
 from shared.cloud.gcp.secrets import GCPSecretsStore
 from shared.cloud.gcp.storage import GCPObjectStorage
@@ -52,6 +56,8 @@ if TYPE_CHECKING:
     from shared.cloud.types import (
         CapacityInventory,
         EventBus,
+        MetricPublisher,
+        MetricSeriesNaming,
         ObjectStorage,
         QueueConsumer,
         QueuePublisher,
@@ -198,6 +204,34 @@ def get_capacity_inventory() -> CapacityInventory:
     if provider == "gcp":
         return GCPCapacityInventory()
     raise CloudProviderNotImplementedError(provider, BackendCapability.CAPACITY_INVENTORY)
+
+
+def metric_publisher_factory(naming: MetricSeriesNaming | None = None) -> Callable[[], MetricPublisher]:
+    """Select the provider's metric publisher now; build it when the result is called.
+
+    ``naming`` keeps a caller's existing series names on providers without metric
+    namespaces. Metric publication is optional telemetry, so it needs no declared
+    backend capability. An unknown provider fails closed and never uses CloudWatch.
+    """
+    provider = str(_get_provider()).lower()
+    if provider == "aws":
+        return CloudWatchMetricPublisher
+    if provider == "gcp":
+        return partial(_gcp_metric_publisher, naming)
+    raise CloudProviderNotImplementedError(provider, "metrics")
+
+
+def _gcp_metric_publisher(naming: MetricSeriesNaming | None) -> MetricPublisher:
+    """Build a Cloud Monitoring publisher for the configured project."""
+    project_id = get_project_id()
+    if not project_id:
+        raise ValueError("GCP project ID is required to publish metrics")
+    return GCPMetricPublisher(project_id, naming=naming)
+
+
+def get_metric_publisher(naming: MetricSeriesNaming | None = None) -> MetricPublisher:
+    """Return a MetricPublisher implementation for the configured provider."""
+    return metric_publisher_factory(naming)()
 
 
 def get_event_bus() -> EventBus:

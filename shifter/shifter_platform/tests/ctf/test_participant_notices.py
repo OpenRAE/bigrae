@@ -29,7 +29,7 @@ SITE_URL = "https://ctf.example.test"
 def _email(settings, monkeypatch):
     settings.EMAIL_DELIVERY_AVAILABLE = True
     settings.SITE_URL = SITE_URL
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: None)
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: None)
 
 
 def _registration_intents(event):

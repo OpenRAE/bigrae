@@ -1,12 +1,10 @@
 """Independent gateway control, carrying only opaque bootstrap bindings."""
 
 from dataclasses import dataclass
-from functools import partial
 from uuid import UUID
 
 from django.conf import settings
 from drf_spectacular.utils import extend_schema
-from google.auth.transport.requests import Request as GoogleTransport
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.parsers import JSONParser
@@ -67,7 +65,6 @@ class GatewayAuthentication(BaseAuthentication):
             audience=audience,
             expected_subject=email,
             expected_subject_id=subject,
-            request=partial(GoogleTransport(), timeout=5),
         )
 
     @staticmethod

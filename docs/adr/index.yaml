@@ -429,6 +429,11 @@
         "id": "ADR-005-R3",
         "description": "Superseded by ADR-011: backend validation should move to explicit backend-bundle checks rather than provider-local deploy-branch fast paths.",
         "checks": []
+      },
+      {
+        "id": "ADR-005-R4",
+        "description": "Portal application code uses cloud services only through the cloud adapters (#2871). Only `shared.cloud` and `shared.contracts.cloud` import `boto3`, `botocore`, `google`, or `firebase_admin`. Repository-root `.importlinter` enforces this with the `cloud-sdk-confined-to-adapters` protected contract. An AWS-only or GCP-only integration stays a single module in `shared.cloud` instead of a provider directory pair.",
+        "checks": []
       }
     ],
     "exceptions": [],
@@ -440,6 +445,8 @@
       "shifter/shifter_platform/shared/cloud/__init__.py",
       "shifter/engine/provisioner/cloud/__init__.py",
       "docs/architecture/unified-cloud-adapters-preflight-3058.md",
+      "docs/architecture/cloud-sdk-confinement-preflight-2871.md",
+      ".importlinter",
       "shifter/shifter_platform/config/settings.py",
       "shifter/shifter_platform/entrypoint.sh",
       ".github/workflows/deploy.yml",
