@@ -13,13 +13,12 @@ vi.mock("react-router", async (importOriginal) => {
   return { ...actual, useNavigate: () => navigateMock };
 });
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { RangeLaunchPage } from "./RangeLaunchPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const SCENARIOS: ScenarioListResponse = {
   scenarios: [
@@ -97,7 +96,7 @@ describe("RangeLaunchPage", () => {
     renderRoute(<RangeLaunchPage />);
 
     expect(await screen.findByRole("option", { name: "Example organization / Range lab" })).toBeInTheDocument();
-    expect(mockApi).toHaveBeenCalledWith("/mission-control/launch-workspaces/", expect.objectContaining({ signal: expect.anything() }));
+    expect(mockApi).toHaveBeenCalledWith("/mission-control/launch-workspaces/", expect.objectContaining({ method: "GET" }));
   });
 
   it("reloads catalog options for the selected workspace", async () => {
@@ -280,7 +279,7 @@ it("loads and selects a launch workspace beyond the first hundred", async () => 
   const firstPage = Array.from({ length: 100 }, (_, index) => ({ ...LAUNCH_WORKSPACES.workspaces[0], uuid: `workspace-${index}`, name: `Lab ${index}` }));
   const last = { ...LAUNCH_WORKSPACES.workspaces[0], uuid: "workspace-101", name: "Lab 101" };
   mockApi.mockImplementation((path, options) => {
-    if (path === "/mission-control/launch-workspaces/") return Promise.resolve({ count: 101, personal_available: true, workspaces: options?.query?.offset ? [last] : firstPage });
+    if (path === "/mission-control/launch-workspaces/") return Promise.resolve({ count: 101, personal_available: true, workspaces: Number(options?.query?.offset) ? [last] : firstPage });
     if (path === "/mission-control/scenarios/") return Promise.resolve(SCENARIOS);
     if (path === "/mission-control/agents/") return Promise.resolve(AGENTS);
     return Promise.reject(new Error(`Unexpected endpoint: ${path}`));
@@ -289,5 +288,5 @@ it("loads and selects a launch workspace beyond the first hundred", async () => 
   await user.click(await screen.findByRole("button", { name: "Load more workspaces" }));
   await user.selectOptions(await screen.findByLabelText("Workspace"), last.uuid);
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/mission-control/scenarios/", expect.objectContaining({ query: { workspace_uuid: last.uuid } })));
-  expect(mockApi).toHaveBeenCalledWith("/mission-control/launch-workspaces/", expect.objectContaining({ query: { offset: 100, limit: 100 } }));
+  expect(mockApi).toHaveBeenCalledWith("/mission-control/launch-workspaces/", expect.objectContaining({ query: { offset: "100", limit: "100" } }));
 });

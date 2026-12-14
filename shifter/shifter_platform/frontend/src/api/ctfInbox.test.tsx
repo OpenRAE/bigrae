@@ -3,13 +3,12 @@ import type { ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 
-vi.mock("./client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "./client";
 import { bootstrapKey } from "./bootstrap";
 import { ctfInboxKeys, useCtfInbox, useCtfInboxCrossTabSync, useCtfReceiptAction } from "./ctfInbox";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 class FakeChannel {
   static open: FakeChannel[] = [];
@@ -42,14 +41,14 @@ function setup(principal = 7) {
 }
 
 const listCalls = (eventId: string) =>
-  mockApi.mock.calls.filter(([path, options]) => path === `/ctf/me/events/${eventId}/communications/` && !options?.method);
+  mockApi.mock.calls.filter(([path, options]) => path === `/ctf/me/events/${eventId}/communications/` && options.method === "GET");
 
 beforeEach(() => {
   FakeChannel.open = [];
   FakeChannel.posted = [];
   vi.stubGlobal("BroadcastChannel", FakeChannel);
   mockApi.mockReset();
-  mockApi.mockImplementation(async (_path: string, options = {}) =>
+  mockApi.mockImplementation(async (_path, options) =>
     options.method === "POST"
       ? { message_id: "m1" }
       : { results: [], next_offset: null, unread_count: 0, action_required_count: 0, allowed_link_hosts: [] },
@@ -69,7 +68,7 @@ describe("participant inbox client", () => {
     await vi.waitFor(() => expect(client.getQueryData(ctfInboxKeys.list(7, "e1", "inbox"))).toBeDefined());
     await vi.waitFor(() => expect(client.getQueryData(ctfInboxKeys.list(7, "e2", "inbox"))).toBeDefined());
     expect(client.getQueryData(ctfInboxKeys.list(8, "e1", "inbox"))).toBeUndefined();
-    expect(listCalls("e1")[0][1]?.query).toEqual({ view: "inbox", limit: 20, offset: 0 });
+    expect(listCalls("e1")[0][1].query).toEqual({ view: "inbox", limit: "20", offset: "0" });
   });
 
   it("refetches when another tab changes a receipt for the same principal and event only", async () => {

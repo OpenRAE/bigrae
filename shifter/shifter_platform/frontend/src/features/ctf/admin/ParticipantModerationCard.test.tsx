@@ -1,16 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 import type { CtfOrganizerParticipantDetail } from "@/api/types";
 
 import { ParticipantModerationCard } from "./ParticipantModerationCard";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 beforeEach(() => {
   mockApi.mockReset();

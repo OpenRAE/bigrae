@@ -5,13 +5,12 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { ApiError } from "@/api/errors";
 import type { GuacamoleBootstrapQueued, GuacamoleBootstrapStatus } from "@/api/types";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { useGuacamoleSession, useNgfwSshSession } from "./guacamole";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const QUEUED: GuacamoleBootstrapQueued = {
   request_id: "33333333-3333-3333-3333-333333333333",

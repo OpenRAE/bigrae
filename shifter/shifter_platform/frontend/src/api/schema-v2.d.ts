@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/v2/cms/organizations/{organization_uuid}/packs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Validate and install an organization-owned scenario pack. */
+        post: operations["cms_organizations_packs_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/ctf/challenges/{challenge_id}/files/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Upload a multipart file attachment to an owned challenge. */
+        post: operations["ctf_challenges_files_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/ctf/communications/target-options/": {
         parameters: {
             query?: never;
@@ -62,6 +96,20 @@ export interface components {
             details?: unknown;
             /** @description Correlation id echoed from the X-Request-ID request header, when present. */
             request_id?: string;
+        };
+        /** @description Multipart request body for uploading a challenge attachment. */
+        ChallengeFileUploadRequest: {
+            /** Format: binary */
+            file: Blob;
+            display_name?: string;
+        };
+        /** @description Result returned after uploading a challenge attachment. */
+        ChallengeFileUploadResult: {
+            readonly id: string;
+            readonly filename: string;
+            readonly display_name: string;
+            readonly file_size_bytes: number;
+            readonly file_size_display: string;
         };
         /** @description A native target with explicit placement and display time zone. */
         CommunicationNativeTargetEvent: {
@@ -128,6 +176,25 @@ export interface components {
          * @enum {string}
          */
         HierarchyParentKindEnum: "account" | "organization" | "workspace";
+        /** @description The immutable registered pack identity and conformance result. */
+        TenantPackInstalled: {
+            scenario_id: string;
+            name: string;
+            source_kind: string;
+            contract_kind: string;
+            contract_profile: string;
+            package_version: string;
+            package_digest: string;
+            conformance_status: string;
+            created: boolean;
+        };
+        /** @description Named pack archive with an optional expected revision digest. */
+        TenantPackUploadRequest: {
+            name: string;
+            /** Format: binary */
+            archive: Blob;
+            expected_digest?: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -137,6 +204,93 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    cms_organizations_packs_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["TenantPackUploadRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantPackInstalled"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ctf_challenges_files_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ChallengeFileUploadRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ChallengeFileUploadRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeFileUploadResult"];
+                };
+            };
+            /** @description Authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     ctf_communications_target_options_scan: {
         parameters: {
             query?: {

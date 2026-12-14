@@ -1,12 +1,19 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn().mockResolvedValue({}) }));
+import { mockApiServer } from "@/test/api";
 
 import { contentImagesRefetchInterval, ctfKeys, useSubmitFlag, useUseHint } from "./ctf";
 import { eventContentImagesRefetchInterval } from "./ctfAdmin";
+
+const mockApi = mockApiServer();
+
+beforeEach(() => {
+  mockApi.mockReset();
+  mockApi.mockResolvedValue({});
+});
 
 describe("image map refresh while copies are pending (#2090)", () => {
   it("polls the participant map only while visible copies are pending", () => {

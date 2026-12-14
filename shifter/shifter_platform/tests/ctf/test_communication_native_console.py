@@ -182,7 +182,6 @@ def test_recipient_report_needs_independent_exact_event_permission(organizer_use
 def test_service_http_activity_retains_principal_without_human_contact(
     organizer_user, ctf_event, monkeypatch, settings
 ):
-    from config import service_identity
     from management import services
     from management.models import ProviderBinding, ServiceCredentialAdmission
 
@@ -203,7 +202,7 @@ def test_service_http_activity_retains_principal_without_human_contact(
         "email": "communications@synthetic-project.iam.gserviceaccount.com",
         "email_verified": True,
     }
-    monkeypatch.setattr(service_identity.id_token, "verify_oauth2_token", lambda *args, **kwargs: claims)
+    monkeypatch.setattr("google.oauth2.id_token.verify_oauth2_token", lambda *args, **kwargs: claims)
     provider = configured_authorization_provider()
     original = provider.check
     monkeypatch.setattr(

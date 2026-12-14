@@ -8,15 +8,16 @@ explicit ``ServiceCredentialAdmission`` for the exact issuer and subject.
 from functools import partial
 
 from django.conf import settings
-from google.auth.transport.requests import Request
-from google.oauth2 import id_token
 
 from management.services import resolve_service_credential
 from shared.aws_web_identity import valid_account, valid_issuer, valid_role_arn, verify_aws_web_identity_token
+from shared.cloud.google_identity import verify_google_id_token
 from shared.credentials import CredentialContext
 from shared.service_proof import ServiceProofProfile
 
 _GOOGLE_ISSUER = "https://accounts.google.com"
+# Bound on the Google certificate request made during verification.
+_CERTIFICATE_TIMEOUT_SECONDS = 10
 
 
 def _valid_service_subject(value: object) -> bool:
@@ -79,7 +80,7 @@ def verify_service_credential(raw_token: str) -> CredentialContext:
     audience = getattr(settings, "GCP_SERVICE_TOKEN_AUDIENCE", "")
     if not audience or not audience.startswith("https://"):
         raise ValueError("Service authentication unavailable")
-    claims = id_token.verify_oauth2_token(raw_token, partial(Request(), timeout=10), audience=audience)
+    claims = verify_google_id_token(raw_token, audience=audience, timeout=_CERTIFICATE_TIMEOUT_SECONDS)
     subject = claims.get("sub")
     email = claims.get("email")
     trusted_claims = (

@@ -34,16 +34,16 @@ User = get_user_model()
 
 
 class _NullPublisher:
-    """A put_metric_data-compatible sink so metrics emit runs real logic off the cloud."""
+    """A metric publisher sink so metrics emit runs real logic off the cloud."""
 
-    def put_metric_data(self, **kwargs: object) -> None:
+    def publish(self, **kwargs: object) -> None:
         return None
 
 
 @pytest.fixture(autouse=True)
 def _hermetic_metrics(monkeypatch):
     """Keep the worker's metrics emission off the real cloud (ADR-019: mock the transport)."""
-    monkeypatch.setattr("ctf.services.communication.metrics._resolve_client", lambda: _NullPublisher())
+    monkeypatch.setattr("ctf.services.communication.metrics.get_metric_publisher", lambda: _NullPublisher())
 
 
 def _participant(event, email, *, user=None, status=ParticipantStatus.ACTIVE.value):

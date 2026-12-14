@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from shared.contracts.raes.operation_input import RaesRemoteAccess
 
-from realization.gcp.network_allocation import RaesRealizationError
+from realization.errors import RaesRealizationError
 from realization.gcp.vpn_plan import RaesGceVpnAccess
 from realization.plan import RaesPlan
 from vpn import (
@@ -42,7 +42,6 @@ __all__ = [
     "cleanup_failed_provision_openvpn",
     "cleanup_raes_openvpn",
     "prepare_raes_openvpn",
-    "vpn_access_fragment",
     "vpn_access_names",
 ]
 
@@ -147,8 +146,3 @@ def cleanup_failed_provision_openvpn(request_id: str, range_id: int, remote_acce
             type(exc).__name__,
             exc_info=False,
         )
-
-
-def vpn_access_fragment(vpn_access: object) -> dict[str, object]:
-    """Return the terminal-result ``vpn_access`` fragment when a realization exists."""
-    return {"vpn_access": vpn_access} if vpn_access is not None else {}

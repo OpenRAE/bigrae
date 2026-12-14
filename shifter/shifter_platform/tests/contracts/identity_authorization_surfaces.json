@@ -3082,6 +3082,26 @@
     },
     {
       "authority": {
+        "decision": "organization.manage_content",
+        "scope": "sql:organization",
+        "target": "organization"
+      },
+      "method": "POST",
+      "operation_id": "cms_organizations_packs_create",
+      "path": "/api/v2/cms/organizations/{organization_uuid}/packs/"
+    },
+    {
+      "authority": {
+        "decision": "event.manage_challenges",
+        "scope": "sql:challenge",
+        "target": "event"
+      },
+      "method": "POST",
+      "operation_id": "ctf_challenges_files_create",
+      "path": "/api/v2/ctf/challenges/{challenge_id}/files/"
+    },
+    {
+      "authority": {
         "decision": "event.manage_communications",
         "scope": "sql:campaign_collection",
         "target": "event"

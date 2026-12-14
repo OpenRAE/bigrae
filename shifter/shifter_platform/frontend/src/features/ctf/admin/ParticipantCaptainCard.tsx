@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { useCtfEvent } from "@/api/ctfAdmin";
-import { apiFetch } from "@/api/client";
+import { api } from "@/api/client";
 import { describeMutationError } from "@/api/errors";
 import type { CtfOrganizerParticipantDetail } from "@/api/types";
 import { Button } from "@/components/ui/button";
@@ -11,8 +11,8 @@ export function ParticipantCaptainCard({ participant }: Readonly<{ participant: 
   const cache = useQueryClient();
   const event = useCtfEvent(participant.event_id, Boolean(participant.team_id));
   const assign = useMutation({
-    mutationFn: () => apiFetch(`/api/v1/ctf/teams/${participant.team_id}/captain/`, {
-      method: "POST", body: { participant_id: participant.id },
+    mutationFn: () => api.post("/api/v1/ctf/teams/{team_id}/captain/", {
+      params: { path: { team_id: participant.team_id ?? "" } }, body: { participant_id: participant.id },
     }),
     onSuccess: () => cache.invalidateQueries({ queryKey: ["ctf"] }),
   });

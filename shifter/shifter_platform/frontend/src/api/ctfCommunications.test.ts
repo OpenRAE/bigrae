@@ -1,7 +1,13 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { draftBody, submitCommunication } from "./ctfCommunications";
+import { beforeEach, expect, it } from "vitest";
 
-afterEach(() => vi.unstubAllGlobals());
+import { mockApiServer } from "@/test/api";
+
+import { draftBody, submitCommunication } from "./ctfCommunications";
+import { ApiError } from "./errors";
+
+const mockApi = mockApiServer();
+
+beforeEach(() => mockApi.mockReset());
 
 it.each(["account", "organization", "workspace"] as const)("writes the exact %s campaign parent", (kind) => {
   const body = draftBody({ parent: { kind, id: "parent-1" }, eventIds: ["event-1"], title: "Title", subject: "Subject", body: "Message" });
@@ -13,29 +19,30 @@ it.each(["account", "organization", "workspace"] as const)("writes the exact %s 
 });
 
 it.each(["account", "organization", "workspace"] as const)("retries a %s release against the same reviewed revision after a lost response", async (kind) => {
-  const responses = [
-    [200, { [kind]: "parent-1" }], [201, { id: "campaign-1", latest_revision: { id: "revision-1" } }],
-    [503, { error: { code: "unavailable", message: "Retry" } }],
-    [202, { id: "intent-1", status: "released" }],
+  const responses: unknown[] = [
+    { [kind]: "parent-1" },
+    Response.json({ id: "campaign-1", latest_revision: { id: "revision-1" } }, { status: 201 }),
+    new ApiError(503, { code: "unavailable", message: "Retry" }),
+    Response.json({ id: "intent-1", status: "released" }, { status: 202 }),
   ];
-  const fetch = vi.fn().mockImplementation(async () => {
-    const [status, body] = responses.shift()!;
-    return { status, ok: Number(status) < 400, text: async () => JSON.stringify(body) };
+  mockApi.mockImplementation(async () => {
+    const next = responses.shift();
+    if (next instanceof ApiError) throw next;
+    return next;
   });
-  vi.stubGlobal("fetch", fetch);
   const pending = { current: null as { fingerprint: string; campaignId: string } | null };
   const input = { subject: "Welcome", body: "Read the rules" };
   await expect(submitCommunication("event-1", input, pending)).rejects.toThrow();
   await submitCommunication("event-1", input, pending);
-  const writes = fetch.mock.calls.filter(([, init]) => init.method === "POST");
-  expect(writes.map(([url]) => url)).toEqual([
-    "/api/v1/ctf/communications/", "/api/v1/ctf/communications/campaign-1/release/",
-    "/api/v1/ctf/communications/campaign-1/release/",
+  const writes = mockApi.mock.calls.filter(([, call]) => call.method === "POST");
+  expect(writes.map(([path]) => path)).toEqual([
+    "/ctf/communications/", "/ctf/communications/campaign-1/release/",
+    "/ctf/communications/campaign-1/release/",
   ]);
-  expect(writes[1][1].body).toBe(writes[2][1].body);
-  expect(JSON.parse(writes[1][1].body)).toEqual({ occurrence_key: "initial", revision_id: "revision-1" });
-  expect(JSON.parse(writes[0][1].body)).toHaveProperty(kind, "parent-1");
-  expect(JSON.parse(writes[0][1].body).channels).toEqual(["in_app"]);
+  expect(writes[1][1].body).toEqual(writes[2][1].body);
+  expect(writes[1][1].body).toEqual({ occurrence_key: "initial", revision_id: "revision-1" });
+  expect(writes[0][1].body).toHaveProperty(kind, "parent-1");
+  expect(writes[0][1].body).toHaveProperty("channels", ["in_app"]);
 });
 
 it("preserves the generated discriminator contracts", () => {

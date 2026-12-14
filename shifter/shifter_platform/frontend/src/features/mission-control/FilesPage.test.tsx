@@ -3,14 +3,13 @@ import { screen, waitFor, within } from "@testing-library/react";
 
 import { renderRoute, setupUser } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 vi.mock("./upload", () => ({ uploadFileToPresignedUrl: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 import { uploadFileToPresignedUrl } from "./upload";
 import { FilesPage } from "./FilesPage";
+import { mockApiServer } from "@/test/api";
 
-const api = vi.mocked(apiFetch);
+const api = mockApiServer();
 const put = vi.mocked(uploadFileToPresignedUrl);
 const location = { kind: "account", name: "Personal", scope_kind: "account", account: "account-one", organization: null, workspace: null };
 const file = { id: 1, uuid: "file-one", name: "Parameters", original_filename: "input.json", file_size_bytes: 4, created_at: "2026-11-02T10:00:00Z" };

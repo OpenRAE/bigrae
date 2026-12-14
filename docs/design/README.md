@@ -11,6 +11,7 @@ An approved design does not establish production activation or live qualificatio
 | Contributor tooling retirement | [Retirement preflight](contributor-tooling-retirement-preflight-3052.md) records the removed tools, the preserved hooks, and the quality-contract boundaries for #3052 |
 | Django migration history | [Squash preflight](django-migration-squash-preflight-3053.md) records replacement compatibility, physical schema ownership, database security controls, and tenant evidence for #3053 |
 | Provisioner packages | [Responsibility-package preflight](provisioner-packages-preflight-2864.md) records import, deployment, contract, and security boundaries for #2864 |
+| Range backends | [Backend interface design](range-backend-interface-2870.md) selects the EC2 or GCE backend through one interface and shares one guest verification sequence for #2870 |
 | Identity | [Integrated identity cutover](identity-cutover-2321-proposal.md) records S8 approval, integration corrections, and verification limits |
 | Authorization surface inventory | [S8 inventory design](s8-authorization-surface-inventory-3045.md) defines the inventory source and coverage checks for #3045 |
 | Provider identity | [AWS integration](aws-native-identity-integration-2313.md) and [GCP integration](gcp-native-identity-integration-2320.md) state their provider-specific evidence limits |

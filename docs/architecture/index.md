@@ -75,6 +75,9 @@ records data-retirement conditions, scheduler fences, and the retained communica
 The [communication target discovery design (#3076)](communication-target-discovery-design-3076.md)
 records the bounded scan window, the encrypted continuation cursor, and live admission.
 
+The [schema-bound browser API preflight (#2875)](typed-openapi-client-preflight-2875.md)
+records generated path typing, shared security controls, multipart encoding, and bounded download behavior.
+
 The [unused Terraform boundary (#3055)](terraform-unused-boundary-3055.md) records output readers, credential retirement, and provider/state safety before cleanup.
 
 The [image dependency preflight (#3060)](uv-image-dependencies-preflight-3060.md) records lock ownership, build integrity, and cross-cutting boundaries before dependency consolidation.
@@ -83,8 +86,17 @@ The [image dependency design (#3060)](uv-image-dependencies-design-3060.md) reco
 The [provisioner secret boundary preflight (#2872)](provisioner-secret-boundary-2872.md)
 records provider resolution, secret lifecycle, and cross-cutting validation constraints before implementation.
 
+The [provisioner plan validation preflight (#2874)](raes-plan-pydantic-preflight-2874.md)
+records Pydantic validation ownership, wire compatibility, trusted execution context, and safe error boundaries before implementation.
+
+The [range backend interface preflight (#2870)](range-backend-interface-preflight-2870.md)
+records backend selection, shared verification, and cleanup constraints before implementation.
+
 The [unified cloud adapter preflight (#3058)](unified-cloud-adapters-preflight-3058.md)
 records shared adapter ownership, contract differences, configuration boundaries, and security constraints before consolidation.
+
+The [cloud SDK confinement preflight (#2871)](cloud-sdk-confinement-preflight-2871.md)
+records application adapter boundaries, existing security gates, and behavior-preservation constraints before implementation.
 
 The [Engine service package design](engine-service-packages-preflight-2863.md) records the package boundaries for issue #2863.
 The [Engine import structure](engine-import-design-2865.md) design replaces that grouping with layer packages.

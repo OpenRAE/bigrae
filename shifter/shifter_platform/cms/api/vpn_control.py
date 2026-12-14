@@ -9,11 +9,9 @@ logged-in user, an API token, or any other workload is refused.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from functools import partial
 
 from django.conf import settings
 from drf_spectacular.utils import extend_schema
-from google.auth.transport.requests import Request as GoogleTransport
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import BasePermission
@@ -63,7 +61,6 @@ def _verify(assertion: str) -> None:
         audience=audience,
         expected_subject=email,
         expected_subject_id=subject_id,
-        request=partial(GoogleTransport(), timeout=5),
     )
 
 

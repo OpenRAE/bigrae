@@ -36,17 +36,21 @@ const PREVIEW = {
   allowed_link_hosts: ["docs.example.test"],
 };
 
+/** Stubs the network with a route table. Each call is recorded as `[path and query, { method, body }]`. */
 function stubApi(route: (url: string, method: string) => Reply | undefined) {
-  const fetch = vi.fn().mockImplementation(async (url: string, init: RequestInit = {}) => {
-    const [status, body] = route(url, init.method ?? "GET") ?? [404, { error: { code: "not_found", message: "Missing" } }];
-    return { status, ok: status < 400, text: async () => JSON.stringify(body) };
+  const calls = vi.fn<(url: string, init: { method: string; body: string }) => void>();
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const { pathname, search } = new URL(request.url);
+    const url = `${pathname}${search}`;
+    calls(url, { method: request.method, body: await request.text() });
+    const [status, body] = route(url, request.method) ?? [404, { error: { code: "not_found", message: "Missing" } }];
+    return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   });
-  vi.stubGlobal("fetch", fetch);
-  return fetch;
+  return calls;
 }
 
-const posts = (fetch: ReturnType<typeof vi.fn>, suffix: string) =>
-  fetch.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).endsWith(suffix));
+const posts = (fetch: ReturnType<typeof stubApi>, suffix: string) =>
+  fetch.mock.calls.filter(([url, init]) => init.method === "POST" && url.endsWith(suffix));
 
 it("clears the draft and isolates cached targets when the parent kind changes", async () => {
   const parents = [

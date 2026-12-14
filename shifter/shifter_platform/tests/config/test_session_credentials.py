@@ -123,9 +123,9 @@ COGNITO_ISSUER = "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_Syntheti
 
 @pytest.mark.django_db
 def test_cognito_session_rechecks_directory_and_enforces_limits(django_user_model, monkeypatch, settings):
-    from config import cognito_directory
     from config.session_credentials import establish_identity_session, validate_session
     from management.services import bind_provider_identity
+    from shared.cloud import cognito_directory
 
     settings.OIDC_ISSUER_URL = COGNITO_ISSUER
     settings.IDENTITY_SESSION_RECHECK_SECONDS = 60
@@ -175,7 +175,7 @@ def test_cognito_session_rechecks_directory_and_enforces_limits(django_user_mode
 
 
 def test_cognito_directory_reads_exact_pool_and_maps_missing_user(monkeypatch):
-    from config import cognito_directory
+    from shared.cloud import cognito_directory
 
     class _NotFound(Exception):
         pass
@@ -195,12 +195,22 @@ def test_cognito_directory_reads_exact_pool_and_maps_missing_user(monkeypatch):
                 "UserAttributes": [{"Name": "sub", "Value": "present"}, {"Name": "email_verified", "Value": "true"}],
             }
 
-    monkeypatch.setattr(cognito_directory, "_client", lambda region: _Client())
+    created = []
+
+    def _boto3_client(service, **kwargs):
+        created.append((service, kwargs))
+        return _Client()
+
+    monkeypatch.setattr(cognito_directory, "_clients", {})
+    monkeypatch.setattr("boto3.client", _boto3_client)
     present = cognito_directory.provider_user_state(COGNITO_ISSUER, "present")
     assert present == cognito_directory.CognitoUserState(True, "CONFIRMED", True, "present")
     assert calls == [{"UserPoolId": "us-east-2_Synthetic1", "Username": "present"}]
     missing = cognito_directory.provider_user_state(COGNITO_ISSUER, "missing")
     assert not missing.enabled
+    assert [(service, kwargs["region_name"]) for service, kwargs in created] == [("cognito-idp", "us-east-2")]
+    config = created[0][1]["config"]
+    assert (config.connect_timeout, config.read_timeout, config.retries) == (3, 5, {"max_attempts": 2})
     with pytest.raises(ValueError):
         cognito_directory.provider_user_state("https://attacker.example.test/us-east-2_Synthetic1", "present")
 

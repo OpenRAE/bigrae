@@ -2,16 +2,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { apiFetch } from "./client";
+import { api } from "./client";
 import { isApiError } from "./errors";
-import type {
-  AuthorizationAction,
-  AuthorizationEffect,
-  AuthorizationMetadata,
-  AuthorizationMutation,
-  AuthorizationOperation,
-  PredefinedAuthorizationPolicy,
-} from "./types";
+import type { components } from "./schema";
+import type { AuthorizationMutation } from "./types";
+
+type Schemas = components["schemas"];
 
 export type AuthorizationScope = string | Readonly<{
   kind: "installation" | "account" | "organization" | "workspace";
@@ -29,36 +25,153 @@ export const authorizationKeys = {
     ["authorization", workspaceUuid, "operations", operationUuid] as const,
 };
 
-const workspacePath = (scope: AuthorizationScope) => {
-  if (typeof scope === "string") return `/workspaces/${encodeURIComponent(scope)}/authorization`;
-  const uuid = encodeURIComponent(scope.uuid ?? "");
-  if (scope.kind === "installation") return "/administer/authorization";
-  if (scope.kind === "account") return `/accounts/${uuid}/authorization`;
-  if (scope.kind === "organization") return `/accounts/${encodeURIComponent(scope.accountUuid ?? "")}/organizations/${uuid}/authorization`;
-  return `/workspaces/${uuid}/authorization`;
-};
+/** The schema path parameters of one authorization scope. A bare string is a workspace UUID. */
+type ScopeTarget =
+  | { kind: "installation" }
+  | { kind: "account" | "workspace"; path: { target_uuid: string } }
+  | { kind: "organization"; path: { account_uuid: string; target_uuid: string } };
 
-const operationPath = (scope: AuthorizationScope, uuid: string) => {
+function scopeTarget(scope: AuthorizationScope): ScopeTarget {
+  if (typeof scope === "string") return { kind: "workspace", path: { target_uuid: scope } };
+  const target_uuid = scope.uuid ?? "";
+  if (scope.kind === "installation") return { kind: "installation" };
+  if (scope.kind === "organization") return { kind: "organization", path: { account_uuid: scope.accountUuid ?? "", target_uuid } };
+  return { kind: scope.kind, path: { target_uuid } };
+}
+
+function readGroups(scope: AuthorizationScope, signal: AbortSignal) {
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.get("/api/v1/administer/authorization/groups/", { signal });
+    case "account": return api.get("/api/v1/accounts/{target_uuid}/authorization/groups/", { params: { path: target.path }, signal });
+    case "organization": return api.get("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/groups/", { params: { path: target.path }, signal });
+    case "workspace": return api.get("/api/v1/workspaces/{target_uuid}/authorization/groups/", { params: { path: target.path }, signal });
+  }
+}
+
+function readPolicies(scope: AuthorizationScope, signal: AbortSignal) {
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.get("/api/v1/administer/authorization/policies/", { signal });
+    case "account": return api.get("/api/v1/accounts/{target_uuid}/authorization/policies/", { params: { path: target.path }, signal });
+    case "organization": return api.get("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/", { params: { path: target.path }, signal });
+    case "workspace": return api.get("/api/v1/workspaces/{target_uuid}/authorization/policies/", { params: { path: target.path }, signal });
+  }
+}
+
+type MetadataCommand = Schemas["CreateAuthorizationMetadata"];
+
+function createGroup(scope: AuthorizationScope, body: MetadataCommand) {
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.post("/api/v1/administer/authorization/groups/", { body });
+    case "account": return api.post("/api/v1/accounts/{target_uuid}/authorization/groups/", { params: { path: target.path }, body });
+    case "organization": return api.post("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/groups/", { params: { path: target.path }, body });
+    case "workspace": return api.post("/api/v1/workspaces/{target_uuid}/authorization/groups/", { params: { path: target.path }, body });
+  }
+}
+
+function createPolicy(scope: AuthorizationScope, body: MetadataCommand) {
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.post("/api/v1/administer/authorization/policies/", { body });
+    case "account": return api.post("/api/v1/accounts/{target_uuid}/authorization/policies/", { params: { path: target.path }, body });
+    case "organization": return api.post("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/", { params: { path: target.path }, body });
+    case "workspace": return api.post("/api/v1/workspaces/{target_uuid}/authorization/policies/", { params: { path: target.path }, body });
+  }
+}
+
+function sendGroupMembership(scope: AuthorizationScope, group_uuid: string, body: Schemas["NativeMembershipMutation"]) {
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.post("/api/v1/administer/authorization/groups/{group_uuid}/memberships/", { params: { path: { group_uuid } }, body });
+    case "account": return api.post("/api/v1/accounts/{target_uuid}/authorization/groups/{group_uuid}/memberships/", { params: { path: { ...target.path, group_uuid } }, body });
+    case "organization": return api.post("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/groups/{group_uuid}/memberships/", { params: { path: { ...target.path, group_uuid } }, body });
+    case "workspace": return api.post("/api/v1/workspaces/{target_uuid}/authorization/groups/{group_uuid}/memberships/", { params: { path: { ...target.path, group_uuid } }, body });
+  }
+}
+
+function sendPolicyAssignment(scope: AuthorizationScope, policy_uuid: string, body: Schemas["RoleAssignmentMutation"]) {
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.post("/api/v1/administer/authorization/policies/{policy_uuid}/assignments/", { params: { path: { policy_uuid } }, body });
+    case "account": return api.post("/api/v1/accounts/{target_uuid}/authorization/policies/{policy_uuid}/assignments/", { params: { path: { ...target.path, policy_uuid } }, body });
+    case "organization": return api.post("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/{policy_uuid}/assignments/", { params: { path: { ...target.path, policy_uuid } }, body });
+    case "workspace": return api.post("/api/v1/workspaces/{target_uuid}/authorization/policies/{policy_uuid}/assignments/", { params: { path: { ...target.path, policy_uuid } }, body });
+  }
+}
+
+function sendPolicyAction(scope: AuthorizationScope, policy_uuid: string, body: Schemas["PolicyActionMutation"]) {
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.post("/api/v1/administer/authorization/policies/{policy_uuid}/actions/", { params: { path: { policy_uuid } }, body });
+    case "account": return api.post("/api/v1/accounts/{target_uuid}/authorization/policies/{policy_uuid}/actions/", { params: { path: { ...target.path, policy_uuid } }, body });
+    case "organization": return api.post("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/policies/{policy_uuid}/actions/", { params: { path: { ...target.path, policy_uuid } }, body });
+    case "workspace": return api.post("/api/v1/workspaces/{target_uuid}/authorization/policies/{policy_uuid}/actions/", { params: { path: { ...target.path, policy_uuid } }, body });
+  }
+}
+
+function sendDirectAssignment(scope: AuthorizationScope, body: Schemas["DirectActionAssignmentMutation"]) {
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.post("/api/v1/administer/authorization/direct-assignments/", { body });
+    case "account": return api.post("/api/v1/accounts/{target_uuid}/authorization/direct-assignments/", { params: { path: target.path }, body });
+    case "organization": return api.post("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/direct-assignments/", { params: { path: target.path }, body });
+    case "workspace": return api.post("/api/v1/workspaces/{target_uuid}/authorization/direct-assignments/", { params: { path: target.path }, body });
+  }
+}
+
+function sendPredefinedAssignment(scope: AuthorizationScope, body: Schemas["PredefinedRoleMutation"]) {
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.post("/api/v1/administer/authorization/predefined-assignments/", { body });
+    case "account": return api.post("/api/v1/accounts/{target_uuid}/authorization/predefined-assignments/", { params: { path: target.path }, body });
+    case "organization": return api.post("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/predefined-assignments/", { params: { path: target.path }, body });
+    case "workspace": return api.post("/api/v1/workspaces/{target_uuid}/authorization/predefined-assignments/", { params: { path: target.path }, body });
+  }
+}
+
+/** Read one authorization operation. */
+function readOperation(scope: AuthorizationScope, operation_uuid: string, signal: AbortSignal) {
   // Root organizer commands have a concrete organization UUID. The owning
   // recovery service derives its account ancestry without a client guess.
-  const prefix = typeof scope !== "string" && scope.kind === "organization" && !scope.accountUuid
-    ? `/organizations/${encodeURIComponent(scope.uuid ?? "")}/authorization`
-    : workspacePath(scope);
-  return `${prefix}/operations/${encodeURIComponent(uuid)}/`;
-};
+  if (typeof scope !== "string" && scope.kind === "organization" && !scope.accountUuid) {
+    return api.get("/api/v1/organizations/{target_uuid}/authorization/operations/{operation_uuid}/", { params: { path: { target_uuid: scope.uuid ?? "", operation_uuid } }, signal });
+  }
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.get("/api/v1/administer/authorization/operations/{operation_uuid}/", { params: { path: { operation_uuid } }, signal });
+    case "account": return api.get("/api/v1/accounts/{target_uuid}/authorization/operations/{operation_uuid}/", { params: { path: { ...target.path, operation_uuid } }, signal });
+    case "organization": return api.get("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/operations/{operation_uuid}/", { params: { path: { ...target.path, operation_uuid } }, signal });
+    case "workspace": return api.get("/api/v1/workspaces/{target_uuid}/authorization/operations/{operation_uuid}/", { params: { path: { ...target.path, operation_uuid } }, signal });
+  }
+}
+
+/** Reconcile one authorization operation; the same scope rules as readOperation. */
+function reconcileOperation(scope: AuthorizationScope, operation_uuid: string) {
+  if (typeof scope !== "string" && scope.kind === "organization" && !scope.accountUuid) {
+    return api.post("/api/v1/organizations/{target_uuid}/authorization/operations/{operation_uuid}/", { params: { path: { target_uuid: scope.uuid ?? "", operation_uuid } } });
+  }
+  const target = scopeTarget(scope);
+  switch (target.kind) {
+    case "installation": return api.post("/api/v1/administer/authorization/operations/{operation_uuid}/", { params: { path: { operation_uuid } } });
+    case "account": return api.post("/api/v1/accounts/{target_uuid}/authorization/operations/{operation_uuid}/", { params: { path: { ...target.path, operation_uuid } } });
+    case "organization": return api.post("/api/v1/accounts/{account_uuid}/organizations/{target_uuid}/authorization/operations/{operation_uuid}/", { params: { path: { ...target.path, operation_uuid } } });
+    case "workspace": return api.post("/api/v1/workspaces/{target_uuid}/authorization/operations/{operation_uuid}/", { params: { path: { ...target.path, operation_uuid } } });
+  }
+}
 
 export function useAuthorizationCatalog() {
   return useQuery({
     queryKey: authorizationKeys.catalog(),
-    queryFn: ({ signal }) => apiFetch<AuthorizationAction[]>("/workspaces/authorization/catalog/", { signal }),
+    queryFn: ({ signal }) => api.get("/api/v1/workspaces/authorization/catalog/", { signal }),
   });
 }
 
 export function usePredefinedAuthorizationCatalog() {
   return useQuery({
     queryKey: authorizationKeys.predefinedCatalog(),
-    queryFn: ({ signal }) =>
-      apiFetch<PredefinedAuthorizationPolicy[]>("/workspaces/authorization/predefined-catalog/", { signal }),
+    queryFn: ({ signal }) => api.get("/api/v1/workspaces/authorization/predefined-catalog/", { signal }),
   });
 }
 
@@ -66,8 +179,7 @@ export function useAuthorizationGroups(workspaceUuid: AuthorizationScope) {
   return useQuery({
     queryKey: authorizationKeys.groups(workspaceUuid),
     enabled: Boolean(workspaceUuid),
-    queryFn: ({ signal }) =>
-      apiFetch<AuthorizationMetadata[]>(`${workspacePath(workspaceUuid)}/groups/`, { signal }),
+    queryFn: ({ signal }) => readGroups(workspaceUuid, signal),
   });
 }
 
@@ -75,16 +187,15 @@ export function useAuthorizationPolicies(workspaceUuid: AuthorizationScope) {
   return useQuery({
     queryKey: authorizationKeys.policies(workspaceUuid),
     enabled: Boolean(workspaceUuid),
-    queryFn: ({ signal }) =>
-      apiFetch<AuthorizationMetadata[]>(`${workspacePath(workspaceUuid)}/policies/`, { signal }),
+    queryFn: ({ signal }) => readPolicies(workspaceUuid, signal),
   });
 }
 
 function useCreateMetadata(workspaceUuid: AuthorizationScope, kind: "groups" | "policies") {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; description?: string }) =>
-      apiFetch<AuthorizationMetadata>(`${workspacePath(workspaceUuid)}/${kind}/`, { method: "POST", body }),
+    mutationFn: (body: MetadataCommand) =>
+      kind === "groups" ? createGroup(workspaceUuid, body) : createPolicy(workspaceUuid, body),
     retry: false,
     onSuccess: () =>
       queryClient.invalidateQueries({
@@ -101,28 +212,28 @@ export const useCreateAuthorizationGroup = (workspaceUuid: AuthorizationScope) =
 export const useCreateAuthorizationPolicy = (workspaceUuid: AuthorizationScope) =>
   useCreateMetadata(workspaceUuid, "policies");
 
-interface MutationBase {
-  effect: AuthorizationEffect;
-}
+/** A relationship command body without its client-generated idempotency key. */
+type Command<B> = Omit<B, "idempotency_key">;
 
-export function useRelationshipMutation<T>(path: string) {
+export function useRelationshipMutation<B extends { idempotency_key: string }>(send: (body: B) => Promise<AuthorizationMutation>) {
   const [recovering, setRecovering] = useState(false);
   const mutation = useMutation({
-    mutationFn: (command: { path: string; body: T & { idempotency_key: string } }) =>
-      apiFetch<AuthorizationMutation>(command.path, { method: "POST", body: command.body }),
+    mutationFn: (command: { send: (body: B) => Promise<AuthorizationMutation>; body: B }) => command.send(command.body),
     retry: false,
   });
   // Transport/5xx failures may follow a committed write. Only known admission
-  // failures allow editing; an uncertain command retains both its URL and body.
+  // failures allow editing; an uncertain command retains both its target and body.
   const rejected = isApiError(mutation.error) && [400, 401, 403, 404, 405, 422].includes(mutation.error.status);
   const uncertain = mutation.isError && (recovering || !rejected);
   return {
     ...mutation,
     uncertain,
-    mutate: (body: T) => {
+    mutate: (body: Command<B>) => {
       if (mutation.isPending || uncertain) return;
       setRecovering(false);
-      mutation.mutate({ path, body: { ...body, idempotency_key: crypto.randomUUID() } });
+      // TypeScript cannot prove that Omit<B, K> plus K is B for a generic B.
+      // The spread keeps every command field, and the key is the only added field.
+      mutation.mutate({ send, body: { ...body, idempotency_key: crypto.randomUUID() } as B });
     },
     retryCommand: () => {
       if (uncertain && mutation.variables) {
@@ -134,33 +245,23 @@ export function useRelationshipMutation<T>(path: string) {
 }
 
 export function useGroupMembership(workspaceUuid: AuthorizationScope, groupUuid: string) {
-  return useRelationshipMutation<MutationBase & { principal_uuid: string }>(
-    `${workspacePath(workspaceUuid)}/groups/${groupUuid}/memberships/`,
-  );
+  return useRelationshipMutation((body: Schemas["NativeMembershipMutation"]) => sendGroupMembership(workspaceUuid, groupUuid, body));
 }
 
 export function usePolicyAssignment(workspaceUuid: AuthorizationScope, policyUuid: string) {
-  return useRelationshipMutation<MutationBase & { subject_kind: "principal" | "group"; subject_uuid: string }>(
-    `${workspacePath(workspaceUuid)}/policies/${policyUuid}/assignments/`,
-  );
+  return useRelationshipMutation((body: Schemas["RoleAssignmentMutation"]) => sendPolicyAssignment(workspaceUuid, policyUuid, body));
 }
 
 export function usePolicyAction(workspaceUuid: AuthorizationScope, policyUuid: string) {
-  return useRelationshipMutation<MutationBase & { action: string }>(
-    `${workspacePath(workspaceUuid)}/policies/${policyUuid}/actions/`,
-  );
+  return useRelationshipMutation((body: Schemas["PolicyActionMutation"]) => sendPolicyAction(workspaceUuid, policyUuid, body));
 }
 
 export function useDirectAssignment(workspaceUuid: AuthorizationScope) {
-  return useRelationshipMutation<MutationBase & { action: string; subject_kind: "principal" | "group"; subject_uuid: string }>(
-    `${workspacePath(workspaceUuid)}/direct-assignments/`,
-  );
+  return useRelationshipMutation((body: Schemas["DirectActionAssignmentMutation"]) => sendDirectAssignment(workspaceUuid, body));
 }
 
 export function usePredefinedAssignment(workspaceUuid: AuthorizationScope) {
-  return useRelationshipMutation<MutationBase & { policy_code: string; subject_kind: "principal" | "group"; subject_uuid: string }>(
-    `${workspacePath(workspaceUuid)}/predefined-assignments/`,
-  );
+  return useRelationshipMutation((body: Schemas["PredefinedRoleMutation"]) => sendPredefinedAssignment(workspaceUuid, body));
 }
 
 export function useAuthorizationOperation(
@@ -171,11 +272,7 @@ export function useAuthorizationOperation(
   return useQuery({
     queryKey: authorizationKeys.operation(workspaceUuid, operationUuid),
     enabled: enabled && Boolean(workspaceUuid) && Boolean(operationUuid),
-    queryFn: ({ signal }) =>
-      apiFetch<AuthorizationOperation>(
-        operationPath(workspaceUuid, operationUuid),
-        { signal },
-      ),
+    queryFn: ({ signal }) => readOperation(workspaceUuid, operationUuid, signal),
     retry: false,
     refetchInterval: (query) => {
       const state = query.state.data?.state;
@@ -188,16 +285,12 @@ export function useAuthorizationOperation(
 export function useReconcileAuthorizationOperation(workspaceUuid: AuthorizationScope, operationUuid: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      apiFetch<AuthorizationOperation>(
-        operationPath(workspaceUuid, operationUuid),
-        { method: "POST", body: {} },
-      ),
+    mutationFn: () => reconcileOperation(workspaceUuid, operationUuid),
     retry: false,
-    onSuccess: async (operation) => {
+    onSuccess: async (result) => {
       const queryKey = authorizationKeys.operation(workspaceUuid, operationUuid);
       await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData(queryKey, operation);
+      queryClient.setQueryData(queryKey, result);
     },
   });
 }

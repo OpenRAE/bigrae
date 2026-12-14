@@ -12,13 +12,12 @@ import { axe } from "vitest-axe";
 import { createQueryClient } from "@/api/queryClient";
 import { renderRoute, testQueryClient } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { AccountPage } from "./AccountPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 beforeEach(() => {
   mockApi.mockReset();

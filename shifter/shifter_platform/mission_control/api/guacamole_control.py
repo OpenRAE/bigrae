@@ -1,7 +1,6 @@
 """Independent gateway control, carrying only opaque bootstrap bindings."""
 
 from dataclasses import dataclass
-from functools import partial
 from uuid import UUID
 
 from django.conf import settings
@@ -61,14 +60,11 @@ class GatewayAuthentication(BaseAuthentication):
 
     @staticmethod
     def _verify_google(assertion: str, audience: str, email: str, subject: str) -> None:
-        from google.auth.transport.requests import Request as GoogleTransport
-
         verify_google_control_assertion(
             assertion,
             audience=audience,
             expected_subject=email,
             expected_subject_id=subject,
-            request=partial(GoogleTransport(), timeout=5),
         )
 
     @staticmethod

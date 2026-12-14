@@ -9,8 +9,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { bootstrapKey } from "./bootstrap";
-import { apiFetch } from "./client";
-import type { InboxItem, InboxPage } from "./ctfInbox";
+import { api } from "./client";
 import type { Bootstrap } from "./types";
 
 export type OrganizerAlertView = "inbox" | "dismissed";
@@ -31,7 +30,11 @@ function usePrincipal(): Principal {
   return useQueryClient().getQueryData<Bootstrap>(bootstrapKey)?.principal.id ?? null;
 }
 
-const alertsPath = (eventId: string) => `/ctf/events/${encodeURIComponent(eventId)}/organizer-alerts/`;
+/** The alert operation for each action. */
+const ACTION_PATHS = {
+  read: "/api/v1/ctf/events/{event_id}/organizer-alerts/{snapshot_id}/read/",
+  dismiss: "/api/v1/ctf/events/{event_id}/organizer-alerts/{snapshot_id}/dismiss/",
+} as const satisfies Record<OrganizerAlertAction, string>;
 
 /** The newest alerts of one view for one event; refetched on focus, reconnect and a bounded poll. */
 export function useCtfOrganizerAlerts(eventId: string, view: OrganizerAlertView) {
@@ -40,7 +43,10 @@ export function useCtfOrganizerAlerts(eventId: string, view: OrganizerAlertView)
     queryKey: ctfOrganizerAlertKeys.list(principal, eventId, view),
     enabled: Boolean(eventId),
     queryFn: ({ signal }) =>
-      apiFetch<InboxPage>(alertsPath(eventId), { query: { view, limit: PAGE_SIZE, offset: 0 }, signal }),
+      api.get("/api/v1/ctf/events/{event_id}/organizer-alerts/", {
+        params: { path: { event_id: eventId }, query: { view, limit: PAGE_SIZE, offset: 0 } },
+        signal,
+      }),
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
     refetchInterval: POLL_MS,
@@ -53,8 +59,8 @@ export function useCtfOrganizerAlertAction(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ messageId, action }: { messageId: string; action: OrganizerAlertAction }) =>
-      apiFetch<InboxItem>(`${alertsPath(eventId)}${encodeURIComponent(messageId)}/${action}/`, {
-        method: "POST",
+      api.post(ACTION_PATHS[action], {
+        params: { path: { event_id: eventId, snapshot_id: messageId } },
         body: {},
       }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ctfOrganizerAlertKeys.event(principal, eventId) }),

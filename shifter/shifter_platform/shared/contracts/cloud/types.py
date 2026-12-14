@@ -2,12 +2,27 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
 
 if TYPE_CHECKING:
     from io import RawIOBase
     from typing import BinaryIO
+
+
+_DISPOSITION_FILENAME = re.compile(r'[^"\\\x00-\x1f\x7f]{1,255}')
+
+
+def attachment_disposition(filename: str) -> str:
+    """Return the ``Content-Disposition`` value for a signed attachment download.
+
+    Raises ``ValueError`` for a name that is empty, too long, or contains a quote,
+    a backslash, or a control character, so the header cannot be broken.
+    """
+    if not _DISPOSITION_FILENAME.fullmatch(filename):
+        raise ValueError("download filename is not a safe header value")
+    return f'attachment; filename="{filename}"'
 
 
 @runtime_checkable
@@ -164,6 +179,7 @@ class ObjectStorage(Protocol):
         expires_in: int = 3600,
         *,
         object_version: str | None = None,
+        download_filename: str | None = None,
     ) -> str:
         """Return a short-lived signed GET URL for ``bucket``/``key``.
 
@@ -171,6 +187,8 @@ class ObjectStorage(Protocol):
         opaque string: a GCS object generation (a decimal string) or an S3
         ``VersionId`` (an opaque token). When supplied, the URL is bound to that
         exact object version so a replacement after signing does not resolve.
+        ``download_filename`` makes the response an attachment with that file
+        name; see :func:`attachment_disposition`.
         """
         ...
 

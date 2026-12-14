@@ -12,13 +12,14 @@ let currentBootstrap: Bootstrap = STAFF_BOOTSTRAP;
 vi.mock("@/app/bootstrap-context", () => ({
   useBootstrapContext: () => currentBootstrap,
 }));
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { ModeProvider } from "@/app/mode";
 
 import { AppShell } from "./app-shell";
+import { mockApiServer } from "@/test/api";
+
+const mockApi = mockApiServer();
 
 function renderShell(bootstrap: Bootstrap = STAFF_BOOTSTRAP) {
   currentBootstrap = bootstrap;
@@ -43,12 +44,12 @@ const PARTICIPANT_BOOTSTRAP: Bootstrap = {
 };
 
 function mockCurrentEvent(teamMode: boolean) {
-  vi.mocked(apiFetch).mockResolvedValue({ event: { id: "e1", team_mode: teamMode }, participant: { id: "p1" } });
+  mockApi.mockResolvedValue({ event: { id: "e1", team_mode: teamMode }, participant: { id: "p1" } });
 }
 
 beforeEach(() => {
   currentBootstrap = STAFF_BOOTSTRAP;
-  vi.mocked(apiFetch).mockReset();
+  mockApi.mockReset();
 });
 
 describe("AppShell", () => {
@@ -107,14 +108,14 @@ describe("AppShell", () => {
   it("shows the single scoreboard entry in a solo event", async () => {
     mockCurrentEvent(false);
     renderShell(PARTICIPANT_BOOTSTRAP);
-    await waitFor(() => expect(vi.mocked(apiFetch)).toHaveBeenCalledWith("/ctf/me/event/", expect.anything()));
+    await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/ctf/me/event/", expect.anything()));
     expect(await screen.findByRole("link", { name: "Scoreboard" })).toHaveAttribute("href", "/ctf/scoreboard/");
     expect(screen.queryByRole("link", { name: "Team scoreboard" })).not.toBeInTheDocument();
   });
 
   it("reads no CTF event in operator mode", () => {
     renderShell();
-    expect(vi.mocked(apiFetch)).not.toHaveBeenCalled();
+    expect(mockApi).not.toHaveBeenCalled();
   });
 
   it("has no axe violations", async () => {

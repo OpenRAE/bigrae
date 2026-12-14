@@ -54,9 +54,11 @@ from ctf.api.serializers.organizer_challenges import (
     PrerequisiteWriteSerializer,
 )
 from ctf.api.serializers.organizer_extras import (
+    ChallengeExportQuerySerializer,
     ChallengeImportErrorSerializer,
     ChallengeImportRequestSerializer,
     ChallengeImportResultSerializer,
+    EventAnalyticsSerializer,
     EventOwnershipTransferRequestSerializer,
     EventPageSerializer,
     EventPagesResponseSerializer,
@@ -75,6 +77,7 @@ from ctf.api.serializers.organizer_extras import (
 from ctf.api.serializers.organizer_ops import (
     AssignBracketRequestSerializer,
     AssignBracketResultSerializer,
+    OrganizerScoreboardQuerySerializer,
     OrganizerScoreboardResponseSerializer,
     ParticipantAddResultSerializer,
     ParticipantAddSerializer,
@@ -156,6 +159,7 @@ __all__ = [
     "ChallengeAttemptQuerySerializer",
     "ChallengeAttemptSerializer",
     "ChallengeConnectionInfoSerializer",
+    "ChallengeExportQuerySerializer",
     "ChallengeFileListResponseSerializer",
     "ChallengeFileMetaSerializer",
     "ChallengeFileUploadResultSerializer",
@@ -174,6 +178,7 @@ __all__ = [
     "CtfScenarioListResponseSerializer",
     "CtfScenarioRefSerializer",
     "DeleteSuccessSerializer",
+    "EventAnalyticsSerializer",
     "EventContentRefreshRequestSerializer",
     "EventContentRefreshResultSerializer",
     "EventDetailSerializer",
@@ -201,6 +206,7 @@ __all__ = [
     "HintListResponseSerializer",
     "HintWriteSerializer",
     "OrganizerChallengeDetailSerializer",
+    "OrganizerScoreboardQuerySerializer",
     "OrganizerScoreboardResponseSerializer",
     "ParticipantAddResultSerializer",
     "ParticipantAddSerializer",

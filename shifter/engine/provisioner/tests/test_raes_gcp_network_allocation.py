@@ -11,9 +11,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from realization.errors import RaesRealizationError
 from realization.gcp import network_allocation
 from realization.gcp.network_allocation import (
-    RaesRealizationError,
     allocated_networks_for_destroy,
     allocated_networks_for_provision,
 )

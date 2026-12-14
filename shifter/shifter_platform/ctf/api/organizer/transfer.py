@@ -26,6 +26,7 @@ from ctf.api.organizer._base import (
     _resolve_owned_event,
 )
 from ctf.api.serializers import (
+    ChallengeExportQuerySerializer,
     ChallengeImportRequestSerializer,
     ChallengeImportResultSerializer,
     ParticipantDeleteResultSerializer,
@@ -52,7 +53,7 @@ class ChallengeExportView(APIView):
     permission_classes = CTF_ORGANIZER_PERMISSIONS
     required_read_scopes = _EVENT_READ
 
-    @extend_schema(responses={200: dict})
+    @extend_schema(parameters=[ChallengeExportQuerySerializer], responses={200: dict})
     def get(self, request: Request, event_id: UUID) -> Response:
         """Return the export document; ``?fmt=ctfd`` selects CTFd shape."""
         try:

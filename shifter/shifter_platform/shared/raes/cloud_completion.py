@@ -8,8 +8,8 @@ from raes_contracts.planning import ProvisioningPlan
 from raes_contracts.runtime_state import RealizationObservationDisclosure, RuntimeSnapshot
 from raes_contracts.vocabulary import ObservationStrength, RealizationVerificationScope
 
+from shared.contracts.native_cloud_plan import native_cloud_nodes
 from shared.gcp_project_completion import GcpProjectCompletion, cloud_configuration_digest
-from shared.gcp_runtime_plan import native_cloud_nodes
 from shared.gcp_runtime_types import GcpProjectWork
 
 

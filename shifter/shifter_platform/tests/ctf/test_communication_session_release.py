@@ -16,7 +16,6 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def native_service_http(ctf_event, settings, monkeypatch):
-    from config import service_identity
     from management.models import Principal, ProviderBinding, ServiceCredentialAdmission
     from management.services import create_service_principal, resolve_service_credential
     from shared.authorization import (
@@ -56,7 +55,7 @@ def native_service_http(ctf_event, settings, monkeypatch):
         "email": "communication@synthetic-project.iam.gserviceaccount.com",
         "email_verified": True,
     }
-    monkeypatch.setattr(service_identity.id_token, "verify_oauth2_token", lambda *args, **kwargs: claims)
+    monkeypatch.setattr("google.oauth2.id_token.verify_oauth2_token", lambda *args, **kwargs: claims)
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION="Bearer synthetic.service.proof")
     return client, credential

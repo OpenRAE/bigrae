@@ -5,16 +5,13 @@ from dataclasses import dataclass
 
 from components.network import read_range_subnets, reserve_range_subnets
 from config import GCERangeCellConfig, load_range_network_config
+from realization.errors import RaesRealizationError
 from realization.gcp.adapter import DEFAULT_NETWORK_ADDRESS
 from realization.plan import RaesPlan
 
 _DEFAULT_RANGE_VPC_CIDR = "10.1.0.0/16"  # NOSONAR(S1313)
 _DEFAULT_OPEN_PREFIX = 28
 _SUPPORTED_PREFIXES = frozenset({24, 28})
-
-
-class RaesRealizationError(ValueError):
-    """A realization failure whose message the provisioner authored."""
 
 
 @dataclass(frozen=True)

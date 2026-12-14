@@ -361,6 +361,13 @@ class PublicScoreboardQuerySerializer(serializers.Serializer):
     """
 
     kind = serializers.ChoiceField(choices=[kind.value for kind in ScoreboardKind], required=False)
+    bracket = serializers.CharField(required=False, help_text="Bracket UUID. An unknown value selects no bracket.")
+
+
+class OrganizerScoreboardQuerySerializer(serializers.Serializer):
+    """Optional bracket selector for the organizer scoreboard read."""
+
+    bracket = serializers.CharField(required=False, help_text="Bracket UUID. An unknown value selects no bracket.")
 
 
 class PublicScoreboardResponseSerializer(serializers.Serializer):

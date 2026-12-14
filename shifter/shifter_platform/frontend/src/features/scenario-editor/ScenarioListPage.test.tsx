@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
@@ -6,13 +6,12 @@ import { axe } from "vitest-axe";
 import { ApiError } from "@/api/errors";
 import { renderRoute } from "@/test/utils";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
 
-import { apiFetch } from "@/api/client";
 
 import { ScenarioListPage } from "./ScenarioListPage";
+import { mockApiServer } from "@/test/api";
 
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 
 const sharedCatalog = { kind: "installation", name: "Shared catalog", scope_kind: "installation", account: null, organization: null, workspace: null };
 
@@ -143,7 +142,7 @@ describe("ScenarioListPage", () => {
       : [entry({ id: options?.query?.workspace ? "workspace-pack" : "organization-pack" })]));
     renderRoute(<ScenarioListPage />);
     await screen.findByText("organization-pack", { selector: "span" });
-    expect(mockApi).toHaveBeenCalledWith("/cms/catalog/", expect.objectContaining({ query: { scope_kind: "account", account: "account-a", organization: "org-a", workspace: null } }));
+    expect(mockApi).toHaveBeenCalledWith("/cms/catalog/", expect.objectContaining({ query: { scope_kind: "account", account: "account-a", organization: "org-a" } }));
     await user.selectOptions(screen.getByLabelText("Catalog"), JSON.stringify(["account", "account-a", "org-a", "workspace-a"]));
     await screen.findByText("workspace-pack", { selector: "span" });
     expect(screen.queryByText("organization-pack", { selector: "span" })).not.toBeInTheDocument();
@@ -157,14 +156,14 @@ describe("ScenarioListPage", () => {
     const user = userEvent.setup();
     const later = { kind: "workspace", name: "Later catalog", scope_kind: "account", account: "account-b", organization: "org-b", workspace: "workspace-b" };
     mockApi.mockImplementation((path, options) => Promise.resolve(path === "/cms/content-scopes/"
-      ? { count: 51, results: options?.query?.offset ? [later] : [sharedCatalog] }
+      ? { count: 51, results: Number(options?.query?.offset) ? [later] : [sharedCatalog] }
       : [entry({ id: options?.query?.workspace ? "later-pack" : "shared-pack" })]));
     renderRoute(<ScenarioListPage />);
     await screen.findByText("shared-pack", { selector: "span" });
     await user.click(screen.getByRole("button", { name: "Next catalogs" }));
     await screen.findByRole("option", { name: "Workspace: Later catalog" });
     expect(screen.getByText("shared-pack", { selector: "span" })).toBeInTheDocument();
-    expect(mockApi).toHaveBeenCalledWith("/cms/content-scopes/", expect.objectContaining({ query: { offset: 50, limit: 50 } }));
+    expect(mockApi).toHaveBeenCalledWith("/cms/content-scopes/", expect.objectContaining({ query: { offset: "50", limit: "50" } }));
     await user.selectOptions(screen.getByLabelText("Catalog"), JSON.stringify(["account", "account-b", "org-b", "workspace-b"]));
     await screen.findByText("later-pack", { selector: "span" });
   });

@@ -1,16 +1,15 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
 import type { AdapterPack } from "@/api/adapter-packs";
-import { apiFetch } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import { renderRoute } from "@/test/utils";
 
 import { PackUploadForm } from "./PackUploadForm";
+import { mockApiServer, type MultipartBody, type MultipartFile } from "@/test/api";
 
-vi.mock("@/api/client", () => ({ apiFetch: vi.fn() }));
-const mockApi = vi.mocked(apiFetch);
+const mockApi = mockApiServer();
 const digest = `sha256:${"a".repeat(64)}`;
 const pack: AdapterPack = { id: "pack-example", name: "example", pack_digest: digest, can_update: true, binding: null };
 
@@ -37,11 +36,13 @@ describe("tenant content upload", () => {
     fireEvent.click(screen.getByRole("button", { name: "Install pack" }));
     await waitFor(() => expect(mockApi).toHaveBeenCalledTimes(1));
     const [url, options] = mockApi.mock.calls[0];
-    expect(url).toBe("/cms/organizations/org-1/packs/");
+    expect(url).toBe("/api/v2/cms/organizations/org-1/packs/");
     expect(options?.method).toBe("POST");
-    const body = options?.body as FormData;
+    const body = options?.body as MultipartBody;
     expect(body.get("name")).toBe("example");
-    expect(body.get("archive")).toBe(archive);
+    const sent = body.get("archive") as MultipartFile;
+    expect(sent.size).toBe(archive.size);
+    await expect(sent.text()).resolves.toBe("synthetic archive");
     expect(body.has("expected_digest")).toBe(false);
     expect(await screen.findByRole("status")).toHaveTextContent("Installed example version 1.0.0");
     expect(screen.getByRole("button", { name: "Review pack installation" })).toBeDisabled();
@@ -58,7 +59,7 @@ describe("tenant content upload", () => {
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Existing ranges keep their original version");
     fireEvent.click(screen.getByRole("button", { name: "Install pack" }));
     expect(await screen.findByText("Reload the current version and retry")).toBeInTheDocument();
-    expect((mockApi.mock.calls[0][1]?.body as FormData).get("expected_digest")).toBe(digest);
+    expect((mockApi.mock.calls[0][1]?.body as MultipartBody).get("expected_digest")).toBe(digest);
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });

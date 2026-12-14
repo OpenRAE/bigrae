@@ -23,8 +23,8 @@ def test_enrolled_factor_without_second_factor_sign_in_cannot_create_session(mon
         "auth_time": int(time.time()),
         "firebase": {"sign_in_provider": "password"},
     }
-    monkeypatch.setattr(identity_platform.firebase_admin, "get_app", lambda: object())
-    monkeypatch.setattr(identity_platform.firebase_auth, "verify_id_token", lambda *args, **kwargs: claims)
+    monkeypatch.setattr("firebase_admin.get_app", lambda: object())
+    monkeypatch.setattr("firebase_admin.auth.verify_id_token", lambda *args, **kwargs: claims)
     monkeypatch.setattr(
         identity_platform.requests,
         "post",
@@ -49,9 +49,7 @@ def test_human_proof_must_match_project_issuer_and_tenant(substitution, monkeypa
     settings.IDENTITY_PLATFORM_PROJECT_ID = "synthetic-project"
     settings.IDENTITY_PLATFORM_TENANT_ID = ""
     claims = {"aud": "synthetic-project", "iss": "https://securetoken.google.com/synthetic-project", "firebase": {}}
-    monkeypatch.setattr(identity_platform.firebase_admin, "get_app", lambda: object())
-    monkeypatch.setattr(
-        identity_platform.firebase_auth, "verify_id_token", lambda *args, **kwargs: {**claims, **substitution}
-    )
+    monkeypatch.setattr("firebase_admin.get_app", lambda: object())
+    monkeypatch.setattr("firebase_admin.auth.verify_id_token", lambda *args, **kwargs: {**claims, **substitution})
     with pytest.raises(identity_platform.IdentityPlatformAuthError):
         identity_platform.verify_identity_token("native-proof")

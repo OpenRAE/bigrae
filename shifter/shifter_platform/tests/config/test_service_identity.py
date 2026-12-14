@@ -11,7 +11,6 @@ from shared.api_tokens.authentication import ApiTokenAuthentication
 
 @pytest.mark.django_db
 def test_native_service_bearer_resolves_service_without_a_human(monkeypatch, settings):
-    from config import service_identity
     from management import services
     from management.models import ProviderBinding, ServiceCredentialAdmission
 
@@ -32,7 +31,7 @@ def test_native_service_bearer_resolves_service_without_a_human(monkeypatch, set
         "email": "agent@synthetic-project.iam.gserviceaccount.com",
         "email_verified": True,
     }
-    monkeypatch.setattr(service_identity.id_token, "verify_oauth2_token", lambda *args, **kwargs: claims)
+    monkeypatch.setattr("google.oauth2.id_token.verify_oauth2_token", lambda *args, **kwargs: claims)
     request = APIRequestFactory().get("/api/v1/bootstrap/", HTTP_AUTHORIZATION="Bearer header.payload.signature")
     user, credential = ApiTokenAuthentication().authenticate(request)
     assert user is None
@@ -46,7 +45,7 @@ def test_native_service_bearer_resolves_service_without_a_human(monkeypatch, set
     ):
         changed = {**claims, **substitution}
         monkeypatch.setattr(
-            service_identity.id_token, "verify_oauth2_token", lambda *args, result=changed, **kwargs: result
+            "google.oauth2.id_token.verify_oauth2_token", lambda *args, result=changed, **kwargs: result
         )
         with pytest.raises(AuthenticationFailed):
             ApiTokenAuthentication().authenticate(request)

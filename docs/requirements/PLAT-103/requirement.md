@@ -13,7 +13,9 @@ updated_at: 2026-10-29T00:00:00Z
 
 ## Statement
 
-The platform shall provide a shared email templating and delivery service. Templates shall support variable substitution for dynamic content (user name, event details, URLs, dates). Default templates shall be provided for common notification types. The service shall report delivery success only for an observed backend acceptance. CTF communications shall be delivered asynchronously through the durable communication ledger and its supervised worker, with bounded retry. Workspace invitation and password-reset messages shall be sent once after the triggering transaction commits, within a bounded timeout, and shall report their outcome. Failed delivery shall be logged without recipient data and shall not roll back the triggering operation.
+The platform shall provide a shared email templating and delivery service. Templates shall support variable substitution for dynamic content (user name, event details, URLs, dates). Default templates shall be provided for common notification types. The service shall report delivery success only for an observed backend acceptance.
+
+CTF communications shall be delivered asynchronously through the durable communication ledger and its supervised worker, with bounded retry. Workspace invitation and password-reset messages shall be sent once after the triggering transaction commits, within a bounded timeout, and shall report their outcome. Failed delivery shall be logged without recipient data and shall not roll back the triggering operation.
 
 ## Rationale
 
@@ -22,6 +24,7 @@ Multiple platform features (CTF notifications, range readiness alerts, account m
 ## Traceability
 
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/email.py` (Shared email templating and transport seam (render_template, attempt_email, delivery_available; ADR-071))
+- IMPLEMENTS → CODE_FILE `shifter/shifter_platform/shared/cloud/ses_email.py` (SES client limits and the deadline-bound signed request)
 - IMPLEMENTS → CODE_FILE `shifter/shifter_platform/ctf/services/notification/` (CTF notification service: template rendering through shared.email; non-secret notices stage ledger campaigns)
 - TESTS → TEST `shifter/shifter_platform/tests/shared/test_email.py` (Shared email seam: rendering, one bounded attempt, closed classification, timeout options, Message-ID, receipt, unavailable backend)
 - IMPLEMENTS → GITHUB_ISSUE `581`
