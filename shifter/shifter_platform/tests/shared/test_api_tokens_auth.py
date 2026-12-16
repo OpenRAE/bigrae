@@ -22,13 +22,9 @@ from shared.audit import (
     AuditActorType,
 )
 from shared.models import AuditLog
+from tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create_user(username="tokuser", password="x")
 
 
 @pytest.fixture
@@ -99,7 +95,7 @@ class TestBadTokenFailsClosed:
         """
         from management.services import get_user_profile
 
-        owner = django_user_model.objects.create_user(username="ctfowner", password="x")
+        owner = UserFactory(username="ctfowner", password="x")
         profile = get_user_profile(owner)
         profile.user_type = "ctf_participant"
         profile.is_ctf_account = True
@@ -172,14 +168,14 @@ class TestEveryRejectionIsAudited:
         no_grant, no_grant_raw = ApiToken.create_token(
             name="no-grant", created_by=user, scopes=[scopes.MISSION_CONTROL_RANGE_READ]
         )
-        deleted_owner = django_user_model.objects.create_user(username="deleted-owner", password="x")
+        deleted_owner = UserFactory(username="deleted-owner", password="x")
         deleted, deleted_raw = ApiToken.create_token(
             name="deleted", created_by=deleted_owner, scopes=[scopes.MISSION_CONTROL_RANGE_READ]
         )
         deleted_profile = get_user_profile(deleted_owner)
         deleted_profile.deleted_at = timezone.now()
         deleted_profile.save()
-        ctf_owner = django_user_model.objects.create_user(username="ctf-owner", password="x")
+        ctf_owner = UserFactory(username="ctf-owner", password="x")
         profile = get_user_profile(ctf_owner)
         profile.user_type = "ctf_participant"
         profile.is_ctf_account = True

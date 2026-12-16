@@ -186,6 +186,18 @@ the suspected predecessor and failing case together in one process.
 Also check that the next operation uses its own adapter after the patch ends. This follows
 Python's [guidance on where to patch](https://docs.python.org/3.12/library/unittest.mock.html#where-to-patch).
 
+## Test data
+
+Platform tests create model rows with the [factory_boy](https://factoryboy.readthedocs.io/en/stable/orms.html) factories in `shifter/shifter_platform/tests/factories/`.
+Use a factory instead of `Model.objects.create(...)` for a model that has one.
+Give the factory only the values that the test examines.
+Use `.build()` for an unsaved instance; it does not access the database.
+
+The `user` and `other_user` fixtures in `tests/conftest.py` give unprivileged users.
+Do not define another fixture with these names.
+A test that needs staff status, a session, a workspace, or a policy grant uses a fixture with a different name.
+The [factories design](../architecture/platform-model-factories-design-2876.md) lists the factories and their defaults.
+
 ## Coverage: two complementary floors
 
 Production coverage measures owned code only. Each publishing package sets

@@ -18,11 +18,6 @@ from shared.api_tokens.models import ApiToken
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create_user(username="tokuser", password="x")
-
-
 class TestCreateToken:
     def test_returns_instance_and_raw_token(self, user):
         token, raw = ApiToken.create_token(name="ci", created_by=user, scopes=[scopes.MISSION_CONTROL_RANGE_READ])

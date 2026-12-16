@@ -39,16 +39,6 @@ def rf():
     return RequestFactory()
 
 
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="ngfw-ssh@example.com", email="ngfw-ssh@example.com")
-
-
-@pytest.fixture
-def other_user(db):
-    return User.objects.create_user(username="ngfw-other@example.com", email="ngfw-other@example.com")
-
-
 @pytest.fixture(autouse=True)
 def referenced_session_authentication(monkeypatch, live_session_credential):
     """Make direct DRF view requests carry the same session proof as production."""

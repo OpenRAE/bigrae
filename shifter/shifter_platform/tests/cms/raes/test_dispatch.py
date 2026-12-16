@@ -15,7 +15,6 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 from raes_contracts.planning import PlannedResource, ProvisioningPlan, RuntimeDomain
 
 from cms.services._raes_dispatch_port import CmsRaesDispatchPort
@@ -28,8 +27,6 @@ from shared.raes.runtime_target import RAES_PROVISIONING_PLAN_KIND, serialize_pr
 _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
 
 
 def make_compiled_plan() -> dict:
@@ -83,11 +80,6 @@ def _compiled_plan_with_source_backed_content() -> dict:
     )
     plan = ProvisioningPlan(resources={node.address: node, content.address: content})
     return serialize_provisioning_plan(plan)
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="cms-raes@example.com", email="cms-raes@example.com")
 
 
 class TestCmsRaesDispatchPort:

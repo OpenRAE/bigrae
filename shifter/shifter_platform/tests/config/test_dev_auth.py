@@ -36,12 +36,6 @@ def client(db):
     return Client()
 
 
-@pytest.fixture
-def user(db):
-    """Create a test user."""
-    return User.objects.create_user(username="test@example.com", email="test@example.com")
-
-
 PUBLIC_PEER = "203.0.113.10"  # TEST-NET-3, never loopback/admin
 
 

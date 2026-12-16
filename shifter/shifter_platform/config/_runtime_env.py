@@ -17,13 +17,24 @@ from installation.registry import KNOWN_BACKENDS, get_backend_bundle
 __all__ = [
     "AUTH_PROVIDER",
     "IS_TEST_RUN",
+    "is_test_run",
     "require_environment",
     "required_runtime_env",
     "resolve_cloud_provider",
     "runtime_allows_dev_defaults",
 ]
 
-IS_TEST_RUN = os.environ.get("TESTING") == "1" or Path(sys.argv[0]).name == "pytest"
+
+def is_test_run() -> bool:
+    """Return True when ``TESTING=1`` is set or pytest is the entry point.
+
+    pytest-django loads the settings before the root conftest sets ``TESTING``,
+    so the entry point alone marks a bare in-process pytest run.
+    """
+    return os.environ.get("TESTING") == "1" or Path(sys.argv[0]).name == "pytest"
+
+
+IS_TEST_RUN = is_test_run()
 AUTH_PROVIDER = os.environ.get("AUTH_PROVIDER", "oidc").strip().lower()
 
 

@@ -4,13 +4,13 @@ import json
 import logging
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.handlers import process_event, process_range_event
 from engine.models import Range
 from shared.audit import AuditEntityType
 from shared.enums import ResourceStatus
 from shared.models import AuditLog
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -18,13 +18,6 @@ from shared.models import AuditLog
 _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-handlers@example.com", email="engine-handlers@example.com")
 
 
 def _sns(payload):
@@ -45,13 +38,13 @@ def _status_event(range_obj, *, new_status, **extra):
 
 class TestProcessEventRouting:
     def test_status_notification_cannot_change_retained_range(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
         process_event(_status_event(range_obj, new_status=ResourceStatus.PROVISIONING.value))
         range_obj.refresh_from_db()
         assert range_obj.status == ResourceStatus.PENDING.value
 
     def test_ignores_unknown_event_type(self, user):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING)
         process_event(_sns({"event_type": "range.unknown", "range_id": range_obj.id, "user_id": user.id}))
         range_obj.refresh_from_db()
         assert range_obj.status == Range.Status.PENDING
@@ -82,7 +75,7 @@ class TestHandleProvisioned:
     instance/subnet state directly, so the handler makes no DB change."""
 
     def test_logs_but_does_not_modify_range(self, user, caplog):
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PROVISIONING, provisioned_instances=None
         )
         request_id = "req-abc"

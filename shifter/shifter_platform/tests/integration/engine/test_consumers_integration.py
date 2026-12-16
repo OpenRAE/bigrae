@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from asgiref.sync import sync_to_async
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 
 from cms.exceptions import CMSError
@@ -21,32 +20,11 @@ from engine.models import Range, Request
 from engine.services import get_authoritative_range_status
 from mission_control.consumers import RangeStatusConsumer
 from shared.enums import RequestType, WebSocketCloseCode
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3) for direct model tests that
 # do not cross the workspace authorization service.
 _WORKSPACE_ID = 1
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    """Create a test user."""
-    return User.objects.create_user(
-        username="testuser@example.com",
-        email="testuser@example.com",
-        password="testpass123",
-    )
-
-
-@pytest.fixture
-def other_user(db):
-    """Create another test user for ownership tests."""
-    return User.objects.create_user(
-        username="otheruser@example.com",
-        email="otheruser@example.com",
-        password="otherpass123",
-    )
 
 
 @pytest.fixture
@@ -76,7 +54,7 @@ def cms_request(db, user, engine_request):
 def range_ready_with_cms(db, user, engine_request, cms_request):
     """Create Engine Range with corresponding CMS RangeInstance."""
     # Create Engine Range
-    engine_range = Range.objects.create(
+    engine_range = EngineRangeFactory(
         workspace_id=cms_request.workspace_id,
         uuid=uuid.uuid4(),
         user=user,
@@ -282,7 +260,7 @@ class TestRangeModelLookupIntegration:
 
     def test_range_found_by_request_id(self, user, engine_request):
         """Range can be found via request_id relationship."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -299,7 +277,7 @@ class TestRangeModelLookupIntegration:
 
     def test_range_status_reflects_database_updates(self, user, engine_request):
         """Range status changes are visible in subsequent queries."""
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -365,7 +343,7 @@ class TestStatusSynchronizationIntegration:
     def test_engine_and_cms_ranges_can_have_same_request_id(self, user, engine_request, cms_request):
         """Engine and CMS ranges can be correlated via shared request_id."""
         # Create Engine Range
-        engine_range = Range.objects.create(
+        engine_range = EngineRangeFactory(
             workspace_id=cms_request.workspace_id,
             uuid=uuid.uuid4(),
             user=user,

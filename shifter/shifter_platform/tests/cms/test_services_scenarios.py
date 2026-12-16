@@ -1,19 +1,11 @@
 """Behavior tests for the RAES-backed CMS scenario service entrypoints."""
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from cms import services
 from cms.exceptions import CMSError
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="svc-scenarios@example.com", email="svc-scenarios@example.com")
 
 
 class TestListScenarios:

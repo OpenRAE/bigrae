@@ -25,6 +25,22 @@ from django.test import Client  # noqa: E402
 TESTS_DIR = Path(__file__).parent
 
 
+@pytest.fixture
+def user(db):
+    """An active user with no staff status, policy grant, workspace, or session."""
+    from tests.factories import UserFactory
+
+    return UserFactory()
+
+
+@pytest.fixture
+def other_user(db):
+    """A second unprivileged user, for ownership and isolation tests."""
+    from tests.factories import UserFactory
+
+    return UserFactory()
+
+
 @pytest.fixture(autouse=True)
 def _reference_drf_force_authenticated_users(monkeypatch):
     """Make DRF's test-only user shortcut carry the same live session proof as production."""

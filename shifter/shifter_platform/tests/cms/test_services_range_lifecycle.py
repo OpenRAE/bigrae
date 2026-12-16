@@ -1,18 +1,10 @@
 """Input validation for CMS range creation."""
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from cms import services
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="cms-lifecycle@example.com", email="cms-lifecycle@example.com")
 
 
 class TestCreateRangeInputValidation:
