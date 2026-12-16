@@ -1089,6 +1089,7 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 - **Package quality reuse (#2881)**: repeated Python package lint, Bandit, and test jobs in `_quality.yml` call `_python-lint.yml`, `_python-sast.yml`, and `_python-tests.yml`.
   Each caller job keeps its job ID, path condition, and dependencies.
   The `quality-path-ownership` check accepts a caller job as an owner only when its callee is a local `workflow_call` workflow without `continue-on-error`.
+  A violation names the fault: a missing, non-local, or non-reusable workflow, or `continue-on-error`.
   Bandit reads the skips and exclusions of each package from its `pyproject.toml`.
   The three deployment utilities have one Bandit job each, and these jobs report findings of all severities.
   The `packer-scripts-lint` job holds the Packer ShellCheck, download, and PowerShell checks.
