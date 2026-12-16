@@ -16,7 +16,7 @@
 # vendor binary when one passes the image scan without exceptions.
 # ---------------------------------------------------------------------------
 # base image: golang:1.27.5-trixie
-FROM mirror.gcr.io/library/golang@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS terraform-source
+FROM golang@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS terraform-source
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 ARG TERRAFORM_VERSION=1.17.1
@@ -52,7 +52,7 @@ RUN uv export --package provisioner --frozen --no-emit-workspace --no-default-gr
         --no-dev --output-file requirements.txt
 
 # base image: python:3.12-slim-trixie
-FROM mirror.gcr.io/library/python@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea
+FROM python@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea
 
 # Image metadata. `maintainer` is the label SonarCloud docker:S7028 requires;
 # the org.opencontainers.image.* labels are the modern OCI equivalents.

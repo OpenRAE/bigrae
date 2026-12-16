@@ -93,6 +93,7 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Validate the release configuration
         env:
           REPOSITORY: ${{ github.repository }}
@@ -170,6 +171,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          # The release builder pulls Docker Hub images through mirror.gcr.io.
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       # Build the five control-plane images from their canonical contexts,
       # Dockerfiles, and build arguments with no cache, an SBOM, and maximum
@@ -277,7 +283,7 @@ jobs:
       - name: Render the authorization model
         working-directory: shifter/shifter_platform
         env:
-          OPENFGA_CLI_IMAGE: mirror.gcr.io/openfga/cli@sha256:26acde96d90420e53fe361a740dcceba4b67f1c49e4f35117cd0c19c83ac5068
+          OPENFGA_CLI_IMAGE: openfga/cli@sha256:26acde96d90420e53fe361a740dcceba4b67f1c49e4f35117cd0c19c83ac5068
           TESTING: "1"
           ENVIRONMENT: test
           TEST_DB_BACKEND: sqlite

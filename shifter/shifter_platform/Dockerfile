@@ -1,4 +1,4 @@
-# syntax=mirror.gcr.io/docker/dockerfile:1
+# syntax=docker/dockerfile:1
 
 # Build stage - use uv's official image for faster builds. Digest-pinned for
 # build provenance (ADR-037-R2): the resolved input is an immutable @sha256,
@@ -47,7 +47,7 @@ RUN uv export --no-emit-project --frozen --no-default-groups --no-dev \
 # build provenance (ADR-037-R2); digest-only satisfies docker:S8431. Refresh
 # per docs/architecture/rev1-build-deployment-provenance.md.
 # base image: node:24-slim
-FROM mirror.gcr.io/library/node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS frontend
+FROM node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS frontend
 
 WORKDIR /app/shifter_platform/frontend
 
@@ -74,7 +74,7 @@ RUN npm run build
 # digest-only satisfies docker:S8431. Refresh per
 # docs/architecture/rev1-build-deployment-provenance.md.
 # base image: python:3.14-slim-trixie
-FROM mirror.gcr.io/library/python@sha256:cd89c30eda26ee911a4611b18680086e0ea42e6f5f8cbe653d07fa7958c9cec8 AS production
+FROM python@sha256:cd89c30eda26ee911a4611b18680086e0ea42e6f5f8cbe653d07fa7958c9cec8 AS production
 
 # Image metadata. `maintainer` is the label SonarCloud docker:S7028 requires;
 # the org.opencontainers.image.* labels are the modern OCI equivalents.

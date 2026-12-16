@@ -220,12 +220,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-      # actionlint 1.7.9, pulled through Google's Docker Hub mirror.
-      - name: Lint workflows (actionlint)
-        run: >-
-          docker run --rm -v "${GITHUB_WORKSPACE}:/repo" --workdir /repo
-          mirror.gcr.io/rhysd/actionlint@sha256:a0383f60d92601e2694e24b24d37df7b6a40bed7cedbc447611c50009bf02d94
-          -color
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: devops-actions/actionlint@467e2ce19b2310e93c9ffa0b50fe31f86b5a7f23 # v0.1.10
 
   adr-guard-lint-security:
     permissions:
@@ -278,6 +274,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: ./.github/actions/install-shellcheck
       - name: Check Dockerfiles with BuildKit
         run: |
@@ -321,6 +318,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Write a fixture release manifest
         run: |
@@ -866,6 +864,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
@@ -1538,6 +1537,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
@@ -1719,6 +1719,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
@@ -1792,6 +1793,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
           distribution: temurin
@@ -1945,7 +1947,7 @@ jobs:
       contents: read
     name: Tests (admission policies on kube-apiserver)
     needs: [paths]
-    if: ${{ !inputs.skip_tests && (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.provisioner_admission == 'true') }}
+    if: ${{ !inputs.skip_tests && (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.provisioner_admission == 'true' || needs.paths.outputs.bootstrap == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -1997,6 +1999,12 @@ jobs:
         env:
           ADMISSION_KUBECONFIG: ${{ runner.temp }}/apiserver/kubeconfig
         run: uv run pytest tests/platform/test_admission_policy_apiserver.py -m apiserver -p no:randomly -p no:cacheprovider
+
+      - name: Run dedicated foundation admission tests
+        working-directory: scripts/bootstrap
+        env:
+          ADMISSION_KUBECONFIG: ${{ runner.temp }}/apiserver/kubeconfig
+        run: uv run pytest tests/test_onprem_policy_apiserver.py -m integration
 
   check-layer-imports-tests:
     permissions:
@@ -2080,6 +2088,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
@@ -2100,6 +2109,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Build and test runtime permissions and health
         run: |
           set -euo pipefail
@@ -2525,6 +2535,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 

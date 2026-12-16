@@ -3,8 +3,8 @@
 # released TLS server and chart-owned PostgreSQL duty separation.
 
 start_openfga() {
-  local image="mirror.gcr.io/openfga/openfga@sha256:d53ce5c48413d01e75ecf375f3f74eb35c50f155fc028c41d03dbc7c9838fb38"
-  local cli="mirror.gcr.io/openfga/cli@sha256:26acde96d90420e53fe361a740dcceba4b67f1c49e4f35117cd0c19c83ac5068"
+  local image="openfga/openfga@sha256:d53ce5c48413d01e75ecf375f3f74eb35c50f155fc028c41d03dbc7c9838fb38"
+  local cli="openfga/cli@sha256:26acde96d90420e53fe361a740dcceba4b67f1c49e4f35117cd0c19c83ac5068"
   local admin_token runtime_token admin_port model_dsl app_uid publication
   admin_token="$(gen_secret)"
   runtime_token="$(gen_secret)"

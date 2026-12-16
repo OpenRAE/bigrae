@@ -86,7 +86,8 @@
       {"id": "ADR-006-R1", "checks": []},
       {"id": "ADR-006-R2", "checks": ["k8s-deployment-security-context"]},
       {"id": "ADR-006-R3", "checks": ["k8s-network-policy-coverage"]},
-      {"id": "ADR-006-R4", "checks": []}
+      {"id": "ADR-006-R4", "checks": []},
+      {"id": "ADR-006-R5", "checks": []}
     ]
   },
   {

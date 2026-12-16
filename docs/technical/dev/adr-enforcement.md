@@ -1265,6 +1265,20 @@ The API contract job runs the drift, type, and breaking-change gates for each pu
 For a later major, `api_contract --check --major v2` also requires `openapi/v2.migration.json`.
 That note must name every v2 operation once, give a change summary, and name an existing v1 operation that it replaces (ADR-040-R2, #3076).
 
+## Dedicated platform foundation (ADR-006-R5)
+
+ADR-006-R5 permits privileged Pod Security only for the reviewed foundation duties in `kube-system` and `bigrae-system`.
+`scripts/bootstrap/onprem_policy.py` holds the closed duty list and renders the fail-closed admission policy.
+The policy admits a system Pod only for the expected controller identity and a complete retained Pod specification.
+
+`scripts/bootstrap/tests/test_onprem_policy_apiserver.py` applies the policy to the real API-server harness.
+It proves the allowed controller Pods, and denial of changed specifications, wrong callers, and ordinary Pods.
+The `admission-apiserver` job in `_quality.yml` runs it when bootstrap paths change.
+
+The bootstrap behavior tests cover contract custody, drift refusal, host identity, and disk refusal.
+The ADR guard Kubernetes checks render only the AWS and GCP chart profiles.
+They do not inspect the dedicated foundation workloads.
+
 ## Architecture handbook drift (ADR-022-R2)
 
 The current-state handbook is owned through CODEOWNERS. Architecture features in

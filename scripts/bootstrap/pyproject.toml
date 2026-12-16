@@ -18,6 +18,7 @@ dev = [
     "pytest>=9.0.2",
     "pytest-mock>=3.15.1",
     "ruff>=0.15.13",
+    "ansible-core==2.19.15",
 ]
 
 [tool.pytest.ini_options]

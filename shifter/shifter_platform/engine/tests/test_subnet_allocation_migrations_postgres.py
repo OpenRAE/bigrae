@@ -14,7 +14,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PLATFORM_DIR = REPO_ROOT / "shifter" / "shifter_platform"
-POSTGRES_IMAGE = "mirror.gcr.io/library/postgres:16-alpine"
+POSTGRES_IMAGE = "postgres:16-alpine"
 POSTGRES_DATABASE = "shifter"
 POSTGRES_PASSWORD = "postgres"  # nosec B105 -- disposable local test container credential
 DJANGO_TEST_SECRET_KEY = "test-secret-key"  # nosec B105 -- disposable local Django test setting

@@ -1,4 +1,4 @@
-# syntax=mirror.gcr.io/docker/dockerfile:1
+# syntax=docker/dockerfile:1
 #
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
@@ -181,7 +181,7 @@ FROM scratch AS source
 ARG GUACAMOLE_SERVER_COMMIT
 ADD --keep-git-dir=false https://github.com/apache/guacamole-server.git#${GUACAMOLE_SERVER_COMMIT} /
 
-FROM mirror.gcr.io/library/alpine:${ALPINE_BASE_IMAGE} AS builder
+FROM alpine:${ALPINE_BASE_IMAGE} AS builder
 ARG BUILD_DIR
 
 # Install build dependencies
@@ -335,7 +335,7 @@ RUN ${BUILD_DIR}/src/guacd-docker/bin/list-dependencies.sh \
 #
 
 # Use same Alpine version as the base for the runtime image
-FROM mirror.gcr.io/library/alpine:${ALPINE_BASE_IMAGE} AS runtime
+FROM alpine:${ALPINE_BASE_IMAGE} AS runtime
 ARG PREFIX_DIR
 
 # Copy build artifacts into this stage

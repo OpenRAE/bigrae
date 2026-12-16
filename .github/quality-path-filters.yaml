@@ -133,7 +133,8 @@ quality_units:
     responsibilities:
       lint: [bootstrap-lint]
       security: [bootstrap-sast]
-      test: [bootstrap-tests]
+      # admission-apiserver applies the dedicated foundation policy to a real API server.
+      test: [bootstrap-tests, admission-apiserver]
 
   - id: gcp_scripts
     paths:

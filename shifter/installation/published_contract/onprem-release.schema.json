@@ -155,6 +155,46 @@
       ],
       "title": "DedicatedComponents",
       "type": "object"
+    },
+    "FoundationArtifacts": {
+      "additionalProperties": false,
+      "description": "Complete offline RKE2 payload and reviewed system-workload contracts.",
+      "properties": {
+        "coredns_chart": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactPin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "probe_image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactPin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rke2_images": {
+          "$ref": "#/$defs/ArtifactPin"
+        },
+        "system_configuration": {
+          "$ref": "#/$defs/ArtifactPin"
+        }
+      },
+      "required": [
+        "rke2_images",
+        "system_configuration"
+      ],
+      "title": "FoundationArtifacts",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -167,6 +207,17 @@
     },
     "components": {
       "$ref": "#/$defs/DedicatedComponents"
+    },
+    "foundation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FoundationArtifacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "profile": {
       "const": "dedicated",
