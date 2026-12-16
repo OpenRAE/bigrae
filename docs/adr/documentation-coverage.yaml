@@ -96,7 +96,6 @@
       ],
       "drift_sources": [
         ".importlinter",
-        "scripts/check_layer_imports/layer_imports.yaml",
         "shifter/shifter_platform/config/api_urls.py",
         "shifter/shifter_platform/config/_raes_settings.py",
         "shifter/shifter_platform/cms/scenarios/inbox_packs/manifest.yaml",

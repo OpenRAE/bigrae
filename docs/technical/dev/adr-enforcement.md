@@ -253,26 +253,22 @@ The first slice intentionally stays small:
   while keeping each validator independently reviewable and within the static
   analysis limits enforced for guardrail code. Validator helpers have concise docstrings. The documentation check stays below the enforced file-size limit so SonarCloud can analyze guardrail changes on every PR.
 
-- `layer-imports`
-  Enforces the existing cross-layer import policy from `scripts/check_layer_imports/layer_imports.yaml`.
-  Every first-party Django app is classified there (ADR-001-R3, #1523) as a
-  domain (`engine`, `cms`, `management`, `ctf`, `workspaces`), presentation
-  (`mission_control`), support/contracts (`shared`), or support/composition
-  (`config`) layer. `workspaces` is the organization/workspace tenancy domain
-  added by ADR-046 (#1325); other layers reach it only through
-  `workspaces.services` and carry a scalar `workspace_id` rather than a
-  cross-layer ForeignKey. Service-package imports may use only the public facade (for
-  example `cms.services`); private split-package submodules such as
-  `cms.services._range_pause` are not cross-layer seams. This covers `import cms.services._range_pause` and `from cms.services import _range_pause`. An AST pass detects the latter because the regex scan sees only the facade path. The rule exists in ADR guard, `scripts/check_layer_imports/check_layer_imports.py`, and `management check_model_fks`. Tests require their package lists to equal the canonical classification. `.importlinter` adds package-level enforcement. `shared` remains the freely importable
-  contracts layer.
-  The `config` composition root may import `policy_admin_registrations` from `engine.services` (#3040).
-  That function returns Engine's read-only operator inspection registrations for `config.policy_admin_site`.
-  `config` still imports no domain model. The ADR guard and the standalone checker both pin this allowlist.
-
 - `installed-apps-classified`
-  Fails closed when an installed first-party Django app lacks classification in `layer_imports.yaml`. It also rejects stale classifications without a local `AppConfig` and dynamic `INSTALLED_APPS` expressions that cannot be statically resolved. This enforces ADR-001-R3 (#1523).
+  Fails closed when an installed first-party Django app lacks classification in the `[shifter_layers]` section of `.importlinter`.
+  Each first-party Django app has one role: domain (`engine`, `cms`, `management`, `ctf`, `workspaces`), presentation (`mission_control`), support/contracts (`shared`), or support/composition (`config`).
+  The check reads the section with `configparser`.
+  It fails for a missing or malformed section, an unknown or empty role, a package with two roles, or packages that differ from the Import Linter `root_packages`.
+  It also rejects stale classifications without a local `AppConfig` and dynamic `INSTALLED_APPS` expressions that cannot be statically resolved. This enforces ADR-001-R3 (#1523).
   The retired `documentation` package (ADR-038) has no `AppConfig` and is not
   classified.
+
+- `import-graph-coverage`
+  Fails when Import Linter cannot see an importable module under a root package (ADR-001-R1, ADR-031-R1, #2879).
+  Grimp analyzes only regular packages, but Python imports a directory without `__init__.py` as a namespace package.
+  The check reads `root_packages` from `.importlinter` and `shifter/packer/.importlinter`.
+  It requires `__init__.py` in each directory between an importable module and its root package.
+  A directory or file name that is not a Python identifier cannot be imported, so the check skips it.
+  It also fails for a missing or invalid configuration, or a root package without a directory.
 
 - `guardrail-docs`
   Requires guardrail changes to update ADR or developer docs in the same change.
@@ -286,9 +282,6 @@ The first slice intentionally stays small:
   When a commit is rejected for attribution markers, disable Cursor commit/PR
   attribution in `~/.cursor/cli-config.json` only; project `.cursor/cli.json`
   cannot set attribution (permissions-only per Cursor CLI docs).
-
-- `cross-layer-model-imports`
-  Fails on direct cross-layer model imports inside service layers. The current tree already satisfies this rule, so it is part of the default guard.
 
 - `boundary-mock-policy`
   Enforces ADR-019-R1: new Python tests may patch real process, network,
@@ -341,7 +334,21 @@ The first slice intentionally stays small:
   (`frontend/e2e/a11y/`), not this check.
 
 - `import-linter`
-  Adds package-level forbidden-import contracts across the main Django app layers.
+  Import Linter is the one tool that enforces the layer import rules (#2879).
+  The [layer import enforcement design](../../architecture/layer-import-enforcement-design-2879.md) maps each rule to its contract.
+  The `platform-layer-imports` independence contract makes the platform layers independent (ADR-001-R1, ADR-001-R2).
+  Each of its `ignore_imports` lines is one sanctioned seam: the importer may use that public module and its descendants.
+  `workspaces` is the organization/workspace tenancy domain added by ADR-046 (#1325); other layers reach it only through sanctioned seams and carry a scalar `workspace_id`.
+  The `shared-layer-imports` contract keeps `shared` free of other layers, and `cyberscript-retired` rejects the retired CyberScript package.
+  The `public-cross-layer-imports` contract reads the import statements in `scripts/facade_contracts.py`.
+  It rejects a private module or name in another layer, such as `import cms.services._range_pause` or `from cms.services import _range_pause`.
+  It also rejects `from cms import services`: a cross-layer import names a module by its full path.
+  The `facade_symbols` contracts limit some seams to listed symbols (ADR-001-R4).
+  For example, the `config` composition root may import `policy_admin_registrations` from `engine.services` (#3040).
+  That function returns Engine's read-only operator inspection registrations for `config.policy_admin_site`.
+  `shifter/packer/.importlinter` keeps the preparation worker from importing the RAES module family (ADR-031-R1).
+  The CI `Architecture (import linter)` job and the `Lint (packer)` job run the contracts.
+  Commit hooks do not run them (ADR-003); the Claude edit hook runs them for platform and packer Python files and `.importlinter` files.
   The exhaustive layer contracts reject unclassified children and upward imports in `engine` and `engine.services` (ADR-001-R5).
   Forbidden contracts reject imports of the engine root and of a module's own service, model, ECS, or handler facade.
   The [engine import design (#2865)](../../architecture/engine-import-design-2865.md) describes the layers.
@@ -795,8 +802,7 @@ The first slice intentionally stays small:
   maintenance window. Implementation: `scripts/check_rds_pending_modifications/`,
   with its own uv-managed dev environment, dedicated CI lint+test jobs
   (`check-rds-pending-modifications-lint` / `-tests` in `_quality.yml`),
-  and the applicable Ruff commit hooks. The package test suite runs in CI. Same pattern as
-  `scripts/check_layer_imports/`.
+  and the applicable Ruff commit hooks. The package test suite runs in CI.
 
 - `check-tf-kms-secrets-grant`
   Pre-commit and CI enforce the portal Secrets Manager CMK grant through `terraform-lint`. A role granting `secretsmanager:GetSecretValue` must also grant `kms:Decrypt` on that CMK. Covering wildcards include `secretsmanager:*`, `secretsmanager:Get*`, and `*`. The grant
@@ -874,6 +880,7 @@ Useful ecosystem checks:
 
 ```bash
 cd shifter/shifter_platform && uv run lint-imports --config ../../.importlinter
+cd shifter/packer && uv run lint-imports
 TFLINT_CONFIG="$(pwd)/.tflint.hcl"; cd platform/terraform && tflint --recursive --config "$TFLINT_CONFIG"
 actionlint
 helm lint platform/charts/shifter -f platform/charts/shifter/values-gcp-dev.yaml
@@ -1030,7 +1037,7 @@ To add a production path:
 
 1. Add a quality unit to `quality_units` with its `paths` and the real
    `_quality.yml` jobs under `responsibilities.lint`,
-   `responsibilities.security`, and `responsibilities.test`. Each entry is a job id. Set `packages` to first-party identifiers matching `scripts/check_layer_imports/layer_imports.yaml`.
+   `responsibilities.security`, and `responsibilities.test`. Each entry is a job id. Set `packages` to first-party identifiers in the `[shifter_layers]` section of `.importlinter`.
 2. If the path is not production source, add a typed `exclusions` entry instead
    (`docs`, `test`, `generated`, `vendor`, `metadata`, or `config`) with a
    reason. Exclusions never route jobs.

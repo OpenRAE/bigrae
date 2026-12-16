@@ -55,7 +55,7 @@ Mixed families need narrower entries for their different records.
 
 | Layer | Existing owner and required boundary |
 | --- | --- |
-| Architecture and domain ownership | Use `docs/adr/index.yaml`, `.importlinter`, and `scripts/check_layer_imports/layer_imports.yaml` together. Check actual owning services, shared contracts, and deployment configuration. Do not infer ownership from directory names or old diagrams. |
+| Architecture and domain ownership | Use `docs/adr/index.yaml` and `.importlinter` together. Check actual owning services, shared contracts, and deployment configuration. Do not infer ownership from directory names or old diagrams. |
 | Machine-read records | `scripts/adr_guard/_guard/checks/adr_registry.py` and its contract helpers own registry validation. The `.yaml` registries use JSON syntax. Preserve their shapes, typed fields, rule IDs, and evidence paths. Ground Control requirement files remain the requirement record; do not create a parallel status database. |
 | Examples and schemas | Published schemas stay with their existing generators and validators. Tracked source has no test consumers for the retired model-access broker examples and vectors removed in #3050. |
 | Coverage and drift | `docs/adr/documentation-coverage.yaml` and `_documentation_drift.py` own feature discoverability and source-to-handbook pairing. Preserve their schema, base comparisons, and index links. This manifest is not the historical-document inventory or rewrite completion list. |

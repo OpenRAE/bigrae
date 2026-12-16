@@ -28,10 +28,6 @@ def _discover_repo_root() -> Path:
 
 
 REPO_ROOT = _discover_repo_root()
-# Every first-party Django app is classified (ADR-001, #1523). Held to
-# set-equality with the canonical classification in layer_imports.yaml by the
-# layer-classification-parity check.
-LAYERS = ("shared", "engine", "cms", "management", "mission_control", "ctf", "config", "workspaces")
 REQUIRED_EXCEPTION_KEYS = {"rule_id", "owner", "reason", "expires_on"}
 
 

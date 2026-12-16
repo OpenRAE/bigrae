@@ -9,6 +9,7 @@ from .checks.adr_registry import (
 from .checks.boundary_mock import (
     check_boundary_mock_policy,
 )
+from .checks.cloud_factory_seam import check_cloud_factory_seam
 from .checks.cloud_identifiers import (
     check_mission_control_no_flag_literals,
     check_no_live_cloud_identifiers,
@@ -30,15 +31,11 @@ from .checks.eks_cross_stack_sourcing import (
     check_eks_cross_stack_sourcing,
 )
 from .checks.gcp_deploy_identity import check_no_live_gcp_deploy_identity
+from .checks.import_graph_coverage import check_import_graph_coverage
+from .checks.installed_apps import check_installed_apps_classified
 from .checks.k8s_security import (
     check_k8s_deployment_security_context,
     check_k8s_network_policy_coverage,
-)
-from .checks.layer_imports import (
-    check_cloud_factory_seam,
-    check_cross_layer_model_imports,
-    check_installed_apps_classified,
-    check_layer_imports,
 )
 from .checks.mcp_policy import (
     check_mcp_no_shell_exec,
@@ -61,9 +58,8 @@ from .checks.secret_hygiene import (
 
 CHECKS = {
     "adr-registry": check_adr_registry,
-    "layer-imports": check_layer_imports,
-    "cross-layer-model-imports": check_cross_layer_model_imports,
     "installed-apps-classified": check_installed_apps_classified,
+    "import-graph-coverage": check_import_graph_coverage,
     "guardrail-docs": check_guardrail_docs,
     "cloud-factory-seam": check_cloud_factory_seam,
     "mcp-no-shell-exec": check_mcp_no_shell_exec,
@@ -96,9 +92,8 @@ CHECKS = {
 CHECK_LEVELS = {
     "fast": [
         "adr-registry",
-        "layer-imports",
-        "cross-layer-model-imports",
         "installed-apps-classified",
+        "import-graph-coverage",
         "guardrail-docs",
         "cloud-factory-seam",
         "mcp-no-shell-exec",
@@ -128,9 +123,8 @@ CHECK_LEVELS = {
     ],
     "ci": [
         "adr-registry",
-        "layer-imports",
-        "cross-layer-model-imports",
         "installed-apps-classified",
+        "import-graph-coverage",
         "cloud-factory-seam",
         "mcp-no-shell-exec",
         "k8s-deployment-security-context",

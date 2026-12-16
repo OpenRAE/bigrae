@@ -1096,7 +1096,7 @@ docs/architecture/disposable-trial-workers-boundary-2741.md.
 - `shifter/shifter_platform/management`
 - `shifter/shifter_platform/shared/verified_identity.py`
 - `shifter/shifter_platform/shared/api/principals.py`
-- `scripts/check_layer_imports/layer_imports.yaml`
+- `.importlinter`
 - `shifter/shifter_platform/management/management/commands/check_model_fks.py`
 - `docs/features/content-range-authority.md`
 - `shifter/shifter_platform/tests/cms/services/test_principal_range_launch.py`

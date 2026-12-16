@@ -3,10 +3,10 @@
     "id": "ADR-001",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-001-R1", "checks": ["layer-imports"]},
-      {"id": "ADR-001-R2", "checks": ["cross-layer-model-imports"]},
+      {"id": "ADR-001-R1", "checks": ["import-graph-coverage", "platform-layer-imports", "shared-layer-imports", "cyberscript-retired", "public-cross-layer-imports"]},
+      {"id": "ADR-001-R2", "checks": ["platform-layer-imports"]},
       {"id": "ADR-001-R3", "checks": ["installed-apps-classified"]},
-      {"id": "ADR-001-R4", "checks": ["layer-imports"]},
+      {"id": "ADR-001-R4", "checks": ["engine-tenancy-symbols", "config-engine-symbols", "config-tenancy-symbols", "config-policy-view-symbols", "config-tenancy-serializer-symbols", "mission-control-engine-symbols"]},
       {"id": "ADR-001-R5", "checks": []},
       {"id": "ADR-001-R6", "checks": ["ctf-import-placement", "platform-acyclic-runtime-imports", "provisioner-acyclic-runtime-imports"]},
       {"id": "ADR-001-R7", "checks": []}
@@ -26,7 +26,7 @@
     "id": "ADR-003",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-003-R1", "checks": ["adr-registry", "layer-imports", "cross-layer-model-imports"]},
+      {"id": "ADR-003-R1", "checks": ["adr-registry", "platform-layer-imports"]},
       {"id": "ADR-003-R2", "checks": ["deploy-workflow-plan-scope"]},
       {"id": "ADR-003-R3", "checks": []},
       {"id": "ADR-003-R6", "checks": ["deploy-workflow-runner-exposure"]},
@@ -339,7 +339,7 @@
     "id": "ADR-031",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-031-R1", "checks": []},
+      {"id": "ADR-031-R1", "checks": ["import-graph-coverage", "raes-confined-to-shared-raes", "preparation-raes-through-shared-facade"]},
       {"id": "ADR-031-R2", "checks": []},
       {"id": "ADR-031-R3", "checks": []},
       {"id": "ADR-031-R4", "checks": []},
@@ -469,17 +469,17 @@
     "status": "accepted",
     "rules": [
       {"id": "ADR-041-R1", "checks": []},
-      {"id": "ADR-041-R2", "checks": ["layer-imports"]},
+      {"id": "ADR-041-R2", "checks": ["shared-layer-imports"]},
       {"id": "ADR-041-R3", "checks": []},
       {"id": "ADR-041-R4", "checks": []},
       {"id": "ADR-041-R5", "checks": []},
       {"id": "ADR-041-R6", "checks": []},
       {"id": "ADR-041-R7", "checks": []},
-      {"id": "ADR-041-R8", "checks": ["layer-imports"]},
+      {"id": "ADR-041-R8", "checks": ["platform-layer-imports"]},
       {"id": "ADR-041-R9", "checks": []},
       {"id": "ADR-041-R10", "checks": []},
-      {"id": "ADR-041-R11", "checks": ["layer-imports"]},
-      {"id": "ADR-041-R12", "checks": ["layer-imports"]}
+      {"id": "ADR-041-R11", "checks": ["platform-layer-imports"]},
+      {"id": "ADR-041-R12", "checks": ["platform-layer-imports"]}
     ]
   },
   {
@@ -528,7 +528,7 @@
     "status": "accepted",
     "rules": [
       {"id": "ADR-045-R1", "checks": []},
-      {"id": "ADR-045-R2", "checks": ["layer-imports"]},
+      {"id": "ADR-045-R2", "checks": ["platform-layer-imports"]},
       {"id": "ADR-045-R3", "checks": []},
       {"id": "ADR-045-R4", "checks": []},
       {"id": "ADR-045-R5", "checks": []}
@@ -538,7 +538,7 @@
     "id": "ADR-046",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-046-R1", "checks": ["layer-imports", "cross-layer-model-imports"]},
+      {"id": "ADR-046-R1", "checks": ["platform-layer-imports"]},
       {"id": "ADR-046-R2", "checks": []},
       {"id": "ADR-046-R3", "checks": []},
       {"id": "ADR-046-R4", "checks": []},
@@ -559,7 +559,7 @@
     "id": "ADR-047",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-047-R1", "checks": ["layer-imports"]},
+      {"id": "ADR-047-R1", "checks": ["platform-layer-imports"]},
       {"id": "ADR-047-R2", "checks": []},
       {"id": "ADR-047-R3", "checks": []},
       {"id": "ADR-047-R4", "checks": []},
@@ -572,7 +572,7 @@
     "id": "ADR-048",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-048-R1", "checks": ["layer-imports", "cross-layer-model-imports"]},
+      {"id": "ADR-048-R1", "checks": ["platform-layer-imports"]},
       {"id": "ADR-048-R2", "checks": []},
       {"id": "ADR-048-R3", "checks": []},
       {"id": "ADR-048-R4", "checks": []},
@@ -598,7 +598,7 @@
     "id": "ADR-051",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-051-R1", "checks": ["layer-imports", "cross-layer-model-imports"]},
+      {"id": "ADR-051-R1", "checks": ["platform-layer-imports"]},
       {"id": "ADR-051-R2", "checks": []},
       {"id": "ADR-051-R3", "checks": []},
       {"id": "ADR-051-R4", "checks": []},
@@ -691,7 +691,7 @@
     "id": "ADR-058",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-058-R1", "checks": ["layer-imports"]},
+      {"id": "ADR-058-R1", "checks": ["raes-confined-to-shared-raes", "preparation-raes-through-shared-facade"]},
       {"id": "ADR-058-R2", "checks": []},
       {"id": "ADR-058-R3", "checks": []},
       {"id": "ADR-058-R4", "checks": []},
@@ -706,7 +706,7 @@
     "id": "ADR-059",
     "status": "superseded",
     "rules": [
-      {"id": "ADR-059-R1", "checks": ["layer-imports", "cross-layer-model-imports"]},
+      {"id": "ADR-059-R1", "checks": ["platform-layer-imports"]},
       {"id": "ADR-059-R2", "checks": []},
       {"id": "ADR-059-R3", "checks": []}
     ]

@@ -598,7 +598,7 @@ PATH is covered, across the union of its matching units, by a BLOCKING lint AND
 security AND test job (an advisory / `continue-on-error` / always-run / missing
 job never satisfies a responsibility), and unit `packages` reconcile both
 directions against the #1523 first-party classification in
-`scripts/check_layer_imports/layer_imports.yaml`; (3) routing reachability - a
+the `[shifter_layers]` section of `.importlinter`; (3) routing reachability - a
 representative change to each unit makes its declared jobs run in the real
 `_quality.yml` (proven by semantic `if:` evaluation, not substring match), while
 a docs-only change selects no production job. Genuine ownership gaps are

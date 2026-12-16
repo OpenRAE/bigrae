@@ -189,7 +189,6 @@ class ChangedPythonQualityTests(unittest.TestCase):
                 "shifter/packer/**",
                 "shifter/installation/**",
                 "scripts/bootstrap/**",
-                "scripts/check_layer_imports/**",
                 "scripts/adr_guard/**",
             ),
         )
