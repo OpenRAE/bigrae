@@ -1090,6 +1090,7 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
   Each caller job keeps its job ID, path condition, and dependencies.
   The `quality-path-ownership` check accepts a caller job as an owner only when its callee is a local `workflow_call` workflow without `continue-on-error`.
   A violation names the fault: a missing, non-local, or non-reusable workflow, or `continue-on-error`.
+  The make-lane parity test reads the steps of a caller job from its reusable workflow.
   Bandit reads the skips and exclusions of each package from its `pyproject.toml`.
   The three deployment utilities have one Bandit job each, and these jobs report findings of all severities.
   The `packer-scripts-lint` job holds the Packer ShellCheck, download, and PowerShell checks.
