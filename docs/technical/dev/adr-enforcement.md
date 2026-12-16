@@ -257,7 +257,8 @@ The first slice intentionally stays small:
   Fails closed when an installed first-party Django app lacks classification in the `[shifter_layers]` section of `.importlinter`.
   Each first-party Django app has one role: domain (`engine`, `cms`, `management`, `ctf`, `workspaces`), presentation (`mission_control`), support/contracts (`shared`), or support/composition (`config`).
   The check reads the section with `configparser`.
-  It fails for a missing or malformed section, an unknown or empty role, a package with two roles, or packages that differ from the Import Linter `root_packages`.
+  It fails for a missing or malformed section, or for an unknown or empty role.
+  It also fails for a package with two roles, or for packages that differ from the Import Linter `root_packages`.
   It also rejects stale classifications without a local `AppConfig` and dynamic `INSTALLED_APPS` expressions that cannot be statically resolved. This enforces ADR-001-R3 (#1523).
   The retired `documentation` package (ADR-038) has no `AppConfig` and is not
   classified.
