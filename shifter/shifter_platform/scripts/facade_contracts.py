@@ -29,7 +29,8 @@ class ImportedTarget:
     importer: str
     line: int
     module: str
-    name: str | None  # The name in ``from module import name``; None for ``import module``.
+    # The name in ``from module import name``; None for ``import module``.
+    name: str | None
 
     @property
     def path(self) -> str:
@@ -228,7 +229,8 @@ class FacadeSymbolsContract(Contract):
     def _problem(self, imported: ImportedTarget) -> str | None:
         """Return why one public facade import is outside the allowlist, or None."""
         facade: str = self.facade  # type: ignore[assignment]
-        importer_package = next(package for package in self.importers if _inside(imported.importer, package))  # type: ignore[attr-defined]
+        importers: list[str] = self.importers  # type: ignore[assignment]
+        importer_package = next(package for package in importers if _inside(imported.importer, package))
         where = f"{imported.importer}:{imported.line} imports"
         if imported.module != facade or imported.name is None:
             return (

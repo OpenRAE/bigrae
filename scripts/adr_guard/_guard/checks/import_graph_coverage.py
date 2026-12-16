@@ -56,6 +56,7 @@ def _missing_package_markers(root_dir: Path) -> dict[Path, int]:
 
 
 def _in_scope(files: list[str], config: str, base: str) -> bool:
+    """Return whether a changed file is in an Import Linter scope."""
     return any(path == config or path.startswith(base + "/") for path in files)
 
 

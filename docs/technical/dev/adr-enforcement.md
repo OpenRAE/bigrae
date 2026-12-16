@@ -270,6 +270,7 @@ The first slice intentionally stays small:
   It requires `__init__.py` in each directory between an importable module and its root package.
   A directory or file name that is not a Python identifier cannot be imported, so the check skips it.
   It also fails for a missing or invalid configuration, or a root package without a directory.
+  It runs at the fast and ci levels, so pre-commit and CI run it. The Claude edit hook also runs it on each edited file.
 
 - `guardrail-docs`
   Requires guardrail changes to update ADR or developer docs in the same change.

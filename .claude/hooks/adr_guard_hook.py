@@ -37,6 +37,7 @@ def _commands(rel_path: str) -> list[tuple[list[str], Path]]:
 
 
 def main() -> int:
+    """Run the checks for the edited file and return the hook exit status."""
     try:
         data = json.load(sys.stdin)
     except json.JSONDecodeError:
