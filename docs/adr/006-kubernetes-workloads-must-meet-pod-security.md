@@ -13,6 +13,8 @@ Accepted.
 All Kubernetes namespaces enforce the restricted Pod Security Standard.
 Workloads must define security contexts, and each namespace must have
 NetworkPolicies.
+The dedicated on-premises foundation amendment (ADR-006-R5, #3094) is the only exception.
+It admits only exact reviewed system workloads in kube-system and bigrae-system.
 
 ## Rules
 
@@ -76,6 +78,33 @@ identity, ownerReferences, and resourceNames only for fixed targets. Enforced by
 effective-authorization, Helm override/parity, and rendered-CEL semantic denial
 tests. Recorded by the architecture preflights for #1518, #1761, and #1826.
 
+### ADR-006-R5
+
+Dedicated on-premises foundation amendment (#3094). Only kube-system and
+bigrae-system may use the privileged Pod Security level, and only for these
+duties: the Cilium DaemonSet and operator, CoreDNS and its autoscaler, the two
+RKE2 chart installation Jobs, and kube-vip. scripts/bootstrap/onprem_policy.py
+DUTIES is the closed list of namespace, service account, and controller for each
+duty. A fail-closed ValidatingAdmissionPolicy with a Deny binding admits a Pod
+create or update, or an ephemeral container, in those namespaces only when the
+caller is the expected controller identity and the complete Pod specification
+equals a retained contract. The deployer derives each contract from verified
+release inputs during the closed first bootstrap, keeps it in private
+generation-bound operator custody, and never learns a contract from a changed
+live workload. A temporary canonicalization namespace exists only during the
+first bootstrap for server-side dry runs, and readiness requires its deletion.
+Static control-plane Pods are outside API admission; host-file ownership, the
+manifest set, and the running image digest are checked on each host. A Pod that
+a node identity submits with the kubelet mirror annotation is outside the
+policy, because it only records a static Pod. The bootstrap requires the API
+server to enforce NodeRestriction, which limits a node to mirror Pods bound to
+itself. RKE2 packaged charts outside these duties stay disabled. Application,
+jobs, plugin, and preparation namespaces keep restricted enforcement and
+default-deny NetworkPolicies. The cluster Pod Security configuration has no
+username, namespace, or RuntimeClass exemptions. Rook and CSI receive no
+privilege from this rule. Enforced by the real API-server admission tests and
+the bootstrap behavior tests.
+
 ## Enforcement
 
 - pre-commit
@@ -94,3 +123,9 @@ tests. Recorded by the architecture preflights for #1518, #1761, and #1826.
 - `shifter/engine/provisioner/Dockerfile`
 - `shifter/engine/provisioner/terraform_base.py`
 - [GCP Provisioner Launch Boundary Preflight (#1518)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/gcp-provisioner-launch-boundary-preflight-1518.md)
+- `scripts/bootstrap/onprem_policy.py`
+- `scripts/bootstrap/onprem_config.py`
+- `scripts/bootstrap/onprem_kube.py`
+- `scripts/bootstrap/onprem_static.py`
+- `scripts/bootstrap/tests/test_onprem_policy_apiserver.py`
+- `docs/architecture/on-prem-platform-foundation.md`

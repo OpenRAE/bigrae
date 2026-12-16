@@ -371,6 +371,21 @@
         "shifter/installation/onprem_inventory.py",
         "shifter/installation/onprem_release.py"
       ]
+    },
+    {
+      "id": "dedicated-platform-foundation",
+      "title": "Dedicated platform foundation bootstrap",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/bootstrap-onprem-foundation.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-platform-foundation.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_*.py",
+        "scripts/bootstrap/onprem/**"
+      ]
     }
   ]
 }

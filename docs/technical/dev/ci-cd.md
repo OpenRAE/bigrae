@@ -242,6 +242,15 @@ Workflows choose one runner class per job. Portable quality jobs, release jobs,
 and GCP image jobs run on `ubuntu-latest`. No GitHub workflow uses a
 self-hosted runner on AWS (#2573) or GCP (#2672).
 
+### Docker Hub images
+
+Jobs pull Docker Hub images through Google's public mirror, `mirror.gcr.io`.
+The composite action `.github/actions/docker-hub-mirror` sets the Docker daemon `registry-mirrors` value.
+Each job that pulls a Docker Hub image runs this action after checkout.
+The runner pulls service container images before the first step, so those images name `mirror.gcr.io` directly.
+The release BuildKit builder uses the same mirror.
+Digest-pinned references resolve to the same image content through the mirror.
+
 ## Viewing Logs
 
 1. Go to Actions tab in GitHub

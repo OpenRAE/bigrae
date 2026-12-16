@@ -913,6 +913,7 @@ The maintainer accepted the complete stack and operating limits on 2026-12-11.
 The [design](../architecture/on-prem-deployment-design-3083.md) defines architecture, identity, security controls, data flows, and recovery.
 The [delivery plan](../architecture/on-prem-deployment-delivery-3083.md) records implementation boundaries and scoped supersession.
 
-This proposal adds no executable architecture check or active exception.
+ADR-075 itself adds no executable architecture check or active exception.
 Current AWS/GCP support and restricted application/Job policies remain unchanged.
-The future foundation implementation must document exact system privileges under ADR-006 and verify them through existing enforcement.
+The P02 foundation (#3094) adds ADR-006-R5 with exact system privileges and its admission tests.
+The [foundation explanation](../architecture/on-prem-platform-foundation.md) describes the controls.

@@ -1,0 +1,215 @@
+---
+- name: Refuse prediction-only execution
+  ansible.builtin.assert:
+    that: not ansible_check_mode
+    quiet: true
+
+- name: Recheck physical identity immediately before host effects
+  ansible.builtin.command:
+    argv: [cat, /sys/class/dmi/id/product_uuid]
+  register: physical_identity
+  changed_when: false
+  no_log: true
+
+- name: Require the admitted physical identity
+  ansible.builtin.assert:
+    that: physical_identity.stdout | trim == foundation_hardware_id
+    quiet: true
+  no_log: true
+
+- name: Inspect retained release files before changing the host
+  ansible.builtin.stat:
+    path: '{{ item.key }}'
+    checksum_algorithm: sha256
+    follow: false
+  loop: '{{ foundation_release_files | dict2items }}'
+  register: retained_release
+  no_log: true
+
+- name: Refuse changed release executables, services or kernel settings
+  ansible.builtin.assert:
+    that: >-
+      not item.stat.exists or
+      (item.stat.isreg and item.stat.uid == 0 and
+      not item.stat.wgrp and not item.stat.woth and
+      item.stat.checksum == item.item.value)
+    quiet: true
+  loop: '{{ retained_release.results }}'
+  no_log: true
+
+- name: Create private installation custody
+  ansible.builtin.file:
+    path: /etc/bigrae
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Claim an unowned host without replacing another claim
+  ansible.builtin.copy:
+    src: '{{ foundation_owner_file }}'
+    dest: /etc/bigrae/foundation-owner.json
+    owner: root
+    group: root
+    mode: '0600'
+    force: false
+  no_log: true
+  diff: false
+
+- name: Inspect retained ownership
+  ansible.builtin.slurp:
+    src: /etc/bigrae/foundation-owner.json
+  register: retained_owner
+  no_log: true
+
+- name: Refuse foreign host ownership
+  ansible.builtin.assert:
+    that: (retained_owner.content | b64decode | from_json) == foundation_owner
+    quiet: true
+  no_log: true
+
+- name: Create private foundation configuration directories
+  ansible.builtin.file:
+    path: '{{ item }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+    - /etc/rancher/rke2
+    - /var/lib/rancher/rke2/agent/images
+    - /var/lib/rancher/rke2/server/manifests
+    - /var/cache/bigrae
+    - /etc/systemd/system/rke2-server.service.d
+
+- name: Create service configuration directories
+  ansible.builtin.file:
+    path: '{{ item.path }}'
+    state: directory
+    owner: root
+    group: '{{ item.group }}'
+    mode: '0750'
+  loop:
+    - {path: /etc/systemd/timesyncd.conf.d, group: systemd-timesync}
+    - {path: /etc/systemd/resolved.conf.d, group: systemd-resolve}
+
+- name: Install the verified RKE2 tarball
+  ansible.builtin.unarchive:
+    src: '{{ foundation_rke2_archive }}'
+    dest: /usr/local
+    owner: root
+    group: root
+  when: retained_release.results | selectattr('stat.exists', 'equalto', false) | list | length > 0
+
+- name: Stage the verified complete RKE2 image archive
+  ansible.builtin.copy:
+    src: '{{ foundation_rke2_images }}'
+    dest: /var/lib/rancher/rke2/agent/images/release.tar.zst
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  diff: false
+
+- name: Create the CIS datastore operating-system account
+  ansible.builtin.user:
+    name: etcd
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+    home: /var/lib/rancher/rke2/server/db
+
+- name: Install private host and RKE2 configuration
+  ansible.builtin.copy:
+    src: '{{ item.src }}'
+    dest: '{{ item.dest }}'
+    owner: root
+    group: '{{ item.group }}'
+    mode: '{{ item.mode }}'
+  loop: '{{ foundation_files }}'
+  no_log: true
+  diff: false
+  register: foundation_configuration
+
+- name: Apply declared infrastructure resolution and time sources
+  ansible.builtin.systemd_service:
+    name: '{{ item }}'
+    state: restarted
+  loop: [systemd-resolved, systemd-timesyncd]
+  when: foundation_configuration.changed
+
+- name: Require synchronized host time
+  ansible.builtin.command:
+    argv: [timedatectl, show, --property=NTPSynchronized, --value]
+  register: synchronized_time
+  changed_when: false
+  until: synchronized_time.stdout | trim == 'yes'
+  retries: 30
+  delay: 2
+
+- name: Apply the release CIS kernel configuration
+  ansible.builtin.copy:
+    src: /usr/local/share/rke2/rke2-cis-sysctl.conf
+    dest: /etc/sysctl.d/90-bigrae-rke2.conf
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Load the required kernel settings
+  ansible.builtin.command:
+    argv: [sysctl, --system]
+  changed_when: false
+  no_log: true
+
+- name: Validate the isolated host firewall table
+  ansible.builtin.command:
+    argv: [nft, --check, --file, /etc/bigrae/foundation.nft]
+  changed_when: false
+  no_log: true
+
+- name: Apply the isolated host firewall table
+  ansible.builtin.command:
+    argv: [nft, --file, /etc/bigrae/foundation.nft]
+  changed_when: foundation_configuration.changed
+  no_log: true
+
+- name: Enable the firewall before RKE2
+  ansible.builtin.systemd_service:
+    name: bigrae-foundation-firewall
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if foundation_configuration.changed else 'started' }}"
+
+- name: Start the retained RKE2 identity
+  ansible.builtin.systemd_service:
+    name: rke2-server
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if foundation_configuration.changed else 'started' }}"
+
+- name: Wait for the local API and registration listener
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: '{{ item }}'
+    timeout: 600
+  loop: [6443, 9345]
+  no_log: true
+
+- name: Require active and consistent Kubernetes Secret encryption
+  ansible.builtin.command:
+    argv: [/usr/local/bin/rke2, secrets-encrypt, status]
+  register: encryption_status
+  changed_when: false
+  # A joining server reports matching hashes only after it converges with its peers.
+  until: >-
+    encryption_status.rc == 0 and
+    'Encryption Status: Enabled' in encryption_status.stdout and
+    'Server Encryption Hashes: All hashes match' in encryption_status.stdout
+  retries: 60
+  delay: 5
+  failed_when: >-
+    encryption_status.rc != 0 or
+    'Encryption Status: Enabled' not in encryption_status.stdout or
+    'Server Encryption Hashes: All hashes match' not in encryption_status.stdout
+  no_log: true
