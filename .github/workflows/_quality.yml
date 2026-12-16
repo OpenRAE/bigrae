@@ -207,6 +207,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: devops-actions/actionlint@467e2ce19b2310e93c9ffa0b50fe31f86b5a7f23 # v0.1.10
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       # ADR-004-R1 and ADR-037-R1. Every finding blocks. --offline keeps the
@@ -300,6 +301,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
       - id: shellcheck
         uses: ./.github/actions/install-shellcheck
       - name: Check Dockerfiles with BuildKit
@@ -348,6 +350,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Write a fixture release manifest
         run: |
@@ -930,6 +933,7 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
@@ -1803,7 +1807,7 @@ jobs:
         group: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
-        image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_DB: shifter
           POSTGRES_USER: test
@@ -1820,6 +1824,7 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
@@ -1932,7 +1937,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       redis:
-        image: redis:7.4.9@sha256:a8f08480e1f88f2647fed492d1178c06abb0d0c1fbf02c682a61e2f483fb3954
+        image: mirror.gcr.io/library/redis:7.4.9@sha256:a8f08480e1f88f2647fed492d1178c06abb0d0c1fbf02c682a61e2f483fb3954
         ports:
           - 6379:6379
         options: >-
@@ -2009,6 +2014,7 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
@@ -2140,6 +2146,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
           distribution: temurin
@@ -2391,7 +2398,7 @@ jobs:
       contents: read
     name: Tests (admission policies on kube-apiserver)
     needs: [paths]
-    if: ${{ !inputs.skip_tests && (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.provisioner_admission == 'true') }}
+    if: ${{ !inputs.skip_tests && (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.provisioner_admission == 'true' || needs.paths.outputs.bootstrap == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -2445,6 +2452,12 @@ jobs:
         env:
           ADMISSION_KUBECONFIG: ${{ runner.temp }}/apiserver/kubeconfig
         run: uv run pytest tests/platform/test_admission_policy_apiserver.py -m apiserver -p no:randomly -p no:cacheprovider
+
+      - name: Run dedicated foundation admission tests
+        working-directory: scripts/bootstrap
+        env:
+          ADMISSION_KUBECONFIG: ${{ runner.temp }}/apiserver/kubeconfig
+        run: uv run pytest tests/test_onprem_policy_apiserver.py -m integration
 
   check-layer-imports-tests:
     permissions:
@@ -2637,6 +2650,7 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
@@ -2659,6 +2673,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Build and test runtime permissions and health
         run: |
           set -euo pipefail
@@ -3111,6 +3126,7 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 

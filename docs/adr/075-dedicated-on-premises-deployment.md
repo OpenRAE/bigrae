@@ -107,6 +107,12 @@ The [contract explanation](../architecture/on-prem-installation-contract.md) des
 The documentation coverage registry links its operator validation guide and technical reference.
 Frozen backend-contract snapshots and existing infrastructure admission policies remain unchanged.
 
+## P02 foundation design constraints
+
+The [platform foundation preflight](../architecture/on-prem-platform-foundation-preflight-3094.md) applies this decision to issue #3094 before implementation.
+It identifies existing contract and deployment helpers, missing platform-network bindings, storage ownership, and effective admission boundaries.
+P02 must deliver the scoped ADR-006 amendment with its controls and verification; this preflight grants no active exception.
+
 ## Summary
 
 Accepted by the maintainer on 2026-12-11 under issue #3083. Supply one dedicated
@@ -132,3 +138,4 @@ support is introduced.
 - `docs/adr/075-dedicated-on-premises-deployment.md`
 - `docs/architecture/on-prem-deployment-design-3083.md`
 - `docs/architecture/on-prem-deployment-delivery-3083.md`
+- `docs/architecture/on-prem-platform-foundation-preflight-3094.md`
