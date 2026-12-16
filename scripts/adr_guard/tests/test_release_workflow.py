@@ -387,10 +387,6 @@ class ReleaseWorkflowProvenanceTests(unittest.TestCase):
             with self.subTest(steps=steps[:80]):
                 self.assert_one(workflow(steps=steps), "ADR-037-R7", "refs/heads/main")
 
-    def test_every_action_is_pinned_to_a_full_commit_sha(self) -> None:
-        steps = REF_GUARD + "      - uses: actions/checkout@v6\n" + AUTH + BUILD + ATTEST
-        self.assert_one(workflow(steps=steps), "ADR-037-R1", "actions/checkout@v6")
-
     def test_every_pushed_image_has_an_sbom_and_a_registry_attestation(self) -> None:
         base = REF_GUARD + CHECKOUT + AUTH
         self.assert_one(workflow(steps=base + BUILD), "ADR-037-R5", "no attestation step signs")

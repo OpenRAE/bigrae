@@ -35,6 +35,8 @@ with no capabilities.add, readOnlyRootFilesystem true, runAsNonRoot true,
 privileged not true, container-level seccompProfile (when set) equal to
 RuntimeDefault, and positive runAsUser/runAsGroup integers (booleans rejected).
 Pod-level inheritance for runAsNonRoot/runAsUser/runAsGroup is honored.
+Conftest enforces this rule with platform/charts/policy/pod_security.rego in the
+chart-lint-security CI job and the chart-policy pre-commit hook.
 
 ### ADR-006-R3
 
@@ -48,6 +50,8 @@ and excludes 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 and 240.0.0.0/4. The proxy process
 also refuses IP literals, rejects nonglobal DNS answers and pins the admitted
 address. Every other pod reaches public hosts only through such a proxy.
+Conftest enforces this rule with platform/charts/policy/network_policy.rego on
+each rendered profile separately.
 
 ### ADR-006-R4
 
@@ -89,7 +93,8 @@ tests. Recorded by the architecture preflights for #1518, #1761, and #1826.
 - `shifter/shifter_platform/tests/platform/test_gcp_job_launcher_manifests.py`
 - `.kube-linter.yaml`
 - `.pre-commit-config.yaml`
-- `scripts/adr_guard/adr_guard.py`
+- `platform/charts/policy/pod_security.rego`
+- `platform/charts/policy/network_policy.rego`
 - `shifter/shifter_platform/shared/cloud/gcp/task_runner.py`
 - `shifter/engine/provisioner/Dockerfile`
 - `shifter/engine/provisioner/terraform_base.py`

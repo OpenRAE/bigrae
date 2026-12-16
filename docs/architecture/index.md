@@ -172,3 +172,6 @@ These retain their stated design authority and are not historical preflights:
 - [Parallel trial dispatch design](parallel-trial-dispatch-design-2743.md): worker trials, native operations, data flow, and controls.
 
 - [Interface documentation boundary (#2807)](interface-documentation-design-2807.md)
+
+- [Standard security checks design (#2880)](standard-security-checks-design-2880.md): Conftest chart policy and zizmor workflow checks.
+- [Standard security checks preflight (#2880)](standard-security-checks-preflight-2880.md): scanner parity requirements and tool probes.

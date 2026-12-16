@@ -46,6 +46,10 @@ force_full_matrix:
   # Local composite actions are CI control plane called by the workflows.
   - .github/actions/**
   - .github/quality-path-filters.yaml
+  # zizmor audits the workflows, the composite actions, and Dependabot
+  # configuration in the workflow-lint job (ADR-004-R1, ADR-037-R1).
+  - .github/zizmor.yml
+  - .github/dependabot.yml
   # The Python packages extend this shared Ruff policy (ADR-012).
   - ruff.toml
   # The root uv workspace and its lock resolve every member package (#3061).
@@ -367,7 +371,6 @@ exclusions:
       - .github/actionlint.yaml
       - .github/codeql/**
       - .github/copilot-instructions.md
-      - .github/dependabot.yml
       - .github/pull_request_template.md
       - .gitignore
       - .gitguardian.yaml

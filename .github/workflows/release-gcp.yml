@@ -69,9 +69,9 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-      packages: write
+      id-token: write  # Gets the OIDC token for attestation signing.
+      attestations: write  # Writes the build provenance attestation.
+      packages: write  # Pushes the release images to GHCR.
     env:
       RELEASE_VERSION_INPUT: ${{ inputs.version }}
       RELEASE_SOURCE_REVISION_INPUT: ${{ inputs.source_revision }}
@@ -127,7 +127,11 @@ jobs:
             echo "RELEASE_CHART_VERSION=${chart_version}"
           } >> "${GITHUB_ENV}"
 
+      # The release builds without a restored cache, so a cache written by
+      # another run cannot change release inputs.
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: false
 
       - name: Install pinned ORAS
         env:

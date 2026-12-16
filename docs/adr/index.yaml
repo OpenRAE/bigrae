@@ -84,8 +84,8 @@
     "status": "accepted",
     "rules": [
       {"id": "ADR-006-R1", "checks": []},
-      {"id": "ADR-006-R2", "checks": ["k8s-deployment-security-context"]},
-      {"id": "ADR-006-R3", "checks": ["k8s-network-policy-coverage"]},
+      {"id": "ADR-006-R2", "checks": ["conftest-pod-security"]},
+      {"id": "ADR-006-R3", "checks": ["conftest-network-policy"]},
       {"id": "ADR-006-R4", "checks": []}
     ]
   },
@@ -417,7 +417,7 @@
     "id": "ADR-037",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-037-R1", "checks": ["workflow-action-sha-pinning", "release-workflow-provenance"]},
+      {"id": "ADR-037-R1", "checks": ["zizmor-unpinned-uses", "zizmor-unpinned-images"]},
       {"id": "ADR-037-R2", "checks": []},
       {"id": "ADR-037-R3", "checks": []},
       {"id": "ADR-037-R4", "checks": []},
@@ -490,7 +490,7 @@
       {"id": "ADR-042-R2", "checks": []},
       {"id": "ADR-042-R3", "checks": []},
       {"id": "ADR-042-R4", "checks": []},
-      {"id": "ADR-042-R5", "checks": ["workflow-action-sha-pinning"]},
+      {"id": "ADR-042-R5", "checks": ["zizmor-unpinned-uses"]},
       {"id": "ADR-042-R6", "checks": []},
       {"id": "ADR-042-R7", "checks": []}
     ]
@@ -517,7 +517,7 @@
       {"id": "ADR-044-R1", "checks": []},
       {"id": "ADR-044-R2", "checks": []},
       {"id": "ADR-044-R3", "checks": []},
-      {"id": "ADR-044-R4", "checks": ["k8s-deployment-security-context", "k8s-network-policy-coverage"]},
+      {"id": "ADR-044-R4", "checks": ["conftest-pod-security", "conftest-network-policy"]},
       {"id": "ADR-044-R5", "checks": []},
       {"id": "ADR-044-R6", "checks": ["eks-cross-stack-sourcing"]},
       {"id": "ADR-044-R7", "checks": []}
@@ -822,7 +822,7 @@
     "id": "ADR-070",
     "status": "accepted",
     "rules": [
-      {"id": "ADR-070-R1", "checks": ["release-workflow-provenance", "workflow-action-sha-pinning"]},
+      {"id": "ADR-070-R1", "checks": ["release-workflow-provenance", "zizmor-unpinned-uses"]},
       {"id": "ADR-070-R2", "checks": []},
       {"id": "ADR-070-R3", "checks": []},
       {"id": "ADR-070-R4", "checks": []},

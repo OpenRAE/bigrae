@@ -22,7 +22,6 @@ properties. The check reads the workflow as data and fails closed:
   ``refs/heads/main``, ``refs/heads/dev``, and ``refs/heads/deploy-test``
   (ADR-037-R7). The release registry is public (#2659), so the registry login
   is the credential that the guard protects;
-- every non-local action is pinned to a full commit SHA (ADR-037-R1);
 - every pushed image build produces an SBOM and maximum provenance, and an
   ``actions/attest-build-provenance`` step in the same job signs the exact
   digest with ``push-to-registry: true`` (ADR-037-R5). The registry copy of the
@@ -30,6 +29,8 @@ properties. The check reads the workflow as data and fails closed:
 - the job that builds the deployer image scans that exact digest with the
   blocking Trivy gate before it attests the image (ADR-070-R1). The only
   accepted exposures are the time-boxed entries in the deployer ignore file.
+
+zizmor in the ``workflow-lint`` CI job enforces action pinning (ADR-037-R1).
 """
 
 from __future__ import annotations
@@ -38,12 +39,12 @@ import re
 from pathlib import Path
 
 from .._common import Violation, is_guard_source_path
-from .._workflow_model import _dw_is_self_hosted, _dw_load_workflow, _DwShapeError
-from ._deploy_workflow_action_pin import (
-    _dw_iter_uses_refs,
+from .._workflow_model import (
+    _dw_is_self_hosted,
     _dw_job_steps,
+    _dw_load_workflow,
     _dw_step_uses_cloud_auth,
-    _dw_uses_is_sha_pinned,
+    _DwShapeError,
 )
 from ._release_workflow_caller import _caller_violations
 from ._release_workflow_common import (
@@ -261,15 +262,6 @@ def _job_violations(job_id: str, job: dict[str, object]) -> list[Violation]:
     return violations
 
 
-def _pin_violations(workflow: dict[str, object]) -> list[Violation]:
-    """Every non-local action is pinned to a full commit SHA."""
-    return [
-        _violation("ADR-037-R1", f"job '{job_id}' uses '{ref}'; pin a full 40-hex commit SHA")
-        for job_id, ref in _dw_iter_uses_refs(workflow)
-        if not ref.startswith("./") and not _dw_uses_is_sha_pinned(ref)
-    ]
-
-
 def _workflow_violations(workflow: dict[str, object]) -> list[Violation]:
     """Every contract violation of one parsed release workflow."""
     violations = _trigger_violations(workflow)
@@ -279,7 +271,7 @@ def _workflow_violations(workflow: dict[str, object]) -> list[Violation]:
     for job_id, job in jobs.items():
         if isinstance(job, dict):
             violations.extend(_job_violations(job_id, job))
-    return [*violations, *_pin_violations(workflow)]
+    return violations
 
 
 def _load_release_workflow(repo_root: Path) -> dict[str, object] | Violation:

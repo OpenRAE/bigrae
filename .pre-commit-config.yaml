@@ -49,6 +49,14 @@ repos:
       - id: actionlint
         files: ^\.github/workflows/.*\.yml$
 
+  # ADR-004-R1 and ADR-037-R1: the same zizmor version, persona, and
+  # configuration as the CI workflow-lint job.
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+        args: [--no-progress, --offline, --pedantic, --strict-collection, --config, .github/zizmor.yml]
+
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
@@ -345,14 +353,19 @@ repos:
         pass_filenames: false
         verbose: true
 
-      - id: adr-guard-k8s
-        name: architecture (adr guard k8s deployments)
-        entry: python3 scripts/adr_guard/adr_guard.py --checks k8s-deployment-security-context --files
-        language: python
-        additional_dependencies:
-          - pyyaml>=6.0
-        files: ^platform/charts/shifter/.*
-        pass_filenames: true
+      # ADR-006-R2/R3: the same conftest policy and profiles as the CI
+      # chart-lint-security job. Requires helm and conftest on PATH.
+      - id: chart-policy
+        name: architecture (chart policy, conftest)
+        entry: >-
+          bash -c 'set -euo pipefail; out="$(mktemp -d)"; trap "rm -rf \"$out\"" EXIT;
+          conftest verify --policy platform/charts/policy;
+          for values in values.yaml values-aws-dev.yaml values-aws-prod.yaml values-gcp-dev.yaml values-gcp-prod.yaml; do
+          helm template quality-check platform/charts/shifter -f "platform/charts/shifter/$values" > "$out/$values"; done;
+          conftest test --combine --policy platform/charts/policy "$out"/values*.yaml'
+        language: system
+        files: ^platform/charts/
+        pass_filenames: false
         verbose: true
 
       - id: adr-guard-gcp-deploy-identity

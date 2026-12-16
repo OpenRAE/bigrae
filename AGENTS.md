@@ -52,8 +52,11 @@ When the change touches the relevant subsystem, run the stack-native checker too
 cd shifter/shifter_platform && uv run lint-imports --config ../../.importlinter
 TFLINT_CONFIG="$(pwd)/.tflint.hcl"; cd platform/terraform && tflint --recursive --config "$TFLINT_CONFIG"
 actionlint
+uvx --from zizmor==1.33.1 zizmor --offline --pedantic --strict-collection --config .github/zizmor.yml .
 helm template quality-check platform/charts/shifter -f platform/charts/shifter/values-gcp-dev.yaml > /tmp/shifter-gcp-dev.yaml
 kube-linter lint --config .kube-linter.yaml /tmp/shifter-gcp-dev.yaml
+conftest verify --policy platform/charts/policy
+conftest test --combine --policy platform/charts/policy /tmp/shifter-gcp-dev.yaml
 kubeconform -strict -summary -kubernetes-version 1.31.0 -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/3eb90d47aba8d61919d4419dd38301536e32a94b/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' /tmp/shifter-gcp-dev.yaml
 ```
 
@@ -82,6 +85,7 @@ Changes to these files are architecture work and must stay documented:
 - `.github/pull_request_template.md`
 - `.github/copilot-instructions.md`
 - `.github/dependabot.yml`
+- `.github/zizmor.yml`
 - `.pre-commit-config.yaml`
 - `.ground-control.yaml`
 - `.gc/plan-rules.md`
@@ -91,6 +95,7 @@ Changes to these files are architecture work and must stay documented:
 - `.tflint.hcl`
 - `.gitleaks.toml`
 - `.kube-linter.yaml`
+- `platform/charts/policy/**`
 - `.claude/settings.json`
 - `.claude/hooks/**`
 - `scripts/adr_guard/**`
