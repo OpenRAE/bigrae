@@ -53,7 +53,6 @@ repository-root ruff.toml.
 - `shifter/installation/pyproject.toml`
 - `scripts/bootstrap/pyproject.toml`
 - `scripts/gcp/pyproject.toml`
-- `scripts/check_layer_imports/pyproject.toml`
 - `scripts/check_rds_pending_modifications/pyproject.toml`
 - `shifter/shifter_platform/cms/services.py`
 - `shifter/shifter_platform/ctf/services/participant.py`

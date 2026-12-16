@@ -1,34 +1,76 @@
 """INSTALLED_APPS classification check (ADR-001-R3).
 
-Split out of ``layer_imports.py`` to keep each module under the file-length
-limit; every public name here is re-imported by that module so the package
-surface is unchanged.
+The `[shifter_layers]` section of the repository-root `.importlinter` gives
+each first-party Django app one layer role. The section is the single
+classification: its packages must equal the Import Linter `root_packages`, so
+every classified app is in the import graph.
 """
 
 from __future__ import annotations
 
 import ast
+import configparser
 import re
 from pathlib import Path
 
 from .._common import (
     Violation,
 )
-from ._layer_imports_policy import load_classification
 
 _PLATFORM_REL = "shifter/shifter_platform"
 _SETTINGS_REL = "shifter/shifter_platform/config/settings.py"
-_LAYER_POLICY_REL = "scripts/check_layer_imports/layer_imports.yaml"
+_LAYER_POLICY_REL = ".importlinter"
+_LAYER_SECTION = "shifter_layers"
+LAYER_ROLES = frozenset({"domain", "presentation", "support_contracts", "support_composition"})
 _INSTALLED_APPS = "INSTALLED_APPS"
 # List mutations whose resulting entries the AST pass cannot resolve; each one
 # makes the check fail closed rather than silently skipping the entry.
 _OPAQUE_INSTALLED_APPS_METHODS = frozenset({"extend", "insert", "__iadd__", "__add__"})
 
 
+def _read_policy(repo_root: Path) -> configparser.ConfigParser:
+    """Parse the Import Linter policy, or raise ValueError when it is missing or malformed."""
+    policy = configparser.ConfigParser()
+    try:
+        read = policy.read(repo_root / _LAYER_POLICY_REL, encoding="utf-8")
+    except (configparser.Error, UnicodeDecodeError) as exc:
+        raise ValueError(f"cannot parse {_LAYER_POLICY_REL}: {exc}") from exc
+    if not read:
+        raise ValueError(f"cannot read {_LAYER_POLICY_REL}")
+    return policy
+
+
+def load_layer_classification(repo_root: Path) -> dict[str, list[str]]:
+    """Return the layer role of each first-party package, validated against the import graph roots.
+
+    Raises ValueError for a missing section, an unknown or empty role, a package
+    with two roles, or a package set that differs from ``root_packages``.
+    """
+    policy = _read_policy(repo_root)
+    if not policy.has_section(_LAYER_SECTION):
+        raise ValueError(f"{_LAYER_POLICY_REL} has no [{_LAYER_SECTION}] section")
+    classification = {role: packages.split() for role, packages in policy[_LAYER_SECTION].items()}
+    unknown = sorted(set(classification) - LAYER_ROLES)
+    if unknown:
+        raise ValueError(f"[{_LAYER_SECTION}] has unknown roles {unknown}; use {sorted(LAYER_ROLES)}")
+    empty = sorted(role for role, packages in classification.items() if not packages)
+    if empty:
+        raise ValueError(f"[{_LAYER_SECTION}] has roles without packages: {empty}")
+    packages = [package for role_packages in classification.values() for package in role_packages]
+    repeated = sorted({package for package in packages if packages.count(package) > 1})
+    if repeated:
+        raise ValueError(f"[{_LAYER_SECTION}] gives more than one role to {repeated}")
+    roots = set(policy.get("importlinter", "root_packages", fallback="").split())
+    if set(packages) != roots:
+        raise ValueError(
+            f"[{_LAYER_SECTION}] packages {sorted(packages)} differ from Import Linter root_packages {sorted(roots)}"
+        )
+    return classification
+
+
 def _classified_packages(repo_root: Path) -> set[str]:
-    """Return the union of every canonically classified first-party package."""
-    classification = load_classification(repo_root / _LAYER_POLICY_REL)
-    return {pkg for packages in classification.values() for pkg in packages}
+    """Return every classified first-party package."""
+    return {package for packages in load_layer_classification(repo_root).values() for package in packages}
 
 
 def _local_appconfig_packages(repo_root: Path) -> set[str]:
@@ -136,7 +178,7 @@ def check_installed_apps_classified(repo_root: Path, files: list[str] | None) ->
     """Fail closed when a first-party INSTALLED_APPS app is unclassified (#1523).
 
     Enforces set-equality between the canonical classification
-    (layer_imports.yaml), the tracked local AppConfig packages, and the
+    (`[shifter_layers]` in .importlinter), the tracked local AppConfig packages, and the
     first-party apps actually installed. Adding a local app to INSTALLED_APPS
     without classifying it, leaving a stale classification entry, or introducing
     a dynamic INSTALLED_APPS entry the checker cannot resolve, all fail closed.
@@ -144,12 +186,14 @@ def check_installed_apps_classified(repo_root: Path, files: list[str] | None) ->
     # whole-tree invariant; not file-scoped
     del files
     settings_path = repo_root / _SETTINGS_REL
-    policy_path = repo_root / _LAYER_POLICY_REL
-    if not settings_path.exists() or not policy_path.exists():
+    if not settings_path.exists():
         return []
 
+    try:
+        classified = _classified_packages(repo_root)
+    except ValueError as exc:
+        return [Violation("installed-apps-classified", "ADR-001-R3", _LAYER_POLICY_REL, str(exc))]
     violations: list[Violation] = []
-    classified = _classified_packages(repo_root)
     local_apps = _local_appconfig_packages(repo_root)
     installed, unresolved = _parse_installed_apps(settings_path.read_text(encoding="utf-8"))
 
@@ -195,22 +239,3 @@ def check_installed_apps_classified(repo_root: Path, files: list[str] | None) ->
         )
 
     return violations
-
-
-__all__ = [
-    "_INSTALLED_APPS",
-    "_LAYER_POLICY_REL",
-    "_OPAQUE_INSTALLED_APPS_METHODS",
-    "_PLATFORM_REL",
-    "_SETTINGS_REL",
-    "_classified_packages",
-    "_installed_apps_append_entries",
-    "_installed_apps_call_entries",
-    "_is_installed_apps_add",
-    "_is_installed_apps_attribute",
-    "_local_appconfig_packages",
-    "_parse_installed_apps",
-    "_sequence_entries",
-    "_targets_installed_apps",
-    "check_installed_apps_classified",
-]

@@ -33,7 +33,7 @@ from django.apps import apps
 from django.core.management.base import BaseCommand, CommandParser
 
 # All service layers. Every first-party Django app is classified (ADR-001,
-# #1523); held to set-equality with layer_imports.yaml by tests.
+# #1523); held to set-equality with [shifter_layers] in .importlinter by tests.
 ALL_LAYERS = ["shared", "engine", "cms", "management", "mission_control", "ctf", "config", "workspaces"]
 
 # Apps that are allowed to be referenced from any layer

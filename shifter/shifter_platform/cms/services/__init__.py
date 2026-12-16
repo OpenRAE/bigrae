@@ -239,8 +239,8 @@ from ._warm_pool_reconcile import reconcile_warm_pool
 # The public product launch seam is permanently RAES-owned after #1311.
 create_range = create_range_dispatch
 
-# Cross-layer re-export preserved on cms.services so the layer-imports gate
-# (scripts/check_layer_imports/layer_imports.yaml) can continue to allow only
+# Cross-layer re-export preserved on cms.services so the layer import contract
+# (platform-layer-imports in .importlinter) can continue to allow only
 # `cms.services` from mission_control / ctf rather than reaching into
 # cms.signals directly.
 
