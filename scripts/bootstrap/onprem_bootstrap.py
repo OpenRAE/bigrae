@@ -303,6 +303,16 @@ def _converge_servers(
         verify_static_pods(access[host.name], configuration, state, host.name, retain=True)
 
 
+def _member_token_digest(access: HostAccess) -> str:
+    """Return the SHA-256 of a member's server token without moving the token off the host."""
+    command = (
+        "import hashlib,pathlib; "
+        "data=pathlib.Path('/var/lib/rancher/rke2/server/token').read_bytes().strip(); "
+        "print(hashlib.sha256(data).hexdigest())"
+    )
+    return access.run(["python3", "-c", command]).stdout.strip()
+
+
 def _verify_retained_cluster(
     state: FoundationState,
     observations: Mapping[str, JsonObject],
@@ -326,23 +336,9 @@ def _verify_retained_cluster(
         if observations[primary.name].get("cluster_initialized") is not True:
             raise DeploymentInputError("refusing to recreate the retained platform cluster")
         expected = hashlib.sha256(read_private_bytes(retained)).hexdigest()
-        for host in hosts:
-            if observations[host.name].get("cluster_initialized"):
-                actual = (
-                    access[host.name]
-                    .run(
-                        [
-                            "python3",
-                            "-c",
-                            "import hashlib,pathlib; "
-                            "data=pathlib.Path('/var/lib/rancher/rke2/server/token').read_bytes().strip(); "
-                            "print(hashlib.sha256(data).hexdigest())",
-                        ]
-                    )
-                    .stdout.strip()
-                )
-                if actual != expected:
-                    raise DeploymentInputError("a platform member belongs to a different retained cluster")
+        initialized = [host for host in hosts if observations[host.name].get("cluster_initialized")]
+        if any(_member_token_digest(access[host.name]) != expected for host in initialized):
+            raise DeploymentInputError("a platform member belongs to a different retained cluster")
     elif custody.value["sources"]:
         raise DeploymentInputError("initialized foundation contracts lost independent recovery custody")
     elif observations[primary.name].get("cluster_initialized"):
