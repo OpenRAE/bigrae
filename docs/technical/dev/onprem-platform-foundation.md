@@ -22,6 +22,10 @@ uv run --project scripts/bootstrap scripts/bootstrap/deploy.py onprem-bootstrap 
 | `--release` | The approved foundation release files. |
 | `--state` | Private operator custody. Keep it for every later run. |
 
+`BIGRAE_ONPREM_ROOT` must name an existing absolute directory that is not a symbolic link.
+Each argument must resolve inside that directory, and no argument can be a symbolic link.
+The command refuses other paths before it reads a file.
+
 The command exits `0` only when all readiness checks pass.
 When a check fails, it exits `1` and prints a reason.
 A foundation refusal or installation contract error prints its own message.

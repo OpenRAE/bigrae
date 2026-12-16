@@ -17,18 +17,26 @@ The [technical reference](../technical/dev/onprem-platform-foundation.md) define
 
 ## Prepare the inputs
 
-1. Create a private input directory with mode `0700`.
-2. Write `bigrae.yaml` in the input directory. Use the [contract reference](../technical/dev/onprem-installation-contract.md).
-3. Add the `foundation` record and the `platform_address` and `platform_interface` of each platform host.
-4. Put the SSH private key in the input directory with mode `0600`.
-5. Set `secrets.operator_ssh_key` to `file:<relative-key-path>`.
-6. Validate the file:
+1. Create an operator directory for the bootstrap with mode `0700`.
+   Put the input, release, and state directories in it.
+2. Set `BIGRAE_ONPREM_ROOT` to the absolute path of the operator directory:
+
+   ```shell
+   export BIGRAE_ONPREM_ROOT=<operator-directory>
+   ```
+
+3. Create a private input directory with mode `0700`.
+4. Write `bigrae.yaml` in the input directory. Use the [contract reference](../technical/dev/onprem-installation-contract.md).
+5. Add the `foundation` record and the `platform_address` and `platform_interface` of each platform host.
+6. Put the SSH private key in the input directory with mode `0600`.
+7. Set `secrets.operator_ssh_key` to `file:<relative-key-path>`.
+8. Validate the file:
 
    ```shell
    uv run --project shifter/installation bigrae-config validate <input-directory>/bigrae.yaml
    ```
 
-7. Create an empty state directory with mode `0700` on storage that only you can read.
+9. Create an empty state directory with mode `0700` on storage that only you can read.
 
 ## Run the bootstrap
 

@@ -712,6 +712,7 @@ def main(
         from gcp_inputs import DeploymentInputError
         from gcp_process import GcpCommandError
         from gcp_provenance import ProvenanceError
+        from onprem_access import confined_path, operator_root
         from onprem_bootstrap import run_bootstrap
         from onprem_state import recorded_stage
 
@@ -726,13 +727,16 @@ def main(
             (OSError, "a local file operation failed"),
             (ValueError, "an input value is invalid"),
         )
+        state = None
         try:
-            run_bootstrap(Path(args.inputs), Path(args.release), Path(args.state))
+            root = operator_root()
+            inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
+            run_bootstrap(inputs, release, state)
         except tuple(kind for kind, _ in reasons) as exc:
             reason = next(text or str(exc) for kind, text in reasons if isinstance(exc, kind))
             error("Dedicated foundation bootstrap failed; readiness remains closed.")
             error("Reason: " + reason)
-            stage = recorded_stage(Path(args.state))
+            stage = None if state is None else recorded_stage(state)
             if stage is not None:
                 error("Last recorded stage: " + stage)
             raise SystemExit(1) from None

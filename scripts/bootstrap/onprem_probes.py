@@ -216,7 +216,8 @@ def _traffic_probe(access: HostAccess, ns: str, index: int, address: str, expect
             "-qO-",
             "-T",
             "3",
-            f"http://{address}:8080/",
+            # The probe stays on the Pod network, where strict WireGuard ingress drops clear text.
+            f"http://{address}:8080/",  # NOSONAR - encrypted overlay path; the body is a fixed marker
             check=False,
         )
         if expected and result.returncode == 0 and result.stdout.strip() == "foundation-ok":

@@ -220,7 +220,7 @@ def test_rke2_requires_an_active_host_firewall(tmp_path):
     assert "After=bigrae-foundation-firewall.service" in lines
 
 
-def _run_cli(monkeypatch, capsys, tmp_path, failure=None):
+def _run_cli(monkeypatch, capsys, tmp_path, failure=None, *, root=None, inputs=None):
     import sys
 
     import cli
@@ -228,7 +228,12 @@ def _run_cli(monkeypatch, capsys, tmp_path, failure=None):
 
     if failure is not None:
         monkeypatch.setattr(onprem_bootstrap, "run_bootstrap", failure)
-    argv = ["cli", "onprem-bootstrap", "--inputs", str(tmp_path), "--release", str(tmp_path / "release")]
+    if root is None:
+        monkeypatch.delenv("BIGRAE_ONPREM_ROOT", raising=False)
+    else:
+        monkeypatch.setenv("BIGRAE_ONPREM_ROOT", str(root))
+    inputs = tmp_path if inputs is None else inputs
+    argv = ["cli", "onprem-bootstrap", "--inputs", str(inputs), "--release", str(tmp_path / "release")]
     monkeypatch.setattr(sys, "argv", [*argv, "--state", str(tmp_path / "state")])
     with pytest.raises(SystemExit) as exit_info:
         cli.main()
@@ -236,10 +241,45 @@ def _run_cli(monkeypatch, capsys, tmp_path, failure=None):
     return capsys.readouterr().err
 
 
+def _unreachable(inputs, release, state_root):
+    raise AssertionError("bootstrap must not start")
+
+
+def test_cli_requires_an_operator_root(monkeypatch, capsys, tmp_path):
+    message = _run_cli(monkeypatch, capsys, tmp_path, _unreachable)
+    assert "Reason: BIGRAE_ONPREM_ROOT must name an existing absolute operator directory" in message
+
+
+def test_cli_refuses_a_path_outside_the_operator_root(monkeypatch, capsys, tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    message = _run_cli(monkeypatch, capsys, tmp_path, _unreachable, root=root, inputs=root)
+    assert "Reason: bootstrap paths must stay inside BIGRAE_ONPREM_ROOT" in message
+    assert str(tmp_path) not in message
+
+
+def test_cli_refuses_a_linked_path_inside_the_operator_root(monkeypatch, capsys, tmp_path):
+    link = tmp_path / "linked-inputs"
+    link.symlink_to(tmp_path / "release", target_is_directory=True)
+    message = _run_cli(monkeypatch, capsys, tmp_path, _unreachable, root=tmp_path, inputs=link)
+    assert "Reason: bootstrap paths must not be symbolic links" in message
+
+
+def test_cli_passes_resolved_paths_inside_the_operator_root(monkeypatch, capsys, tmp_path):
+    seen = []
+
+    def failure(inputs, release, state_root):
+        seen.extend((inputs, release, state_root))
+        raise OSError("stop")
+
+    _run_cli(monkeypatch, capsys, tmp_path, failure, root=tmp_path, inputs=tmp_path / "inputs" / ".." / "inputs")
+    assert seen == [tmp_path / "inputs", tmp_path / "release", tmp_path / "state"]
+
+
 def test_cli_reports_a_preflight_refusal_reason(monkeypatch, capsys, tmp_path):
     source = Path(__file__).resolve().parents[3] / "shifter/installation/examples/onprem.yaml"
     (tmp_path / "bigrae.yaml").write_text(source.read_text())
-    message = _run_cli(monkeypatch, capsys, tmp_path)
+    message = _run_cli(monkeypatch, capsys, tmp_path, root=tmp_path)
     assert "readiness remains closed" in message
     assert "Reason: " in message
     assert "stage" not in message
@@ -254,7 +294,7 @@ def test_cli_reports_the_stage_without_child_output(monkeypatch, capsys, tmp_pat
             state.checkpoint("configured-platform-1")
         raise GcpCommandError("ansible-playbook -i failed with exit status 2: secret child output")
 
-    message = _run_cli(monkeypatch, capsys, tmp_path, failure)
+    message = _run_cli(monkeypatch, capsys, tmp_path, failure, root=tmp_path)
     assert "Reason: a host or cluster command failed" in message
     assert "Last recorded stage: configured-platform-1" in message
     assert "secret" not in message
@@ -269,7 +309,7 @@ def test_cli_never_prints_rejected_input_values(monkeypatch, capsys, tmp_path):
     def failure(inputs, release, state_root):
         Model(port="private-value")
 
-    message = _run_cli(monkeypatch, capsys, tmp_path, failure)
+    message = _run_cli(monkeypatch, capsys, tmp_path, failure, root=tmp_path)
     assert "Reason: an input does not match its schema" in message
     assert "private-value" not in message
 

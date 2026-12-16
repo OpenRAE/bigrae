@@ -17,6 +17,26 @@ from gcp_inputs import DeploymentInputError, write_private_file
 from gcp_process import ProcessResult, ProcessRunner
 
 MAX_REFERENCE_BYTES = 65536
+# Every bootstrap path must resolve inside this operator-declared directory.
+OPERATOR_ROOT_VARIABLE = "BIGRAE_ONPREM_ROOT"
+
+
+def operator_root() -> str:
+    """Return the resolved operator root, which must be an existing absolute directory and not a link."""
+    value = os.environ.get(OPERATOR_ROOT_VARIABLE, "")
+    if not os.path.isabs(value) or os.path.islink(value) or not os.path.isdir(value):
+        raise DeploymentInputError("BIGRAE_ONPREM_ROOT must name an existing absolute operator directory")
+    return os.path.realpath(value)
+
+
+def confined_path(value: str, root: str) -> Path:
+    """Resolve one bootstrap path and refuse a link or any location outside the operator root."""
+    if os.path.islink(value):
+        raise DeploymentInputError("bootstrap paths must not be symbolic links")
+    resolved = os.path.realpath(value)
+    if resolved != root and not resolved.startswith(root + os.sep):
+        raise DeploymentInputError("bootstrap paths must stay inside BIGRAE_ONPREM_ROOT")
+    return Path(resolved)
 
 
 def _environment_value(name: str) -> str:
