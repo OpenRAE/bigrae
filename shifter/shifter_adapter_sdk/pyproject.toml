@@ -43,3 +43,10 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "BLE", "G", "LOG", "TRY401"]
+
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert.
+skips = ["B101"]

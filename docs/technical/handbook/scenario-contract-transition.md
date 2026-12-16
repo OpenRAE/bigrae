@@ -26,6 +26,9 @@ The 2026-12-11 Ruff consolidation (#3054) moved the shared Ruff settings to the 
 The 2026-12-14 module-level import change (#2868) changed Ruff lint rules and made the GCP SDKs base dependencies.
 It also declared the direct PyJWT dependency. It did not change the RAES package pins or the serialized plan versions.
 
+The 2026-12-16 CI change (#2881) changed only the Bandit exclusions in this manifest.
+It did not change the RAES package pins or the serialized plan versions.
+
 The 2026-10-28 CI change (#2582) added the `pytest-split` test dependency and raised
 the `autobahn` floor for CVE-2026-116579. These changes did not alter the RAES
 package pins, the serialized plan versions, the ownership boundary, or the

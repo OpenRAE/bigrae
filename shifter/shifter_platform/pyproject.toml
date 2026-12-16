@@ -228,7 +228,9 @@ ignore = [
 
 # Bandit - security scanning
 [tool.bandit]
-exclude_dirs = [".venv", "tests"]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
 skips = ["B101"]  # assert OK in production code for this project
 
 # Mypy - static type checking
