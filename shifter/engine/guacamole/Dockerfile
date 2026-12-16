@@ -35,7 +35,7 @@
 # digest when a newer rebuild ships further OS/Tomcat fixes.
 ARG GUACAMOLE_VERSION=1.6.0
 # Maven 3.9.11 / Temurin 17; build tooling never enters the runtime image.
-FROM maven@sha256:e4a7ace3dc0d645ed97f8d9ad0b0d3f0b14fa8d150138f27f116d7105a639b82 AS authority-build
+FROM mirror.gcr.io/library/maven@sha256:e4a7ace3dc0d645ed97f8d9ad0b0d3f0b14fa8d150138f27f116d7105a639b82 AS authority-build
 WORKDIR /authority
 COPY authority-extension/pom.xml ./
 COPY authority-extension/spotbugs-exclude.xml ./
@@ -44,7 +44,7 @@ RUN mvn --batch-mode --no-transfer-progress \
     -Dtest=AuthorityLeaseTest,AuthorityUserContextTest,GatewayRenewalsTest,AuthorityProviderTest,GatewayControlTest,GoogleGatewayIdentityTest verify
 
 # base image: guacamole 1.6.0 webapp on Tomcat 9.0.x / Ubuntu 24.04 (keep in sync with the digest below)
-FROM guacamole/guacamole@sha256:1880e60e0b768294537a7071bc023fffbc8f4917b4f7caf0b72d8938ee4f238f AS guacamole-base
+FROM mirror.gcr.io/guacamole/guacamole@sha256:1880e60e0b768294537a7071bc023fffbc8f4917b4f7caf0b72d8938ee4f238f AS guacamole-base
 
 # ---------------------------------------------------------------------------
 # Fixed bundled dependencies (#2610). Guacamole 1.6.0 bundles guava 32.1.3,
@@ -55,7 +55,7 @@ FROM guacamole/guacamole@sha256:1880e60e0b768294537a7071bc023fffbc8f4917b4f7caf0
 # fails when the upstream layout no longer has a match.
 # ---------------------------------------------------------------------------
 # base image: python:3.12-slim-trixie
-FROM python@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS bundled-jars
+FROM mirror.gcr.io/library/python@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS bundled-jars
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG MAVEN_CENTRAL=https://repo1.maven.org/maven2
 RUN apt-get update && \

@@ -54,8 +54,8 @@ SMOKE_HEARTBEAT_TIMEOUT="${SMOKE_HEARTBEAT_TIMEOUT:-120}"
 # emitted; this only absorbs docker log-delivery lag behind the readiness probe).
 SMOKE_LOG_ASSERT_TIMEOUT="${SMOKE_LOG_ASSERT_TIMEOUT:-20}"
 
-PG_IMAGE="${SMOKE_PG_IMAGE:-postgres:16}"
-REDIS_IMAGE="${SMOKE_REDIS_IMAGE:-redis:7.4.9}"
+PG_IMAGE="${SMOKE_PG_IMAGE:-mirror.gcr.io/library/postgres:16}"
+REDIS_IMAGE="${SMOKE_REDIS_IMAGE:-mirror.gcr.io/library/redis:7.4.9}"
 ELASTICMQ_IMAGE="${SMOKE_ELASTICMQ_IMAGE:-softwaremill/elasticmq-native:1.6.11}"
 
 # Ephemeral, non-production smoke values only.

@@ -220,7 +220,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-      - uses: devops-actions/actionlint@467e2ce19b2310e93c9ffa0b50fe31f86b5a7f23 # v0.1.10
+      # actionlint 1.7.9, pulled through Google's Docker Hub mirror.
+      - name: Lint workflows (actionlint)
+        run: >-
+          docker run --rm -v "${GITHUB_WORKSPACE}:/repo" --workdir /repo
+          mirror.gcr.io/rhysd/actionlint@sha256:a0383f60d92601e2694e24b24d37df7b6a40bed7cedbc447611c50009bf02d94
+          -color
 
   adr-guard-lint-security:
     permissions:
@@ -1518,7 +1523,7 @@ jobs:
         group: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_DB: shifter
           POSTGRES_USER: test
@@ -1643,7 +1648,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       redis:
-        image: redis:7.4.9
+        image: mirror.gcr.io/library/redis:7.4.9
         ports:
           - 6379:6379
         options: >-

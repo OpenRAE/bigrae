@@ -34,7 +34,7 @@ docker run --detach --rm --network none --name "$container" \
     -e POSTGRESQL_PASSWORD_FILE=/run/secrets/guacamole-runtime/postgresql-password \
     -v "$fixture/credentials:/run/secrets/guacamole-runtime:ro" \
     -v "$fixture/initdb.sh:/opt/guacamole/bin/initdb.sh:ro" \
-    -v "$wrapper:/quality-entrypoint.sh:ro" postgres:16 >/dev/null
+    -v "$wrapper:/quality-entrypoint.sh:ro" mirror.gcr.io/library/postgres:16 >/dev/null
 
 ready=false
 for _attempt in $(seq 1 30); do

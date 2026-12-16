@@ -277,7 +277,7 @@ jobs:
       - name: Render the authorization model
         working-directory: shifter/shifter_platform
         env:
-          OPENFGA_CLI_IMAGE: openfga/cli@sha256:26acde96d90420e53fe361a740dcceba4b67f1c49e4f35117cd0c19c83ac5068
+          OPENFGA_CLI_IMAGE: mirror.gcr.io/openfga/cli@sha256:26acde96d90420e53fe361a740dcceba4b67f1c49e4f35117cd0c19c83ac5068
           TESTING: "1"
           ENVIRONMENT: test
           TEST_DB_BACKEND: sqlite

@@ -25,9 +25,13 @@ from websockets.asyncio.client import connect
 
 from mission_control.guacamole import GuacamoleClientConfig, GuacSSHUrlRequest, JsonAuthGuacamoleClient
 
-_CLIENT_IMAGE = "guacamole/guacamole@sha256:1880e60e0b768294537a7071bc023fffbc8f4917b4f7caf0b72d8938ee4f238f"
-_DAEMON_IMAGE = "guacamole/guacd@sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f"
-_DATABASE_IMAGE = "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
+_CLIENT_IMAGE = (
+    "mirror.gcr.io/guacamole/guacamole@sha256:1880e60e0b768294537a7071bc023fffbc8f4917b4f7caf0b72d8938ee4f238f"
+)
+_DAEMON_IMAGE = "mirror.gcr.io/guacamole/guacd@sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f"
+_DATABASE_IMAGE = (
+    "mirror.gcr.io/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
+)
 _SIGNING_KEY = "0123456789abcdef0123456789abcdef"  # nosec B105  # NOSONAR
 
 

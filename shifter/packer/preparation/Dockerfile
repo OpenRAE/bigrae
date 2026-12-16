@@ -9,7 +9,7 @@ RUN uv export --frozen --no-dev --no-emit-project --output-file requirements.txt
     uv pip install --python /opt/venv/bin/python --no-config --require-hashes --only-binary :all: -r requirements.txt
 
 # base image: python:3.14-slim-trixie
-FROM python@sha256:cd89c30eda26ee911a4611b18680086e0ea42e6f5f8cbe653d07fa7958c9cec8
+FROM mirror.gcr.io/library/python@sha256:cd89c30eda26ee911a4611b18680086e0ea42e6f5f8cbe653d07fa7958c9cec8
 # CI sets the source URL from the running repository (ADR-069).
 # A local build leaves the label empty.
 ARG SOURCE_REPOSITORY_URL=""

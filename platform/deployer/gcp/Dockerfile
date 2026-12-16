@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=mirror.gcr.io/docker/dockerfile:1
 
 # GitHub-less GCP deployer image (#2571, ADR-070).
 #
@@ -33,7 +33,7 @@
 # --build-context release=<directory>. A build without that context stops here.
 # ---------------------------------------------------------------------------
 # base image: python:3.12-slim-trixie
-FROM python@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS release
+FROM mirror.gcr.io/library/python@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS release
 RUN echo "Supply the release manifest: --build-context release=<directory with release.json>" >&2 && exit 1
 
 # ---------------------------------------------------------------------------
@@ -73,7 +73,7 @@ RUN uv export --package bootstrap --frozen --no-dev --no-emit-workspace \
 # vendor binary when one passes the image scan without exceptions.
 # ---------------------------------------------------------------------------
 # base image: golang:1.27.4-trixie
-FROM golang@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS terraform-source
+FROM mirror.gcr.io/library/golang@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS terraform-source
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 ARG TERRAFORM_VERSION=1.17.1
@@ -95,7 +95,7 @@ RUN git init -q . && \
 # Pinned tools.
 # ---------------------------------------------------------------------------
 # base image: python:3.12-slim-trixie
-FROM python@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS tools
+FROM mirror.gcr.io/library/python@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS tools
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # The vendor builds of Terraform and Trivy use a Go standard library before
 # 1.27.4 (CVE-2026-97054), so both build from source: Terraform in the
@@ -136,7 +136,7 @@ RUN export TF_REGISTRY_CLIENT_TIMEOUT=30 TF_REGISTRY_DISCOVERY_RETRY=3 && \
 # without exceptions.
 # ---------------------------------------------------------------------------
 # base image: golang:1.27.4-trixie
-FROM golang@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS go-source
+FROM mirror.gcr.io/library/golang@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS go-source
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG GOLANG_X_NET_VERSION=v0.62.0
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
@@ -229,7 +229,7 @@ RUN git init -q . && \
 # Runtime image.
 # ---------------------------------------------------------------------------
 # base image: python:3.12-slim-trixie
-FROM python@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS deployer
+FROM mirror.gcr.io/library/python@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS deployer
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG SOURCE_REVISION=""
 ARG SOURCE_REPOSITORY_URL=""

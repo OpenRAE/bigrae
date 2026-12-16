@@ -36,7 +36,9 @@ would fail the check, so pins stay full SHAs.
 ### Container base-image digests
 
 Every `FROM` is `image@sha256:<digest>` with the human-readable tag on the
-preceding `# base image:` comment line. Digest-only (no tag on the `FROM`)
+preceding `# base image:` comment line.
+A Docker Hub image is pulled through Google's mirror, for example `mirror.gcr.io/library/python@sha256:<digest>`.
+The mirror keeps the Docker Hub digest. Digest-only (no tag on the `FROM`)
 satisfies SonarCloud `docker:S8431` ("specify either version tag or digest").
 
 To refresh a base image digest, resolve the current digest for the recorded tag
@@ -45,6 +47,14 @@ and update both the `FROM` and its comment:
 ```sh
 docker buildx imagetools inspect <image>:<tag> --format '{{.Manifest.Digest}}'
 ```
+
+Then make sure that the mirror serves the new digest:
+
+```sh
+docker buildx imagetools inspect mirror.gcr.io/library/<image>@sha256:<digest>
+```
+
+The mirror serves only the images that it has in its cache.
 
 The `.github/dependabot.yml` `docker` ecosystem covers every image directory.
 Dependabot refreshes a digest-only pin on a best-effort basis.
