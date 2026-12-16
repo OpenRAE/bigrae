@@ -301,6 +301,10 @@ class TestDockerfileNonRootUser:
         # go.sum, then build with the default read-only module mode (docker:S8545).
         assert 'go mod edit -require="github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}"' in content
         assert "go mod download github.com/klauspost/compress" in content
+        # Go 1.27.5 and golang.org/x/net 0.64.0 fix CVE-2026-97044.
+        assert "# base image: golang:1.27.5-trixie" in content
+        assert "ARG GOLANG_X_NET_VERSION=v0.64.0" in content
+        assert '-require="golang.org/x/net@${GOLANG_X_NET_VERSION}"' in content
         assert "go get " not in content
         assert "go mod tidy" not in content
         assert "-mod=mod" not in content
