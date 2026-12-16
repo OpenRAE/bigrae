@@ -11,25 +11,36 @@
 # and `go build` uses the default read-only module mode, so no other module
 # version can change.
 # Every HashiCorp build of Terraform 1.17.1 uses a Go standard library before
-# 1.26.11 / 1.27.4 (CVE-2026-97054) and klauspost/compress 1.19.1. Return to the
-# vendor binary when one passes the image scan without exceptions.
+# 1.27.5 (CVE-2026-97054, CVE-2026-97044), klauspost/compress 1.19.1, and
+# golang.org/x/net 0.62.0 (CVE-2026-97044). golang.org/x/net 0.64.0 requires the
+# other pinned golang.org/x versions; the read-only build needs each one in go.mod.
+# Return to the vendor binary when one passes the image scan without exceptions.
 # ---------------------------------------------------------------------------
-# base image: golang:1.27.4-trixie
-FROM golang@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS terraform-source
+# base image: golang:1.27.5-trixie
+FROM golang@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS terraform-source
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 ARG TERRAFORM_VERSION=1.17.1
 # The commit that tag v1.17.1 points to.
 ARG TERRAFORM_COMMIT=ff6329e4c2a159b46ec2b73d36bfa3d0ef6560c9
 ARG KLAUSPOST_COMPRESS_VERSION=v1.20.2
+ARG GOLANG_X_NET_VERSION=v0.64.0
 WORKDIR /src
 RUN git init -q . && \
     git fetch -q --depth 1 https://github.com/hashicorp/terraform.git \
       "refs/tags/v${TERRAFORM_VERSION}:refs/tags/v${TERRAFORM_VERSION}" && \
     test "$(git rev-parse "v${TERRAFORM_VERSION}^{commit}")" = "${TERRAFORM_COMMIT}" && \
     git checkout -q "${TERRAFORM_COMMIT}" && \
-    go mod edit -require="github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}" && \
-    go mod download github.com/klauspost/compress && \
+    go mod edit -require="github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}" \
+      -require="golang.org/x/net@${GOLANG_X_NET_VERSION}" \
+      -require=golang.org/x/crypto@v0.60.0 -require=golang.org/x/mod@v0.42.0 \
+      -require=golang.org/x/sync@v0.25.0 -require=golang.org/x/sys@v0.50.0 \
+      -require=golang.org/x/telemetry@v0.0.0-20261009151841-97e8ea77aa2a \
+      -require=golang.org/x/term@v0.48.0 -require=golang.org/x/text@v0.44.0 \
+      -require=golang.org/x/tools@v0.52.0 && \
+    go mod download github.com/klauspost/compress golang.org/x/net golang.org/x/crypto golang.org/x/mod \
+      golang.org/x/sync golang.org/x/sys golang.org/x/telemetry golang.org/x/term golang.org/x/text \
+      golang.org/x/tools && \
     go build -trimpath -ldflags "-s -w -X github.com/hashicorp/terraform/version.dev=no" -o /out/terraform . && \
     /out/terraform version | head -n 1 | grep -Fx "Terraform v${TERRAFORM_VERSION}"
 

@@ -60,7 +60,6 @@ jobs:
       openvpn: ${{ steps.detect.outputs.openvpn }}
       bootstrap: ${{ steps.detect.outputs.bootstrap }}
       gcp_scripts: ${{ steps.detect.outputs.gcp_scripts }}
-      check_layer_imports: ${{ steps.detect.outputs.check_layer_imports }}
       check_rds_pending_modifications: ${{ steps.detect.outputs.check_rds_pending_modifications }}
       handle_sd_replacement: ${{ steps.detect.outputs.handle_sd_replacement }}
       assert_portal_inspection: ${{ steps.detect.outputs.assert_portal_inspection }}
@@ -1114,6 +1113,11 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
 
+      # ADR-031-R1: the preparation worker does not import the RAES module family.
+      - name: Check import contracts
+        working-directory: shifter/packer
+        run: uv run lint-imports
+
       - id: shellcheck
         uses: ./.github/actions/install-shellcheck
 
@@ -1204,28 +1208,6 @@ jobs:
 
       - name: Lint Python
         working-directory: scripts/gcp
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
-
-  check-layer-imports-lint:
-    permissions:
-      contents: read
-    name: Lint (check_layer_imports)
-    needs: [paths]
-    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.check_layer_imports == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint Python
-        working-directory: scripts/check_layer_imports
         run: |
           uv sync --group dev
           uv run ruff check .
@@ -1504,35 +1486,12 @@ jobs:
   # Architecture as Code (hard fail - zero tolerance)
   # ===========================================================================
 
-  check-layer-imports-arch:
-    permissions:
-      contents: read
-    name: Architecture (layer imports)
-    needs: [paths]
-    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.check_layer_imports == 'true' || needs.paths.outputs.shifter_platform == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: scripts/check_layer_imports
-        run: uv sync
-
-      - name: Check layer imports
-        working-directory: scripts/check_layer_imports
-        run: uv run python check_layer_imports.py
-
   import-linter-arch:
     permissions:
       contents: read
     name: Architecture (import linter)
     needs: [paths]
-    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true' || needs.paths.outputs.check_layer_imports == 'true') }}
+    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -1558,8 +1517,7 @@ jobs:
   # covers every Python package that ships from this repo — runtime
   # (shifter_platform, provisioner), build (packer), bootstrap and
   # install scripts (scripts/bootstrap, shifter/installation), operator
-  # scripts (scripts/gcp), and dev-tool linters
-  # (scripts/check_layer_imports). Adding a new Bandit job MUST NOT
+  # scripts (scripts/gcp). Adding a new Bandit job MUST NOT
   # introduce `continue-on-error: true` — fix the finding, narrow the
   # scan, or use a documented `# nosec` with an inline justification.
   # ===========================================================================
@@ -1688,27 +1646,6 @@ jobs:
         run: |
           uv tool install bandit
           bandit -r scripts/gcp/ --skip B101,B108 --exclude scripts/gcp/tests,scripts/gcp/.venv
-
-  check-layer-imports-sast:
-    permissions:
-      contents: read
-    name: SAST (check_layer_imports)
-    needs: [paths]
-    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.check_layer_imports == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Run Bandit
-        working-directory: scripts/check_layer_imports
-        run: |
-          uv tool install 'bandit[toml]'
-          bandit -r . -c pyproject.toml
 
   installation-sast:
     permissions:
@@ -2459,37 +2396,6 @@ jobs:
           ADMISSION_KUBECONFIG: ${{ runner.temp }}/apiserver/kubeconfig
         run: uv run pytest tests/test_onprem_policy_apiserver.py -m integration
 
-  check-layer-imports-tests:
-    permissions:
-      contents: read
-    name: Tests (check_layer_imports)
-    needs: [paths, check-layer-imports-lint]
-    if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.check_layer_imports == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: scripts/check_layer_imports
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: scripts/check_layer_imports
-        run: uv run --with pytest-cov pytest tests/ --cov --cov-report=xml:coverage.xml
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: coverage-check-layer-imports
-          path: scripts/check_layer_imports/coverage.xml
-          if-no-files-found: error
-          retention-days: 1
-
   handle-sd-replacement-tests:
     permissions:
       contents: read
@@ -3156,7 +3062,6 @@ jobs:
       - openvpn-tests
       - guacamole-authority-tests
       - bootstrap-tests
-      - check-layer-imports-tests
       - installation-tests
       - adr-guard-tests
     runs-on: ubuntu-latest
@@ -3228,14 +3133,6 @@ jobs:
         with:
           name: coverage-bootstrap
           path: scripts/bootstrap
-      - name: Download check_layer_imports coverage
-        if: >-
-          ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.check_layer_imports == 'true')
-          && needs.check-layer-imports-tests.result == 'success' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: coverage-check-layer-imports
-          path: scripts/check_layer_imports
       - name: Download installation coverage
         if: >-
           ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.installation == 'true')

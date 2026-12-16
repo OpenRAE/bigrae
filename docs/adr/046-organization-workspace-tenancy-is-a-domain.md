@@ -289,7 +289,7 @@ introduced without a later ADR.
 - [User lifecycle administration preflight (#1943)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/user-lifecycle-administration-preflight-1943.md)
 - [Range-to-workspace scoping administration preflight (#1944)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/range-workspace-scoping-administration-preflight-1944.md)
 - [Runtime Mission Control lease policy preflight (#2169)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/runtime-mission-control-lease-policy-preflight-2169.md)
-- `scripts/check_layer_imports/layer_imports.yaml`
+- `.importlinter`
 - `shifter/shifter_platform/management/management/commands/check_model_fks.py`
 - `shifter/shifter_platform/cms/models/provisioning.py`
 - `shifter/shifter_platform/cms/models/range.py`

@@ -18,7 +18,6 @@ SOURCE_INCLUDES = (
     "shifter/packer/**",
     "shifter/installation/**",
     "scripts/bootstrap/**",
-    "scripts/check_layer_imports/**",
     "scripts/adr_guard/**",
 )
 SOURCE_EXCLUDES = ("**/tests/**", "**/test_*.py", "**/conftest.py", "**/migrations/**", "**/documentation/**")

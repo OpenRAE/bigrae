@@ -155,8 +155,8 @@ v3.22.1, kubectl v1.34.13, Trivy 0.76.2, ORAS 1.3.6, the Google Cloud CLI
 exact `kubernetes/cloud-provider-gcp` commit with a pinned Go image, because
 the newest Google build uses a Go release with a CRITICAL finding (#2618).
 It builds Helm, kubectl, and ORAS from their release commits the same way. No
-vendor build of the plugin, Helm, or kubectl has `golang.org/x/net` 0.62.0
-(CVE-2026-78661), and the ORAS build uses an older Go release. A
+vendor build of the plugin, Helm, or kubectl has `golang.org/x/net` 0.64.0
+(CVE-2026-78661, CVE-2026-97044), and the ORAS build uses an older Go release. A
 provider mirror holds the Terraform providers of each root. Docker `FROM` stages are digest-pinned. Each
 downloaded tool is verified against a SHA-256 value that the reviewed
 Dockerfile pins; the build does not fetch the checksum from the download

@@ -22,8 +22,8 @@
 #     id                  : the GITHUB_OUTPUT key downstream jobs condition on.
 #     paths               : repo-relative globs (`dir/**` or fnmatch).
 #     packages            : optional #1523 first-party package identifiers,
-#                           reconciled against
-#                           scripts/check_layer_imports/layer_imports.yaml.
+#                           reconciled against the [shifter_layers]
+#                           classification in .importlinter.
 #     sonar               : whether a change participates in SonarCloud scope.
 #     responsibilities    : lint / security / test -> the blocking job ids
 #                           that enforce each. A unit may leave a
@@ -148,15 +148,6 @@ quality_units:
       lint: [gcp-scripts-lint]
       security: [gcp-scripts-sast]
       test: [gcp-scripts-tests]
-
-  - id: check_layer_imports
-    paths:
-      - scripts/check_layer_imports/**
-    sonar: true
-    responsibilities:
-      lint: [check-layer-imports-lint]
-      security: [check-layer-imports-sast]
-      test: [check-layer-imports-tests]
 
   - id: check_rds_pending_modifications
     paths:

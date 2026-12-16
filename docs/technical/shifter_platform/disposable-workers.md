@@ -229,7 +229,7 @@ Live qualification requires the approved GCP operating procedure and an approved
 
 ## Architecture model and references
 
-`.importlinter` and `scripts/check_layer_imports/layer_imports.yaml` define the executable dependency model.
+`.importlinter` defines the executable dependency model.
 The updated composition allowance permits the worker ancestry resolver.
 The layer-import checker enforces this model.
 `.importlinter` also rejects an import cycle inside Engine (ADR-001-R5).

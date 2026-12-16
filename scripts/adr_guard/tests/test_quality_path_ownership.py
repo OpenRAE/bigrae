@@ -93,7 +93,7 @@ DEFAULT_CONTRACT = {
             "reason": "guard tooling scaffolding",
             "paths": [
                 "scripts/quality_ownership/**",
-                "scripts/check_layer_imports/**",
+                ".importlinter",
             ],
         },
     ],
@@ -125,14 +125,13 @@ def synthetic_workflow(contract_dict: dict) -> str:
     return yaml.safe_dump({"name": "Quality", "on": "workflow_call", "jobs": jobs})
 
 
-def _classification_yaml(cls: dict) -> str:
-    """Render layer_imports.yaml in the exact 2-space/4-space shape the
-    adr_guard hand-rolled classification reader (_iter_yaml_section) expects."""
-    lines = ["classification:"]
-    for bucket, packages in cls["classification"].items():
-        lines.append(f"  {bucket}:")
-        for pkg in packages:
-            lines.append(f"    - {pkg}")
+def _layer_policy(cls: dict) -> str:
+    """Render an .importlinter policy whose root packages match its layer classification."""
+    roles = cls["classification"]
+    packages = [package for role_packages in roles.values() for package in role_packages]
+    lines = ["[importlinter]", "root_packages =", *(f"    {package}" for package in packages), "", "[shifter_layers]"]
+    for role, role_packages in roles.items():
+        lines += [f"{role} =", *(f"    {package}" for package in role_packages)]
     return "\n".join(lines) + "\n"
 
 
@@ -162,10 +161,8 @@ def write_repo(
         encoding="utf-8",
     )
 
-    cli = root / "scripts" / "check_layer_imports"
-    cli.mkdir(parents=True, exist_ok=True)
-    (cli / "layer_imports.yaml").write_text(
-        _classification_yaml(classification if classification is not None else DEFAULT_CLASSIFICATION),
+    (root / ".importlinter").write_text(
+        _layer_policy(classification if classification is not None else DEFAULT_CLASSIFICATION),
         encoding="utf-8",
     )
 
@@ -332,7 +329,7 @@ class EstateReconciliationTests(unittest.TestCase):
             ".github/workflows/_quality.yml",
             ".github/quality-path-filters.yaml",
             "scripts/quality_ownership/contract.py",
-            "scripts/check_layer_imports/layer_imports.yaml",
+            ".importlinter",
         ]
         self.assertEqual(C.estate_violations(contract, tracked), [])
 

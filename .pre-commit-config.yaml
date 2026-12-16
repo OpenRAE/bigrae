@@ -104,13 +104,6 @@ repos:
         name: ruff-format (gcp scripts)
         files: ^scripts/gcp/
       - id: ruff
-        name: ruff (check_layer_imports)
-        args: [--fix]
-        files: ^scripts/check_layer_imports/
-      - id: ruff-format
-        name: ruff-format (check_layer_imports)
-        files: ^scripts/check_layer_imports/
-      - id: ruff
         name: ruff (check_rds_pending_modifications)
         args: [--fix]
         files: ^scripts/check_rds_pending_modifications/
@@ -328,9 +321,9 @@ repos:
   # STAGE 2: Architecture (fast adr-guard passes only)
   #
   # The fast adr-guard checks + the live-cloud-identifier scan (a secrets-class
-  # hygiene check) stay local. import-linter, check-layer-imports,
-  # check-model-fks, and the missing-migrations check boot uv/Django and are
-  # deferred to the CI Architecture jobs.
+  # hygiene check) stay local (ADR-003). import-linter, which owns every layer
+  # import rule (ADR-001), check-model-fks, and the missing-migrations check
+  # boot uv/Django and are deferred to the CI Architecture jobs.
   # =============================================================================
   - repo: local
     hooks:
