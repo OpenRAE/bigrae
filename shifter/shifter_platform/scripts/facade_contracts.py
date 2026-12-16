@@ -193,7 +193,8 @@ class FacadeSymbolsContract(Contract):
         symbols = list(self.allowed_symbols)  # type: ignore[call-overload]
         if any(_is_private(symbol) or symbol == "*" for symbol in symbols):
             raise InvalidContractOptions({"allowed_symbols": "List only public symbol names."})
-        if any(_inside(self.facade, importer) for importer in self.importers):  # type: ignore[attr-defined]
+        facade: str = self.facade  # type: ignore[assignment]
+        if any(_inside(facade, importer) for importer in self.importers):  # type: ignore[attr-defined]
             raise InvalidContractOptions({"facade": "The facade must be outside the importers."})
 
     def check(self, graph: grimp.ImportGraph, verbose: bool) -> ContractCheck:
