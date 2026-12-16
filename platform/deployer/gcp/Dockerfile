@@ -68,18 +68,20 @@ RUN uv export --package bootstrap --frozen --no-dev --no-emit-workspace \
 # ---------------------------------------------------------------------------
 # Terraform from the commit of its release tag, built with a fixed Go toolchain
 # and github.com/klauspost/compress 1.20.2 (CVE-2026-116591).
+# Go 1.27.5 and golang.org/x/net 0.64.0 fix CVE-2026-97044.
 # Every HashiCorp build of Terraform 1.17.1 uses a Go standard library before
 # 1.26.11 / 1.27.4 (CVE-2026-97054) and klauspost/compress 1.19.1. Return to the
 # vendor binary when one passes the image scan without exceptions.
 # ---------------------------------------------------------------------------
-# base image: golang:1.27.4-trixie
-FROM mirror.gcr.io/library/golang@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS terraform-source
+# base image: golang:1.27.5-trixie
+FROM mirror.gcr.io/library/golang@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS terraform-source
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 ARG TERRAFORM_VERSION=1.17.1
 # The commit that tag v1.17.1 points to.
 ARG TERRAFORM_COMMIT=ff6329e4c2a159b46ec2b73d36bfa3d0ef6560c9
 ARG KLAUSPOST_COMPRESS_VERSION=v1.20.2
+ARG GOLANG_X_NET_VERSION=v0.64.0
 WORKDIR /src
 RUN git init -q . && \
     git fetch -q --depth 1 https://github.com/hashicorp/terraform.git \
@@ -87,6 +89,7 @@ RUN git init -q . && \
     test "$(git rev-parse "v${TERRAFORM_VERSION}^{commit}")" = "${TERRAFORM_COMMIT}" && \
     git checkout -q "${TERRAFORM_COMMIT}" && \
     go get "github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}" && \
+    go get "golang.org/x/net@${GOLANG_X_NET_VERSION}" && \
     go mod tidy && \
     go build -trimpath -ldflags "-s -w -X github.com/hashicorp/terraform/version.dev=no" -o /out/terraform . && \
     /out/terraform version | head -n 1 | grep -Fx "Terraform v${TERRAFORM_VERSION}"
@@ -126,7 +129,7 @@ RUN export TF_REGISTRY_CLIENT_TIMEOUT=30 TF_REGISTRY_DISCOVERY_RETRY=3 && \
 # Build gke-gcloud-auth-plugin, kubectl, Helm, and ORAS from pinned upstream
 # source with fixed Go and golang.org/x/net so the deployer scan needs no
 # exceptions for them. No vendor build of the first three has golang.org/x/net
-# 0.62.0 (CVE-2026-78661) yet. The ORAS v1.3.6 vendor build uses a Go standard
+# 0.64.0 (CVE-2026-78661, CVE-2026-97044) yet. Go 1.27.5 fixes CVE-2026-97044. The ORAS v1.3.6 vendor build uses a Go standard
 # library before 1.27.4 (CVE-2026-111943, CVE-2026-97054). Each stage pins the Go image and the commit of an
 # upstream release tag, raises golang.org/x/net with the project's own
 # dependency tooling, and go.sum and the checksum database verify each module.
@@ -135,10 +138,10 @@ RUN export TF_REGISTRY_CLIENT_TIMEOUT=30 TF_REGISTRY_DISCOVERY_RETRY=3 && \
 # pins current. Return to the vendor binaries when they pass the deployer scan
 # without exceptions.
 # ---------------------------------------------------------------------------
-# base image: golang:1.27.4-trixie
-FROM mirror.gcr.io/library/golang@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS go-source
+# base image: golang:1.27.5-trixie
+FROM mirror.gcr.io/library/golang@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS go-source
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-ARG GOLANG_X_NET_VERSION=v0.62.0
+ARG GOLANG_X_NET_VERSION=v0.64.0
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src
 
@@ -206,6 +209,7 @@ RUN git init -q . && \
     test "$(git rev-parse "${TRIVY_VERSION}^{commit}")" = "${TRIVY_COMMIT}" && \
     git checkout -q "${TRIVY_COMMIT}" && \
     go get "github.com/klauspost/compress@${KLAUSPOST_COMPRESS_VERSION}" && \
+    go get "golang.org/x/net@${GOLANG_X_NET_VERSION}" && \
     go mod tidy && \
     go build -trimpath -ldflags "-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=${TRIVY_VERSION#v}" \
       -o /out/trivy ./cmd/trivy && \
