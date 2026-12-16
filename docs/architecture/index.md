@@ -45,6 +45,8 @@ The [delivery plan](on-prem-deployment-delivery-3083.md) lists one-PR implementa
 [ADR-075](../adr/075-dedicated-on-premises-deployment.md) records agreement on the complete design.
 The [installation contract preflight (#3093)](on-prem-installation-contract-preflight-3093.md)
 records P01 schema, capability, release, and security boundaries before implementation.
+The [platform foundation preflight (#3094)](on-prem-platform-foundation-preflight-3094.md)
+records host ownership, encryption, system privileges, and network enforcement boundaries for P02.
 
 ## Find implementation history
 

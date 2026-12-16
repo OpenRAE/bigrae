@@ -1,7 +1,8 @@
 # Dedicated installation contract reference
 
 `onprem/dedicated` is an experimental installation contract under ADR-075.
-It has no deploy command, runtime capabilities, or qualified support.
+It has no application deploy command, runtime capabilities, or qualified support.
+The [foundation bootstrap](onprem-platform-foundation.md) reads the optional foundation inputs below.
 Only P18 can open the dedicated support profile after measured qualification.
 Use the [validation guide](../../how-to/validate-onprem-contract.md) for local contract checks.
 
@@ -17,6 +18,7 @@ Every backend-owned nested record rejects unknown fields.
 | `inventory.range_hosts` | One to 1,024 separate range hosts. |
 | `inventory.backup_host` | One separate backup host. |
 | Host identity | `name`, `hardware_id`, `management_address`, `ssh_host_key_sha256`, and `boot_disk_serial`. |
+| Platform bindings | Optional `platform_address` and `platform_interface` on each platform host. Supply both or neither. |
 | Platform and backup data | `data_disk_serial` differs from the boot serial. |
 | Range data | `data_disk_serials` contains at least two distinct serials, separate from the boot serial. |
 | Range capacity | Positive `vcpu_limit`, `memory_gib_limit`, `range_limit`, and `network_slot_limit`. Each is at most 1,048,576. Booleans fail validation. |
@@ -26,11 +28,22 @@ Every backend-owned nested record rejects unknown fields.
 | `ca_bundle_ref` | External CA bundle reference. No verification bypass setting exists. |
 | `release_manifest_digest` | `sha256:` followed by 64 lowercase hexadecimal characters. It binds the separate release manifest bytes. |
 | `release_trust` | Existing numeric `github_repository_id` and `github_owner_id` signing-trust settings. |
+| `foundation` | Optional foundation bootstrap inputs: `operator_user`, `operator_cidrs`, `dns_servers`, `time_servers`, and `mtu`. |
 
 Names, physical identities, and management endpoints must be unique across all host roles.
 Management addresses must be usable addresses within the management segment.
 Network and broadcast addresses cannot become a host address, virtual IP, or pool boundary.
 Loopback, link-local, multicast, and unspecified addresses are rejected at those boundaries.
+
+Platform addresses must be distinct, usable addresses within `platform_cidr`, and cannot be the virtual IP.
+When `foundation` is present, all three platform hosts need bindings and Kubernetes-compatible names.
+
+`operator_user` cannot be `root`.
+Each operator source network has a prefix length of 8 or more.
+It cannot overlap the participant, range transit, Pod, or Service networks.
+DNS and time servers must be usable addresses in the management or platform segment.
+`mtu` is from 1,280 to 9,000.
+
 Inventory declarations do not establish physical separation, free disks, host ownership, or measured capacity.
 They cannot authorize disk erasure.
 
@@ -58,6 +71,9 @@ Its closed `components` record requires all 28 entries in the published schema.
 These cover OS media, Proxmox packages, cluster components, service operators and charts, and application images.
 Each pin contains `version`, `origin`, `architecture`, and `digest`.
 Origins use HTTPS or OCI addresses without credentials, queries, or fragments.
+
+The optional `foundation` record pins `rke2_images`, `system_configuration`, `probe_image`, and `coredns_chart`.
+The foundation bootstrap requires all four.
 
 The initial architecture is `amd64`.
 Native Debian epochs and revisions are accepted; floating version labels and ranges are rejected.
