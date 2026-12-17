@@ -25,8 +25,10 @@ caught. See the #921 architecture preflight.
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -374,6 +376,23 @@ class TestManualDeployDispatch(unittest.TestCase):
             )
         )
 
+    def test_image_platform_and_harness_changes_run_the_stack_smoke(self):
+        """#913 / #922: each image or harness signal alone selects the built-image smoke on a PR."""
+        quality = ADR_GUARD._dw_get_job(self.deploy, "quality", "deploy.yml")
+        run_stack_smoke = (quality.get("with") or {})["run_stack_smoke"]
+        signals = ("portal_image", "shifter_platform", "stack_smoke")
+        quiet = {("changes", signal): "false" for signal in signals}
+
+        def runs(outputs):
+            return ADR_GUARD._dw_evaluate_if(
+                run_stack_smoke, event_name="pull_request", ref="refs/heads/feature", outputs=outputs
+            )
+
+        self.assertFalse(runs(quiet))
+        for signal in signals:
+            with self.subTest(signal=signal):
+                self.assertTrue(runs({**quiet, ("changes", signal): "true"}))
+
     def test_changes_job_emits_no_tenant_deploy_routing_outputs(self):
         changes = ADR_GUARD._dw_get_job(self.deploy, "changes", "deploy.yml")
         outputs = changes.get("outputs") or {}
@@ -448,6 +467,10 @@ class TestChangeFilterCoverage(unittest.TestCase):
             self.assertPathInFilter(path, "quality_only")
             self.assertPathNotInFilter(path, "shifter_platform")
 
+    def test_stack_smoke_harness_changes_trigger_stack_smoke_filter(self):
+        for path in ("scripts/stack-smoke/stack_smoke.sh", "scripts/stack-smoke/redact.sed"):
+            self.assertPathInFilter(path, "stack_smoke")
+
     def test_gcp_paths_trigger_gcp_filter(self):
         self.assertPathInFilter("platform/terraform/gcp/main.tf", "gcp")
         self.assertPathInFilter("platform/charts/shifter/templates/web-deployment.yaml", "gcp")
@@ -495,6 +518,196 @@ class TestScenarioVerificationQualityRouting(unittest.TestCase):
         path_outputs = self.jobs["paths"].get("outputs", {})
         self.assertNotIn("scenario_smoketest", path_outputs)
         self.assertNotIn("scenario-smoketest-tests", self.jobs)
+
+
+def _grants_id_token(permissions: object) -> bool:
+    """True when a `permissions:` value grants an OIDC token (`id-token: write` or `write-all`)."""
+    if isinstance(permissions, str):
+        return permissions.strip().lower() == "write-all"
+    if isinstance(permissions, dict):
+        return str(permissions.get("id-token", "")).strip().lower() == "write"
+    return False
+
+
+class TestQualityWorkflowIdentity(unittest.TestCase):
+    """#922: Quality runs pull-request code, so no job may request a cloud identity.
+
+    A called workflow cannot get more permissions than its caller job, so the
+    caller permissions in `_quality.yml` bound every reusable workflow too.
+    """
+
+    def test_quality_workflow_grants_no_oidc_token(self):
+        quality = _load("_quality.yml")
+        self.assertFalse(_grants_id_token(quality.get("permissions")))
+        for job_id, job in ADR_GUARD._dw_jobs(quality, "_quality.yml").items():
+            with self.subTest(job=job_id):
+                self.assertFalse(_grants_id_token(job.get("permissions")))
+
+    def test_id_token_grants_are_detected(self):
+        for permissions in ({"id-token": "write"}, {"contents": "read", "id-token": "Write"}, "write-all"):
+            with self.subTest(permissions=permissions):
+                self.assertTrue(_grants_id_token(permissions))
+        for permissions in ({"id-token": "none"}, {"contents": "read"}, "read-all", None):
+            with self.subTest(permissions=permissions):
+                self.assertFalse(_grants_id_token(permissions))
+
+
+def _named_step(job: dict, name: str) -> dict:
+    steps = [step for step in ADR_GUARD._dw_job_steps(job) if isinstance(step, dict) and step.get("name") == name]
+    if len(steps) != 1:
+        raise AssertionError(f"expected one step named {name!r}, found {len(steps)}")
+    return steps[0]
+
+
+def _assert_unconditional_harness_step(test: unittest.TestCase, job: dict, step: dict, command: str) -> None:
+    """The step runs the OpenFGA harness command, always, and its failure fails the job."""
+    test.assertFalse(ADR_GUARD._dw_truthy(job.get("continue-on-error")))
+    test.assertEqual(step.get("run"), command)
+    test.assertEqual(step.get("working-directory"), "shifter/shifter_platform")
+    test.assertNotIn("if", step)
+    test.assertFalse(ADR_GUARD._dw_truthy(step.get("continue-on-error")))
+
+
+def _step_commands(step: dict) -> list[list[str]]:
+    """Return each command line of a step script as words, with continuations joined."""
+    script = str(step.get("run", "")).replace("\\\n", " ")
+    return [words for line in script.splitlines() if (words := shlex.split(line, comments=True))]
+
+
+def _shell_control(step: dict) -> list[str]:
+    """Return the shell operators and expansions in a step that can change which commands run."""
+    lexer = shlex.shlex(str(step.get("run", "")).replace("\\\n", " "), posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    return [token for token in lexer if set(token) <= set("();<>|&") or "$(" in token or "`" in token]
+
+
+class TestSmokeInvocations(unittest.TestCase):
+    """The selected jobs run their harness, and its failure fails the job (#2877 review cycle 4)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.jobs = ADR_GUARD._dw_jobs(_load("_quality.yml"), "_quality.yml")
+
+    def _assert_runs(self, job_id: str, matches) -> list[str]:
+        """Assert that one unconditional step of the job runs a matching command; return it."""
+        job = self.jobs[job_id]
+        self.assertFalse(ADR_GUARD._dw_truthy(job.get("continue-on-error")))
+        found = [
+            (step, words)
+            for step in ADR_GUARD._dw_job_steps(job)
+            if isinstance(step, dict)
+            for words in _step_commands(step)
+            if matches(words)
+        ]
+        self.assertEqual(len(found), 1, f"{job_id} must run the command in one step")
+        step, words = found[0]
+        self.assertNotIn("if", step)
+        self.assertNotIn("shell", step)
+        self.assertFalse(ADR_GUARD._dw_truthy(step.get("continue-on-error")))
+        self.assertEqual(_step_commands(step), [words], f"{job_id}: the step must run only the check")
+        self.assertEqual(_shell_control(step), [], f"{job_id}: the step must not use shell control flow")
+        return words
+
+    def test_unreachable_or_ignored_commands_fail(self):
+        """A false branch, an early exit, or an ignored status skips the check (#2877 review cycle 5)."""
+        harness = "bash scripts/stack-smoke/stack_smoke.sh"
+        original = self.jobs
+        for script in (
+            f"if false; then {harness}; fi",
+            f"exit 0\n{harness}",
+            f"true || {harness}",
+            f"{harness} || true",
+            f"set +e\n{harness}",
+            f"{harness} &",
+            f"echo $({harness})",
+            f"{harness}\nexit 0",
+        ):
+            with self.subTest(script=script):
+                jobs = copy.deepcopy(original)
+                steps = ADR_GUARD._dw_job_steps(jobs["stack-smoke"])
+                step = next(step for step in steps if str(step.get("run", "")).strip() == harness)
+                step["run"] = script
+                self.jobs = jobs
+                try:
+                    with self.assertRaises(AssertionError):
+                        self.test_stack_smoke_job_runs_the_harness()
+                finally:
+                    self.jobs = original
+
+    def test_stack_smoke_job_runs_the_harness(self):
+        self._assert_runs("stack-smoke", lambda words: words == ["bash", "scripts/stack-smoke/stack_smoke.sh"])
+
+    def test_deployer_image_job_checks_the_installed_distributions(self):
+        probe = ["/check/runtime_dependencies.py", "--requirements", "/check/requirements.txt", "--profile", "deployer"]
+        words = self._assert_runs(
+            "gcp-deployer-image", lambda words: words[:2] == ["docker", "run"] and words[-5:] == probe
+        )
+        self.assertEqual(words[words.index("--entrypoint") + 1], "/opt/bigrae/venv/bin/python")
+        self.assertEqual(words[-6], "bigrae-deployer:ci")
+
+    def test_admission_job_runs_the_rendered_policy_cases(self):
+        self._assert_runs(
+            "admission-apiserver",
+            lambda words: words[:4] == ["uv", "run", "pytest", "tests/platform/test_gcp_job_launcher_manifests.py"],
+        )
+
+    def test_container_job_runs_the_compose_contract(self):
+        self._assert_runs(
+            "container-images-lint-security",
+            lambda words: (
+                words == ["python3", "-m", "unittest", "discover", "-s", "scripts/compose-checks", "-p", "test_*.py"]
+            ),
+        )
+
+
+class TestOpenFgaGates(unittest.TestCase):
+    """The released OpenFGA conformance and browser gates run their harness (#2877).
+
+    tests/test_openfga_integration_harness.py (shifter_platform) proves that
+    the harness makes missing configuration fail and selects the conformance tests.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.quality = _load("_quality.yml")
+        cls.deploy = _load("deploy.yml")
+
+    def test_conformance_runs_for_every_platform_change(self):
+        jobs = ADR_GUARD._dw_jobs(self.quality, "_quality.yml")
+        job = jobs["shifter-platform-openfga"]
+        self.assertEqual(job.get("if"), jobs["shifter-platform-tests"].get("if"))
+        step = _named_step(job, "Run released OpenFGA conformance")
+        command = "./scripts/run_openfga_integration.sh --cov --cov-report=xml:coverage-openfga.xml --cov-fail-under=0"
+        _assert_unconditional_harness_step(self, job, step, command)
+
+    def test_conformance_coverage_reaches_sonar(self):
+        jobs = ADR_GUARD._dw_jobs(self.quality, "_quality.yml")
+        upload = _named_step(jobs["shifter-platform-openfga"], "Upload OpenFGA and native SQL coverage")
+        self.assertEqual(upload["with"]["if-no-files-found"], "error")
+        sonar = jobs["sonarcloud"]
+        self.assertIn("shifter-platform-openfga", sonar["needs"])
+        download = _named_step(sonar, "Download OpenFGA and native SQL coverage")
+        self.assertEqual(download["with"]["name"], upload["with"]["name"])
+        self.assertEqual(download["with"]["path"], "shifter/shifter_platform")
+        properties = dict(
+            line.split("=", 1)
+            for line in (REPO_ROOT / "sonar-project.properties").read_text(encoding="utf-8").splitlines()
+            if "=" in line and not line.lstrip().startswith("#")
+        )
+        reports = properties["sonar.python.coverage.reportPaths"].split(",")
+        self.assertIn("shifter/shifter_platform/coverage-openfga.xml", reports)
+
+    def test_browser_gates_run_with_the_released_policy_server(self):
+        gates = (
+            (self.quality, "_quality.yml", "shifter-platform-e2e", "Authenticated E2E (Playwright)", "test:e2e"),
+            (self.deploy, "deploy.yml", "accessibility", "Browser accessibility scans (axe)", "test:e2e:a11y"),
+        )
+        for workflow, filename, job_id, step_name, script in gates:
+            with self.subTest(job=job_id):
+                job = ADR_GUARD._dw_jobs(workflow, filename)[job_id]
+                command = f"./scripts/run_openfga_integration.sh --browser npm run {script}"
+                _assert_unconditional_harness_step(self, job, _named_step(job, step_name), command)
 
 
 class TestTflintPluginAuthentication(unittest.TestCase):

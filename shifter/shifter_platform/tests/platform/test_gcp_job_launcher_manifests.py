@@ -134,14 +134,6 @@ def _binding(documents: list[dict[str, Any]]) -> dict[str, Any]:
     return bindings[PROVISIONER_POLICY_NAME]
 
 
-def _policy_expressions(policy: dict[str, Any]) -> str:
-    """All CEL text the policy evaluates (variables + validation expressions)."""
-    spec = policy["spec"]
-    variable_expressions = [variable.get("expression", "") for variable in spec.get("variables", [])]
-    validation_expressions = [validation.get("expression", "") for validation in spec.get("validations", [])]
-    return "\n".join(variable_expressions + validation_expressions)
-
-
 def _policy_variable(policy: dict[str, Any], name: str) -> str:
     for variable in policy["spec"]["variables"]:
         if variable.get("name") == name:
@@ -149,9 +141,14 @@ def _policy_variable(policy: dict[str, Any], name: str) -> str:
     raise AssertionError(f"policy variable {name!r} not found")
 
 
+_LAUNCHER_TARGET_VALIDATION = "The provisioner-launcher service account may only create provisioner Jobs."
+_PROVISIONER_CALLER_VALIDATION = (
+    "Jobs running as the provisioner service account may only be created by the provisioner-launcher service account."
+)
+_LABELS_VALIDATION = "A provisioner Job must carry the canonical Shifter labels."
 _SEMANTIC_VALIDATION_MESSAGES = {
-    "The provisioner-launcher service account may only create provisioner Jobs.",
-    "Jobs running as the provisioner service account may only be created by the provisioner-launcher service account.",
+    _LAUNCHER_TARGET_VALIDATION,
+    _PROVISIONER_CALLER_VALIDATION,
     "A provisioner Job command must match the canonical operation and identifier argument grammar.",
     "A provisioner Job must carry its pinned image and canonical task identity annotations.",
     "A provisioner Job must use the configured image pull policy.",
@@ -160,7 +157,7 @@ _SEMANTIC_VALIDATION_MESSAGES = {
     "A provisioner Job must use the canonical writable volume mounts without subpaths.",
     "A provisioner Job must keep the canonical pod security and service-account token posture.",
     "A provisioner Job must not declare lifecycle hooks or container probes.",
-    "A provisioner Job must carry the canonical Shifter labels.",
+    _LABELS_VALIDATION,
     "A provisioner Job environment must use the canonical literal and Secret-backed allowlists without duplicates.",
     "A provisioner Job must carry every required database and platform environment binding.",
     "A provisioner Job must disable retries with backoffLimit: 0.",
@@ -209,8 +206,19 @@ def _semantic_policy_allows(
     job: dict[str, Any],
     *,
     parameter_data: dict[str, str],
+    validation_message: str | None = None,
 ) -> bool:
-    """Evaluate the rendered policy's CEL, including its declared variables."""
+    """Evaluate the rendered policy's CEL, including its declared variables.
+
+    ``validation_message`` limits the result to the one validation with that
+    message, so a test can show which rule admits or denies a Job.
+    """
+    validations = [
+        validation
+        for validation in policy["spec"]["validations"]
+        if validation_message is None or validation.get("message") == validation_message
+    ]
+    assert validations, f"policy validation {validation_message!r} not found"
     environment = Environment()
     base_activation = {
         "object": json_to_cel(job),
@@ -226,7 +234,7 @@ def _semantic_policy_allows(
         activation = {**base_activation, "variables": celtypes.MapType(variables)}
         return all(
             bool(environment.program(environment.compile(validation["expression"])).evaluate(activation))
-            for validation in policy["spec"]["validations"]
+            for validation in validations
         )
     except CELEvalError:
         return False
@@ -365,6 +373,14 @@ def _malformed_admission_job(canonical: dict[str, Any], mutation: str) -> dict[s
         ].__setitem__("name", "attacker-controlled-secret"),
         "unknown-literal": lambda: env.append({"name": "PULUMI_BACKEND_URL", "value": "https://attacker.invalid"}),
         "duplicate": lambda: env.append({"name": "ENVIRONMENT", "value": "attacker"}),
+        "unknown-resource": lambda: container["args"].__setitem__(0, "shell"),
+        "container-name": lambda: container.__setitem__("name", "debug"),
+        "command": lambda: container.__setitem__("command", ["/bin/sh", "-c"]),
+        "env-from": lambda: container.__setitem__("envFrom", [{"secretRef": {"name": "platform-secrets"}}]),
+        "host-path": lambda: pod_spec["volumes"].__setitem__(1, {"name": "tmp", "hostPath": {"path": "/"}}),
+        "writable-root": lambda: container["securityContext"].__setitem__("readOnlyRootFilesystem", False),
+        "capabilities": lambda: container["securityContext"].__setitem__("capabilities", {"drop": ["NET_RAW"]}),
+        "restart-policy": lambda: pod_spec.__setitem__("restartPolicy", "OnFailure"),
         "backoff": lambda: job["spec"].__setitem__("backoffLimit", 6),
         "ttl": lambda: job["spec"].__setitem__("ttlSecondsAfterFinished", 86400),
     }
@@ -414,34 +430,6 @@ def test_provisioner_job_admission_policy_invariants(source_name: str, loader: A
     assert job_create_rule, f"{source_name} policy must match batch/jobs CREATE"
 
     _assert_runtime_parameter_binding(documents, inline_params=inline_params)
-
-    # The CEL must mirror the full canonical GCPTaskRunner Job contract, not just
-    # caller/image/identity. Pinning the image alone is insufficient: the caller
-    # could keep the image and override the entrypoint, args, env, or volumes. We
-    # assert on the literals so the policy cannot silently drop a constraint
-    # without failing this test. Each needle maps to a denial case:
-    #   provisioner SA gate; canonical submitter; container name; image pin;
-    #   no command/entrypoint override; range/ngfw command family; no envFrom;
-    #   emptyDir-only volumes; read-only-root-fs + drop-ALL security context;
-    #   restartPolicy Never.
-    expressions = _policy_expressions(policy)
-    for needle in (
-        f"'{PROVISIONER_SERVICE_ACCOUNT}'",
-        PROVISIONER_LAUNCHER_USERNAME,
-        f"'{PROVISIONER_CONTAINER}'",
-        PROVISIONER_IMAGE_PARAM,
-        "!has(c.command)",
-        "'range'",
-        "'raes-range'",
-        "'ngfw'",
-        "'vpn-profile'",
-        "c.envFrom",
-        "v.emptyDir",
-        "readOnlyRootFilesystem",
-        "'ALL'",
-        "'Never'",
-    ):
-        assert needle in expressions, f"{source_name} policy CEL must reference {needle!r}"
 
     # Both forms deny violations and constrain the same jobs namespace.
     assert binding["spec"]["validationActions"] == ["Deny"], f"{source_name} binding must Deny"
@@ -497,9 +485,19 @@ def test_aws_admission_policy_binds_aws_task_runner_and_env_contract() -> None:
     assert set(ast.literal_eval(_policy_variable(policy, "allowedLiteralEnv"))) == set(plain)
     assert set(ast.literal_eval(_policy_variable(policy, "allowedSecretEnv"))) == set(sensitive)
 
-    expressions = _policy_expressions(policy)
-    assert "shifter.dev/task-runner'] == 'aws'" in expressions
-    assert "shifter.dev/task-runner'] == 'gcp'" not in expressions
+    def labels_allow(task_runner: str) -> bool:
+        job = _canonical_admission_job()
+        job["metadata"]["labels"]["shifter.dev/task-runner"] = task_runner
+        return _semantic_policy_allows(
+            policy,
+            PROVISIONER_LAUNCHER_USERNAME,
+            job,
+            parameter_data=_canonical_admission_parameters(),
+            validation_message=_LABELS_VALIDATION,
+        )
+
+    assert labels_allow("aws")
+    assert not labels_allow("gcp")
 
 
 def test_aws_launcher_does_not_enable_gcp_database_hydration() -> None:
@@ -541,13 +539,27 @@ def test_helm_admission_principal_tracks_launcher_identity_values() -> None:
         text=True,
     )
     documents = _load_yaml_documents(rendered.stdout)
-    expressions = _policy_expressions(_policy(documents))
+    policy = _policy(documents)
     binding = _binding(documents)
     runtime_config = _documents_by_kind(documents, "ConfigMap")[RUNTIME_PARAM_CONFIGMAP]
     api_egress = _documents_by_kind(documents, "NetworkPolicy")["allow-provisioner-launcher-kubernetes-api-egress"]
 
-    assert "system:serviceaccount:custom-platform:custom-launcher" in expressions
-    assert "custom-provisioner" in expressions
+    def caller_allows(username: str, service_account: str, validation_message: str) -> bool:
+        job = _canonical_admission_job()
+        job["spec"]["template"]["spec"]["serviceAccountName"] = service_account
+        return _semantic_policy_allows(
+            policy,
+            username,
+            job,
+            parameter_data=_canonical_admission_parameters(),
+            validation_message=validation_message,
+        )
+
+    custom_launcher = "system:serviceaccount:custom-platform:custom-launcher"
+    assert caller_allows(custom_launcher, "custom-provisioner", _LAUNCHER_TARGET_VALIDATION)
+    assert caller_allows(custom_launcher, "custom-provisioner", _PROVISIONER_CALLER_VALIDATION)
+    assert not caller_allows(custom_launcher, PROVISIONER_SERVICE_ACCOUNT, _LAUNCHER_TARGET_VALIDATION)
+    assert not caller_allows(PROVISIONER_LAUNCHER_USERNAME, "custom-provisioner", _PROVISIONER_CALLER_VALIDATION)
     _assert_runtime_parameter_binding(documents, inline_params=True)
     assert runtime_config["metadata"]["namespace"] == "custom-platform"
     assert (
@@ -585,7 +597,6 @@ def test_admission_policy_semantically_denies_spoofed_and_malformed_launches(inl
         policy, PROVISIONER_LAUNCHER_USERNAME, non_provisioner, parameter_data=parameters
     )
 
-    malformed_jobs = []
     for mutation in (
         "operation",
         "extra-arg",
@@ -614,15 +625,18 @@ def test_admission_policy_semantically_denies_spoofed_and_malformed_launches(inl
         "duplicate",
         "backoff",
         "ttl",
+        "unknown-resource",
+        "container-name",
+        "command",
+        "env-from",
+        "host-path",
+        "writable-root",
+        "capabilities",
+        "restart-policy",
     ):
-        malformed_jobs.append(_malformed_admission_job(canonical, mutation))
-
-    for job in malformed_jobs:
-        assert not _semantic_policy_allows(
-            policy,
-            PROVISIONER_LAUNCHER_USERNAME,
-            job,
-            parameter_data=parameters,
+        job = _malformed_admission_job(canonical, mutation)
+        assert not _semantic_policy_allows(policy, PROVISIONER_LAUNCHER_USERNAME, job, parameter_data=parameters), (
+            mutation
         )
 
 
