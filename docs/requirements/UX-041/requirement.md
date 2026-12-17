@@ -16,4 +16,9 @@ JavaScript and CSS bundle sizes per surface shall have documented budgets enforc
 
 ## Rationale
 
-Bundle size is the upstream cause of most LCP regressions. Tracking it directly catches regressions earlier and keeps the conversation about cost-vs-value at the moment a dependency is added, not months later when the budget is already blown.
+Bundle size is the upstream cause of most LCP regressions. Tracking it directly catches regressions earlier. It also keeps the cost-versus-value discussion at the moment a dependency is added, not months later when the budget is already exceeded.
+
+## Traceability
+
+- DOCUMENTS → ADR `ADR-077` (Performance budgets use a Playwright lab profile and committed budgets)
+- DOCUMENTS → GITHUB_ISSUE `717` (ADR: performance budget enforcement (Core Web Vitals + bundle size))

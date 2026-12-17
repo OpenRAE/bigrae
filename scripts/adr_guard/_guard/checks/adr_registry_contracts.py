@@ -16,6 +16,7 @@ from .adr_registry_special_contracts import (
     validate_accessibility_enforcement_contract,
     validate_ctf_communications_contract,
     validate_dedicated_customer_authority_contract,
+    validate_performance_budget_contract,
 )
 
 
@@ -149,6 +150,7 @@ def validate_interface_contract(contract: object, adr_id: str) -> list[str]:
         "ctf-communications/v1": validate_ctf_communications_contract,
         "dedicated-customer-authority/v1": validate_dedicated_customer_authority_contract,
         "accessibility-enforcement/v1": validate_accessibility_enforcement_contract,
+        "performance-budget-enforcement/v1": validate_performance_budget_contract,
     }
     validator = typed_validators.get(contract["kind"])
     return (
