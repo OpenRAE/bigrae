@@ -118,12 +118,19 @@ every production path to its blocking lint, security, and test jobs; the
 See `docs/technical/dev/adr-enforcement.md` for how to add a quality unit or
 record a gap.
 
+Repeated Python package jobs call one reusable workflow for each job type:
+`_python-lint.yml`, `_python-sast.yml`, and `_python-tests.yml`.
+Each caller job keeps its job ID, path condition, and dependencies.
+Typed inputs select the package directory and the named package-specific checks.
+Each package keeps its Bandit skips and exclusions in the `[tool.bandit]` table of its `pyproject.toml`.
+
 The blocking repository-wide owners include:
 
 - ADR tooling: Ruff plus medium-and-higher Bandit findings.
 - Stack smoke: Ruff, medium-and-higher Bandit findings, and ShellCheck.
-- Standalone deployment utilities: one blocking medium-and-higher Bandit lane
-  in addition to their package-local Ruff and test jobs.
+- Standalone deployment utilities: one blocking Bandit job for each package,
+  for findings of all severities, in addition to their package-local Ruff and
+  test jobs.
 - MCP packages: one npm workspace with one lock. ESLint security rules are
   errors, with zero warning tolerance. The tests of every package run, including
   `mcp/shared`. OSV scans the lock.

@@ -265,30 +265,6 @@ jobs:
       - name: Test smoke transport restrictions
         run: python3 -m unittest discover -s scripts/stack-smoke -p 'test_*.py'
 
-  deployment-utilities-sast:
-    permissions:
-      contents: read
-    name: Security (deployment utilities)
-    needs: [paths]
-    if: >-
-      ${{ needs.paths.outputs.run_all == 'true'
-      || needs.paths.outputs.check_rds_pending_modifications == 'true'
-      || needs.paths.outputs.handle_sd_replacement == 'true'
-      || needs.paths.outputs.assert_portal_inspection == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      - name: Scan deployment utilities
-        run: |
-          uvx --from bandit==1.9.4 bandit -q -ll -r \
-            scripts/check_rds_pending_modifications \
-            scripts/handle_sd_replacement \
-            scripts/assert_portal_inspection \
-            -x scripts/check_rds_pending_modifications/tests,scripts/handle_sd_replacement/tests,scripts/assert_portal_inspection/tests
-
   container-images-lint-security:
     permissions:
       contents: read
@@ -1063,38 +1039,29 @@ jobs:
     name: Lint (provisioner)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.provisioner == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      # --locked fails when the root workspace uv.lock is stale against a
-      # pyproject.toml. The provisioner image installs a frozen export of that
-      # lock (#3060).
-      - name: Lint Python
-        working-directory: shifter/engine/provisioner
-        run: |
-          uv sync --locked --group dev
-          uv run ruff check .
-          uv run ruff format --check .
-          # ADR-001-R6 (#2868): every import outside tests is at module level, including noqa lines.
-          uv run ruff check --isolated --select PLC0415 --ignore-noqa --exclude tests .
-
-      # ADR-001-R6 (#2868): the contract type is the platform runtime-cycle contract.
-      - name: Check import contracts
-        working-directory: shifter/engine/provisioner
-        env:
-          PYTHONPATH: ../../shifter_platform/scripts
-        run: uv run lint-imports --config .importlinter
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: shifter/engine/provisioner
+      locked: true
+      module-level-imports: true
+      import-contracts: true
 
   packer-lint:
     permissions:
       contents: read
     name: Lint (packer)
+    needs: [paths]
+    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.packer == 'true') }}
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: shifter/packer
+      # ADR-031-R1: the preparation worker does not import the RAES module family.
+      import-contracts: true
+
+  packer-scripts-lint:
+    permissions:
+      contents: read
+    name: Lint (packer scripts)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.packer == 'true') }}
     runs-on: ubuntu-latest
@@ -1106,17 +1073,9 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
 
-      - name: Lint Python
+      - name: Install dependencies
         working-directory: shifter/packer
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
-
-      # ADR-031-R1: the preparation worker does not import the RAES module family.
-      - name: Check import contracts
-        working-directory: shifter/packer
-        run: uv run lint-imports
+        run: uv sync --group dev
 
       - id: shellcheck
         uses: ./.github/actions/install-shellcheck
@@ -1152,22 +1111,10 @@ jobs:
     name: Lint (openvpn)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.openvpn == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint and type-check Python
-        working-directory: shifter/engine/openvpn
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
-          uv run mypy
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: shifter/engine/openvpn
+      mypy: true
 
   bootstrap-lint:
     permissions:
@@ -1175,21 +1122,9 @@ jobs:
     name: Lint (bootstrap)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.bootstrap == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint Python
-        working-directory: scripts/bootstrap
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: scripts/bootstrap
 
   gcp-scripts-lint:
     permissions:
@@ -1197,21 +1132,9 @@ jobs:
     name: Lint (gcp scripts)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.gcp_scripts == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint Python
-        working-directory: scripts/gcp
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: scripts/gcp
 
   handle-sd-replacement-lint:
     permissions:
@@ -1219,21 +1142,9 @@ jobs:
     name: Lint (handle_sd_replacement)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.handle_sd_replacement == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint Python
-        working-directory: scripts/handle_sd_replacement
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: scripts/handle_sd_replacement
 
   check-rds-pending-modifications-lint:
     permissions:
@@ -1241,21 +1152,9 @@ jobs:
     name: Lint (check_rds_pending_modifications)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.check_rds_pending_modifications == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint Python
-        working-directory: scripts/check_rds_pending_modifications
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: scripts/check_rds_pending_modifications
 
   assert-portal-inspection-lint:
     permissions:
@@ -1263,21 +1162,9 @@ jobs:
     name: Lint (assert_portal_inspection)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.assert_portal_inspection == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint Python
-        working-directory: scripts/assert_portal_inspection
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: scripts/assert_portal_inspection
 
   installation-lint:
     permissions:
@@ -1285,21 +1172,9 @@ jobs:
     name: Lint (installation)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.installation == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint Python
-        working-directory: shifter/installation
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: shifter/installation
 
   event-load-harness-lint:
     permissions:
@@ -1307,21 +1182,9 @@ jobs:
     name: Lint (event-load-harness)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.event_load_harness == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint Python
-        working-directory: uat/event-load-harness
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: uat/event-load-harness
 
   # Lints only. The smoke itself drives a deployed tenant and a live range, so it
   # is operator-invoked (#987) and deliberately has no CI execution job.
@@ -1331,21 +1194,9 @@ jobs:
     name: Lint (range-functional-smoke)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.range_functional_smoke == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Lint Python
-        working-directory: uat/range-functional-smoke
-        run: |
-          uv sync --group dev
-          uv run ruff check .
-          uv run ruff format --check .
+    uses: ./.github/workflows/_python-lint.yml
+    with:
+      directory: uat/range-functional-smoke
 
   k8s-schema:
     permissions:
@@ -1520,6 +1371,8 @@ jobs:
   # scripts (scripts/gcp). Adding a new Bandit job MUST NOT
   # introduce `continue-on-error: true` — fix the finding, narrow the
   # scan, or use a documented `# nosec` with an inline justification.
+  # Each package job calls _python-sast.yml (#2881). The package's skips and
+  # exclusions are in the [tool.bandit] table of its pyproject.toml.
   # ===========================================================================
 
   shifter-platform-sast:
@@ -1528,20 +1381,19 @@ jobs:
     name: SAST (shifter_platform)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: shifter/shifter_platform
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Run Bandit
-        run: |
-          uv tool install bandit
-          bandit -r shifter/shifter_platform/ --skip B101 --exclude shifter/shifter_platform/tests,shifter/shifter_platform/.venv
-          bandit -r shifter/shifter_adapter_sdk/ --skip B101 --exclude shifter/shifter_adapter_sdk/tests,shifter/shifter_adapter_sdk/.venv
+  adapter-sdk-sast:
+    permissions:
+      contents: read
+    name: SAST (adapter SDK)
+    needs: [paths]
+    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true') }}
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: shifter/shifter_adapter_sdk
 
   provisioner-sast:
     permissions:
@@ -1549,21 +1401,9 @@ jobs:
     name: SAST (provisioner)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.provisioner == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Run Bandit
-        # B404: subprocess import, B603: subprocess call, B607: partial path
-        # Provisioner uses subprocess for Pulumi CLI calls with hardcoded commands
-        run: |
-          uv tool install bandit
-          bandit -r shifter/engine/provisioner/ --skip B101,B404,B603,B607 --exclude shifter/engine/provisioner/tests,shifter/engine/provisioner/.venv
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: shifter/engine/provisioner
 
   packer-sast:
     permissions:
@@ -1571,19 +1411,9 @@ jobs:
     name: SAST (packer)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.packer == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Run Bandit
-        run: |
-          uv tool install bandit
-          bandit -r shifter/packer/ --skip B101 --exclude shifter/packer/tests,shifter/packer/.venv
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: shifter/packer
 
   openvpn-sast:
     permissions:
@@ -1591,21 +1421,9 @@ jobs:
     name: SAST (openvpn)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.openvpn == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Run Bandit
-        # B404/B603: the controller runs the fixed openvpn and nft binaries with
-        # a literal argv and no shell; nft input is built from validated values.
-        run: |
-          uv tool install bandit
-          bandit -r shifter/engine/openvpn/ --skip B101,B404,B603 --exclude shifter/engine/openvpn/tests,shifter/engine/openvpn/.venv
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: shifter/engine/openvpn
 
   bootstrap-sast:
     permissions:
@@ -1613,19 +1431,9 @@ jobs:
     name: SAST (bootstrap)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.bootstrap == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Run Bandit
-        run: |
-          uv tool install bandit
-          bandit -r scripts/bootstrap/ --skip B101 --exclude scripts/bootstrap/tests,scripts/bootstrap/.venv
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: scripts/bootstrap
 
   gcp-scripts-sast:
     permissions:
@@ -1633,19 +1441,9 @@ jobs:
     name: SAST (gcp scripts)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.gcp_scripts == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Run Bandit
-        run: |
-          uv tool install bandit
-          bandit -r scripts/gcp/ --skip B101,B108 --exclude scripts/gcp/tests,scripts/gcp/.venv
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: scripts/gcp
 
   installation-sast:
     permissions:
@@ -1653,19 +1451,9 @@ jobs:
     name: SAST (installation)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.installation == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Run Bandit
-        run: |
-          uv tool install bandit
-          bandit -r shifter/installation/ --skip B101 --exclude shifter/installation/tests,shifter/installation/.venv
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: shifter/installation
 
   event-load-harness-sast:
     permissions:
@@ -1673,20 +1461,9 @@ jobs:
     name: SAST (event-load-harness)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.event_load_harness == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Run Bandit
-        working-directory: uat/event-load-harness
-        run: |
-          uv tool install 'bandit[toml]'
-          bandit -r . -c pyproject.toml
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: uat/event-load-harness
 
   range-functional-smoke-sast:
     permissions:
@@ -1694,20 +1471,39 @@ jobs:
     name: SAST (range-functional-smoke)
     needs: [paths]
     if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.range_functional_smoke == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: uat/range-functional-smoke
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+  check-rds-pending-modifications-sast:
+    permissions:
+      contents: read
+    name: SAST (check_rds_pending_modifications)
+    needs: [paths]
+    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.check_rds_pending_modifications == 'true') }}
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: scripts/check_rds_pending_modifications
 
-      - name: Run Bandit
-        working-directory: uat/range-functional-smoke
-        run: |
-          uv tool install 'bandit[toml]'
-          bandit -r . -c pyproject.toml
+  handle-sd-replacement-sast:
+    permissions:
+      contents: read
+    name: SAST (handle_sd_replacement)
+    needs: [paths]
+    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.handle_sd_replacement == 'true') }}
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: scripts/handle_sd_replacement
+
+  assert-portal-inspection-sast:
+    permissions:
+      contents: read
+    name: SAST (assert_portal_inspection)
+    needs: [paths]
+    if: ${{ (needs.paths.outputs.run_all == 'true' || needs.paths.outputs.assert_portal_inspection == 'true') }}
+    uses: ./.github/workflows/_python-sast.yml
+    with:
+      directory: scripts/assert_portal_inspection
 
   # ===========================================================================
   # Python Tests
@@ -1734,7 +1530,7 @@ jobs:
     permissions:
       contents: read
     name: Tests (shifter_platform, PostgreSQL ${{ matrix.group }}/6)
-    needs: [paths, shifter-platform-lint, shifter-platform-spa, shifter-platform-sast]
+    needs: [paths, shifter-platform-lint, shifter-platform-spa, shifter-platform-sast, adapter-sdk-sast]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -1869,7 +1665,7 @@ jobs:
     permissions:
       contents: read
     name: Tests (shifter_platform, Redis channel layer)
-    needs: [paths, shifter-platform-lint, shifter-platform-sast]
+    needs: [paths, shifter-platform-lint, shifter-platform-sast, adapter-sdk-sast]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true')) }}
     runs-on: ubuntu-latest
     services:
@@ -1911,7 +1707,7 @@ jobs:
     permissions:
       contents: read
     name: Tests (adapter SDK)
-    needs: [paths, shifter-platform-lint, shifter-platform-sast]
+    needs: [paths, shifter-platform-lint, shifter-platform-sast, adapter-sdk-sast]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true')) }}
     runs-on: ubuntu-latest
     steps:
@@ -1942,7 +1738,7 @@ jobs:
     permissions:
       contents: read
     name: Tests (OpenFGA 1.20.0, PostgreSQL)
-    needs: [paths, shifter-platform-lint, shifter-platform-sast]
+    needs: [paths, shifter-platform-lint, shifter-platform-sast, adapter-sdk-sast]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1980,76 +1776,22 @@ jobs:
     name: Tests (provisioner)
     needs: [paths, provisioner-lint, provisioner-sast]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.provisioner == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: shifter/engine/provisioner
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: shifter/engine/provisioner
-        env:
-          TESTING: "1"
-        run: uv run --with pytest-cov pytest tests/ --cov --cov-report=xml:coverage.xml
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: coverage-provisioner
-          path: shifter/engine/provisioner/coverage.xml
-          if-no-files-found: error
-          retention-days: 1
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: shifter/engine/provisioner
+      coverage-artifact: coverage-provisioner
 
   packer-tests:
     permissions:
       contents: read
     name: Tests (packer)
-    needs: [paths, packer-lint]
+    needs: [paths, packer-lint, packer-scripts-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.packer == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: shifter/packer
-        run: uv sync --group dev
-
-      # The tests run `packer validate`; CI fails them when Packer or a locked plugin is absent.
-      - name: Setup Packer
-        uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
-        with:
-          version: 1.16.3
-
-      # Install the plugin versions in packer-plugins.lock from hash-checked archives.
-      - name: Install Packer plugins
-        working-directory: shifter/packer
-        run: bash scripts/bake/install-packer-plugins.sh
-
-      # The package now owns the preparation worker runtime as well as Packer
-      # HCL, so its Python tests publish the runtime's coverage to Sonar.
-      - name: Run tests
-        working-directory: shifter/packer
-        run: uv run --with pytest-cov pytest tests/ --cov --cov-report=xml:coverage.xml
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: coverage-packer
-          path: shifter/packer/coverage.xml
-          if-no-files-found: error
-          retention-days: 1
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: shifter/packer
+      coverage-artifact: coverage-packer
+      packer: true
 
   guacamole-authority-sast:
     permissions:
@@ -2128,30 +1870,10 @@ jobs:
     name: Tests (openvpn)
     needs: [paths, openvpn-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.openvpn == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: shifter/engine/openvpn
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: shifter/engine/openvpn
-        run: uv run pytest tests/ --cov --cov-report=xml:coverage.xml
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: coverage-openvpn
-          path: shifter/engine/openvpn/coverage.xml
-          if-no-files-found: error
-          retention-days: 1
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: shifter/engine/openvpn
+      coverage-artifact: coverage-openvpn
 
   terraform-lambda-tests:
     permissions:
@@ -2192,55 +1914,12 @@ jobs:
     name: Tests (bootstrap)
     needs: [paths, bootstrap-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.bootstrap == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install Helm to render the chart (hermetic, version-pinned, checksum-verified)
-        env:
-          HELM_VERSION: v3.15.4
-          # Reviewed, digest-pinned SHA-256 of helm-v3.15.4-linux-amd64.tar.gz.
-          # Pinned in reviewed repo content rather than fetched from get.helm.sh
-          # (the same mutable origin as the binary), so a compromised release
-          # bucket/CDN/publishing credential cannot supply a matching checksum
-          # for a tampered tarball. Bump both fields together on a Helm upgrade.
-          HELM_SHA256: 11400fecfc07fd6f034863e4e0c4c4445594673fd2a129e701fe41f31170cfa9
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/helm-bin"
-          curl -fsSL -o "${RUNNER_TEMP}/helm.tar.gz" \
-            "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_SHA256}  ${RUNNER_TEMP}/helm.tar.gz" | sha256sum -c -
-          tar -xzf "${RUNNER_TEMP}/helm.tar.gz" -C "${RUNNER_TEMP}" linux-amd64/helm
-          mv "${RUNNER_TEMP}/linux-amd64/helm" "${RUNNER_TEMP}/helm-bin/helm"
-          echo "${RUNNER_TEMP}/helm-bin" >> "${GITHUB_PATH}"
-          "${RUNNER_TEMP}/helm-bin/helm" version --short
-
-      - name: Verify integration prerequisites
-        run: |
-          helm version --short
-          openssl version
-
-      - name: Install dependencies
-        working-directory: scripts/bootstrap
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: scripts/bootstrap
-        run: uv run --with pytest-cov pytest tests/ -m "integration or not integration" --cov --cov-report=xml:coverage.xml
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: coverage-bootstrap
-          path: scripts/bootstrap/coverage.xml
-          if-no-files-found: error
-          retention-days: 1
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: scripts/bootstrap
+      coverage-artifact: coverage-bootstrap
+      integration-tests: true
+      helm: true
 
   gcp-scripts-tests:
     permissions:
@@ -2248,42 +1927,11 @@ jobs:
     name: Tests (gcp scripts)
     needs: [paths, gcp-scripts-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.gcp_scripts == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install Helm to render the chart (hermetic, version-pinned, checksum-verified)
-        env:
-          HELM_VERSION: v3.15.4
-          # Reviewed, digest-pinned SHA-256 of helm-v3.15.4-linux-amd64.tar.gz.
-          # Pinned in reviewed repo content rather than fetched from get.helm.sh
-          # (the same mutable origin as the binary), so a compromised release
-          # bucket/CDN/publishing credential cannot supply a matching checksum
-          # for a tampered tarball. Bump both fields together on a Helm upgrade.
-          HELM_SHA256: 11400fecfc07fd6f034863e4e0c4c4445594673fd2a129e701fe41f31170cfa9
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/helm-bin"
-          curl -fsSL -o "${RUNNER_TEMP}/helm.tar.gz" \
-            "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_SHA256}  ${RUNNER_TEMP}/helm.tar.gz" | sha256sum -c -
-          tar -xzf "${RUNNER_TEMP}/helm.tar.gz" -C "${RUNNER_TEMP}" linux-amd64/helm
-          mv "${RUNNER_TEMP}/linux-amd64/helm" "${RUNNER_TEMP}/helm-bin/helm"
-          echo "${RUNNER_TEMP}/helm-bin" >> "${GITHUB_PATH}"
-          "${RUNNER_TEMP}/helm-bin/helm" version --short
-
-      - name: Install dependencies
-        working-directory: scripts/gcp
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: scripts/gcp
-        run: uv run pytest tests/ -m "integration or not integration"
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: scripts/gcp
+      integration-tests: true
+      helm: true
 
   chart-tests:
     permissions:
@@ -2402,22 +2050,9 @@ jobs:
     name: Tests (handle_sd_replacement)
     needs: [paths, handle-sd-replacement-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.handle_sd_replacement == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: scripts/handle_sd_replacement
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: scripts/handle_sd_replacement
-        run: uv run pytest tests/
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: scripts/handle_sd_replacement
 
   check-rds-pending-modifications-tests:
     permissions:
@@ -2425,22 +2060,9 @@ jobs:
     name: Tests (check_rds_pending_modifications)
     needs: [paths, check-rds-pending-modifications-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.check_rds_pending_modifications == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: scripts/check_rds_pending_modifications
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: scripts/check_rds_pending_modifications
-        run: uv run pytest tests/
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: scripts/check_rds_pending_modifications
 
   assert-portal-inspection-tests:
     permissions:
@@ -2448,22 +2070,9 @@ jobs:
     name: Tests (assert_portal_inspection)
     needs: [paths, assert-portal-inspection-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.assert_portal_inspection == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: scripts/assert_portal_inspection
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: scripts/assert_portal_inspection
-        run: uv run pytest tests/
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: scripts/assert_portal_inspection
 
   installation-tests:
     permissions:
@@ -2471,30 +2080,10 @@ jobs:
     name: Tests (installation)
     needs: [paths, installation-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.installation == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: shifter/installation
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: shifter/installation
-        run: uv run --with pytest-cov pytest tests/ --cov --cov-report=xml:coverage.xml
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: coverage-installation
-          path: shifter/installation/coverage.xml
-          if-no-files-found: error
-          retention-days: 1
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: shifter/installation
+      coverage-artifact: coverage-installation
 
   event-load-harness-tests:
     permissions:
@@ -2502,22 +2091,9 @@ jobs:
     name: Tests (event-load-harness)
     needs: [paths, event-load-harness-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.event_load_harness == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: uat/event-load-harness
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: uat/event-load-harness
-        run: uv run pytest tests/ -q
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: uat/event-load-harness
 
   range-functional-smoke-tests:
     permissions:
@@ -2525,30 +2101,15 @@ jobs:
     name: Tests (range-functional-smoke)
     needs: [paths, range-functional-smoke-lint]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.range_functional_smoke == 'true')) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install dependencies
-        working-directory: uat/range-functional-smoke
-        run: uv sync --group dev
-
-      # Deterministic layers only. The live executor targets a deployed tenant
-      # and is exercised by operator runs, never by mocking the app (ADR-019).
-      - name: Run tests
-        working-directory: uat/range-functional-smoke
-        run: uv run pytest tests/ -q
+    uses: ./.github/workflows/_python-tests.yml
+    with:
+      directory: uat/range-functional-smoke
 
   migration-proof-tests:
     permissions:
       contents: read
     name: Tests (migration proof)
-    needs: [paths, shifter-platform-lint, shifter-platform-sast]
+    needs: [paths, shifter-platform-lint, shifter-platform-sast, adapter-sdk-sast]
     if: ${{ !inputs.skip_tests && ((needs.paths.outputs.run_all == 'true' || needs.paths.outputs.shifter_platform == 'true')) }}
     runs-on: ubuntu-latest
     steps:

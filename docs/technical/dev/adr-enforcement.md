@@ -876,7 +876,7 @@ one parser for it. The `_quality.yml` path-detection job runs
 rejects any unclassified changed path before it emits job selection (the
 fail-closed boundary). The `quality-path-ownership` check enforces ADR-004-R24 against the complete repository. It checks estate completeness, per-path lint/security/test ownership, and reachability through the real workflow.
 
-Issue #202 assigned blocking owners to the identified gaps. ADR tooling and stack-smoke helpers have Ruff/Bandit lanes; shell harnesses also have ShellCheck. Three standalone deployment utilities share a blocking Bandit lane. MCP security rules are errors, and the MCP test job runs every workspace package, including the shared package. Kubernetes and Helm inputs use kube-linter.
+Issue #202 assigned blocking owners to the identified gaps. ADR tooling and stack-smoke helpers have Ruff/Bandit lanes; shell harnesses also have ShellCheck. Each of the three standalone deployment utilities has a blocking Bandit job. MCP security rules are errors, and the MCP test job runs every workspace package, including the shared package. Kubernetes and Helm inputs use kube-linter.
 
 Container inputs use BuildKit checks/ShellCheck/Trivy; the root
 Docker context is separately routed through the portal build and stack smoke.
@@ -949,9 +949,17 @@ immutable IDs and on `purpose_contexts` (ADR-069-R3, ADR-070).
 - **Node.js 24 (#3062)**: CI, package engines, the portal frontend build stage, and the Packer images use Node.js 24.
   Node.js 20 reached end of life on 2026-04-30.
 - **Packer installer downloads (#3062)**: Packer provisioning verifies each network download before it runs.
-  The `packer-lint` job runs `shifter/packer/lint/shell_downloads.py` on both shell script trees.
+  The `packer-scripts-lint` job runs `shifter/packer/lint/shell_downloads.py` on both shell script trees.
   Its syntax-tree rules reject unverified downloads, downloads piped into a shell, and unpinned clones.
   `test_shell_download_rules.py` supplies accepted and rejected examples for each rule.
+- **Package quality reuse (#2881)**: repeated Python package lint, Bandit, and test jobs in `_quality.yml` call `_python-lint.yml`, `_python-sast.yml`, and `_python-tests.yml`.
+  Each caller job keeps its job ID, path condition, and dependencies.
+  The `quality-path-ownership` check accepts a caller job as an owner only when its callee is a local `workflow_call` workflow without `continue-on-error`.
+  A violation names the fault: a missing, non-local, or non-reusable workflow, or `continue-on-error`.
+  The make-lane parity test reads the steps of a caller job from its reusable workflow.
+  Bandit reads the skips and exclusions of each package from its `pyproject.toml`.
+  The three deployment utilities have one Bandit job each, and these jobs report findings of all severities.
+  The `packer-scripts-lint` job holds the Packer ShellCheck, download, and PowerShell checks.
 - **MCP policy contract comments (#2809)**: `.shifter.yaml` and `mcp/ops/policy.js` now describe the shipped plan/execute wrapper.
   Configuration values and JavaScript statements remain unchanged.
   The [operations security reference](https://github.com/OpenRAE/bigrae/blob/dev/mcp/ops/SECURITY.md) describes the current class-wide contract.

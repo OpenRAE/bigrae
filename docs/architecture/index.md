@@ -144,6 +144,9 @@ explains the commit boundary clarified in ADR-025 and the remaining delivery ris
 
 Issue #3045 removed the `operation_policy.py` modules; where a note names one, update the [authorization surface inventory](../../shifter/shifter_platform/tests/contracts/identity_authorization_surfaces.json) instead.
 
+- [Package quality workflow reuse preflight (#2881)](quality-package-reuse-preflight-2881.md): execution reuse, routing preservation, and CI security boundaries.
+- [Package quality workflow reuse design (#2881)](quality-package-reuse-design-2881.md): reusable package workflows, job map, Bandit configuration, and trust boundaries.
+
 ## Durable design notes
 
 These retain their stated design authority and are not historical preflights:

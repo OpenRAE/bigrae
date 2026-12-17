@@ -130,3 +130,10 @@ disable_error_code = ["import-untyped"]
 
 [tool.uv.sources]
 shifter-openvpn = { workspace = true }
+
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert. B404/B603/B607: subprocess runs the Pulumi CLI with fixed commands.
+skips = ["B101", "B404", "B603", "B607"]

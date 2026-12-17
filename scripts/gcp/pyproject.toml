@@ -32,3 +32,10 @@ ignore = ["T201", "S603", "S607", "SIM108"]
 [tool.ruff.lint.per-file-ignores]
 # S108: tests pass throwaway /tmp paths to exercise path validators.
 "tests/**/*.py" = ["S105", "S106", "S108"]
+
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert. B108: hardcoded temporary-directory paths.
+skips = ["B101", "B108"]
