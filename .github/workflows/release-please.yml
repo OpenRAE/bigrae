@@ -24,8 +24,15 @@ on:
 permissions:
   contents: read
 
+# One group per commit. GitHub cancels a pending run when a newer run joins its
+# group, so a shared group could drop the release of an earlier release commit.
+concurrency:
+  group: release-please-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
   release-please:
+    name: release-please
     runs-on: ubuntu-latest
     # Serialize the Release Please writes. The group holds only this job, so the
     # GCP release build does not hold it. GitHub replaces a pending run in the
@@ -101,9 +108,9 @@ jobs:
     if: needs.release-please.outputs.release_commit == 'true'
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-      packages: write
+      id-token: write  # The called release job signs attestations with OIDC.
+      attestations: write  # The called release job writes provenance attestations.
+      packages: write  # The called release job pushes images to GHCR.
     uses: ./.github/workflows/release-gcp.yml
     with:
       version: ${{ needs.release-please.outputs.version }}
@@ -113,6 +120,7 @@ jobs:
   # happens when GitHub replaced the pending run of the release commit. Fail
   # visibly, so that the maintainer re-runs the run of that commit.
   release-superseded:
+    name: release-superseded
     needs: release-please
     if: >-
       needs.release-please.outputs.release_created == 'true'
@@ -133,12 +141,13 @@ jobs:
   # It is opened by GITHUB_TOKEN, so `dev`'s required checks do not run on it —
   # admin-merge it (ADR-042-R6; automation never force-updates main/dev).
   sync-dev:
+    name: sync-dev
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: write  # Opens the main to dev sync PR.
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.release-please.outputs.tag_name }}

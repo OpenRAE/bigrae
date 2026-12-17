@@ -13,8 +13,8 @@ Accepted.
 Build provenance is a delivery-plane security control. It is layered on the
 GitHub Actions build and release workflows, the Dockerfiles, the image-reference
 renderers, and the GCP deploy command. It is not a new API, datastore, custom
-signer service, or second deployment framework. Third-party actions in
-cloud-credentialed workflows are SHA-pinned; committed Docker FROM stages are
+signer service, or second deployment framework. Remote actions in every
+workflow are SHA-pinned; committed Docker FROM stages are
 digest-pinned and refreshed via Dependabot; downloaded executables and Python
 runtime dependencies are integrity-verified before use; release OCI images carry
 an SBOM and a GitHub OIDC-signed provenance attestation for the exact repository
@@ -29,13 +29,14 @@ trust-bypass mode.
 
 ### ADR-037-R1
 
-Every non-local uses: action in a cloud-credentialed workflow (one requesting
-id-token: write, running self-hosted, invoking a cloud-auth action, or passing a
-workload_identity_provider) MUST pin a full 40-hex commit SHA, including
-actions/\*. A readable '# \<version>' comment is retained for Dependabot.
-Enforced fail-closed by the workflow-action-sha-pinning adr_guard check, which
-parses workflows as data and reports any unparseable workflow, unclassifiable
-ref, or mutable ref.
+Every non-local uses: action and reusable workflow MUST pin a full 40-hex
+commit SHA, including actions/\*. This applies to every workflow and composite
+action, not only to cloud-credentialed workflows. A docker:// action and a job
+or service container image MUST pin an OCI sha256 digest. A readable
+'# \<version>' comment is retained for Dependabot. zizmor enforces this rule in
+the workflow-lint CI job and in pre-commit. It runs with --pedantic and
+--strict-collection, and .github/zizmor.yml sets the hash-pin policy for every
+action. A mutable ref or an unparseable workflow fails the job.
 
 ### ADR-037-R2
 
@@ -183,6 +184,7 @@ failure. The import MUST NOT dispatch Packer or fall back to a tenant bake.
 - [REV1 Build And Deployment Provenance Preflight (#1519)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/rev1-build-deployment-provenance-preflight-1519.md)
 - `docs/architecture/rev1-build-deployment-provenance.md`
 - `scripts/adr_guard/adr_guard.py`
+- `.github/zizmor.yml`
 - `scripts/adr_guard/tests/test_deploy_workflow.py`
 - `scripts/gcp/verify_running_image_ids.py`
 - `scripts/gcp/tests/test_verify_running_image_ids.py`

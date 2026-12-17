@@ -1,4 +1,4 @@
-"""Deploy/workflow gating checks and CI action-pinning / OIDC integrity.
+"""Deploy/workflow gating checks and CI OIDC integrity.
 
 The rule families live in sibling private modules and are re-imported here so
 this module's namespace (and therefore the ``adr_guard`` facade surface and the
@@ -8,7 +8,6 @@ this module's namespace (and therefore the ``adr_guard`` facade surface and the
 - ``_deploy_workflow_plan_scope``      - ADR-003-R2 identity and skip-tests policy
 - ``_deploy_workflow_routing``         - ADR-003-R2 change-routing classifiers
 - ``_deploy_workflow_runner_exposure`` - ADR-003-R5 self-hosted runner exposure
-- ``_deploy_workflow_action_pin``      - ADR-037-R1 action SHA pinning
 
 What remains here is the ADR-003-R2 plan-scope entry point, which spans several
 of those families, and the ADR-004-R15 OIDC role check.
@@ -24,36 +23,18 @@ from .._common import (
     is_guard_source_path,
 )
 from .._workflow_model import (
+    _CLOUD_AUTH_ACTIONS,
     _DW_REUSABLE_WORKFLOW_PATHS,
     _dw_is_self_hosted,
+    _dw_iter_workflow_files,
     _dw_job_denied_on_pull_request,
     _dw_job_if,
+    _dw_job_steps,
     _dw_jobs,
     _dw_load_workflow,
-    _DwShapeError,
-)
-from ._deploy_workflow_action_pin import (
-    _ACTION_PIN_CHECK,
-    _ACTION_PIN_OCI_DIGEST,
-    _ACTION_PIN_RULE,
-    _ACTION_PIN_SHA40,
-    _CLOUD_AUTH_ACTIONS,
-    _DW_NAMED_SECRET_RE,
-    _action_pin_violation,
-    _dw_iter_strings,
-    _dw_iter_uses_refs,
-    _dw_iter_workflow_files,
-    _dw_job_forwards_secrets,
-    _dw_job_is_cloud_credentialed,
-    _dw_job_steps,
-    _dw_permissions_grant_id_token,
-    _dw_references_named_secret,
     _dw_step_uses,
     _dw_step_uses_cloud_auth,
-    _dw_uses_is_sha_pinned,
-    _dw_workflow_is_cloud_credentialed,
-    _workflow_action_pin_relevant,
-    check_workflow_action_sha_pinning,
+    _DwShapeError,
 )
 from ._deploy_workflow_plan_scope import (
     _DEPLOY_WORKFLOW_PATH,
@@ -185,8 +166,7 @@ def check_github_oidc_no_admin_access(repo_root: Path, files: list[str] | None) 
             "github-oidc-no-admin-access",
             "ADR-004-R15",
             _GITHUB_OIDC_TF_PATH,
-            "The AWS deploy role must not attach managed AdministratorAccess; "
-            "use the scoped deploy policies.",
+            "The AWS deploy role must not attach managed AdministratorAccess; use the scoped deploy policies.",
         )
     ]
 
@@ -195,13 +175,8 @@ def check_github_oidc_no_admin_access(repo_root: Path, files: list[str] | None) 
 # entry points. Declared so the re-exports that preserve this module's namespace
 # (the ``adr_guard`` facade copies it wholesale) are not read as unused imports.
 __all__ = [
-    "_ACTION_PIN_CHECK",
-    "_ACTION_PIN_OCI_DIGEST",
-    "_ACTION_PIN_RULE",
-    "_ACTION_PIN_SHA40",
     "_CLOUD_AUTH_ACTIONS",
     "_DEPLOY_WORKFLOW_PATH",
-    "_DW_NAMED_SECRET_RE",
     "_DW_REUSABLE_WORKFLOW_PATHS",
     "_GITHUB_OIDC_TF_PATH",
     "_PLAN_SCOPE_CHECK",
@@ -225,7 +200,6 @@ __all__ = [
     "_SKIP_TESTS_LITERAL",
     "Violation",
     "_DwShapeError",
-    "_action_pin_violation",
     "_active_line_contains",
     "_block_contains_glob",
     "_check_deploy_concurrency_queues_apply_runs",
@@ -238,22 +212,14 @@ __all__ = [
     "_deploy_plan_scope_relevant",
     "_deploy_runner_exposure_relevant",
     "_dw_is_self_hosted",
-    "_dw_iter_strings",
-    "_dw_iter_uses_refs",
     "_dw_iter_workflow_files",
     "_dw_job_denied_on_pull_request",
-    "_dw_job_forwards_secrets",
     "_dw_job_if",
-    "_dw_job_is_cloud_credentialed",
     "_dw_job_steps",
     "_dw_jobs",
     "_dw_load_workflow",
-    "_dw_permissions_grant_id_token",
-    "_dw_references_named_secret",
     "_dw_step_uses",
     "_dw_step_uses_cloud_auth",
-    "_dw_uses_is_sha_pinned",
-    "_dw_workflow_is_cloud_credentialed",
     "_extract_job_if",
     "_filter_globs",
     "_noncomment_contains",
@@ -265,12 +231,10 @@ __all__ = [
     "_quality_workflow_job_names",
     "_runner_exposure_violation",
     "_should_check_plan_scope_file",
-    "_workflow_action_pin_relevant",
     "_workflow_job_block",
     "_workflow_step_block",
     "check_deploy_runner_exposure",
     "check_deploy_workflow_plan_scope",
     "check_github_oidc_no_admin_access",
-    "check_workflow_action_sha_pinning",
     "is_guard_source_path",
 ]

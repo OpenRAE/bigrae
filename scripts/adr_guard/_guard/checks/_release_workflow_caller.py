@@ -13,9 +13,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from .._common import Violation
-from .._workflow_model import _dw_job_if, _dw_load_workflow, _DwShapeError
+from .._workflow_model import _dw_iter_workflow_files, _dw_job_if, _dw_job_steps, _dw_load_workflow, _DwShapeError
 from .._workflow_model_expr import _dw_normalize_expr
-from ._deploy_workflow_action_pin import _dw_iter_workflow_files, _dw_job_steps
 from ._release_workflow_common import (
     RELEASE_PLEASE_WORKFLOW_PATH,
     RELEASE_WORKFLOW_PATH,
