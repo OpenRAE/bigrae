@@ -3,20 +3,12 @@
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from cms.models import RaesPackageSource
 from ctf import bridges
 from tests.cms.conftest import hydratable_scenario  # noqa: F401
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="ctf-bridge@example.com", email="ctf-bridge@example.com")
 
 
 def _make_raes(user, scenario_id, **overrides):

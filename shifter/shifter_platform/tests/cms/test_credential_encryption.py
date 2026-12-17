@@ -226,12 +226,6 @@ class TestCredentialDataORMRoundTrip:
         )
         return ct
 
-    @pytest.fixture
-    def user(self, db):
-        from django.contrib.auth import get_user_model
-
-        return get_user_model().objects.create_user(username="enc@test", email="enc@test", password="x")
-
     def test_authcode_encrypted_on_disk_decrypted_on_read(self, user, credential_type):
         from cms.models import Credential
 
@@ -258,12 +252,6 @@ class TestCredentialDataORMRoundTrip:
 @pytest.mark.django_db
 class TestInstanceDataORMRoundTrip:
     """NGFW Instance.data hydrated with secrets must persist as ciphertext."""
-
-    @pytest.fixture
-    def user(self, db):
-        from django.contrib.auth import get_user_model
-
-        return get_user_model().objects.create_user(username="inst@test", email="inst@test", password="x")
 
     @pytest.fixture
     def request_row(self, user):

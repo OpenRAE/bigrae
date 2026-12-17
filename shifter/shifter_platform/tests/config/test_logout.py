@@ -8,7 +8,6 @@ instead of patching ``config.views.logout`` and asserting it was called.
 import logging
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.test import Client, override_settings
 
 from shared.audit import (
@@ -19,17 +18,11 @@ from shared.models import AuditLog
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
 
 LOGOUT_URL = "/logout/"
 
 
 COGNITO_ISSUER = "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_Synthetic1"
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="logout@example.com", email="logout@example.com")
 
 
 @pytest.fixture

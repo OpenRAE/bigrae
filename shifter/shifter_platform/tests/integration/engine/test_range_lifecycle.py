@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import Range, Request
 from engine.services import (
@@ -22,13 +21,12 @@ from engine.services import (
 )
 from shared.enums import RequestType, ResourceStatus
 from shared.schemas import RangeRef
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
 # facade resolves in production.
 _WORKSPACE_ID = 1
-
-User = get_user_model()
 
 
 def make_range_ref(
@@ -49,26 +47,6 @@ def make_range_ref(
 
 
 @pytest.fixture
-def user(db):
-    """Create a test user."""
-    return User.objects.create_user(
-        username="testuser@example.com",
-        email="testuser@example.com",
-        password="testpass123",
-    )
-
-
-@pytest.fixture
-def other_user(db):
-    """Create another test user for ownership tests."""
-    return User.objects.create_user(
-        username="otheruser@example.com",
-        email="otheruser@example.com",
-        password="otherpass123",
-    )
-
-
-@pytest.fixture
 def request_obj(db, user):
     """Create a test Request."""
     return Request.objects.create(
@@ -81,7 +59,7 @@ def request_obj(db, user):
 @pytest.fixture
 def range_ready(db, user, request_obj):
     """Create a ready range with provisioned instances."""
-    return Range.objects.create(
+    return EngineRangeFactory(
         workspace_id=_WORKSPACE_ID,
         uuid=uuid.uuid4(),
         user=user,
@@ -117,7 +95,7 @@ def range_ready(db, user, request_obj):
 @pytest.fixture
 def range_pending(db, user, request_obj):
     """Create a pending range."""
-    return Range.objects.create(
+    return EngineRangeFactory(
         workspace_id=_WORKSPACE_ID,
         uuid=uuid.uuid4(),
         user=user,
@@ -130,7 +108,7 @@ def range_pending(db, user, request_obj):
 @pytest.fixture
 def range_provisioning(db, user):
     """Create a provisioning range without request (legacy pattern)."""
-    return Range.objects.create(
+    return EngineRangeFactory(
         workspace_id=_WORKSPACE_ID,
         uuid=uuid.uuid4(),
         user=user,
@@ -226,7 +204,7 @@ class TestDestroyRangeIntegration:
 
     def test_returns_false_for_already_destroyed(self, user, request_obj):
         """destroy_range returns False when already destroyed."""
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -247,7 +225,7 @@ class TestDestroyRangeIntegration:
 
     def test_returns_true_for_already_destroying(self, user, request_obj):
         """destroy_range is idempotent when already destroying."""
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -373,7 +351,7 @@ class TestSubnetAllocationIntegration:
 
     def test_allocates_next_index_after_existing(self, user):
         """allocate_subnet_index returns next available index."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -386,7 +364,7 @@ class TestSubnetAllocationIntegration:
 
     def test_reuses_index_from_destroyed_range(self, user):
         """allocate_subnet_index reuses index from DESTROYED range."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -399,7 +377,7 @@ class TestSubnetAllocationIntegration:
 
     def test_reuses_index_from_failed_range(self, user):
         """allocate_subnet_index reuses index from FAILED range."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -412,14 +390,14 @@ class TestSubnetAllocationIntegration:
 
     def test_fills_gap_in_indices(self, user):
         """allocate_subnet_index fills gaps in index sequence."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
             status=Range.Status.READY,
             subnet_index=1,
         )
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -457,7 +435,7 @@ class TestGetActiveForUserIntegration:
 
     def test_excludes_destroyed_range(self, user):
         """get_active_for_user excludes DESTROYED ranges."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -470,7 +448,7 @@ class TestGetActiveForUserIntegration:
 
     def test_excludes_failed_range(self, user):
         """get_active_for_user excludes FAILED ranges."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -483,7 +461,7 @@ class TestGetActiveForUserIntegration:
 
     def test_excludes_destroying_range(self, user):
         """get_active_for_user excludes DESTROYING ranges."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,
@@ -573,7 +551,7 @@ class TestGetRdpConnectionInfoIntegration:
 
     def test_returns_ubuntu_rdp_credentials(self, user, request_obj):
         """get_rdp_connection_info returns per-instance credentials for Ubuntu (#762)."""
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             uuid=uuid.uuid4(),
             user=user,

@@ -13,6 +13,7 @@ from shared.enums import ResourceStatus
 from shared.messages.events import EVENT_TYPE_STATUS_UPDATED
 from shared.models import RaesOperationRecord
 from shared.raes.status import ProjectionDecision, RaesOperationStatusObservation, RangeOperation
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -35,15 +36,10 @@ ALLOWED_EVENT_KEYS = {
 }
 
 
-@pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create_user(username="raes-proj@example.com", email="raes-proj@example.com")
-
-
 def _make_range(user, *, status=Range.Status.PROVISIONING):
     request_id = uuid4()
     request = Request.objects.create(request_id=request_id, request_type="range", user=user)
-    range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, request=request, status=status)
+    range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, request=request, status=status)
     return request_id, range_obj
 
 

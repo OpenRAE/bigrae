@@ -111,6 +111,7 @@ dev = [
     "types-Markdown>=3.7.0",
     "cel-python>=0.5.0",
     "pytest-split>=0.10.0",
+    "factory-boy>=3.3.3",
 ]
 
 [tool.pytest.ini_options]

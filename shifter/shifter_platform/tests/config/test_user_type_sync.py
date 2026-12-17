@@ -10,7 +10,6 @@ tests drive the real helper against real users, groups, profiles, and
 from __future__ import annotations
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 
 from config.user_type_sync import USER_TYPE_TO_GROUP, sync_user_type
@@ -26,13 +25,6 @@ from shared.auth import (
     can_edit_cms_authoring,
 )
 from shared.models import AuditLog
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="u@example.com", email="u@example.com")
 
 
 def _group_names(user) -> set[str]:

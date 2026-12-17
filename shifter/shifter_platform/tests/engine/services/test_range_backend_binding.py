@@ -9,7 +9,6 @@ create transaction; and the operator backfill command repairs a legacy row.
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 
 from engine.models import Range
@@ -23,6 +22,7 @@ from shared.range_instantiation_policy import (
 
 # Import the RAES plan builder from the sibling behavior test to avoid duplication.
 from tests.engine.services.test_raes_range import make_compiled_plan
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding. engine.services requires one on every
 # range create (ADR-046-R3); these suites do not exercise tenancy, so a fixed
@@ -37,13 +37,6 @@ def _create_raes_range(**kwargs):
 
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="binding@example.com", email="binding@example.com")
 
 
 @pytest.fixture(autouse=True)
@@ -131,7 +124,7 @@ class TestCreateRevalidatesTheAdmittedPair:
 
 class TestOperatorBackfill:
     def test_backfill_sets_binding_then_refuses_overwrite(self, user):
-        legacy = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        legacy = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         range_id = str(legacy.id)
         assert legacy.range_backend is None
 
@@ -145,7 +138,7 @@ class TestOperatorBackfill:
             call_command("backfill_range_backend_binding", "--range-id", range_id, "--backend", "gce")
 
     def test_backfill_rejects_unknown_backend(self, user):
-        legacy = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        legacy = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         range_id = str(legacy.id)
         with pytest.raises(CommandError):
             call_command("backfill_range_backend_binding", "--range-id", range_id, "--backend", "bogus")

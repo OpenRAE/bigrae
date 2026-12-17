@@ -15,19 +15,14 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from cms.services._range_access import _authorize_instance_access
+from tests.factories import UserFactory
 
 
 @pytest.fixture
 def owner(db):
-    return get_user_model().objects.create_user(username="range-owner", password="pw-not-used")
-
-
-@pytest.fixture
-def other_user(db):
-    return get_user_model().objects.create_user(username="range-stranger", password="pw-not-used")
+    return UserFactory(username="range-owner", password="pw-not-used")
 
 
 def _realized_instance(user, *, workspace_id=99):

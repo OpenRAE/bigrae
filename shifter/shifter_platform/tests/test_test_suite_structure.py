@@ -41,3 +41,28 @@ def test_platform_test_classes_stay_scenario_scoped():
                 oversized_classes.append(f"{path.relative_to(TEST_ROOT)}::{node.name} ({line_count} lines)")
 
     assert not oversized_classes, "Split oversized test classes by scenario: " + ", ".join(oversized_classes)
+
+
+SHARED_FIXTURES = frozenset({"user", "other_user"})
+
+
+def _is_fixture(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    for decorator in node.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if isinstance(target, ast.Attribute) and target.attr == "fixture":
+            return True
+    return False
+
+
+def test_shared_user_fixtures_have_one_definition():
+    definitions = [
+        f"{path.relative_to(TEST_ROOT)}:{node.lineno} {node.name}"
+        for path in sorted(p for p in TEST_ROOT.rglob("*.py") if "__pycache__" not in p.parts)
+        for node in ast.walk(ast.parse(path.read_text(), filename=str(path)))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.name in SHARED_FIXTURES
+        and _is_fixture(node)
+        and path != TEST_ROOT / "conftest.py"
+    ]
+
+    assert not definitions, "Use the shared fixtures in tests/conftest.py: " + ", ".join(definitions)

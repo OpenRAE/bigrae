@@ -7,9 +7,9 @@ consistent with ``get_rdp_connection_info``) with the SSH key fetched over the
 """
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from engine.models import Range
+from tests.factories import EngineRangeFactory
 
 from .conftest import SSH_KEY_PEM, boto3_secrets, make_secrets_client
 
@@ -20,16 +20,9 @@ _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-sshinfo@example.com", email="engine-sshinfo@example.com")
-
 
 def _active_range(user, instance, *, status=Range.Status.READY):
-    return Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=[instance])
+    return EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=[instance])
 
 
 class TestGetSSHConnectionInfo:
@@ -178,10 +171,10 @@ class TestGetSSHConnectionInfoMultiRange:
                 }
             },
         }
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY, provisioned_instances=[mc_instance]
         )
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY, provisioned_instances=[ctf_instance]
         )
 

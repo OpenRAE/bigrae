@@ -13,6 +13,7 @@ import pytest
 from django.contrib.auth import get_user_model
 
 from engine.models import Range
+from tests.factories import EngineRangeFactory, UserFactory
 
 from .conftest import SSH_KEY_PEM, boto3_secrets, make_secrets_client
 
@@ -23,14 +24,8 @@ _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
 
 SSH_ARN = "arn:aws:secretsmanager:us-east-2:123:secret:key"
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-connterm@example.com", email="engine-connterm@example.com")
 
 
 def _instance(uuid, *, os_type=None, **extra):
@@ -41,7 +36,7 @@ def _instance(uuid, *, os_type=None, **extra):
 
 
 def _active_range(user, instance, *, status=Range.Status.READY):
-    return Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=[instance])
+    return EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=status, provisioned_instances=[instance])
 
 
 class TestConnectTerminalOutputs:
@@ -60,7 +55,7 @@ class TestConnectTerminalOutputs:
 
         settings.CLOUD_PROVIDER = "aws"
         # Two instances in the range; the requested uuid is the one connected to.
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             user=user,
             status=Range.Status.READY,
@@ -287,7 +282,7 @@ class TestGetOwnedInstanceRequestRef:
 
         request = Request.objects.create(request_id=uuid.uuid4(), request_type="range", user=user)
         member_ref = "provision.node.attack-workstation#0"
-        Range.objects.create(
+        EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             request=request,
             user=user,
@@ -303,13 +298,12 @@ class TestGetOwnedInstanceRequestRef:
 
         request = Request.objects.create(request_id=uuid.uuid4(), request_type="range", user=user)
         instance = Instance.objects.create(uuid=str(uuid.uuid4()), request=request, role="attacker", status="ready")
-        stranger = User.objects.create_user(username="ref-stranger@example.com", email="ref-stranger@example.com")
+        stranger = UserFactory(username="ref-stranger@example.com", email="ref-stranger@example.com")
 
         assert get_owned_instance_request_ref(stranger, instance.uuid) is None
 
     def test_none_when_user_is_unsaved_or_uuid_is_empty(self, user):
         """The guard returns None before any query for a null user id or empty uuid."""
-        from django.contrib.auth import get_user_model
 
         from engine.services import get_owned_instance_request_ref
 

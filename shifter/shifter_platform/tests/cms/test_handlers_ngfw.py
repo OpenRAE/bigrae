@@ -10,7 +10,6 @@ import json
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 
 from cms.handlers import process_ngfw_event
 from cms.models import App, AppType, Instance, InstanceType, Request
@@ -23,13 +22,6 @@ from shared.messages.events import EVENT_TYPE_NGFW
 _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="cms-ngfw@example.com", email="cms-ngfw@example.com")
 
 
 @pytest.fixture
