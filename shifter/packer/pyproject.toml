@@ -13,6 +13,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.7.0",
     "pytest-cov>=7.0.0",
     "pytest>=9.0.2",
     "python-hcl2>=8.2.0",
@@ -41,3 +42,10 @@ omit = ["tests/*", "*/tests/*"]
 [tool.coverage.report]
 fail_under = 75
 show_missing = true
+
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert.
+skips = ["B101"]

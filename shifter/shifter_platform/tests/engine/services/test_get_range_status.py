@@ -8,11 +8,11 @@ range is missing. No ORM mocking.
 import logging
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from engine.models import Range
 from engine.services import get_range_status
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -21,18 +21,11 @@ _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
 
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="engine-status@example.com", email="engine-status@example.com")
-
 
 class TestGetRangeStatus:
     def test_returns_complete_status_dict(self, user):
         instances = [{"uuid": "i-1", "role": "attacker", "private_ip": "10.1.1.10"}]
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID,
             user=user,
             status=Range.Status.READY,
@@ -49,7 +42,7 @@ class TestGetRangeStatus:
         assert result["ready_at"] is not None
 
     def test_handles_null_fields(self, user):
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.PENDING, provisioned_instances=None
         )
         result = get_range_status(range_obj.id)
@@ -58,7 +51,7 @@ class TestGetRangeStatus:
 
     def test_preserves_provider_metadata_in_instances(self, user):
         instances = [{"uuid": "i-1", "provider_metadata": {"private_ip": "10.9.9.9", "zone": "us-east-2a"}}]
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY, provisioned_instances=instances
         )
         assert get_range_status(range_obj.id)["instances"] == instances
@@ -67,7 +60,7 @@ class TestGetRangeStatus:
         assert get_range_status(999999) is None
 
     def test_does_not_modify_range(self, user):
-        range_obj = Range.objects.create(
+        range_obj = EngineRangeFactory(
             workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY, error_message="orig"
         )
         get_range_status(range_obj.id)
@@ -76,7 +69,7 @@ class TestGetRangeStatus:
         assert range_obj.error_message == "orig"
 
     def test_logs_debug_on_entry(self, user, caplog):
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         with caplog.at_level(logging.DEBUG, logger="engine"):
             get_range_status(range_obj.id)
         assert str(range_obj.id) in caplog.text
@@ -89,7 +82,7 @@ class TestGetRangeStatus:
     def test_created_at_is_iso_string(self, user):
         from datetime import datetime
 
-        range_obj = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        range_obj = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         # created_at is auto-set and serialised to an ISO-8601 string that
         # round-trips through fromisoformat.
         created = get_range_status(range_obj.id)["created_at"]

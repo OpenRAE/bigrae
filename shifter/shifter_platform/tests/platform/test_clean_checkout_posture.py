@@ -22,6 +22,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 
 # Posture variables CI or a developer ``.env`` might inject. Scrubbing them from
@@ -60,14 +62,25 @@ _CHILD_SCRIPT = textwrap.dedent(
 )
 
 
-def test_clean_checkout_establishes_ci_posture() -> None:
+# pytest-django loads the settings before the root conftest sets TESTING, so a
+# bare in-process ``pytest`` run is marked only by its entry point.
+_PYTEST_ENTRY_POINT = 'import sys\n\nsys.argv[0] = "pytest"\n'
+
+
+@pytest.mark.parametrize(
+    ("run_marker", "script_prefix"),
+    [({"TESTING": "1"}, ""), ({}, _PYTEST_ENTRY_POINT)],
+    ids=["testing-env", "pytest-entry-point"],
+)
+def test_clean_checkout_establishes_ci_posture(run_marker, script_prefix) -> None:
     # Start from a scrubbed environment, then set only what a bare test run
-    # provides: TESTING marks the run (``config._runtime_env.IS_TEST_RUN``) and a
-    # synthetic key satisfies the settings guard. DJANGO_DEBUG / TEST_DB_BACKEND are
-    # deliberately absent so the settings-level defaults decide, and
-    # LOCAL_PROVISIONER is set to a dispatching value to prove it is forced off.
+    # provides: TESTING or the pytest entry point marks the run
+    # (``config._runtime_env.IS_TEST_RUN``) and a synthetic key satisfies the
+    # settings guard. DJANGO_DEBUG / TEST_DB_BACKEND are deliberately absent so the
+    # settings-level defaults decide, and LOCAL_PROVISIONER is set to a dispatching
+    # value to prove it is forced off.
     child_env = {k: v for k, v in os.environ.items() if k not in _POSTURE_VARS}
-    child_env["TESTING"] = "1"
+    child_env.update(run_marker)
     child_env["DJANGO_SECRET_KEY"] = "clean-checkout-posture-test"
     child_env["LOCAL_PROVISIONER"] = "subprocess"
     child_env["DJANGO_SETTINGS_MODULE"] = "config.settings"
@@ -77,7 +90,7 @@ def test_clean_checkout_establishes_ci_posture() -> None:
     child_env["PYTHONPATH"] = os.pathsep.join([str(PACKAGE_ROOT), str(PACKAGE_ROOT.parent)])
 
     result = subprocess.run(  # noqa: S603 - trusted argv: this interpreter + a static in-repo script constant
-        [sys.executable, "-c", _CHILD_SCRIPT],
+        [sys.executable, "-c", script_prefix + _CHILD_SCRIPT],
         cwd=str(PACKAGE_ROOT),
         env=child_env,
         capture_output=True,

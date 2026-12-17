@@ -13,11 +13,6 @@ from workspaces.models import Workspace
 _PACK_REF = "packs/raes-ws"
 
 
-@pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create(username="raes-ws-launcher")
-
-
 def _make_source(user, digest, scenario_id="raes-ws"):
     return RaesPackageSource.objects.create(
         scenario_id=scenario_id,

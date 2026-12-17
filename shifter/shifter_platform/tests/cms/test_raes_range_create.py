@@ -24,11 +24,6 @@ _PACK_REF = "packs/raes-launch"
 _DISPATCH = "cms.services._raes_range_create._dispatch_raes_package"
 
 
-@pytest.fixture
-def user(django_user_model):
-    return django_user_model.objects.create(username="raes-launcher")
-
-
 def _make_source(user, scenario_id="raes-launch", **overrides):
     fields = {
         "scenario_id": scenario_id,

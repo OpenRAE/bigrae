@@ -1,0 +1,21 @@
+[importlinter]
+# The preparation worker is built separately from the platform, so it has its
+# own analysis scope. The platform rules are in the repository-root .importlinter.
+root_packages =
+    preparation
+include_external_packages = True
+
+# ADR-031-R1: the worker reaches RAES only through the shared.raes facade.
+[importlinter:contract:preparation-raes-through-shared-facade]
+name = The preparation worker does not import the RAES module family (ADR-031-R1)
+type = forbidden
+source_modules =
+    preparation
+forbidden_modules =
+    raes
+    raes_contracts
+    raes_runtime
+    raes_processor
+    raes_conformance
+    raes_backend_protocols
+allow_indirect_imports = True

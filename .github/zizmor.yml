@@ -1,0 +1,18 @@
+# zizmor configuration. CI and pre-commit run zizmor with --pedantic and
+# --strict-collection, and every finding blocks (ADR-004-R1, ADR-037-R1).
+rules:
+  # ADR-037-R1: every remote action and reusable workflow pins a full commit
+  # SHA, including actions/*. The pedantic unpinned-images audit requires an
+  # OCI sha256 digest for docker:// actions and job or service images.
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin
+  # Local `uses:` references keep the `./` form. actionlint 1.7.12 validates
+  # the inputs, secrets, and outputs of `./` calls, but it rejects the `$/`
+  # form (rhysd/actionlint#711). GitHub loads a `./` reusable workflow from the
+  # caller's commit. Each `./` local action runs from a checkout of the
+  # caller's commit, and no earlier step downloads or writes files into
+  # `.github/actions/`.
+  self-repository:
+    disable: true

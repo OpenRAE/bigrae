@@ -9,6 +9,7 @@ database. ``allocate_subnet_index`` has its full behavior matrix in
 import pytest
 
 from engine.models import Range
+from tests.factories import EngineRangeFactory, UserFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -41,27 +42,21 @@ class TestRangeStatusEnums:
 class TestRangeUserLookups:
     """Active range lookups against real rows."""
 
-    @pytest.fixture
-    def user(self, db, django_user_model):
-        return django_user_model.objects.create_user(
-            username="rangelookup@example.com", email="rangelookup@example.com"
-        )
-
     def test_get_active_returns_none_when_no_range(self, user):
         assert Range.get_active_for_user(user) is None
 
     def test_get_active_returns_active_range(self, user):
-        active = Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
+        active = EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.READY)
         assert Range.get_active_for_user(user) == active
 
     def test_get_active_excludes_destroyed_and_destroying(self, user):
-        Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYED)
-        Range.objects.create(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYING)
+        EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYED)
+        EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=user, status=Range.Status.DESTROYING)
         assert Range.get_active_for_user(user) is None
 
     def test_get_active_ignores_other_users(self, user, django_user_model):
-        other = django_user_model.objects.create_user(username="rl-other@example.com", email="rl-other@example.com")
-        Range.objects.create(workspace_id=_WORKSPACE_ID, user=other, status=Range.Status.READY)
+        other = UserFactory(username="rl-other@example.com", email="rl-other@example.com")
+        EngineRangeFactory(workspace_id=_WORKSPACE_ID, user=other, status=Range.Status.READY)
         assert Range.get_active_for_user(user) is None
 
 

@@ -6,6 +6,8 @@ RDS IAM authentication.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 
@@ -13,6 +15,8 @@ from config._database_settings import _build_databases
 
 
 def _clear_db_env(monkeypatch):
+    # A deployed process has no TESTING marker and is not the pytest entry point.
+    monkeypatch.setattr(sys, "argv", ["manage.py"])
     for var in (
         "TESTING",
         "TEST_DB_BACKEND",

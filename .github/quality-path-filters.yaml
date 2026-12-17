@@ -22,8 +22,8 @@
 #     id                  : the GITHUB_OUTPUT key downstream jobs condition on.
 #     paths               : repo-relative globs (`dir/**` or fnmatch).
 #     packages            : optional #1523 first-party package identifiers,
-#                           reconciled against
-#                           scripts/check_layer_imports/layer_imports.yaml.
+#                           reconciled against the [shifter_layers]
+#                           classification in .importlinter.
 #     sonar               : whether a change participates in SonarCloud scope.
 #     responsibilities    : lint / security / test -> the blocking job ids
 #                           that enforce each. A unit may leave a
@@ -46,6 +46,10 @@ force_full_matrix:
   # Local composite actions are CI control plane called by the workflows.
   - .github/actions/**
   - .github/quality-path-filters.yaml
+  # zizmor audits the workflows, the composite actions, and Dependabot
+  # configuration in the workflow-lint job (ADR-004-R1, ADR-037-R1).
+  - .github/zizmor.yml
+  - .github/dependabot.yml
   # The Python packages extend this shared Ruff policy (ADR-012).
   - ruff.toml
   # The root uv workspace and its lock resolve every member package (#3061).
@@ -87,7 +91,7 @@ quality_units:
     sonar: true
     responsibilities:
       lint: [shifter-platform-lint, shifter-platform-spa]
-      security: [shifter-platform-sast]
+      security: [shifter-platform-sast, adapter-sdk-sast]
       test: [shifter-platform-tests, shifter-platform-coverage, shifter-platform-redis, adapter-sdk-tests, shifter-platform-openfga, shifter-platform-spa, shifter-platform-e2e]
 
   - id: provisioner
@@ -113,7 +117,7 @@ quality_units:
       - shifter/shifter_platform/shared/contracts/operation_envelope.py
     sonar: true
     responsibilities:
-      lint: [packer-lint]
+      lint: [packer-lint, packer-scripts-lint]
       security: [packer-sast]
       test: [packer-tests]
 
@@ -133,7 +137,8 @@ quality_units:
     responsibilities:
       lint: [bootstrap-lint]
       security: [bootstrap-sast]
-      test: [bootstrap-tests]
+      # admission-apiserver applies the dedicated foundation policy to a real API server.
+      test: [bootstrap-tests, admission-apiserver]
 
   - id: gcp_scripts
     paths:
@@ -146,22 +151,13 @@ quality_units:
       security: [gcp-scripts-sast]
       test: [gcp-scripts-tests]
 
-  - id: check_layer_imports
-    paths:
-      - scripts/check_layer_imports/**
-    sonar: true
-    responsibilities:
-      lint: [check-layer-imports-lint]
-      security: [check-layer-imports-sast]
-      test: [check-layer-imports-tests]
-
   - id: check_rds_pending_modifications
     paths:
       - scripts/check_rds_pending_modifications/**
     sonar: false
     responsibilities:
       lint: [check-rds-pending-modifications-lint]
-      security: [deployment-utilities-sast]
+      security: [check-rds-pending-modifications-sast]
       test: [check-rds-pending-modifications-tests]
 
   - id: handle_sd_replacement
@@ -170,7 +166,7 @@ quality_units:
     sonar: false
     responsibilities:
       lint: [handle-sd-replacement-lint]
-      security: [deployment-utilities-sast]
+      security: [handle-sd-replacement-sast]
       test: [handle-sd-replacement-tests]
 
   - id: assert_portal_inspection
@@ -179,7 +175,7 @@ quality_units:
     sonar: false
     responsibilities:
       lint: [assert-portal-inspection-lint]
-      security: [deployment-utilities-sast]
+      security: [assert-portal-inspection-sast]
       test: [assert-portal-inspection-tests]
 
   - id: installation
@@ -398,7 +394,6 @@ exclusions:
       - .github/actionlint.yaml
       - .github/codeql/**
       - .github/copilot-instructions.md
-      - .github/dependabot.yml
       - .github/pull_request_template.md
       - .gitignore
       - .gitguardian.yaml

@@ -15,7 +15,7 @@ the enforced rules are `ADR-037-R1..R6`.
 
 | Control | Where | Enforcement |
 | --- | --- | --- |
-| Third-party actions pinned to a full commit SHA | credentialed `.github/workflows/*` | `workflow-action-sha-pinning` adr_guard check (`ADR-037-R1`), fail-closed |
+| Remote actions pinned to a full commit SHA; container images pinned to an OCI digest | every `.github/workflows/*` and `.github/actions/*` | zizmor `unpinned-uses` and `unpinned-images` audits in the `workflow-lint` CI job (`ADR-037-R1`), blocking |
 | Container bases pinned to `@sha256` digests | every committed `Dockerfile` `FROM` | digest-only `FROM` + Dependabot `docker` (`ADR-037-R2`) |
 | Downloaded CLIs integrity-verified | provisioner `terraform` (and `kubectl`/`virtctl` in the GDC build), `kubeconform`, `kube-linter` | `sha256sum -c` before use (`ADR-037-R3`) |
 | Python runtime deps hash-pinned | provisioner image | `pip install --require-hashes` from reviewed locks (`ADR-037-R4`) |
@@ -29,9 +29,9 @@ the enforced rules are `ADR-037-R1..R6`.
 ### GitHub Actions SHA pins
 
 Dependabot's `github-actions` ecosystem opens PRs bumping the pinned SHA and its
-`# <version>` comment together. The `workflow-action-sha-pinning` check keeps
-every credentialed workflow SHA-pinned; a Dependabot PR that only moves a tag
-would fail the check, so pins stay full SHAs.
+`# <version>` comment together. The zizmor `unpinned-uses` audit keeps every
+workflow and composite action SHA-pinned. A Dependabot PR that only moves a tag
+fails the audit, so pins stay full SHAs.
 
 ### Container base-image digests
 

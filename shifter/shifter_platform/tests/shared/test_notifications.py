@@ -11,7 +11,6 @@ from uuid import UUID, uuid4
 import pytest
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
-from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.utils import timezone
 
@@ -32,11 +31,10 @@ def clear_notification_registry():
 
 
 @pytest.fixture
-def user(db, live_session_credential):
-    """Create a test user."""
-    account = get_user_model().objects.create_user(username="owner@example.com", email="owner@example.com")
-    account.notification_credential = live_session_credential(account)
-    return account
+def session_user(user, live_session_credential):
+    """The shared user with a live session credential for the notification channel."""
+    user.notification_credential = live_session_credential(user)
+    return user
 
 
 @pytest.fixture
@@ -102,11 +100,11 @@ def test_register_notification_type_validates_contract() -> None:
         )
 
 
-def test_authorize_subscription_handles_invalid_and_failing_authorizers(caplog, user) -> None:
+def test_authorize_subscription_handles_invalid_and_failing_authorizers(caplog, session_user) -> None:
     """Authorization failures deny access without breaking the socket path."""
     from shared.notifications import authorize_subscription, register_notification_type
 
-    authenticated = user.notification_credential
+    authenticated = session_user.notification_credential
     unauthenticated = MagicMock(is_authenticated=False, id=8)
 
     def failing_authorizer(_user, _topic):
@@ -124,19 +122,19 @@ def test_authorize_subscription_handles_invalid_and_failing_authorizers(caplog, 
     assert "notification authorizer failed" in caplog.text
 
 
-def test_service_contact_cannot_become_a_browser_notification_identity(user):
+def test_service_contact_cannot_become_a_browser_notification_identity(session_user):
     from management.services import set_service_contact
     from shared.notifications import authorize_subscription, notification_user_id
     from tests.workspaces.test_account_policy_admin import _actor
 
     service = _actor("service", actions=frozenset({"event.read"}))
-    set_service_contact(service.principal, user)
+    set_service_contact(service.principal, session_user)
     _register_experiment_type()
     assert authorize_subscription(service, "experiment:100") is False
-    assert notification_user_id(service, user) is None
+    assert notification_user_id(service, session_user) is None
 
 
-def test_publish_notification_validates_registration_and_event_id(user, enabled_notifications) -> None:
+def test_publish_notification_validates_registration_and_event_id(session_user, enabled_notifications) -> None:
     """Publish rejects unknown contracts and accepts string event ids."""
     from shared.notifications import publish_notification
 
@@ -145,7 +143,7 @@ def test_publish_notification_validates_registration_and_event_id(user, enabled_
             "experiment.status",
             topic="experiment:100",
             payload={},
-            recipient_ids=[user.id],
+            recipient_ids=[session_user.id],
         )
 
     _register_experiment_type()
@@ -154,7 +152,7 @@ def test_publish_notification_validates_registration_and_event_id(user, enabled_
             "experiment.run_status",
             topic="range:100",
             payload={"run_id": 7, "status": "running"},
-            recipient_ids=[user.id],
+            recipient_ids=[session_user.id],
         )
 
     # No subscribers on the in-memory channel layer, so the real fan-out is a
@@ -163,7 +161,7 @@ def test_publish_notification_validates_registration_and_event_id(user, enabled_
         "experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 7, "status": "running"},
-        recipient_ids=[user.id, user.id],
+        recipient_ids=[session_user.id, session_user.id],
         event_id="12345678-1234-5678-1234-567812345678",
     )
 
@@ -172,7 +170,7 @@ def test_publish_notification_validates_registration_and_event_id(user, enabled_
 
 
 @pytest.mark.django_db
-def test_publish_notification_generates_event_id_when_not_supplied(user, enabled_notifications):
+def test_publish_notification_generates_event_id_when_not_supplied(session_user, enabled_notifications):
     """Publish generates an idempotency key when the source event has no id."""
     from shared.notifications import publish_notification
 
@@ -182,14 +180,14 @@ def test_publish_notification_generates_event_id_when_not_supplied(user, enabled
         "experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 7, "status": "running"},
-        recipient_ids=[user.id],
+        recipient_ids=[session_user.id],
     )
 
     assert isinstance(notification.event_id, UUID)
 
 
 @pytest.mark.django_db
-def test_publish_notification_persists_and_fans_out(user, enabled_notifications):
+def test_publish_notification_persists_and_fans_out(session_user, enabled_notifications):
     """Publishing stores a per-recipient row and sends to the user/topic group.
 
     Uses the real (in-process ``InMemoryChannelLayer``) channels backend rather
@@ -205,18 +203,18 @@ def test_publish_notification_persists_and_fans_out(user, enabled_notifications)
     # Subscribe a real channel to the destination group so the fan-out is observable.
     channel_layer = get_channel_layer()
     channel_name = async_to_sync(channel_layer.new_channel)()
-    group_name = notification_user_topic_group(user.id, "experiment:100")
+    group_name = notification_user_topic_group(session_user.id, "experiment:100")
     async_to_sync(channel_layer.group_add)(group_name, channel_name)
 
     notifications = publish_notification(
         "experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 7, "status": "running", "unsafe": "drop"},
-        recipient_ids=[user.id],
+        recipient_ids=[session_user.id],
         event_id=event_id,
     )
 
-    assert [notification.recipient_id for notification in notifications] == [user.id]
+    assert [notification.recipient_id for notification in notifications] == [session_user.id]
     stored = WebSocketNotification.objects.get()
     assert stored.notification_type == "experiment.run_status"
     assert stored.topic == "experiment:100"
@@ -230,7 +228,7 @@ def test_publish_notification_persists_and_fans_out(user, enabled_notifications)
 
 
 @pytest.mark.django_db
-def test_publish_notification_is_idempotent_per_recipient_topic_type_and_event(user, enabled_notifications):
+def test_publish_notification_is_idempotent_per_recipient_topic_type_and_event(session_user, enabled_notifications):
     """Duplicate source events do not enqueue duplicate missed notifications."""
     from shared.notifications import publish_notification
 
@@ -241,24 +239,24 @@ def test_publish_notification_is_idempotent_per_recipient_topic_type_and_event(u
         "experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 7, "status": "running"},
-        recipient_ids=[user.id],
+        recipient_ids=[session_user.id],
         event_id=event_id,
     )
     second = publish_notification(
         "experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 7, "status": "running"},
-        recipient_ids=[user.id],
+        recipient_ids=[session_user.id],
         event_id=event_id,
     )
 
     assert first[0].id == second[0].id
     assert WebSocketNotification.objects.count() == 1
-    assert str(WebSocketNotification.objects.get()) == f"experiment.run_status:experiment:100:{user.id}"
+    assert str(WebSocketNotification.objects.get()) == f"experiment.run_status:experiment:100:{session_user.id}"
 
 
 @pytest.mark.django_db
-def test_publish_notification_disabled_creates_no_rows_and_no_fanout(user, settings):
+def test_publish_notification_disabled_creates_no_rows_and_no_fanout(session_user, settings):
     """When the subsystem is disabled (default since #941), publishing is a full no-op.
 
     Disabled mode must stop cost before persistence and fan-out: no
@@ -273,14 +271,14 @@ def test_publish_notification_disabled_creates_no_rows_and_no_fanout(user, setti
     # Subscribe a real channel to the destination group so any fan-out would be observable.
     channel_layer = get_channel_layer()
     channel_name = async_to_sync(channel_layer.new_channel)()
-    group_name = notification_user_topic_group(user.id, "experiment:100")
+    group_name = notification_user_topic_group(session_user.id, "experiment:100")
     async_to_sync(channel_layer.group_add)(group_name, channel_name)
 
     result = publish_notification(
         "experiment.run_status",
         topic="experiment:100",
         payload={"run_id": 7, "status": "running"},
-        recipient_ids=[user.id, user.id],
+        recipient_ids=[session_user.id, session_user.id],
         event_id="12345678-1234-5678-1234-567812345678",
     )
 
@@ -302,21 +300,21 @@ def test_publish_notification_disabled_creates_no_rows_and_no_fanout(user, setti
 
 
 @pytest.mark.django_db
-def test_pending_notifications_exclude_delivered_and_expired(user, settings):
+def test_pending_notifications_exclude_delivered_and_expired(session_user, settings):
     """Replay queries only return undelivered, unexpired rows for the topic."""
     from shared.notifications import pending_notifications_for
 
     settings.WEBSOCKET_NOTIFICATION_MAX_REPLAY = 10
     now = timezone.now()
     WebSocketNotification.objects.create(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"status": "running"},
         expires_at=now + timedelta(days=1),
     )
     WebSocketNotification.objects.create(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"status": "delivered"},
@@ -324,31 +322,31 @@ def test_pending_notifications_exclude_delivered_and_expired(user, settings):
         expires_at=now + timedelta(days=1),
     )
     WebSocketNotification.objects.create(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"status": "expired"},
         expires_at=now - timedelta(seconds=1),
     )
 
-    pending = pending_notifications_for(user.id, "experiment:100")
+    pending = pending_notifications_for(session_user.id, "experiment:100")
 
     assert [notification.payload for notification in pending] == [{"status": "running"}]
 
 
 @pytest.mark.django_db
-def test_prune_notifications_management_command_removes_expired_rows(user):
+def test_prune_notifications_management_command_removes_expired_rows(session_user):
     """The operational cleanup command deletes expired notification rows."""
     now = timezone.now()
     expired = WebSocketNotification.objects.create(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"status": "expired"},
         expires_at=now - timedelta(seconds=1),
     )
     active = WebSocketNotification.objects.create(
-        recipient=user,
+        recipient=session_user,
         notification_type="experiment.run_status",
         topic="experiment:100",
         payload={"status": "active"},

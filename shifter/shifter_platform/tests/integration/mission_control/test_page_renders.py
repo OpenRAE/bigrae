@@ -17,14 +17,13 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-User = get_user_model()
+from tests.factories import CTFEventFactory, CTFParticipantFactory
 
 # Exact per-page query budget. Bump deliberately (with justification) when a
 # real change adds queries; an accidental regression must fail here first.
@@ -34,15 +33,6 @@ User = get_user_model()
 # identity from keeping a session. #2593 removed the legacy template context
 # processors that added range, permission and CTF navigation queries.
 SPA_SHELL_BUDGET = 3
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(
-        username="render-user@example.com",
-        email="render-user@example.com",
-        password="render-pass-123",
-    )
 
 
 @pytest.fixture
@@ -89,17 +79,16 @@ def active_range(db, user):
 def ctf_participant(db, user):
     """Make ``user`` an active CTF participant with an active event selected."""
     from ctf.enums import ParticipantStatus
-    from ctf.models import CTFEvent, CTFParticipant
     from management.services import set_active_ctf_event
     from shared.auth import CTF_PARTICIPANT_GROUP
 
-    event = CTFEvent.objects.create(
+    event = CTFEventFactory(
         name="Render Test Event",
         created_by=user,
         event_start=timezone.now() - timedelta(hours=1),
         event_end=timezone.now() + timedelta(hours=2),
     )
-    participant = CTFParticipant.objects.create(
+    participant = CTFParticipantFactory(
         event=event,
         user=user,
         email=user.email,

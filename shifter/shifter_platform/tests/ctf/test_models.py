@@ -30,13 +30,12 @@ from ctf.models import (
     CTFSubmission,
     CTFTeam,
 )
-
-from .conftest import (
-    make_challenge,
-    make_ctf_event,
-    make_participant,
-    make_scheduled_task,
-    make_team,
+from tests.factories import (
+    CTFChallengeFactory,
+    CTFEventFactory,
+    CTFParticipantFactory,
+    CTFScheduledTaskFactory,
+    CTFTeamFactory,
 )
 
 # -----------------------------------------------------------------------------
@@ -65,7 +64,7 @@ class TestCTFEventModel:
 
     def test_event_str_representation(self):
         """Test event string representation."""
-        event = make_ctf_event(name="Test CTF Event")
+        event = CTFEventFactory.build(name="Test CTF Event")
         assert str(event) == "Test CTF Event"
 
     @pytest.mark.parametrize(
@@ -79,7 +78,7 @@ class TestCTFEventModel:
     )
     def test_event_is_active_property(self, status, expected):
         """Test is_active property for various statuses."""
-        event = make_ctf_event(status=status)
+        event = CTFEventFactory.build(status=status)
         assert event.is_active is expected
 
     @pytest.mark.parametrize(
@@ -92,13 +91,13 @@ class TestCTFEventModel:
     )
     def test_event_is_modifiable(self, status, expected):
         """Test is_modifiable for various statuses."""
-        event = make_ctf_event(status=status)
+        event = CTFEventFactory.build(status=status)
         assert event.is_modifiable is expected
 
     def test_event_duration_hours(self):
         """Test duration_hours calculation."""
         now = timezone.now()
-        event = make_ctf_event(
+        event = CTFEventFactory.build(
             event_start=now,
             event_end=now + timedelta(hours=8),
         )
@@ -113,7 +112,7 @@ class TestCTFEventModel:
     )
     def test_event_count_properties(self, relation, property_name, count):
         """Test count properties use queryset count."""
-        event = make_ctf_event()
+        event = CTFEventFactory.build()
         mock_qs = MagicMock()
         mock_qs.count.return_value = count
         with patch.object(type(event), relation, new_callable=lambda: property(lambda self: mock_qs)):
@@ -122,7 +121,7 @@ class TestCTFEventModel:
     def test_event_get_cleanup_time(self):
         """Test get_cleanup_time calculation."""
         now = timezone.now()
-        event = make_ctf_event(
+        event = CTFEventFactory.build(
             event_end=now + timedelta(hours=8),
             cleanup_delay_hours=24,
         )
@@ -132,7 +131,7 @@ class TestCTFEventModel:
     def test_event_get_spinup_time(self):
         """Test get_spinup_time calculation."""
         now = timezone.now()
-        event = make_ctf_event(
+        event = CTFEventFactory.build(
             event_start=now + timedelta(days=1),
             range_spinup_minutes=30,
         )
@@ -242,7 +241,7 @@ class TestCTFEventModel:
 
     def test_event_soft_delete(self):
         """Test soft delete sets deleted_at and calls save."""
-        event = make_ctf_event()
+        event = CTFEventFactory.build()
         assert event.deleted_at is None
 
         with patch.object(CTFEvent, "save") as mock_save:
@@ -254,7 +253,7 @@ class TestCTFEventModel:
 
     def test_event_restore(self):
         """Test restoring a soft-deleted event."""
-        event = make_ctf_event()
+        event = CTFEventFactory.build()
         event.deleted_at = timezone.now()
         assert event.is_deleted is True
 
@@ -275,7 +274,7 @@ class TestCTFChallengeModel:
 
     def test_challenge_str_representation(self):
         """Test challenge string representation."""
-        challenge = make_challenge(
+        challenge = CTFChallengeFactory.build(
             category=ChallengeCategory.WEB.value,
             name="Test Challenge",
         )
@@ -292,12 +291,12 @@ class TestCTFChallengeModel:
     def test_challenge_is_released(self, release_time_offset, expected):
         """Test is_released for various release times."""
         release_time = None if release_time_offset is None else timezone.now() + release_time_offset
-        challenge = make_challenge(release_time=release_time)
+        challenge = CTFChallengeFactory.build(release_time=release_time)
         assert challenge.is_released is expected
 
     def test_challenge_solve_count(self):
         """Test solve_count property uses queryset."""
-        challenge = make_challenge()
+        challenge = CTFChallengeFactory.build()
         mock_submissions = MagicMock()
         mock_submissions.filter.return_value.count.return_value = 3
         with patch.object(type(challenge), "submissions", new_callable=lambda: property(lambda self: mock_submissions)):
@@ -306,7 +305,7 @@ class TestCTFChallengeModel:
 
     def test_challenge_first_blood(self):
         """Test first_blood property uses queryset."""
-        challenge = make_challenge()
+        challenge = CTFChallengeFactory.build()
         mock_submission = Mock()
         mock_submissions = MagicMock()
         mock_submissions.filter.return_value.order_by.return_value.first.return_value = mock_submission
@@ -325,12 +324,12 @@ class TestCTFChallengeModel:
     )
     def test_challenge_calculate_points(self, points, total_penalty, expected):
         """Test points calculation with cumulative hint penalty (CTF-203 floor-at-0)."""
-        challenge = make_challenge(points=points)
+        challenge = CTFChallengeFactory.build(points=points)
         assert challenge.calculate_points_with_penalty(total_penalty) == expected
 
     def test_next_challenge_self_reference_rejected(self):
         """Cannot set next_challenge to self."""
-        challenge = make_challenge()
+        challenge = CTFChallengeFactory.build()
         challenge.next_challenge = challenge
         challenge.next_challenge_id = challenge.pk
         with pytest.raises(ValidationError, match="own next challenge"):
@@ -338,10 +337,10 @@ class TestCTFChallengeModel:
 
     def test_next_challenge_cross_event_rejected(self):
         """Cannot set next_challenge to a challenge in a different event."""
-        event_a = make_ctf_event(name="Event A")
-        event_b = make_ctf_event(name="Event B")
-        challenge_a = make_challenge(event=event_a)
-        challenge_b = make_challenge(event=event_b)
+        event_a = CTFEventFactory.build(name="Event A")
+        event_b = CTFEventFactory.build(name="Event B")
+        challenge_a = CTFChallengeFactory.build(event=event_a)
+        challenge_b = CTFChallengeFactory.build(event=event_b)
         challenge_a.next_challenge = challenge_b
         challenge_a.next_challenge_id = challenge_b.pk
         with pytest.raises(ValidationError, match="same event"):
@@ -349,16 +348,16 @@ class TestCTFChallengeModel:
 
     def test_next_challenge_same_event_accepted(self):
         """next_challenge in same event passes validation."""
-        event = make_ctf_event()
-        challenge_a = make_challenge(event=event)
-        challenge_b = make_challenge(event=event, name="Challenge B")
+        event = CTFEventFactory.build()
+        challenge_a = CTFChallengeFactory.build(event=event)
+        challenge_b = CTFChallengeFactory.build(event=event, name="Challenge B")
         challenge_a.next_challenge = challenge_b
         challenge_a.next_challenge_id = challenge_b.pk
         challenge_a.clean()  # Should not raise
 
     def test_next_challenge_null_accepted(self):
         """Null next_challenge passes validation."""
-        challenge = make_challenge()
+        challenge = CTFChallengeFactory.build()
         challenge.next_challenge = None
         challenge.next_challenge_id = None
         challenge.clean()  # Should not raise
@@ -374,12 +373,12 @@ class TestCTFTeamModel:
 
     def test_team_str_representation(self):
         """Test team string representation."""
-        team = make_team(name="Test Team")
+        team = CTFTeamFactory.build(name="Test Team")
         assert str(team) == "Test Team"
 
     def test_team_member_count(self):
         """Test member_count property uses queryset."""
-        team = make_team()
+        team = CTFTeamFactory.build()
         mock_members = MagicMock()
         mock_members.count.return_value = 3
         with patch.object(type(team), "members", new_callable=lambda: property(lambda self: mock_members)):
@@ -396,8 +395,8 @@ class TestCTFTeamModel:
     )
     def test_team_is_full(self, team_size_limit, member_count, expected):
         """Test is_full property for various capacities."""
-        event = make_ctf_event(team_mode=True, team_size_limit=team_size_limit)
-        team = make_team(event=event)
+        event = CTFEventFactory.build(team_mode=True, team_size_limit=team_size_limit)
+        team = CTFTeamFactory.build(event=event)
         mock_members = MagicMock()
         mock_members.count.return_value = member_count
         with patch.object(type(team), "members", new_callable=lambda: property(lambda self: mock_members)):
@@ -405,8 +404,8 @@ class TestCTFTeamModel:
 
     def test_team_is_full_no_limit(self):
         """Test is_full when no team_size_limit is set."""
-        event = make_ctf_event(team_size_limit=None, team_mode=False)
-        team = make_team(event=event)
+        event = CTFEventFactory.build(team_size_limit=None, team_mode=False)
+        team = CTFTeamFactory.build(event=event)
         assert team.is_full is False
 
 
@@ -420,7 +419,7 @@ class TestCTFParticipantModel:
 
     def test_participant_str_representation(self):
         """Test participant string representation."""
-        p = make_participant(name="Test Participant", email="participant@test.com")
+        p = CTFParticipantFactory.build(name="Test Participant", email="participant@test.com")
         assert "Test Participant" in str(p)
         assert "participant@test.com" in str(p)
 
@@ -430,14 +429,14 @@ class TestCTFParticipantModel:
 
         User = get_user_model()
 
-        p = make_participant(user_id=1, registered_at=timezone.now())
+        p = CTFParticipantFactory.build(user_id=1, registered_at=timezone.now())
         mock_user = MagicMock(spec=User)
         with patch.object(CTFParticipant, "user", new_callable=lambda: property(lambda self: mock_user)):
             assert p.is_registered is True
 
     def test_participant_is_registered_false_when_invited(self):
         """Test is_registered for invited participant (no user)."""
-        p = make_participant(
+        p = CTFParticipantFactory.build(
             user_id=None,
             registered_at=None,
             status=ParticipantStatus.REGISTERED.value,
@@ -454,7 +453,7 @@ class TestCTFParticipantModel:
     )
     def test_participant_total_score(self, aggregate_total, expected):
         """Test total_score property with various aggregate results."""
-        p = make_participant()
+        p = CTFParticipantFactory.build()
         mock_submissions = MagicMock()
         mock_submissions.filter.return_value.aggregate.return_value = {"total": aggregate_total}
         mock_awards = MagicMock()
@@ -468,7 +467,7 @@ class TestCTFParticipantModel:
 
     def test_participant_solved_challenge_count(self):
         """Test solved_challenge_count property uses queryset."""
-        p = make_participant()
+        p = CTFParticipantFactory.build()
         mock_submissions = MagicMock()
         mock_submissions.filter.return_value.count.return_value = 5
         with patch.object(type(p), "submissions", new_callable=lambda: property(lambda self: mock_submissions)):
@@ -477,15 +476,15 @@ class TestCTFParticipantModel:
 
     def test_participant_validation_team_in_non_team_event(self):
         """Test validation rejects team assignment in non-team event."""
-        event = make_ctf_event(team_mode=False)
-        team_event = make_ctf_event(team_mode=True, team_size_limit=4)
+        event = CTFEventFactory.build(team_mode=False)
+        team_event = CTFEventFactory.build(team_mode=True, team_size_limit=4)
         team = CTFTeam(
             id=uuid4(),
             event=team_event,
             name="Test Team",
             invite_code="test-code-123",
         )
-        p = make_participant(event=event, team=team)
+        p = CTFParticipantFactory.build(event=event, team=team)
 
         with pytest.raises(ValidationError) as exc_info:
             p.clean()
@@ -494,7 +493,7 @@ class TestCTFParticipantModel:
 
     def test_participant_update_last_active(self):
         """Test update_last_active method sets timestamp and calls save."""
-        p = make_participant(last_active_at=None)
+        p = CTFParticipantFactory.build(last_active_at=None)
         assert p.last_active_at is None
 
         with patch.object(CTFParticipant, "save") as mock_save:
@@ -514,7 +513,7 @@ class TestCTFSubmissionModel:
 
     def test_submission_str_representation(self):
         """Test submission string representation."""
-        event = make_ctf_event()
+        event = CTFEventFactory.build()
         participant = CTFParticipant(
             id=uuid4(),
             event=event,
@@ -546,8 +545,8 @@ class TestCTFSubmissionModel:
 
     def test_submission_validation_mismatched_event(self):
         """Test validation rejects challenge from different event."""
-        event1 = make_ctf_event()
-        event2 = make_ctf_event()
+        event1 = CTFEventFactory.build()
+        event2 = CTFEventFactory.build()
         participant = CTFParticipant(
             id=uuid4(),
             event=event1,
@@ -586,13 +585,13 @@ class TestCTFScheduledTaskModel:
 
     def test_task_default_status(self):
         """Test default status is PENDING."""
-        task = make_scheduled_task()
+        task = CTFScheduledTaskFactory.build()
         assert task.status == ScheduledTaskStatus.PENDING.value
 
     @pytest.mark.django_db
     def test_task_mark_running(self, ctf_event):
         """The running status persists through the transactional claim path."""
-        task = CTFScheduledTask.objects.create(
+        task = CTFScheduledTaskFactory(
             event=ctf_event, task_type=ScheduledTaskType.EVENT_START.value, scheduled_for=timezone.now()
         )
         task.mark_running()
@@ -602,7 +601,7 @@ class TestCTFScheduledTaskModel:
 
     def test_task_mark_failed(self):
         """Test mark_failed method sets error message."""
-        task = make_scheduled_task()
+        task = CTFScheduledTaskFactory.build()
 
         with patch.object(CTFScheduledTask, "save"):
             task.mark_failed("Connection timeout")

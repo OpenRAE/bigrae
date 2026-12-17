@@ -49,11 +49,24 @@ def _dry_run(target: str) -> str:
     return " ".join(result.stdout.replace("\\\n", " ").split())
 
 
+def _quality_job(job: str) -> dict:
+    """One job of the quality workflow."""
+    return ADR_GUARD._dw_load_workflow(REPO_ROOT, QUALITY_WORKFLOW)["jobs"][job]
+
+
+def _job_steps(job: str) -> list[dict]:
+    """Steps of a quality job, or of the local reusable workflow that the job calls."""
+    spec = _quality_job(job)
+    if "uses" not in spec:
+        return spec["steps"]
+    callee = ADR_GUARD._dw_load_workflow(REPO_ROOT, spec["uses"].removeprefix("./"))
+    return [step for callee_job in callee["jobs"].values() for step in callee_job["steps"]]
+
+
 def _job_commands(job: str, working_directory: str | None = None) -> list[str]:
     """Normalized ``run`` commands of a quality job, optionally for one directory."""
-    workflow = ADR_GUARD._dw_load_workflow(REPO_ROOT, QUALITY_WORKFLOW)
     commands = []
-    for step in workflow["jobs"][job]["steps"]:
+    for step in _job_steps(job):
         if "run" not in step:
             continue
         if working_directory is not None and step.get("working-directory") != working_directory:
@@ -106,6 +119,8 @@ class PackageLaneParityTests(unittest.TestCase):
 
     def test_packer_lane_enforces_the_package_coverage_floor(self) -> None:
         recipe = _dry_run("test-packer")
+        # packer-tests calls _python-tests.yml; a coverage artifact turns on --cov (#2881).
+        self.assertTrue(_quality_job("packer-tests")["with"].get("coverage-artifact"))
         ci_pytest = next(c for c in _job_commands("packer-tests") if "pytest" in c)
         self.assertIn("--cov", ci_pytest)
         self.assertRegex(recipe, r"--with pytest-cov pytest tests/ --cov\b")

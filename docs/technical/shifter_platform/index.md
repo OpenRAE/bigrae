@@ -16,7 +16,7 @@ Start with [supported interfaces](../../reference/interfaces.md) for exact API, 
 The [current-state handbook](../architecture.md) owns the package/dependency,
 trust, deployment and command/result/event views. The canonical layer
 classification and per-symbol service allowances live in
-[layer_imports.yaml](https://github.com/OpenRAE/bigrae/blob/dev/scripts/check_layer_imports/layer_imports.yaml).
+[`.importlinter`](https://github.com/OpenRAE/bigrae/blob/dev/.importlinter).
 
 CMS owns content and desired lifecycle. Engine owns realized state and operation application. CTF owns event/participant behavior; Management owns identity; Workspaces owns customer ancestry. Shared owns contracts and durable audit.
 Mission Control is presentation and config is the composition root. Public

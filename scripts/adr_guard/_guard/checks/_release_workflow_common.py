@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from .._common import Violation
-from ._deploy_workflow_action_pin import _dw_step_uses
+from .._workflow_model import _dw_step_uses
 
 RELEASE_WORKFLOW_PATH = ".github/workflows/release-gcp.yml"
 RELEASE_PLEASE_WORKFLOW_PATH = ".github/workflows/release-please.yml"

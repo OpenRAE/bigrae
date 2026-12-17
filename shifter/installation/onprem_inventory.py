@@ -70,10 +70,24 @@ class RangeHost(Host):
         return self
 
 
+class PlatformHost(DataHost):
+    """Optional foundation bindings; contract-only inventories remain valid."""
+
+    platform_address: Address | None = None
+    platform_interface: str | None = Field(default=None, pattern=r"^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$")
+
+    @model_validator(mode="after")
+    def paired_binding(self) -> PlatformHost:
+        """Never infer a missing address or interface."""
+        if (self.platform_address is None) != (self.platform_interface is None):
+            raise ValueError("platform address and interface must be supplied together")
+        return self
+
+
 class OnpremInventory(_ContractModel):
     """The selected dedicated footprint; later readback must verify the claims."""
 
-    platform_hosts: list[DataHost] = Field(min_length=3, max_length=3)
+    platform_hosts: list[PlatformHost] = Field(min_length=3, max_length=3)
     range_hosts: list[RangeHost] = Field(min_length=1, max_length=1024)
     backup_host: DataHost
 

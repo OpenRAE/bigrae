@@ -9,6 +9,7 @@ from .checks.adr_registry import (
 from .checks.boundary_mock import (
     check_boundary_mock_policy,
 )
+from .checks.cloud_factory_seam import check_cloud_factory_seam
 from .checks.cloud_identifiers import (
     check_mission_control_no_flag_literals,
     check_no_live_cloud_identifiers,
@@ -18,7 +19,6 @@ from .checks.deploy_workflow import (
     check_deploy_runner_exposure,
     check_deploy_workflow_plan_scope,
     check_github_oidc_no_admin_access,
-    check_workflow_action_sha_pinning,
 )
 from .checks.documentation import (
     check_documentation_coverage,
@@ -30,16 +30,8 @@ from .checks.eks_cross_stack_sourcing import (
     check_eks_cross_stack_sourcing,
 )
 from .checks.gcp_deploy_identity import check_no_live_gcp_deploy_identity
-from .checks.k8s_security import (
-    check_k8s_deployment_security_context,
-    check_k8s_network_policy_coverage,
-)
-from .checks.layer_imports import (
-    check_cloud_factory_seam,
-    check_cross_layer_model_imports,
-    check_installed_apps_classified,
-    check_layer_imports,
-)
+from .checks.import_graph_coverage import check_import_graph_coverage
+from .checks.installed_apps import check_installed_apps_classified
 from .checks.mcp_policy import (
     check_mcp_no_shell_exec,
     check_mcp_ops_tls_strict,
@@ -61,14 +53,11 @@ from .checks.secret_hygiene import (
 
 CHECKS = {
     "adr-registry": check_adr_registry,
-    "layer-imports": check_layer_imports,
-    "cross-layer-model-imports": check_cross_layer_model_imports,
     "installed-apps-classified": check_installed_apps_classified,
+    "import-graph-coverage": check_import_graph_coverage,
     "guardrail-docs": check_guardrail_docs,
     "cloud-factory-seam": check_cloud_factory_seam,
     "mcp-no-shell-exec": check_mcp_no_shell_exec,
-    "k8s-deployment-security-context": check_k8s_deployment_security_context,
-    "k8s-network-policy-coverage": check_k8s_network_policy_coverage,
     "no-plaintext-secrets-in-tfvars": check_no_plaintext_secrets_in_tfvars,
     "no-tracked-generated-artifacts": check_no_tracked_generated_artifacts,
     "no-populated-secret-env-files": check_no_populated_secret_env_files,
@@ -76,7 +65,6 @@ CHECKS = {
     "boundary-mock-policy": check_boundary_mock_policy,
     "deploy-workflow-plan-scope": check_deploy_workflow_plan_scope,
     "deploy-workflow-runner-exposure": check_deploy_runner_exposure,
-    "workflow-action-sha-pinning": check_workflow_action_sha_pinning,
     "no-live-cloud-identifiers": check_no_live_cloud_identifiers,
     "no-live-gcp-deploy-identity": check_no_live_gcp_deploy_identity,
     "no-mission-control-flag-literals": check_mission_control_no_flag_literals,
@@ -96,9 +84,8 @@ CHECKS = {
 CHECK_LEVELS = {
     "fast": [
         "adr-registry",
-        "layer-imports",
-        "cross-layer-model-imports",
         "installed-apps-classified",
+        "import-graph-coverage",
         "guardrail-docs",
         "cloud-factory-seam",
         "mcp-no-shell-exec",
@@ -109,7 +96,6 @@ CHECK_LEVELS = {
         "boundary-mock-policy",
         "deploy-workflow-plan-scope",
         "deploy-workflow-runner-exposure",
-        "workflow-action-sha-pinning",
         "no-live-cloud-identifiers",
         "no-live-gcp-deploy-identity",
         "no-mission-control-flag-literals",
@@ -128,13 +114,10 @@ CHECK_LEVELS = {
     ],
     "ci": [
         "adr-registry",
-        "layer-imports",
-        "cross-layer-model-imports",
         "installed-apps-classified",
+        "import-graph-coverage",
         "cloud-factory-seam",
         "mcp-no-shell-exec",
-        "k8s-deployment-security-context",
-        "k8s-network-policy-coverage",
         "no-plaintext-secrets-in-tfvars",
         "no-tracked-generated-artifacts",
         "no-populated-secret-env-files",
@@ -142,7 +125,6 @@ CHECK_LEVELS = {
         "boundary-mock-policy",
         "deploy-workflow-plan-scope",
         "deploy-workflow-runner-exposure",
-        "workflow-action-sha-pinning",
         "no-live-cloud-identifiers",
         "no-live-gcp-deploy-identity",
         "no-mission-control-flag-literals",

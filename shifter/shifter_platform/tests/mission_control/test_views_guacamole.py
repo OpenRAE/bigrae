@@ -41,23 +41,6 @@ def rf():
 
 
 @pytest.fixture
-def user(db):
-    from django.contrib.auth import get_user_model
-
-    return get_user_model().objects.create_user(username="guac-views@example.com", email="guac-views@example.com")
-
-
-@pytest.fixture
-def other_user(db):
-    from django.contrib.auth import get_user_model
-
-    return get_user_model().objects.create_user(
-        username="other-guac-user@example.com",
-        email="other-guac-user@example.com",
-    )
-
-
-@pytest.fixture
 def mock_user(native_guacamole):
     """A durable user for bootstrap status/open authorization checks."""
     return native_guacamole.user

@@ -17,11 +17,13 @@ seams only.
 
 ### ADR-001-R1
 
-Cross-layer imports must conform to
-scripts/check_layer_imports/layer_imports.yaml; service-package imports expose
-only the public facade (for example, cms.services), not private split-package
-implementation submodules such as cms.services.\_range_pause or from
-cms.services import \_range_pause. CyberScript is retired and no layer,
+Cross-layer imports must conform to the layer contracts in `.importlinter`.
+The `platform-layer-imports` contract lists each sanctioned seam, and `shared`
+imports no other layer. Service-package imports expose only the public facade
+(for example, cms.services), not private split-package implementation
+submodules such as cms.services.\_range_pause or from cms.services import
+\_range_pause. A cross-layer import names a module by its full path, not as a
+name imported from its parent package. CyberScript is retired and no layer,
 including shared, may import it; retained Shifter-owned contracts live natively
 under shared. The composition root may resolve Engine-owned disposable worker
 ancestry through engine.services.worker_credential_scope and rejects UUID
@@ -34,10 +36,11 @@ introduced intentionally.
 
 ### ADR-001-R3
 
-Every first-party Django app is classified in
-scripts/check_layer_imports/layer_imports.yaml as a domain, presentation,
-support/contracts, or support/composition layer. An unclassified first-party app
-in INSTALLED_APPS, a stale classification entry with no local AppConfig, or a
+Every first-party Django app is classified in the `[shifter_layers]` section
+of `.importlinter` as a domain, presentation, support/contracts, or
+support/composition layer. The classified packages must equal the Import Linter
+root packages. An unclassified first-party app in INSTALLED_APPS, a stale
+classification entry with no local AppConfig, a malformed classification, or a
 dynamic INSTALLED_APPS entry the checker cannot resolve fails closed. The
 retired documentation package (ADR-038) is not classified.
 
@@ -48,8 +51,8 @@ operation: cms.services for catalog, desired-state lifecycle, and control-plane
 orchestration; engine.services directly only for realized runtime/data-plane
 access such as terminal creation, SSH/RDP connection resolution, and NGFW
 terminal access. The mission_control -> engine.services seam is narrowed to a
-per-symbol allowlist in the allowed_symbols block of
-scripts/check_layer_imports/layer_imports.yaml (SSHConnection, connect_terminal,
+per-symbol allowlist in the `mission-control-engine-symbols` contract of
+`.importlinter` (SSHConnection, connect_terminal,
 connect_ngfw_terminal, get_ssh_connection_info, get_rdp_connection_info,
 get_ranges_for_ngfw); importing any other engine.services symbol, or a bare
 engine.services module import that hides the symbol, is a violation, so
@@ -113,6 +116,11 @@ package, and excludes `debugpy` from runtime dependencies.
 
 ## Enforcement
 
+Import Linter enforces every layer import rule (#2879).
+The repository-root `.importlinter` defines the platform rules, and `shifter/packer/.importlinter` defines the preparation worker rule.
+The `import-graph-coverage` ADR guard check fails when an importable module under a root package is outside the Import Linter graph.
+The [layer import enforcement design](../architecture/layer-import-enforcement-design-2879.md) gives the rule mapping.
+
 - pre-commit
 - ci
 - claude-hook
@@ -124,10 +132,9 @@ package, and excludes `debugpy` from runtime dependencies.
 - `docs/architecture/engine-import-design-2865.md`
 - `shifter/shifter_platform/pyproject.toml`
 - `docs/architecture/cms-import-design-2867.md`
-- `scripts/check_layer_imports/layer_imports.yaml`
-- `scripts/check_layer_imports/check_layer_imports.py`
 - `scripts/adr_guard/adr_guard.py`
 - `.importlinter`
+- `shifter/shifter_platform/scripts/facade_contracts.py`
 - `shifter/shifter_platform/management/management/commands/check_model_fks.py`
 - [Mission Control Runtime Service Boundary Preflight (#994)](https://github.com/OpenRAE/bigrae/blob/a1dbd59ec1b869200779bd822184cb1dcce4ede5/docs/_deprecated/architecture/mission-control-runtime-service-boundary-preflight-994.md)
 - `shifter/shifter_platform/config/credential_scope.py`

@@ -13,17 +13,16 @@ import json
 from uuid import uuid4
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from cms.handlers import parse_sns_message, process_event, process_range_event
 from cms.models import App, AppType, Instance, InstanceType, RangeInstance, Request
 from cms.signals import range_status_changed
-from engine.models import Range as EngineRange
 from engine.models import RangeEventOutbox
 from engine.models import Request as EngineRequest
 from engine.services._operation_apply.effects import _enqueue_range_status_event
 from shared.enums import RequestType, ResourceStatus
+from tests.factories import EngineRangeFactory
 
 # Opaque #1325 workspace scope binding (ADR-046-R3). These suites do not
 # exercise tenancy; a fixed scalar stands in for the value the CMS launch
@@ -31,13 +30,6 @@ from shared.enums import RequestType, ResourceStatus
 _WORKSPACE_ID = 1
 
 pytestmark = pytest.mark.django_db
-
-User = get_user_model()
-
-
-@pytest.fixture
-def user(db):
-    return User.objects.create_user(username="cms-handlers@example.com", email="cms-handlers@example.com")
 
 
 def _sns(payload: dict) -> dict:
@@ -81,7 +73,7 @@ def _recorded_range_event(user, instance, status):
         request_id=instance.request.request_id, request_type=RequestType.RANGE.value, user=user
     )
     fields = {"pk": instance.range_id} if instance.range_id is not None else {}
-    runtime = EngineRange.objects.create(
+    runtime = EngineRangeFactory(
         request=request, user=user, workspace_id=instance.workspace_id, status=status, **fields
     )
     _enqueue_range_status_event(runtime, status, "")

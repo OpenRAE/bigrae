@@ -19,7 +19,7 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
-from config._runtime_env import required_runtime_env
+from config._runtime_env import is_test_run, required_runtime_env
 
 __all__ = [
     "DATABASES",
@@ -175,12 +175,12 @@ def _validate_cloud_sql_proxy(host: str, user: str, *, iam_auth: bool) -> None:
 def _build_databases() -> dict[str, dict[str, object]]:
     """Return the DATABASES setting.
 
-    Under ``TESTING=1`` the backend is chosen by the explicit ``TEST_DB_BACKEND``
+    Under a test run (``is_test_run()``) the backend is chosen by the explicit ``TEST_DB_BACKEND``
     selector (``sqlite`` default, or ``postgres`` for the CI production-semantics
     lane); the PostgreSQL test lane uses the stock backend (never RDS IAM). The
     deployed (non-testing) path is unchanged and honours ``DB_IAM_AUTH``.
     """
-    if os.environ.get("TESTING") == "1":
+    if is_test_run():
         if _resolve_test_db_backend() == "sqlite":
             return _sqlite_database()
         return _postgres_database(iam_auth=False)

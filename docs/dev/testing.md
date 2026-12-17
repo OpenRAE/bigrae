@@ -34,7 +34,6 @@ The prerequisites column lists additional tools or services.
 | Packer helpers | `make test-packer` | Packer for validation cases; they skip locally without it and fail in CI | Tests (packer) | yes |
 | Installation CLI | `make test-installation` | None | Tests (installation) | yes |
 | Bootstrap scripts | `make test-bootstrap` | None (unit selection) | Tests (bootstrap) | yes |
-| Layer-import checker | `make test-check-layer-imports` | None | Tests (check_layer_imports) | yes |
 | Helm chart contracts | `make test-charts` | Helm | Tests (charts) | yes |
 | Repository guard | `make test-adr-guard` | None | Tests (adr_guard) | yes |
 | GCP scripts | `uv run pytest tests/` in `scripts/gcp` | None (unit selection) | Tests (gcp scripts) | no |
@@ -186,6 +185,18 @@ the suspected predecessor and failing case together in one process.
 Also check that the next operation uses its own adapter after the patch ends. This follows
 Python's [guidance on where to patch](https://docs.python.org/3.12/library/unittest.mock.html#where-to-patch).
 
+## Test data
+
+Platform tests create model rows with the [factory_boy](https://factoryboy.readthedocs.io/en/stable/orms.html) factories in `shifter/shifter_platform/tests/factories/`.
+Use a factory instead of `Model.objects.create(...)` for a model that has one.
+Give the factory only the values that the test examines.
+Use `.build()` for an unsaved instance; it does not access the database.
+
+The `user` and `other_user` fixtures in `tests/conftest.py` give unprivileged users.
+Do not define another fixture with these names.
+A test that needs staff status, a session, a workspace, or a policy grant uses a fixture with a different name.
+The [factories design](../architecture/platform-model-factories-design-2876.md) lists the factories and their defaults.
+
 ## Coverage: two complementary floors
 
 Production coverage measures owned code only. Each publishing package sets
@@ -205,7 +216,6 @@ Floors only stay level or rise. A reduction requires a reviewed, time-bounded ex
 | `shifter/engine/provisioner` | 80% | 79 |
 | `shifter/installation` | 97% | 96 |
 | `scripts/bootstrap` | 86% | 85 |
-| `scripts/check_layer_imports` | 96% | 95 |
 | `shifter/packer` | 76% | 75 |
 
 **SPA (frontend) floor.** The Django-hosted React SPA (`shifter/shifter_platform/frontend`) defines coverage floors in `vite.config.ts`.
@@ -347,8 +357,8 @@ Each tool owns one file type:
 | --- | --- | --- |
 | Packer template | `packer validate` for the AWS and GCP directories, with the plugin versions in `packer-plugins.lock` | Tests (packer) |
 | Packer template | Security and composition rules on the parsed templates, in `test_template_policy.py` | Tests (packer) |
-| Shell script | ShellCheck and syntax-tree download rules in `lint/shell_downloads.py` | Lint (packer) |
-| PowerShell script | PSScriptAnalyzer with `shifter/packer/PSScriptAnalyzerSettings.psd1` | Lint (packer) |
+| Shell script | ShellCheck and syntax-tree download rules in `lint/shell_downloads.py` | Lint (packer scripts) |
+| PowerShell script | PSScriptAnalyzer with `shifter/packer/PSScriptAnalyzerSettings.psd1` | Lint (packer scripts) |
 | Script and workflow step behavior | The script or the workflow `run:` step runs against command shims | Tests (packer) |
 | PowerShell script behavior | The script runs in `pwsh` against PowerShell function doubles and fake drives, in `test_windows_scripts.py` | Tests (packer) |
 

@@ -37,6 +37,7 @@ printf '%s,admission-test-admin,admission-test-admin,system:masters\n' "${token}
   --service-account-signing-key-file="${work}/sa.key" \
   --token-auth-file="${work}/tokens.csv" \
   --authorization-mode=RBAC \
+  --allow-privileged=true \
   >"${work}/kube-apiserver.log" 2>&1 &
 
 cat >"${work}/kubeconfig" <<KUBECONFIG

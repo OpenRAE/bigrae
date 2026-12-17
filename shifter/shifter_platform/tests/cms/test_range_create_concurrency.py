@@ -45,12 +45,12 @@ User = get_user_model()
 
 
 @pytest.fixture
-def user(db):
+def workspace_user(user):
+    """The shared user with a resolved personal workspace."""
     from workspaces.services import resolve_personal_workspace
 
-    result = User.objects.create_user(username="cms-race@example.com", email="cms-race@example.com")
-    resolve_personal_workspace(result)
-    return result
+    resolve_personal_workspace(user)
+    return user
 
 
 def _race(user_id, scenario_id, agent_id, barrier):
@@ -76,13 +76,13 @@ def _race(user_id, scenario_id, agent_id, barrier):
 class TestConcurrentCreateRange:
     RACERS = 6
 
-    def test_exactly_one_active_range_wins(self, user, make_agent, hydratable_scenario):
-        agent = make_agent(user)
+    def test_exactly_one_active_range_wins(self, workspace_user, make_agent, hydratable_scenario):
+        agent = make_agent(workspace_user)
         barrier = threading.Barrier(self.RACERS)
 
         with ThreadPoolExecutor(max_workers=self.RACERS) as executor:
             futures = [
-                executor.submit(_race, user.id, hydratable_scenario.scenario_id, agent.id, barrier)
+                executor.submit(_race, workspace_user.id, hydratable_scenario.scenario_id, agent.id, barrier)
                 for _ in range(self.RACERS)
             ]
             outcomes = [future.result(timeout=60) for future in futures]
@@ -96,6 +96,6 @@ class TestConcurrentCreateRange:
 
         # Exactly one active Mission Control range for the user, and no orphan
         # Request rows from the losers' rolled-back reservations.
-        active = RangeInstance.objects.filter(user_id=user.id, range_source=RangeSource.MISSION_CONTROL.value)
+        active = RangeInstance.objects.filter(user_id=workspace_user.id, range_source=RangeSource.MISSION_CONTROL.value)
         assert active.count() == 1
-        assert CmsRequest.objects.filter(user=user).count() == 1
+        assert CmsRequest.objects.filter(user=workspace_user).count() == 1

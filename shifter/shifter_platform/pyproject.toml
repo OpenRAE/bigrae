@@ -111,6 +111,7 @@ dev = [
     "types-Markdown>=3.7.0",
     "cel-python>=0.5.0",
     "pytest-split>=0.10.0",
+    "factory-boy>=3.3.3",
 ]
 
 [tool.pytest.ini_options]
@@ -228,7 +229,9 @@ ignore = [
 
 # Bandit - security scanning
 [tool.bandit]
-exclude_dirs = [".venv", "tests"]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
 skips = ["B101"]  # assert OK in production code for this project
 
 # Mypy - static type checking
