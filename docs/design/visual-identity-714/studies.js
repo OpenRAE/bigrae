@@ -2,7 +2,14 @@
 "use strict";
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
-const concept = ["a", "b", "c"].includes(params.get("concept")) ? params.get("concept") : "a";
+function selectConcept(value) {
+ switch (value) {
+  case "b": return "b";
+  case "c": return "c";
+  default: return "a";
+ }
+}
+const concept = selectConcept(params.get("concept"));
 root.dataset.concept = concept;
 root.dataset.theme = params.get("theme") === "light" || (concept === "b" && params.get("theme") !== "dark") ? "light" : "dark";
 const config = {
@@ -109,8 +116,15 @@ function meridian() {
 function identity() {
  return `${heading(`${config.name} / identity`, "A candidate direction for BigRAE. The maintainer selected Clarity on 2026-12-17.", `STUDY ${concept.toUpperCase()}`)}${tabs()}<section class="brand-sheet"><div><div class="brand-hero"><span class="eyebrow">OPEN CYBER RANGE PLATFORM</span>${wordmark()}<p>${config.pitch}</p></div><div class="specimens" role="img" aria-label="Monochrome mark at 16, 32 and 64 pixels">${mark("tiny")}${mark("medium")}${mark("large")}<span class="muted">One color.<br>16 / 32 / 64 px.</span></div><div class="type-sample"><span class="eyebrow">${config.type}</span><h2>Read the situation.<br>Make the next move.</h2><p>POLARIS / Team 04 is ready for inspection.</p><p class="mono">rng-polaris-04 · eu-west-1 · 14:32:06 UTC</p></div></div><div class="brand-notes"><p class="eyebrow">DESIGN INTENT</p><h2>${config.pitch}</h2><p>${config.description}</p><div class="swatches" role="img" aria-label="Canvas, surface, accent, text and success colors"><span class="swatch bg"></span><span class="swatch surface"></span><span class="swatch accent"></span><span class="swatch ink"></span><span class="swatch state"></span></div><p class="mono">Canvas / Surface / Accent / Ink / Success</p><h3>Gradient discipline</h3><p>${config.gradient}</p><h3>Voice</h3><p>${config.voice}</p><div class="voice"><h3>Connection interrupted</h3><p>The range is still running. Reconnect to continue your session.</p><p><strong>Empty:</strong> No ranges yet. Create a range from a scenario to get started.</p></div><p><small>Original vector studies. Local fonts retain their SIL OFL 1.1 notices. Geometry icons are temporary study drawings; production keeps Lucide. See <a href="README.md">asset provenance</a>.</small></p></div></section>`;
 }
+function workspaceView() {
+ switch (concept) {
+  case "b": return clarity();
+  case "c": return meridian();
+  default: return vector();
+ }
+}
 function render() {
- document.querySelector("#workspace").innerHTML = (currentView === "identity" ? identity() : {a:vector,b:clarity,c:meridian}[concept]()) + footer();
+ document.querySelector("#workspace").innerHTML = (currentView === "identity" ? identity() : workspaceView()) + footer();
  drawRows();
  const search = document.querySelector("#range-search"); if(search) search.value = query;
  const select = document.querySelector("#status-filter"); if(select) select.value = filter;
