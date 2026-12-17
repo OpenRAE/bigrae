@@ -1,9 +1,9 @@
-# Shifter identity research — #714
+# Shifter identity research for #714
 
 Note added 2026-12-17: the product name changed to BigRAE on 2026-10-25.
 The maintainer selected B, Clarity, on 2026-12-17.
 The [BigRAE brand guidelines](../brand/guidelines.md) define the final identity.
-The text below is the dated research record and keeps its original wording.
+The text below is the dated research record and keeps its original findings.
 
 Date: 2026-09-14. Status: three unselected studies; product implementation has
 not started. This is desk research and a heuristic design evaluation, not a
@@ -37,7 +37,7 @@ research material only and is not bundled or traced into Shifter assets.
 | [SentinelOne: unified triage](https://www.sentinelone.com/blog/singularity-operations-center-unified-security-operations-for-rapid-triage/) | Article and the actual unified-alerts screenshot, including filters, selected rows, and actions | A compact table, persistent filters and grouped actions support work across multiple objects. The screenshot has a light work area with a narrow dark header and restrained purple selection. Borrow the queue/detail relationship and explicit selection, not its branded palette or mark. Vector tests a queue with an adjacent inspector. |
 | [Wiz platform](https://www.wiz.io/platform) | Live marketing page, its blue/pink graph illustration, and the first-party description of Security Graph and attack-path prioritization | The public brand is open and graphic, with a bold blue accent. The graph connects risk to resource relationships. The illustration is marketing artwork, **not** evidence of actual console geometry. Clarity tests the relationship-oriented paradigm with original resource nodes and a persistent inspector. |
 | [CrowdStrike Next-Gen SIEM](https://www.crowdstrike.com/en-us/platform/next-gen-siem/) | Live page and visible embedded dark dashboard image; [2024 data sheet](https://www.crowdstrike.com/wp-content/uploads/2024/05/falcon-next-gen-siem-datasheet.pdf) for workbench context | Strong red brand framing and directional teal/red light surround a much quieter dark console. The console has neutral surfaces and purposeful data color. Separate expressive identity surfaces from working UI. Meridian explores a bounded directional field; it does not copy the vendor's light artwork. Some live-page text did not render in the research browser, so typography conclusions do not rely on it. |
-| [Cloudflare: thinking about color](https://blog.cloudflare.com/thinking-about-color/) | First-party design-system rationale, palette and contrast examples | Their designers evaluate color in composed interfaces and visualizations, not just swatches. Apply candidate colors to actual operational content and keep brand, action and status roles distinct. |
+| [Cloudflare: thinking about color](https://blog.cloudflare.com/thinking-about-color/) | First-party design-system rationale, palette and contrast examples | Their designers evaluate color in composed interfaces and visualizations, not only as swatches. Apply candidate colors to actual operational content and keep brand, action and status roles distinct. |
 | [Cloudflare: dark mode](https://blog.cloudflare.com/dark-mode/) | First-party implementation and visual evaluation account | Off-black replaced harsh black; modes required auditing controls and charts beyond reversing a scale. Give every study a designed light and dark mode and check both. |
 | [Elastic UI data grid](https://eui.elastic.co/docs/components/tabular-content/data-grid/) and [display controls](https://eui.elastic.co/v113.1.0/docs/components/data-grid/style-and-display/index.html) | Official component guidance | Grids fit comparable, schema-driven information. Density is a user concern, not permission to shrink every label. Use aligned tabular data, readable row targets, and monospace only where it improves technical comparison. |
 
@@ -102,9 +102,9 @@ user-reviewed visual direction, not a detector score.
 
 | Study | Character | Gradient and typography | Main tradeoff |
 | --- | --- | --- | --- |
-| A — Vector | Graphite operations instrument; offset slab mark; cool blue actions | Tonal steel-blue brand field; IBM Plex Sans and Mono; compact headings and three-pixel control corners | Strongest daily-operator scan efficiency. Less dramatic as a brand presentation. |
-| B — Clarity | Porcelain investigation workspace; bracket mark; ultramarine emphasis | Bounded ultramarine brand field; Source Sans 3 with Plex Mono; larger entity heading | Most approachable and explanatory. The relationship canvas is useful only when dependencies matter and occupies more space. |
-| C — Meridian | Petrol and mineral campaign identity; stepping mark; copper action accent | Controlled petrol-to-copper field; Barlow headings with Plex Sans and Mono | Strongest distinctive presentation and trainer context. The banner must be reduced on dense routine pages. |
+| A: Vector | Graphite operations instrument; offset slab mark; cool blue actions | Tonal steel-blue brand field; IBM Plex Sans and Mono; compact headings and three-pixel control corners | Strongest scan efficiency for daily operators. Less dramatic as a brand presentation. |
+| B: Clarity | Porcelain investigation workspace; bracket mark; ultramarine emphasis | Bounded ultramarine brand field; Source Sans 3 with Plex Mono; larger entity heading | Most approachable and explanatory. The relationship canvas is useful only when dependencies matter and occupies more space. |
+| C: Meridian | Petrol and mineral campaign identity; stepping mark; copper action accent | Controlled petrol-to-copper field; Barlow headings with Plex Sans and Mono | Strongest distinctive presentation and trainer context. The banner must be reduced on dense routine pages. |
 
 My initial recommendation is **Vector for an operator-first product**, with
 Meridian worth choosing if brand distinction and live exercise presentation are

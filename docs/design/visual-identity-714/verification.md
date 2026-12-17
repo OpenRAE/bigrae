@@ -15,7 +15,7 @@ Chromium through Playwright, with locally served assets:
   inspection passed for A and C. Selecting a resource in B changes its inspector.
 - Exercise-brief dialogs open and close with Escape. Native modal focus entry,
   Tab cycling and focus return were checked separately.
-- Both themes were exercised using the actual toggle, not just CSS overrides.
+- Both themes were exercised using the study toggle, not only CSS overrides.
 - No page JavaScript errors in the interaction pass.
 - At 390 pixels, the document does not overflow horizontally. Wide tables and
   the relationship diagram scroll within their own regions. Identity sheets
@@ -23,7 +23,7 @@ Chromium through Playwright, with locally served assets:
 - C's inspector remains available at 1024 pixels below the main content.
 - All requested page assets are local. The demos make no external requests.
 
-This is automated checking plus a visual/keyboard review, not a comprehensive
+This is automated checking plus a visual/keyboard review, not a complete
 accessibility audit, assistive-technology certification, or human usability
 validation. Final production work needs the full semantic state/interaction
 matrix, supported-language checks, and tests of real data and permissions.

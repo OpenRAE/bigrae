@@ -22,9 +22,9 @@ not a token catalog.
 
 The implementation must make the reviewed `primitive -> semantic -> component`
 model in the foundation the one authored runtime token catalog. Its runtime
-home must be under `shifter/shifter_platform/static/css/design-system/` so the
-existing Django staticfiles/WhiteNoise pipeline can serve it to legacy templates
-and Vite can consume the same authored CSS for the SPA. The documentation must
+home must be under `shifter/shifter_platform/static/css/design-system/`.
+The existing Django staticfiles/WhiteNoise pipeline can then serve it to legacy
+templates. Vite can consume the same authored CSS for the SPA. The documentation must
 describe and link to that catalog; it must not retain a copied, independently
 editable token file. Generated Vite output remains an artifact, never a source.
 
@@ -37,8 +37,8 @@ portal design-system bypass.
 
 Existing SPA primitives in `frontend/src/components/ui/`, built on Radix,
 class-variance-authority, Lucide, and Tailwind, remain the component
-implementation boundary. A feature may compose or domain-wrap a primitive, but
-may not fork a generic button, input, dialog, table, badge, alert, tabs,
+implementation boundary. A feature may compose or domain-wrap a primitive.
+It may not fork a generic button, input, dialog, table, badge, alert, tabs,
 tooltip, empty/loading state, or shell pattern. The component inventory, state
 matrix, accessibility requirements, and domain-status mapping remain owned by
 the foundation document.
@@ -73,12 +73,14 @@ the foundation document.
 ## Review Rule and Extensibility Seam
 
 Review rejects raw visual literals and app-local generic component styling in
-portal code unless the value is inside the central primitive catalog or a
-documented, time-bounded legacy adapter. Raw values required for third-party
+portal code. The exceptions are values in the central primitive catalog and in
+a documented, time-bounded legacy adapter. Raw values required for third-party
 vendor CSS stay isolated in `static/css/vendor/`; they are not a design-system
-precedent. Use the existing Stylelint/ESLint/SPA unit-and-axe/Playwright gates;
-any automated new rejection rule is a guardrail change and must be documented
-with the ADR registry rather than silently weakening or bypassing those gates.
+precedent.
+
+Use the existing Stylelint/ESLint/SPA unit-and-axe/Playwright gates.
+A new automated rejection rule is a guardrail change. Document it with the ADR
+registry. Do not silently weaken or bypass those gates.
 
 The extension seam is semantic token aliases plus primitive variants. A new
 theme, density mode, or status treatment changes token mappings or a primitive
