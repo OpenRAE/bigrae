@@ -5,15 +5,12 @@ import { Loader2 } from "lucide-react";
 import type { InstancePresentation } from "@/api/types";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { titleCase } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { isConsoleCapable } from "./consoleTargets";
+import { instanceRoleLabel, isConsoleCapable } from "./consoleTargets";
 import { useGuacamoleSession, type GuacamoleSession } from "./guacamole";
 import { missionControlTerminalPath } from "./routes";
-
-function titleCase(value: string): string {
-  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
-}
 
 function GuacamoleButton({
   label,
@@ -95,7 +92,7 @@ export function InstanceTable({ instances }: Readonly<{ instances: InstancePrese
         {instances.map((instance, index) => (
           <TableRow key={instance.uuid ?? `${instance.name}-${index}`}>
             <TableCell className="font-medium">{instance.name || "—"}</TableCell>
-            <TableCell>{titleCase(instance.role)}</TableCell>
+            <TableCell>{instanceRoleLabel(instance.role)}</TableCell>
             <TableCell>{titleCase(instance.os_type)}</TableCell>
             <TableCell className="font-mono text-sm text-muted-foreground">{instance.private_ip ?? "—"}</TableCell>
             <TableCell>
