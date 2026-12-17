@@ -162,18 +162,28 @@ A session value is the output of `oidc_login.py`, a variable whose name contains
 A value that is read back from a file that holds a session value is also a session value.
 A file path and standard input can carry the value.
 
-The `required-operations` rule covers the image checks, the real OIDC login, the first-login proof, the two probes with the login session file, and the worker heartbeat checks.
+The `required-operations` rule covers these operations:
+
+- The image checks.
+- The real OIDC login and the first-login proof.
+- The two probes with the login session file.
+- The worker heartbeat checks.
+
 The runtime dependency probe must use the production export and the `portal` profile.
 A command counts only by the program that it runs and its arguments.
 The rule reads through `wait_for`, `smoke_run`, `docker run`, `docker exec`, and `uv run`.
 A command that only names an operation, such as `echo /smoke/page_smoke.py`, does not count.
-A command in a function body, a loop body, an `if`, a negation, or a `&&` list does not count. In a `||` list, only the left operand of `|| fail` counts.
+
+A command in a function body, a loop body, an `if`, a negation, or a `&&` list does not count.
+In a `||` list, only the left operand of `|| fail` counts.
 An `exit` must have a literal non-zero status, `exec` must not replace the harness, and a trap must name a harness function.
 These commands could otherwise end the run with success before the checks.
 A top-level `set -e -o pipefail` must run before each operation, and no `set` command may disable `errexit` or `pipefail`.
+
 `test_harness_helpers.py` runs each required `assert_*` helper from `stack_smoke.sh` against a docker double.
 Each helper must pass when its check passes and fail the run when its check fails.
 The test also runs `check_worker_heartbeats` with the default worker list from `stack_smoke.sh`.
 The default list must check the CMS worker and the CTF scheduler.
 A missing heartbeat fails the run, and an override list with no worker fails the run.
+
 The unit tests in this directory test these rules, the helpers, the probes, the runtime dependency check, and the log filter.
