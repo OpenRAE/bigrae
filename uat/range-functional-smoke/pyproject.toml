@@ -51,6 +51,8 @@ ignore = ["T201"]
 "tests/**/*.py" = ["S105", "S106", "S107"]
 
 [tool.bandit]
-exclude_dirs = [".venv", "tests"]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
 # B101 assert (pytest idiom).
 skips = ["B101"]

@@ -345,8 +345,8 @@ Each tool owns one file type:
 | --- | --- | --- |
 | Packer template | `packer validate` for the AWS and GCP directories, with the plugin versions in `packer-plugins.lock` | Tests (packer) |
 | Packer template | Security and composition rules on the parsed templates, in `test_template_policy.py` | Tests (packer) |
-| Shell script | ShellCheck and syntax-tree download rules in `lint/shell_downloads.py` | Lint (packer) |
-| PowerShell script | PSScriptAnalyzer with `shifter/packer/PSScriptAnalyzerSettings.psd1` | Lint (packer) |
+| Shell script | ShellCheck and syntax-tree download rules in `lint/shell_downloads.py` | Lint (packer scripts) |
+| PowerShell script | PSScriptAnalyzer with `shifter/packer/PSScriptAnalyzerSettings.psd1` | Lint (packer scripts) |
 | Script and workflow step behavior | The script or the workflow `run:` step runs against command shims | Tests (packer) |
 | PowerShell script behavior | The script runs in `pwsh` against PowerShell function doubles and fake drives, in `test_windows_scripts.py` | Tests (packer) |
 

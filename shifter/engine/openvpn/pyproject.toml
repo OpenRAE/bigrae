@@ -37,3 +37,11 @@ omit = ["tests/*"]
 [tool.coverage.report]
 fail_under = 80
 show_missing = true
+
+[tool.bandit]
+# Bandit runs from this directory in CI (_python-sast.yml). The "./" prefix
+# excludes only the top-level directories: Bandit matches exclusions as substrings.
+exclude_dirs = ["./.venv", "./tests"]
+# B101 assert. B404/B603: the controller runs the fixed openvpn and nft binaries
+# with a literal argv and no shell; nft input is built from validated values.
+skips = ["B101", "B404", "B603"]
