@@ -119,7 +119,7 @@ The repo now has guardrail enforcement in ADR registry, adr_guard, CI, hooks, an
 - TESTS → TEST `scripts/bootstrap/tests/test_gcp_control_plane.py` (GDC substrate orchestration through operation ports)
 - IMPLEMENTS → CONFIG `scripts/adr_guard/boundary_mock_baseline.json` (Reduced repository boundary-mock ratchet with no replacement exception)
 - TESTS → TEST `scripts/adr_guard/tests/test_quality_path_ownership.py` (Bandit ownership and root portal-image-context routing)
-- TESTS → TEST `shifter/shifter_platform/tests/platform/test_stack_smoke_job.py` (Authenticated smoke redirects cannot forward session cookies)
+- TESTS → TEST `scripts/stack-smoke/test_page_smoke.py` (Authenticated smoke redirects cannot forward session cookies)
 
 - IMPLEMENTS → GITHUB_ISSUE `2869` (Separate Django-free contracts from the Django code in shared)
 - IMPLEMENTS → CONFIG `.importlinter` (Forbid direct and indirect Django and DRF imports in shared.contracts under ADR-001-R7)

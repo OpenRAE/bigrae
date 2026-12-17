@@ -21,7 +21,7 @@ import { ExternalLink, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Terminal, useTerminalConnectionState } from "./Terminal";
-import type { ConsoleTarget } from "./consoleTargets";
+import { instanceRoleLabel, type ConsoleTarget } from "./consoleTargets";
 import { useGuacamoleSession } from "./guacamole";
 import { ConnectionBadge, TerminalCloseAlert } from "./terminalStatus";
 
@@ -67,6 +67,7 @@ export function TerminalSlot({ target, label, tmuxWheelScrolling = false, childr
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {children}
           <span className="truncate text-sm font-medium">{target.name}</span>
+          <span className="text-xs text-muted-foreground">{instanceRoleLabel(target.role)}</span>
           {target.private_ip ? (
             <span className="font-mono text-xs text-muted-foreground">{target.private_ip}</span>
           ) : null}
