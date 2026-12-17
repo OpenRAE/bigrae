@@ -1,5 +1,10 @@
 # Shifter identity research — #714
 
+Note added 2026-12-17: the product name changed to BigRAE on 2026-10-25.
+The maintainer selected B, Clarity, on 2026-12-17.
+The [BigRAE brand guidelines](../brand/guidelines.md) define the final identity.
+The text below is the dated research record and keeps its original wording.
+
 Date: 2026-09-14. Status: three unselected studies; product implementation has
 not started. This is desk research and a heuristic design evaluation, not a
 usability study with Shifter operators. References demonstrate useful patterns;

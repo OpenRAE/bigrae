@@ -22,3 +22,5 @@ Palo has agreed to OSS Shifter, but the current frontend embeds Cortex/XDR look-
 
 - DOCUMENTS → DOCUMENTATION `docs/design/ux-002-oss-visual-identity-preflight.md` (UX-002 OSS Visual Identity Preflight (architecture guardrails for partial debrand))
 - DOCUMENTS → GITHUB_ISSUE `Brad-Edwards/bigrae#718` (Strip Cortex/Palo branding and swap theme to neutral interim (partial UX-002))
+- DOCUMENTS → DOCUMENTATION `docs/design/brand/guidelines.md` (BigRAE brand guidelines: original logo, palette, typography, iconography, voice, and tone)
+- DOCUMENTS → GITHUB_ISSUE `714` (BigRAE visual identity design)

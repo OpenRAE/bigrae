@@ -2,19 +2,23 @@
 
 Status: pre-implementation guidance
 
-Issue: GitHub #714, "OSS Shifter visual identity design"
+Issue: GitHub #714, "BigRAE visual identity design"
+
+Baseline refreshed 2026-12-17.
 
 This note narrows the already-reviewed foundation in
-[`docs/design/spa-design-system-foundation-1299.md`](../design/spa-design-system-foundation-1299.md)
-and its [preflight](spa-design-system-foundation-preflight-1299.md). It is not
-an implementation plan or a page-migration authorization.
+[`docs/design/spa-design-system-foundation-1299.md`](../design/spa-design-system-foundation-1299.md).
+It is not an implementation plan or a page-migration authorization.
 
 ## Decision and Boundary
 
-The deployed portal has three competing visual vocabularies today:
-`static/css/theme.css` (`--theme-*`), SPA `frontend/src/index.css`
-(`--background`, Tailwind aliases), and the documented `--ds-*` catalog under
-`docs/design/design-system/`. UX-001 is not satisfied by adding a fourth one.
+The deployed portal has two visual vocabularies:
+`static/css/theme.css` (`--theme-*`) for the retained Django pages, and SPA
+`frontend/src/index.css` (`--background`, Tailwind aliases). Issue #3050 removed
+the former `--ds-*` examples under `docs/design/design-system/`. UX-001 is not
+satisfied by adding a third vocabulary. The
+[BigRAE brand guidelines](../design/brand/guidelines.md) supply identity values,
+not a token catalog.
 
 The implementation must make the reviewed `primitive -> semantic -> component`
 model in the foundation the one authored runtime token catalog. Its runtime

@@ -23,7 +23,7 @@ const paths = {
 };
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.box}</svg>`;
 const mark = extra => `<svg class="mark ${extra || ""}" viewBox="0 0 36 32" aria-hidden="true">${config.mark}</svg>`;
-const wordmark = () => `<span class="wordmark">${mark()}<span>shifter</span></span>`;
+const wordmark = () => `<span class="wordmark">${mark()}<span>BigRAE</span></span>`;
 const stateLabel = { ready: "Ready", degraded: "Degraded", provisioning: "Provisioning", stopped: "Stopped" };
 const status = state => `<span class="status ${state}">${stateLabel[state]}</span>`;
 const ranges = [
@@ -40,9 +40,9 @@ let query = "";
 let filter = "all";
 let resource = "workstation-02";
 document.querySelector(`[data-direction="${concept}"]`).setAttribute("aria-current", "page");
-document.title = `Shifter — ${config.name} identity study`;
+document.title = `BigRAE — ${config.name} identity study`;
 function sidebar() {
- return `<aside class="sidebar" aria-label="Shifter navigation specimen">${wordmark()}
+ return `<aside class="sidebar" aria-label="BigRAE navigation specimen">${wordmark()}
  <div class="workspace-label"><span class="eyebrow">Workspace</span><strong>Northstar Lab</strong></div>
  <div class="side-group"><span class="eyebrow">Operate</span><span class="side-item">${icon("grid")}Overview</span><span class="side-item active">${icon("box")}Ranges</span><span class="side-item">${icon("flag")}Events</span></div>
  <div class="side-group"><span class="eyebrow">Author</span><span class="side-item">${icon("code")}Scenarios</span><span class="side-item">${icon("book")}Catalog</span></div>
@@ -50,7 +50,7 @@ function sidebar() {
  <div class="side-bottom"><div class="profile"><span class="avatar">MC</span><div><strong>Morgan Chen</strong><br><small>Operator</small></div></div></div></aside>`;
 }
 function shell() {
- document.querySelector("#app").innerHTML = `<div class="shell">${sidebar()}<div class="main-column"><div class="topbar"><strong>Shifter</strong><span class="divider"></span><span class="mode">Operate</span><span>Northstar Lab</span><span class="right timestamp">Snapshot <time>14:32 UTC</time></span>${icon("clock")}</div><main id="workspace" class="content" tabindex="-1"></main></div></div>`;
+ document.querySelector("#app").innerHTML = `<div class="shell">${sidebar()}<div class="main-column"><div class="topbar"><strong>BigRAE</strong><span class="divider"></span><span class="mode">Operate</span><span>Northstar Lab</span><span class="right timestamp">Snapshot <time>14:32 UTC</time></span>${icon("clock")}</div><main id="workspace" class="content" tabindex="-1"></main></div></div>`;
  render();
 }
 function tabs() { return `<nav class="page-tabs" aria-label="Study view"><button data-view="workspace" aria-pressed="${currentView === "workspace"}">Workspace</button><button data-view="identity" aria-pressed="${currentView === "identity"}">Identity & typography</button></nav>`; }
@@ -107,7 +107,7 @@ function meridian() {
  <aside class="brief" id="inspector" aria-label="Selected range"><p class="eyebrow">OPERATOR NOTE / 01</p><h2>${selected.name}</h2><p>${selected.scenario}</p><div class="notice state-${selected.state}"><strong>${selected.cause}</strong><p>${selected.detail}</p></div><dl><div><dt>Ready assets</dt><dd class="mono">${selected.assets}</dd></div><div><dt>Owner</dt><dd>${selected.owner}</dd></div><div><dt>Region</dt><dd class="mono">${selected.region}</dd></div></dl><button class="primary" data-action="inspect">Review connection →</button><div class="brief-meta"><p>Next: compare findings at 15:40. Keep the range available through the debrief.</p></div></aside></div>`;
 }
 function identity() {
- return `${heading(`${config.name} / identity`, "A candidate direction for Shifter. Selection and final asset refinement are still open.", `STUDY ${concept.toUpperCase()}`)}${tabs()}<section class="brand-sheet"><div><div class="brand-hero"><span class="eyebrow">OPEN CYBER RANGE PLATFORM</span>${wordmark()}<p>${config.pitch}</p></div><div class="specimens" role="img" aria-label="Monochrome mark at 16, 32 and 64 pixels">${mark("tiny")}${mark("medium")}${mark("large")}<span class="muted">One color.<br>16 / 32 / 64 px.</span></div><div class="type-sample"><span class="eyebrow">${config.type}</span><h2>Read the situation.<br>Make the next move.</h2><p>POLARIS / Team 04 is ready for inspection.</p><p class="mono">rng-polaris-04 · eu-west-1 · 14:32:06 UTC</p></div></div><div class="brand-notes"><p class="eyebrow">DESIGN INTENT</p><h2>${config.pitch}</h2><p>${config.description}</p><div class="swatches" role="img" aria-label="Canvas, surface, accent, text and success colors"><span class="swatch bg"></span><span class="swatch surface"></span><span class="swatch accent"></span><span class="swatch ink"></span><span class="swatch state"></span></div><p class="mono">Canvas / Surface / Accent / Ink / Success</p><h3>Gradient discipline</h3><p>${config.gradient}</p><h3>Voice</h3><p>${config.voice}</p><div class="voice"><h3>Connection interrupted</h3><p>The range is still running. Reconnect to continue your session.</p><p><strong>Empty:</strong> No ranges yet. Create a range from a scenario to get started.</p></div><p><small>Original vector studies. Local fonts retain their SIL OFL 1.1 notices. Geometry icons are temporary study drawings; production keeps Lucide. See <a href="README.md">asset provenance</a>.</small></p></div></section>`;
+ return `${heading(`${config.name} / identity`, "A candidate direction for BigRAE. The maintainer selected Clarity on 2026-12-17.", `STUDY ${concept.toUpperCase()}`)}${tabs()}<section class="brand-sheet"><div><div class="brand-hero"><span class="eyebrow">OPEN CYBER RANGE PLATFORM</span>${wordmark()}<p>${config.pitch}</p></div><div class="specimens" role="img" aria-label="Monochrome mark at 16, 32 and 64 pixels">${mark("tiny")}${mark("medium")}${mark("large")}<span class="muted">One color.<br>16 / 32 / 64 px.</span></div><div class="type-sample"><span class="eyebrow">${config.type}</span><h2>Read the situation.<br>Make the next move.</h2><p>POLARIS / Team 04 is ready for inspection.</p><p class="mono">rng-polaris-04 · eu-west-1 · 14:32:06 UTC</p></div></div><div class="brand-notes"><p class="eyebrow">DESIGN INTENT</p><h2>${config.pitch}</h2><p>${config.description}</p><div class="swatches" role="img" aria-label="Canvas, surface, accent, text and success colors"><span class="swatch bg"></span><span class="swatch surface"></span><span class="swatch accent"></span><span class="swatch ink"></span><span class="swatch state"></span></div><p class="mono">Canvas / Surface / Accent / Ink / Success</p><h3>Gradient discipline</h3><p>${config.gradient}</p><h3>Voice</h3><p>${config.voice}</p><div class="voice"><h3>Connection interrupted</h3><p>The range is still running. Reconnect to continue your session.</p><p><strong>Empty:</strong> No ranges yet. Create a range from a scenario to get started.</p></div><p><small>Original vector studies. Local fonts retain their SIL OFL 1.1 notices. Geometry icons are temporary study drawings; production keeps Lucide. See <a href="README.md">asset provenance</a>.</small></p></div></section>`;
 }
 function render() {
  document.querySelector("#workspace").innerHTML = (currentView === "identity" ? identity() : {a:vector,b:clarity,c:meridian}[concept]()) + footer();
