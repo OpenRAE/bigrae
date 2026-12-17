@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   build:
+    name: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -87,14 +88,15 @@ jobs:
           retention-days: 7
 
   publish:
+    name: publish
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: adapter-sdk-pypi
     permissions:
-      actions: read
-      id-token: write
+      actions: read  # Downloads the build job artifact of this run.
+      id-token: write  # Gets the OIDC token for PyPI trusted publishing.
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:

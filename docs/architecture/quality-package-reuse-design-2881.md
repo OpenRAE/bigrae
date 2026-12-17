@@ -28,7 +28,7 @@ A matrix job does not fit this repository for three reasons:
 Each caller job in `.github/workflows/_quality.yml` keeps its job ID, `name`, `needs`, `if`, and `permissions`.
 These caller jobs call the reusable workflows:
 
-- Lint: provisioner, packer, openvpn, bootstrap, GCP scripts, layer-import checker, the three deployment utilities, installation, event-load harness, and range functional smoke.
+- Lint: provisioner, packer, openvpn, bootstrap, GCP scripts, the three deployment utilities, installation, event-load harness, and range functional smoke.
 - SAST: the same packages, the platform, and the adapter SDK.
 - Tests: the same packages as lint, except that `shifter-engine-tests` is the provisioner caller.
 

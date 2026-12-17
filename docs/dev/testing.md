@@ -34,7 +34,6 @@ The prerequisites column lists additional tools or services.
 | Packer helpers | `make test-packer` | Packer for validation cases; they skip locally without it and fail in CI | Tests (packer) | yes |
 | Installation CLI | `make test-installation` | None | Tests (installation) | yes |
 | Bootstrap scripts | `make test-bootstrap` | None (unit selection) | Tests (bootstrap) | yes |
-| Layer-import checker | `make test-check-layer-imports` | None | Tests (check_layer_imports) | yes |
 | Helm chart contracts | `make test-charts` | Helm | Tests (charts) | yes |
 | Repository guard | `make test-adr-guard` | None | Tests (adr_guard) | yes |
 | GCP scripts | `uv run pytest tests/` in `scripts/gcp` | None (unit selection) | Tests (gcp scripts) | no |
@@ -205,7 +204,6 @@ Floors only stay level or rise. A reduction requires a reviewed, time-bounded ex
 | `shifter/engine/provisioner` | 80% | 79 |
 | `shifter/installation` | 97% | 96 |
 | `scripts/bootstrap` | 86% | 85 |
-| `scripts/check_layer_imports` | 96% | 95 |
 | `shifter/packer` | 76% | 75 |
 
 **SPA (frontend) floor.** The Django-hosted React SPA (`shifter/shifter_platform/frontend`) defines coverage floors in `vite.config.ts`.

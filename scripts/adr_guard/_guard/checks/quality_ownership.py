@@ -47,7 +47,7 @@ from ._quality_ownership_routing import (
     _quality_unit_routing_violations,
     _QualityProbe,
 )
-from .layer_imports import (
+from .installed_apps import (
     _classified_packages,
 )
 
@@ -254,7 +254,7 @@ def _quality_package_reconciliation(contract: _QualityContract, repo_root: Path,
     neither side may reference a package the other does not know about."""
     try:
         classified = _classified_packages(repo_root)
-    except (OSError, UnicodeDecodeError) as exc:
+    except ValueError as exc:
         return [
             viol(
                 _QUALITY_CONTRACT_REL,
@@ -270,7 +270,7 @@ def _quality_package_reconciliation(contract: _QualityContract, repo_root: Path,
             viol(
                 _QUALITY_CONTRACT_REL,
                 f"quality unit references package {pkg!r} that is not in the #1523 "
-                "classification (scripts/check_layer_imports/layer_imports.yaml)",
+                "classification ([shifter_layers] in .importlinter)",
             )
         )
     for pkg in sorted(classified - declared):

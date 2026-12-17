@@ -235,7 +235,8 @@ sequenceDiagram
 - No exception entry is added. The admin `change_list.html` rule is cosmetic, and
   the policy does not weaken for it.
 - ADR-006-R3 records the designated egress proxy exception, and the
-  `k8s-network-policy-coverage` check enforces its exact shape.
+  `platform/charts/policy/network_policy.rego` Conftest policy enforces its
+  exact shape.
 - The CTF scheduler's Google identity can create, read and delete objects only
   under `ctf-content-images/` in the assets bucket (IAM condition). The GCP
   release verifier includes the `content-egress` workload.

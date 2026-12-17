@@ -27,24 +27,27 @@ EXPECTED_PACKAGES = {
     "workspaces",
 }
 
-_CLASSIFICATION_YAML = """\
-classification:
-  domain:
-    - engine
-    - cms
-    - management
-    - ctf
-  presentation:
-    - mission_control
-  support_contracts:
-    - shared
-  support_composition:
-    - config
-
-allowed:
-  engine:
-    - shared
+_ROOT_PACKAGES = "engine cms management ctf mission_control shared config"
+_LAYERS = """\
+[shifter_layers]
+domain =
+    engine
+    cms
+    management
+    ctf
+presentation =
+    mission_control
+support_contracts =
+    shared
+support_composition =
+    config
 """
+
+
+def _policy(layers: str = _LAYERS, root_packages: str = _ROOT_PACKAGES) -> str:
+    """Render an Import Linter policy with a layer classification section."""
+    roots = "".join(f"    {package}\n" for package in root_packages.split())
+    return f"[importlinter]\nroot_packages =\n{roots}\n{layers}"
 
 
 def _write_repo(
@@ -52,11 +55,9 @@ def _write_repo(
     *,
     installed_apps_body: str,
     app_packages: set[str],
-    classification_yaml: str = _CLASSIFICATION_YAML,
+    policy: str | None = None,
 ) -> None:
-    policy = root / "scripts" / "check_layer_imports" / "layer_imports.yaml"
-    policy.parent.mkdir(parents=True, exist_ok=True)
-    policy.write_text(classification_yaml, encoding="utf-8")
+    (root / ".importlinter").write_text(_policy() if policy is None else policy, encoding="utf-8")
 
     platform = root / "shifter" / "shifter_platform"
     for pkg in app_packages:
@@ -82,9 +83,41 @@ class InstalledAppsClassifiedTests(unittest.TestCase):
         classified = ADR_GUARD._classified_packages(ADR_GUARD.REPO_ROOT)
         self.assertEqual(classified, EXPECTED_PACKAGES)
 
-    def test_adr_guard_layers_have_set_equality_with_classification(self) -> None:
-        classified = ADR_GUARD._classified_packages(ADR_GUARD.REPO_ROOT)
-        self.assertEqual(set(ADR_GUARD.LAYERS), classified)
+    def test_malformed_classification_fails_closed(self) -> None:
+        apps = {"engine", "cms", "management", "ctf", "mission_control", "shared", "config"}
+        body = "INSTALLED_APPS = [\n" + "".join(f"    '{p}.apps.Config',\n" for p in sorted(apps)) + "]\n"
+        cases = {
+            "missing section": (_policy(layers=""), "no [shifter_layers] section"),
+            "unknown role": (_policy(layers=_LAYERS + "gateway =\n    edge\n"), "unknown roles ['gateway']"),
+            "empty role": (_policy(layers=_LAYERS.replace("    mission_control\n", "")), "roles without packages"),
+            "two roles": (
+                _policy(layers=_LAYERS.replace("    mission_control\n", "    mission_control\n    cms\n")),
+                "more than one role to ['cms']",
+            ),
+            "graph roots differ": (
+                _policy(root_packages="engine cms management ctf mission_control shared"),
+                "differ from Import Linter root_packages",
+            ),
+            "unparseable": ("[importlinter\n", "cannot parse .importlinter"),
+        }
+        for name, (policy, message) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                _write_repo(root, installed_apps_body=body, app_packages=apps, policy=policy)
+                violations = ADR_GUARD.check_installed_apps_classified(root, None)
+                self.assertEqual(len(violations), 1)
+                self.assertIn(message, violations[0].message)
+                self.assertEqual(violations[0].path, ".importlinter")
+
+    def test_missing_policy_fails_closed(self) -> None:
+        apps = {"engine", "cms", "management", "ctf", "mission_control", "shared", "config"}
+        body = "INSTALLED_APPS = [\n" + "".join(f"    '{p}.apps.Config',\n" for p in sorted(apps)) + "]\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root, installed_apps_body=body, app_packages=apps)
+            (root / ".importlinter").unlink()
+            violations = ADR_GUARD.check_installed_apps_classified(root, None)
+            self.assertEqual([violation.message for violation in violations], ["cannot read .importlinter"])
 
     def test_consistent_temp_repo_passes(self) -> None:
         apps = {"engine", "cms", "management", "ctf", "mission_control", "shared", "config"}

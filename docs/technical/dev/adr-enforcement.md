@@ -20,7 +20,7 @@ The current enforcement stack has six parts:
 3. `scripts/adr_guard/` (the `adr_guard` tool)
    Repo-native policy runner and the entrypoint for ADR conformance checks.
    `adr_guard.py` is the executable CLI entry point and compatibility facade; it
-   bootstraps `sys.path` once and re-exports the internal `_guard` package. Each concern family has a module under `_guard/checks/`. Examples include `k8s_security.py`, `secret_hygiene.py`, and `deploy_workflow.py`. `cloud_identifiers.py` owns the AWS-shaped `no-live-cloud-identifiers` scan. `gcp_deploy_identity.py` owns its GCP chart-values complement, `no-live-gcp-deploy-identity`. Shared kernels are `_guard/_common.py` and `_guard/_workflow_model.py`. The former supplies `Violation`, repository/Git helpers, and exception filtering. The latter supplies the `_dw_*` workflow-as-data model.
+   bootstraps `sys.path` once and re-exports the internal `_guard` package. Each concern family has a module under `_guard/checks/`. Examples include `secret_hygiene.py`, `deploy_workflow.py`, and `release_workflow.py`. `cloud_identifiers.py` owns the AWS-shaped `no-live-cloud-identifiers` scan. `gcp_deploy_identity.py` owns its GCP chart-values complement, `no-live-gcp-deploy-identity`. Shared kernels are `_guard/_common.py` and `_guard/_workflow_model.py`. The former supplies `Violation`, repository/Git helpers, and exception filtering. The latter supplies the `_dw_*` workflow-as-data model.
 
  `_guard/_registry.py` owns `CHECKS` and `CHECK_LEVELS`; `_guard/_cli.py` owns argument parsing. The
    deploy-environment evaluator does not execute workflow shell. It removes
@@ -253,26 +253,24 @@ The first slice intentionally stays small:
   while keeping each validator independently reviewable and within the static
   analysis limits enforced for guardrail code. Validator helpers have concise docstrings. The documentation check stays below the enforced file-size limit so SonarCloud can analyze guardrail changes on every PR.
 
-- `layer-imports`
-  Enforces the existing cross-layer import policy from `scripts/check_layer_imports/layer_imports.yaml`.
-  Every first-party Django app is classified there (ADR-001-R3, #1523) as a
-  domain (`engine`, `cms`, `management`, `ctf`, `workspaces`), presentation
-  (`mission_control`), support/contracts (`shared`), or support/composition
-  (`config`) layer. `workspaces` is the organization/workspace tenancy domain
-  added by ADR-046 (#1325); other layers reach it only through
-  `workspaces.services` and carry a scalar `workspace_id` rather than a
-  cross-layer ForeignKey. Service-package imports may use only the public facade (for
-  example `cms.services`); private split-package submodules such as
-  `cms.services._range_pause` are not cross-layer seams. This covers `import cms.services._range_pause` and `from cms.services import _range_pause`. An AST pass detects the latter because the regex scan sees only the facade path. The rule exists in ADR guard, `scripts/check_layer_imports/check_layer_imports.py`, and `management check_model_fks`. Tests require their package lists to equal the canonical classification. `.importlinter` adds package-level enforcement. `shared` remains the freely importable
-  contracts layer.
-  The `config` composition root may import `policy_admin_registrations` from `engine.services` (#3040).
-  That function returns Engine's read-only operator inspection registrations for `config.policy_admin_site`.
-  `config` still imports no domain model. The ADR guard and the standalone checker both pin this allowlist.
-
 - `installed-apps-classified`
-  Fails closed when an installed first-party Django app lacks classification in `layer_imports.yaml`. It also rejects stale classifications without a local `AppConfig` and dynamic `INSTALLED_APPS` expressions that cannot be statically resolved. This enforces ADR-001-R3 (#1523).
+  Fails closed when an installed first-party Django app lacks classification in the `[shifter_layers]` section of `.importlinter`.
+  Each first-party Django app has one role: domain (`engine`, `cms`, `management`, `ctf`, `workspaces`), presentation (`mission_control`), support/contracts (`shared`), or support/composition (`config`).
+  The check reads the section with `configparser`.
+  It fails for a missing or malformed section, or for an unknown or empty role.
+  It also fails for a package with two roles, or for packages that differ from the Import Linter `root_packages`.
+  It also rejects stale classifications without a local `AppConfig` and dynamic `INSTALLED_APPS` expressions that cannot be statically resolved. This enforces ADR-001-R3 (#1523).
   The retired `documentation` package (ADR-038) has no `AppConfig` and is not
   classified.
+
+- `import-graph-coverage`
+  Fails when Import Linter cannot see an importable module under a root package (ADR-001-R1, ADR-031-R1, #2879).
+  Grimp analyzes only regular packages, but Python imports a directory without `__init__.py` as a namespace package.
+  The check reads `root_packages` from `.importlinter` and `shifter/packer/.importlinter`.
+  It requires `__init__.py` in each directory between an importable module and its root package.
+  A directory or file name that is not a Python identifier cannot be imported, so the check skips it.
+  It also fails for a missing or invalid configuration, or a root package without a directory.
+  It runs at the fast and ci levels, so pre-commit and CI run it. The Claude edit hook also runs it on each edited file.
 
 - `guardrail-docs`
   Requires guardrail changes to update ADR or developer docs in the same change.
@@ -286,9 +284,6 @@ The first slice intentionally stays small:
   When a commit is rejected for attribution markers, disable Cursor commit/PR
   attribution in `~/.cursor/cli-config.json` only; project `.cursor/cli.json`
   cannot set attribution (permissions-only per Cursor CLI docs).
-
-- `cross-layer-model-imports`
-  Fails on direct cross-layer model imports inside service layers. The current tree already satisfies this rule, so it is part of the default guard.
 
 - `boundary-mock-policy`
   Enforces ADR-019-R1: new Python tests may patch real process, network,
@@ -341,7 +336,21 @@ The first slice intentionally stays small:
   (`frontend/e2e/a11y/`), not this check.
 
 - `import-linter`
-  Adds package-level forbidden-import contracts across the main Django app layers.
+  Import Linter is the one tool that enforces the layer import rules (#2879).
+  The [layer import enforcement design](../../architecture/layer-import-enforcement-design-2879.md) maps each rule to its contract.
+  The `platform-layer-imports` independence contract makes the platform layers independent (ADR-001-R1, ADR-001-R2).
+  Each of its `ignore_imports` lines is one sanctioned seam: the importer may use that public module and its descendants.
+  `workspaces` is the organization/workspace tenancy domain added by ADR-046 (#1325); other layers reach it only through sanctioned seams and carry a scalar `workspace_id`.
+  The `shared-layer-imports` contract keeps `shared` free of other layers, and `cyberscript-retired` rejects the retired CyberScript package.
+  The `public-cross-layer-imports` contract reads the import statements in `scripts/facade_contracts.py`.
+  It rejects a private module or name in another layer, such as `import cms.services._range_pause` or `from cms.services import _range_pause`.
+  It also rejects `from cms import services`: a cross-layer import names a module by its full path.
+  The `facade_symbols` contracts limit some seams to listed symbols (ADR-001-R4).
+  For example, the `config` composition root may import `policy_admin_registrations` from `engine.services` (#3040).
+  That function returns Engine's read-only operator inspection registrations for `config.policy_admin_site`.
+  `shifter/packer/.importlinter` keeps the preparation worker from importing the RAES module family (ADR-031-R1).
+  The CI `Architecture (import linter)` job and the `Lint (packer)` job run the contracts.
+  Commit hooks do not run them (ADR-003); the Claude edit hook runs them for platform and packer Python files and `.importlinter` files.
   The exhaustive layer contracts reject unclassified children and upward imports in `engine` and `engine.services` (ADR-001-R5).
   Forbidden contracts reject imports of the engine root and of a module's own service, model, ECS, or handler facade.
   The [engine import design (#2865)](../../architecture/engine-import-design-2865.md) describes the layers.
@@ -455,142 +464,17 @@ The first slice intentionally stays small:
   their build provenance (`scripts/bootstrap/gcp_base_images.py`, issues #2309,
   #2571, #2679, and #2668).
 
-- `workflow-action-sha-pinning`
-  Enforces ADR-037-R1: every non-local `uses:` action in a cloud-credentialed
-  workflow must pin a full 40-hex commit SHA. A workflow is credentialed when
-  it requests `id-token: write`, uses a non-GitHub-hosted or computed `runs-on`
-  selector, or reads a named secret. Cloud-auth actions
-  (`aws-actions/configure-aws-credentials`, `google-github-actions/auth`) and
-  `workload_identity_provider` inputs also classify a workflow as credentialed. The
-  check parses workflows as data via the `_dw_*` model and fails closed: an
-  unparseable workflow, an unclassifiable ref, or a mutable ref (tag or branch)
-  is a violation. `actions/*` is in scope. Keep the `# <version>` comment next to
-  each SHA for Dependabot. Refresh guidance:
+- `zizmor-unpinned-uses` and `zizmor-unpinned-images`
+  Enforce ADR-037-R1 with zizmor 1.33.1. The `workflow-lint` CI job and the
+  `zizmor` pre-commit hook run these audits. zizmor runs offline with `--pedantic` and
+  `--strict-collection` on every workflow, composite action, and Dependabot
+  file. `.github/zizmor.yml` sets the `hash-pin` policy for every action, so
+  each remote `uses:` reference, including `actions/*`, must pin a full 40-hex
+  commit SHA. A `docker://` action and a job or service image must pin an OCI
+  `sha256` digest. Local `./` references are exempt. Every zizmor finding fails
+  the job, and an unparseable input also fails it. Keep the `# <version>`
+  comment next to each SHA for Dependabot. Refresh guidance:
   `docs/architecture/rev1-build-deployment-provenance.md`.
-
-- `release-workflow-provenance`
-  Enforces ADR-070-R1 with ADR-004-R23, ADR-003-R5, and ADR-037-R1, R5, and R7
-  on `.github/workflows/release-gcp.yml`. It reads the workflow as data and
-  fails closed when the workflow is missing or cannot be parsed. Only
-  `workflow_dispatch` and `workflow_call` may start the workflow (#2660). The
-  only caller is the `release-gcp` job of `release-please.yml`. That workflow
-  must start only on a push to `main`. The job must run only when a release tag
-  points at the pushed commit, and it must not inherit secrets. That fact, the
-  version, and the commit must come from an unconditional `release-commit` step
-  after the Release Please action. The caller rules are in
-  `scripts/adr_guard/_guard/checks/_release_workflow_caller.py`. Each job that publishes (it logs
-  in to a registry, authenticates to a cloud, or pushes an image) must bind the
-  `gcp-release` Environment and run on a GitHub-hosted runner. In that job, a
-  step before the first publishing step must reject every ref except
-  `refs/heads/main`, `refs/heads/dev`, and `refs/heads/deploy-test`. Every non-local action must pin a full commit
-  SHA. Every pushed image build must produce an SBOM and maximum provenance.
-  An `actions/attest-build-provenance` step in the same job must sign that
-  exact digest with `push-to-registry: true`. A deployment verifies this registry
-  copy of the attestation without GitHub. Before the deployer image attestation,
-  an unconditional step must scan the deployer digest with the blocking Trivy
-  gate (`--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`). The step must
-  use `platform/deployer/gcp/trivyignore.yaml`, which holds only time-boxed
-  vendor-binary exposures.
-
-  The check also covers the guest image workflows (#2668, ADR-037-R8 and R9) in
-  `scripts/adr_guard/_guard/checks/_release_workflow_guests.py`. A missing or
-  unparseable guest workflow is a violation:
-
-  - `packer-gcp.yml` starts only from `workflow_dispatch` and has no
-    `environment` or `publish_target` input.
-  - `packer-gcp-validate.yml` starts only from `workflow_call`. The build
-    workflow calls it with a local reference. It passes only
-    `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_PACKER_VALIDATE_SERVICE_ACCOUNT`, and
-    `GCP_PROJECT_ID`, each from the secret of the same name. A called workflow
-    reads an Environment secret only when the caller passes its name.
-  - Each job that publishes binds its fixed Environment (`gcp-image-build` or
-    `gcp-image-validate`) and runs on a GitHub-hosted runner. Before its first
-    publishing step, it rejects every ref except `refs/heads/dev` and
-    `refs/heads/main`.
-  - The job that pushes the guest image needs the validation job. An
-    `actions/attest-build-provenance` step in that job signs the pushed digest
-    with `push-to-registry: true`.
-
-  The check runs at the `fast` and `ci` levels;
-  `scripts/adr_guard/tests/test_release_workflow.py` covers it.
-
-- `TFLint`
-  Adds Terraform linting on top of `terraform fmt` and `terraform validate`.
-  The initial profile is intentionally narrow: it leaves existing repo-wide
-  debt rules disabled so the new gate enforces signal instead of legacy noise.
-
-- `gitleaks`
-  Scans newly introduced commits for likely secrets, with a small repo config for approved false positives.
-
-- `cloud-factory-seam`
-  Enforces ADR-005-R1: every cloud adapter module in `cloud/aws/` must have a
-  counterpart in `cloud/gcp/` and vice versa. Catches provider parity drift
-  when one side adds a new adapter without the other. Runs in both fast and ci
-  levels.
-
-- `kubeconform`
-  Validates the rendered Helm chart for every supported values file against
-  the official schemas (`k8s-schema` job). The GKE custom resources use a CRD
-  catalog pinned to one commit. Catches misspelled fields, invalid resource
-  types, and schema violations before they reach a cluster. Pinned to the
-  target GKE Kubernetes version.
-
-- `helm lint`
-  Validates the Helm chart, the only Kubernetes renderer (ADR-007). This is the
-  correct validation boundary for raw chart templates, which are not parseable
-  by generic YAML tooling before render time.
-
-- `kube-linter`
-  Enforces Kubernetes security and best practices: non-root containers,
-  read-only root filesystems, resource limits, privilege escalation prevention,
-  and more. Configured via `.kube-linter.yaml`. The `chart-lint-security` job
-  runs it on the rendered chart for every supported values file.
-
-- `checkov-k8s`
-  CIS Kubernetes benchmark and container security checks on the rendered Helm
-  chart for every supported values file (`security-k8s` job, #2571). A
-  **blocking gate** under ADR-004-R11 since #2558
-  (`soft_fail: false`, no `continue-on-error`). This posture is separate from
-  Terraform Checkov policy and from the Trivy configuration scan. Accepted-risk
-  waivers use resource `checkov.io/skipN` annotations plus a matching
-  `docs/adr/exceptions.yaml` entry (`rule_id: ADR-004-R11`, owner, reason with
-  the Checkov policy ID, `expires_on`, `paths`).
-
-- `trivy-config`
-  Trivy configuration scan of the first-party Dockerfiles and Terraform
-  (`security-trivy-config` job). A **blocking gate** under ADR-004-R11 since
-  #2566. The job scans `shifter/engine`, `shifter/shifter_platform`,
-  `shifter/packer`, and `platform/terraform`. It runs every root and fails on
-  any finding. The Trivy binary is checksum-pinned, and the checks bundle is
-  pinned by digest. Change the digest only on purpose.
-
-  An exception uses an exact-resource `trivy:ignore:<ID>:exp:<date>` comment.
-  Trivy cannot ignore an absence check inline, so those entries go in
-  `.trivyignore-config.yaml`. Each exception has a matching
-  `docs/adr/exceptions.yaml` entry with the same expiry. The root
-  `.trivyignore.yaml` stays the exact-release image policy. See the
-  [#2566 design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/blocking-trivy-config-design-2566.md).
-
-  ADR-008-R5's [#2564 CMEK design](https://github.com/OpenRAE/bigrae/blob/dev/docs/architecture/gcp-gcs-cmek-design-2564.md)
-  puts every Terraform-owned GCS bucket on a customer-managed key. A
-  `trivy config` scan of `platform/terraform/gcp` reports no GCP-0066 finding,
-  with no exception. The `security-trivy-config` gate enforces it since #2566. The `terraform test` contracts of `modules/gcs-cmek`,
-  `modules/portal/gcs`, `modules/image-export-storage`,
-  `modules/raes-package-storage`, and `global/cicd-oidc` enforce the keys and
-  the lifecycle KMS roles.
-
-- `checkov-terraform`
-  IaC security scan over first-party Terraform in `platform/terraform/`. A
-  **blocking gate** under ADR-004-R11. Pre-commit (`.pre-commit-config.yaml`
-  `checkov`) and the GitHub Actions `security-iac` job both consume the same
-  config at `platform/terraform/.checkov.yaml`; `--soft-fail` is not set on
-  either surface. Accepted-risk waivers (Checkov `skip-check` entries in
-  `.checkov.yaml` or inline `# checkov:skip=CKV_X:…` comments on individual
-  resources) MUST have a matching entry in `docs/adr/exceptions.yaml` with
-  `rule_id: ADR-004-R11`, owner, reason (containing the Checkov policy ID),
-  `expires_on`, and affected `paths`. `adr_guard.py` rejects expired
-  exceptions, forcing owner re-review. Do not create a separate Checkov
-  waiver registry; the ADR exceptions registry is the audit trail.
 
 - `k8s-image-registry`
   Verifies that the image roots in the chart's GCP values files
@@ -603,63 +487,45 @@ The first slice intentionally stays small:
   commands create the platform and jobs namespaces with the same labels.
   Enforces ADR-006-R1.
 
-- `k8s-deployment-security-context`
-  Enforces ADR-006-R2 against the rendered output of
-  `helm template platform/charts/shifter -f <values>` for each entry
-  in `HELM_VALUES_FILES` (`values-aws-dev.yaml`, `values-aws-prod.yaml`,
-  `values-gcp-dev.yaml`, `values-gcp-prod.yaml`). The chart is the only
-  Kubernetes renderer (ADR-007, #2571), so the check reads exactly what a
-  deploy applies. Kind-based filtering, not filename-based, means a
-  Deployment rendered from any template is scanned.
-  Multi-document files (`---` separator) and indentless YAML
-  sequences are supported.
-  Per pod template: `securityContext.seccompProfile.type` must be
-  `RuntimeDefault`. Per container AND init container: the *effective*
-  context (after pod-level inheritance for `runAsNonRoot`,
-  `runAsUser`, `runAsGroup`) must satisfy
-  `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]` with
-  no `capabilities.add`, `readOnlyRootFilesystem: true`,
-  `runAsNonRoot: true`, `securityContext.privileged` not `true`, an
-  optional container-level `seccompProfile.type` (when set) equal to
-  `RuntimeDefault`, and `runAsUser`/`runAsGroup` set to positive
-  integers (booleans are rejected since Python treats `bool` as a
-  subclass of `int`). Runs in the `ci` level (`--all --level ci`,
-  including CI) and in a dedicated pre-commit hook `adr-guard-k8s`
-  (separate from `adr-guard-fast`) that triggers on
-  `platform/charts/shifter/` changes. Not in the `fast` level, so
-  unrelated `--level fast` invocations and the system-Python
-  `adr-guard-fast` hook do not pull in the YAML or helm dependencies.
-  **Runtime dependencies:** PyYAML (`pyyaml>=6.0`) and Helm (`v3.15.4`).
-  CI's `adr-conformance` job runs on `ubuntu-latest` with uv-managed Python 3.11 and `pyyaml==6.0.2`.
-  It verifies the pinned Helm archive digest before extracting it into `${RUNNER_TEMP}/helm-bin/`.
-  That directory is added to `$GITHUB_PATH`.
-  The test job uses the same Python and PyYAML versions under coverage.
-  Chart-rendering unit tests use a Helm shim instead of the real executable.
+- `conftest-pod-security` and `conftest-network-policy`
+  Enforce ADR-006-R2 and ADR-006-R3 with Conftest 0.71.1 and the Rego policy in
+  `platform/charts/policy/`. The `chart-lint-security` CI job renders the chart
+  with `helm template` for each supported values file (`values.yaml`,
+  `values-aws-dev.yaml`, `values-aws-prod.yaml`, `values-gcp-dev.yaml`,
+  `values-gcp-prod.yaml`). It runs `conftest verify` on the policy tests, then
+  `conftest test --combine` on the renders. The `chart-policy` pre-commit hook
+  runs the same commands when a file under `platform/charts/` changes. The hook
+  needs `helm` and `conftest` on `PATH`.
 
-  The local `adr-guard-k8s` hook uses `language: python` with `additional_dependencies: pyyaml>=6.0`.
-  Helm remains a developer prerequisite when a changed chart selects this check.
-  Complements kube-linter's `run-as-non-root`, `no-read-only-root-fs`, and `privilege-escalation-container` checks. It adds `seccompProfile`, capability drop/add, container seccomp overrides, privileged-mode, pod inheritance, and initContainer coverage. Implementation note: the validator is
-  decomposed into focused helpers (`_check_container_basic_fields`,
-  `_check_container_capabilities`, `_check_container_seccomp`,
-  `_check_container_identity`, `_resolve_pod_spec`,
-  `_resolve_pod_sc`, `_validate_containers_list`, `_chart_scan_requested`,
-  `_validate_chart_renders`) so each piece
-  stays under SonarCloud's cognitive-complexity threshold and tests
-  can target each clause independently.
+  `pod_security.rego` (ADR-006-R2) checks every rendered Deployment. The pod
+  `seccompProfile.type` must be `RuntimeDefault`. For each container and init
+  container, the effective context after pod-level inheritance must satisfy
+  these rules:
 
-- `k8s-network-policy-coverage`
-  Enforces ADR-006-R3 against the rendered Helm chart output for
-  each supported values file. Every BigRAE namespace discovered in
-  that output must have a default-deny `NetworkPolicy` with an
-  empty pod selector and both `Ingress` and `Egress` policy types.
-  The check also rejects broad egress `ipBlock` CIDRs (`0.0.0.0/0`
-  and `::/0`) in BigRAE NetworkPolicies, forcing policies to use
-  explicit GCLB, Google API, private service, and in-cluster service
-  ranges. The one exception (#2090) is the boundary policy of a
-  designated egress proxy (`content-egress`, `model-provider-egress`).
-  It must select only that component, admit only named pods, and allow only TCP 443. It must exclude private, shared, loopback, link-local, multicast, and reserved IPv4 ranges through `REQUIRED_PUBLIC_EGRESS_EXCEPT`. Runs in the `ci` level and shares
-  the Helm-rendered validation boundary with
-  `k8s-deployment-security-context`.
+  - `allowPrivilegeEscalation: false` and `readOnlyRootFilesystem: true`.
+  - `privileged` is not `true`.
+  - `capabilities.drop` is exactly `[ALL]`, and `capabilities.add` is absent.
+  - A container `seccompProfile.type`, when set, is `RuntimeDefault`.
+  - `runAsNonRoot: true`.
+  - `runAsUser` and `runAsGroup` are positive integers. Booleans and strings fail.
+
+  A malformed pod spec, `securityContext`, or container list also fails.
+
+  `network_policy.rego` (ADR-006-R3) requires a default-deny `NetworkPolicy` for
+  each `shifter-` namespace that a render declares or places an object in. The
+  policy has an empty pod selector, both policy types, and no rules. The policy
+  also rejects `0.0.0.0/0` and `::/0` egress. It rejects an egress rule with a
+  missing or empty `to` list, because Kubernetes reads that rule as allow-all.
+  The one exception (#2090) is the IPv4 boundary policy of a designated egress
+  proxy (`content-egress`, `model-provider-egress`). That policy must select
+  only the proxy component. Each ingress peer must be a pod selector that names
+  its client components with an exact component label or an `In` requirement.
+  The policy must allow only TCP 443 and exclude every range in
+  `required_public_egress_except`.
+
+  `render.rego` groups documents by rendered file, so one profile cannot supply
+  a missing policy for another profile. A render with no Deployment fails. The
+  `*_test.rego` files hold the pass and mutation cases for each rule.
 
 - `eks-cross-stack-sourcing`
   Enforces ADR-044-R6 against the AWS EKS Terraform roots under
@@ -795,8 +661,7 @@ The first slice intentionally stays small:
   maintenance window. Implementation: `scripts/check_rds_pending_modifications/`,
   with its own uv-managed dev environment, dedicated CI lint+test jobs
   (`check-rds-pending-modifications-lint` / `-tests` in `_quality.yml`),
-  and the applicable Ruff commit hooks. The package test suite runs in CI. Same pattern as
-  `scripts/check_layer_imports/`.
+  and the applicable Ruff commit hooks. The package test suite runs in CI.
 
 - `check-tf-kms-secrets-grant`
   Pre-commit and CI enforce the portal Secrets Manager CMK grant through `terraform-lint`. A role granting `secretsmanager:GetSecretValue` must also grant `kms:Decrypt` on that CMK. Covering wildcards include `secretsmanager:*`, `secretsmanager:Get*`, and `*`. The grant
@@ -874,6 +739,7 @@ Useful ecosystem checks:
 
 ```bash
 cd shifter/shifter_platform && uv run lint-imports --config ../../.importlinter
+cd shifter/packer && uv run lint-imports
 TFLINT_CONFIG="$(pwd)/.tflint.hcl"; cd platform/terraform && tflint --recursive --config "$TFLINT_CONFIG"
 actionlint
 helm lint platform/charts/shifter -f platform/charts/shifter/values-gcp-dev.yaml
@@ -1030,7 +896,7 @@ To add a production path:
 
 1. Add a quality unit to `quality_units` with its `paths` and the real
    `_quality.yml` jobs under `responsibilities.lint`,
-   `responsibilities.security`, and `responsibilities.test`. Each entry is a job id. Set `packages` to first-party identifiers matching `scripts/check_layer_imports/layer_imports.yaml`.
+   `responsibilities.security`, and `responsibilities.test`. Each entry is a job id. Set `packages` to first-party identifiers in the `[shifter_layers]` section of `.importlinter`.
 2. If the path is not production source, add a typed `exclusions` entry instead
    (`docs`, `test`, `generated`, `vendor`, `metadata`, or `config`) with a
    reason. Exclusions never route jobs.

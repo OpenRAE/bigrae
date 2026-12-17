@@ -69,7 +69,7 @@ The earlier per-user personal organization/workspace compatibility rule in ADR-0
 - TESTS → TEST `shifter/shifter_platform/tests/management/test_principal_mapping.py` (Exact legacy identity mapping and ambiguous-row blocker)
 - TESTS → TEST `shifter/shifter_platform/tests/shared/test_identity_scope.py` (Principal reference and scope shape rejection)
 - TESTS → TEST `shifter/shifter_platform/tests/cms/test_account_scope_schema.py` (Explicit scope persistence)
-- IMPLEMENTS → CONFIG `scripts/check_layer_imports/layer_imports.yaml` (workspaces classified as a domain layer; facade-only access enforced)
+- IMPLEMENTS → CONFIG `.importlinter` (workspaces classified as a domain layer; facade-only access enforced)
 - DOCUMENTS → DOCUMENTATION `docs/technical/shifter_platform/workspaces.md` (Workspaces domain technical documentation)
 - DOCUMENTS → DOCUMENTATION `docs/technical/shifter_platform/management.md` (Principal identity technical documentation)
 - TESTS → TEST `shifter/shifter_platform/tests/workspaces/test_models.py` (Tenancy model invariants (organization FK, unique membership, one personal workspace))

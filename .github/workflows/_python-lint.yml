@@ -25,8 +25,8 @@ on:
         default: false
       import-contracts:
         description: >-
-          Run the package's import-linter contracts with the platform contract
-          types (ADR-001-R6).
+          Run the import-linter contracts in the package's .importlinter. The
+          platform contract types are on PYTHONPATH (ADR-001-R6).
         required: false
         type: boolean
         default: false
@@ -50,6 +50,8 @@ jobs:
         working-directory: ${{ inputs.directory }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
 
       - name: Setup uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0

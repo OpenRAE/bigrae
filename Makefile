@@ -44,7 +44,7 @@ DEVMAIN_BODY := Promotes dev to main. Merge this PR with a merge commit. Do not 
 .DEFAULT_GOAL := help
 .PHONY: help test test-platform test-platform-postgres test-platform-redis \
         test-provisioner test-packer test-installation test-bootstrap \
-        test-check-layer-imports test-js test-spa test-mcp test-platform-e2e test-platform-a11y \
+        test-js test-spa test-mcp test-platform-e2e test-platform-a11y \
         test-adr-guard policy devmain
 
 help: ## Show this help
@@ -53,7 +53,7 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 	  awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
 
-test: test-platform test-adapter-sdk test-provisioner test-packer test-installation test-bootstrap test-check-layer-imports test-charts test-spa test-mcp test-adr-guard ## Run the no-service lanes marked in docs/dev/testing.md
+test: test-platform test-adapter-sdk test-provisioner test-packer test-installation test-bootstrap test-charts test-spa test-mcp test-adr-guard ## Run the no-service lanes marked in docs/dev/testing.md
 
 .PHONY: test-adapter-sdk
 test-adapter-sdk: ## Independent adapter contract and packaging checks
@@ -91,9 +91,6 @@ test-installation: ## Installation CLI suite
 
 test-bootstrap: ## Bootstrap deployment-scripts suite
 	cd scripts/bootstrap && uv sync --group dev && uv run pytest tests/ --cov
-
-test-check-layer-imports: ## Layer-import checker suite
-	cd scripts/check_layer_imports && uv sync --group dev && uv run pytest tests/ --cov
 
 # Mirrors the `chart-tests` CI job. No --cov: the suite validates rendered Helm
 # YAML (schema, ALB edge, GCP byte contract), not owned production Python, so a
@@ -197,6 +194,7 @@ docs-build: ## Build the existing public documentation site without publishing
 policy: ## Run repository architecture, import, diff, and changed-doc policy
 	python3 scripts/adr_guard/adr_guard.py --all --level ci
 	cd shifter/shifter_platform && uv run lint-imports --config ../../.importlinter
+	cd shifter/packer && uv run lint-imports
 	git diff --check
 	$(MAKE) docs-tools docs-changed
 

@@ -40,7 +40,13 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
+  pull-requests: read  # Reads the PR title and the merge group PRs.
+
+# A newer run for the same PR replaces the older run. Each merge group has its
+# own ref, so merge group runs do not cancel each other.
+concurrency:
+  group: pr-title-lint-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 # One rule set for both events. The pull_request step passes it to the action,
 # and the merge_group step applies the same header grammar to each title.

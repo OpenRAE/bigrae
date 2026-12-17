@@ -28,8 +28,13 @@ import re
 from pathlib import Path
 
 from .._common import Violation
-from .._workflow_model import _dw_is_self_hosted, _dw_load_workflow, _DwShapeError
-from ._deploy_workflow_action_pin import _dw_job_steps, _dw_step_uses_cloud_auth
+from .._workflow_model import (
+    _dw_is_self_hosted,
+    _dw_job_steps,
+    _dw_load_workflow,
+    _dw_step_uses_cloud_auth,
+    _DwShapeError,
+)
 from ._release_workflow_common import (
     CHECK,
     _environment_name,
