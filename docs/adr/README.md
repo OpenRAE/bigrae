@@ -212,7 +212,9 @@ Current mechanisms:
   ADR-066 is the current customer/deployment decision.
   It retains only the named independent-authority, infrastructure-owner, fail-closed, and evidence rules.
   ADR-055 uses `accessibility-enforcement/v1` to pin the WCAG target, axe/Playwright tools, execution cadence, and coverage inventory.
-  It also pins the finding ratchet, manual-audit evidence, central waiver policy, and scanner security posture. These structural checks do not
+  It also pins the finding ratchet, manual-audit evidence, central waiver policy, and scanner security posture.
+  ADR-077 uses `performance-budget-enforcement/v1` to pin the Core Web Vitals targets, lab profile, sampling, tolerances, bundle accounting, cadence, evidence, and security posture.
+  These structural checks do not
   claim that runtime, cloud, browser, or audit evidence has run; those tests
   remain mandatory at their owning boundary.
 
@@ -917,3 +919,11 @@ ADR-075 itself adds no executable architecture check or active exception.
 Current AWS/GCP support and restricted application/Job policies remain unchanged.
 The P02 foundation (#3094) adds ADR-006-R5 with exact system privileges and its admission tests.
 The [foundation explanation](../architecture/on-prem-platform-foundation.md) describes the controls.
+
+## Performance budget enforcement (ADR-077)
+
+[ADR-077](077-performance-budgets-use-a-playwright-lab-profile.md) records the performance budget decision for issue #717.
+Its `performance-budget-enforcement/v1` contract pins the measurement profile, sampling, tolerances, bundle accounting, and security boundaries.
+The `adr-registry` check validates that contract.
+The [design](../architecture/performance-budget-design-717.md) defines the architecture, data flows, and security analysis.
+ADR-077 adds no active exception.

@@ -50,6 +50,11 @@ records host ownership, encryption, system privileges, and network enforcement b
 
 ## Find implementation history
 
+The [performance budget preflight (#717)](performance-budget-preflight-717.md)
+records measurement semantics, bundle accounting, existing browser infrastructure, and security boundaries for ADR-077.
+The [performance budget design (#717)](performance-budget-design-717.md)
+records the measurement architecture, data flows, and security analysis for ADR-077.
+
 The [GitHub tenant deployment preflight (#2672)](deploy-to-tenant-preflight-2672.md)
 records the existing AWS/GCP boundaries and conditions for the pending deployment decision.
 The [GitHub tenant deployment retirement design (#2672)](deploy-to-tenant-retirement-design-2672.md)

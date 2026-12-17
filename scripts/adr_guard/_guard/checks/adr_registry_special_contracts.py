@@ -167,6 +167,103 @@ ACCESSIBILITY_STRING_SET_SECTIONS = {
     "coverage": {"surface_kinds": ACCESSIBILITY_SURFACE_KINDS},
 }
 
+PERFORMANCE_PARTICIPANT_SURFACES = frozenset(
+    {
+        "ctf-participant-challenges",
+        "ctf-participant-challenge-detail",
+        "ctf-participant-scoreboard",
+        "ctf-participant-inbox",
+    }
+)
+PERFORMANCE_FIXED_SECTIONS: dict[str, dict[str, object]] = {
+    "targets": {
+        "lcp_ms": 2500,
+        "inp_ms": 200,
+        "cls": 0.1,
+        "evidence": "synthetic-lab",
+        "field_conformance_claim": False,
+    },
+    "toolchain": {
+        "runner": "playwright",
+        "browser": "chromium",
+        "vitals_library": "web-vitals",
+        "throttling": "applied-cdp",
+        "bundle_tool": "size-limit",
+        "bundle_plugin": "@size-limit/file",
+        "lighthouse_gate": False,
+        "external_service": False,
+    },
+    "profile": {
+        "id": "mobile-slow-4g",
+        "latency_ms": 562.5,
+        "download_bytes_per_second": 188743,
+        "upload_bytes_per_second": 86400,
+        "cpu_slowdown": 4,
+        "viewport_width": 412,
+        "viewport_height": 823,
+        "device_scale_factor": 1.75,
+        "is_mobile": True,
+        "has_touch": True,
+        "cache": "cold-per-sample",
+        "static_delivery": "whitenoise-gzip",
+    },
+    "sampling": {
+        "samples_per_surface": 5,
+        "aggregation": "median",
+        "retries": 0,
+        "execution": "serial",
+        "missing_or_non_finite_metric": "fail",
+    },
+    "regression": {
+        "comparison": "committed-reference",
+        "lcp_tolerance_percent": 10,
+        "lcp_tolerance_floor_ms": 200,
+        "inp_tolerance_percent": 20,
+        "inp_tolerance_floor_ms": 40,
+        "cls_tolerance": 0.02,
+        "absolute_target_on_pr": "report",
+    },
+    "coverage": {
+        "surface_identity": "adr-055-matrix-id",
+        "new_participant_surface": "fail-until-measured-or-excluded",
+        "stale_reference": "fail",
+    },
+    "bundles": {
+        "compression": "gzip",
+        "paths": "vite-manifest",
+        "spa_cost": "entry-js-and-css-per-spa-route",
+        "retained_django_assets": "per-first-party-file",
+        "over_limit": "fail",
+    },
+    "budget_changes": {
+        "registry": "single-committed-budget-file",
+        "admission": "positive-limits-non-negative-references",
+        "raise": "rationale-and-issue-in-same-change",
+        "review": "codeowner",
+    },
+    "cadence": {
+        "pull_request": "every-pr-dedicated-pr-gate-job",
+        "nightly": "same-definitions-on-dev",
+        "on_demand": "same-runner-loopback-only",
+    },
+    "evidence": {
+        "record": "sanitized-numeric-json",
+        "pull_request": "job-summary",
+        "nightly_retention_days": 90,
+        "dashboard_service": False,
+    },
+    "security": {
+        "pr_permissions": "contents-read",
+        "normal_auth_boundaries": True,
+        "csp_relaxation": False,
+        "free_form_target_url": False,
+        "sensitive_artifacts": False,
+    },
+}
+PERFORMANCE_STRING_SET_SECTIONS = {
+    "coverage": {"participant_surfaces": PERFORMANCE_PARTICIPANT_SURFACES},
+}
+
 
 def _contract_key_errors(contract: dict[str, object], adr_id: str, expected_keys: set[str]) -> list[str]:
     """Report an interface contract whose top-level keys differ from its schema."""
@@ -386,17 +483,36 @@ def validate_dedicated_customer_authority_contract(contract: dict[str, object], 
     return errors
 
 
-def validate_accessibility_enforcement_contract(contract: dict[str, object], adr_id: str) -> list[str]:
-    """Validate ADR-055's closed accessibility governance contract."""
-    errors = _contract_key_errors(contract, adr_id, set(ACCESSIBILITY_FIXED_SECTIONS) | {"kind"})
+def _validate_fixed_section_contract(
+    contract: dict[str, object],
+    adr_id: str,
+    fixed_sections: dict[str, dict[str, object]],
+    string_set_sections: dict[str, dict[str, frozenset[str]]],
+) -> list[str]:
+    """Validate a contract made only of closed sections with fixed values and closed string sets."""
+    errors = _contract_key_errors(contract, adr_id, set(fixed_sections) | {"kind"})
     prefix = f"{adr_id} interface_contract"
-    for section, fixed in ACCESSIBILITY_FIXED_SECTIONS.items():
+    for section, fixed in fixed_sections.items():
         errors.extend(
             validate_closed_mapping(
                 contract.get(section),
                 f"{prefix}.{section}",
                 fixed=fixed,
-                string_sets=ACCESSIBILITY_STRING_SET_SECTIONS.get(section),
+                string_sets=string_set_sections.get(section),
             )
         )
     return errors
+
+
+def validate_accessibility_enforcement_contract(contract: dict[str, object], adr_id: str) -> list[str]:
+    """Validate ADR-055's closed accessibility governance contract."""
+    return _validate_fixed_section_contract(
+        contract, adr_id, ACCESSIBILITY_FIXED_SECTIONS, ACCESSIBILITY_STRING_SET_SECTIONS
+    )
+
+
+def validate_performance_budget_contract(contract: dict[str, object], adr_id: str) -> list[str]:
+    """Validate ADR-077's closed performance budget measurement and enforcement contract."""
+    return _validate_fixed_section_contract(
+        contract, adr_id, PERFORMANCE_FIXED_SECTIONS, PERFORMANCE_STRING_SET_SECTIONS
+    )

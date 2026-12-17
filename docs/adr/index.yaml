@@ -885,5 +885,19 @@
     "rules": [
       {"id": "ADR-076-R1", "checks": []}
     ]
+  },
+  {
+    "id": "ADR-077",
+    "status": "accepted",
+    "rules": [
+      {"id": "ADR-077-R1", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R2", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R3", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R4", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R5", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R6", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R7", "checks": ["adr-registry"]},
+      {"id": "ADR-077-R8", "checks": ["adr-registry"]}
+    ]
   }
 ]
