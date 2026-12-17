@@ -21,7 +21,6 @@ secret:
     # Bootstrap scripts test directory
     - "scripts/bootstrap/tests/**"
     # Check layer imports test directory
-    - "scripts/check_layer_imports/tests/**"
     # Legacy path (may appear in git history)
     - "pulumi-provisioner/tests/**"
     # Django squashed migrations contain (app, migration_name) replaces tuples

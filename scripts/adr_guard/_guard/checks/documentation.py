@@ -29,6 +29,7 @@ GUARDRAIL_PREFIXES = (
     ".claude/hooks/",
     "scripts/adr_guard/",
     "docs/adr/",
+    "platform/charts/policy/",
 )
 GUARDRAIL_FILES = {
     ".pre-commit-config.yaml",
@@ -40,6 +41,7 @@ GUARDRAIL_FILES = {
     ".github/pull_request_template.md",
     ".github/copilot-instructions.md",
     ".github/dependabot.yml",
+    ".github/zizmor.yml",
     ".importlinter",
     ".tflint.hcl",
     ".gitleaks.toml",

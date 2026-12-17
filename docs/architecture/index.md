@@ -45,6 +45,8 @@ The [delivery plan](on-prem-deployment-delivery-3083.md) lists one-PR implementa
 [ADR-075](../adr/075-dedicated-on-premises-deployment.md) records agreement on the complete design.
 The [installation contract preflight (#3093)](on-prem-installation-contract-preflight-3093.md)
 records P01 schema, capability, release, and security boundaries before implementation.
+The [platform foundation preflight (#3094)](on-prem-platform-foundation-preflight-3094.md)
+records host ownership, encryption, system privileges, and network enforcement boundaries for P02.
 
 ## Find implementation history
 
@@ -178,3 +180,6 @@ These retain their stated design authority and are not historical preflights:
 - [Parallel trial dispatch design](parallel-trial-dispatch-design-2743.md): worker trials, native operations, data flow, and controls.
 
 - [Interface documentation boundary (#2807)](interface-documentation-design-2807.md)
+
+- [Standard security checks design (#2880)](standard-security-checks-design-2880.md): Conftest chart policy and zizmor workflow checks.
+- [Standard security checks preflight (#2880)](standard-security-checks-preflight-2880.md): scanner parity requirements and tool probes.

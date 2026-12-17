@@ -41,6 +41,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # ------------------------------------------------------------------
   # Pre-commit guardrail toolchain
@@ -59,6 +61,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # ------------------------------------------------------------------
   # Python (uv) — the root workspace and each package outside it
@@ -72,6 +76,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: "pip"
     directory: "/shifter/shifter_client/legacy"
@@ -82,6 +88,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
 
   # The root uv workspace (#3061): one uv.lock for every member package listed
   # in the root pyproject.toml. The packages outside the workspace keep their
@@ -100,6 +108,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # OpenFGA datastore rotation function (#2313): uv.lock pins the driver with
   # hashes; the deploy tooling exports it into the Lambda package.
@@ -112,6 +122,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: "uv"
     directory: "/shifter/shifter_platform"
@@ -127,6 +139,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: "uv"
     directory: "/shifter/packer"
@@ -142,6 +156,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # ------------------------------------------------------------------
   # Node (npm) — one entry per package.json root
@@ -160,6 +176,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # One npm workspace and lock for every MCP package (#3062).
   - package-ecosystem: "npm"
@@ -176,6 +194,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: "npm"
     directory: "/platform/terraform/gcp/modules/portal/identity-platform/functions/identity-platform"
@@ -191,6 +211,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # Track the digest-pinned base images across every first-party and scenario
   # Dockerfile (ADR-037-R2). The FROM lines are pinned by @sha256 for
@@ -214,3 +236,5 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7

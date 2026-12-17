@@ -22,8 +22,8 @@
 #     id                  : the GITHUB_OUTPUT key downstream jobs condition on.
 #     paths               : repo-relative globs (`dir/**` or fnmatch).
 #     packages            : optional #1523 first-party package identifiers,
-#                           reconciled against
-#                           scripts/check_layer_imports/layer_imports.yaml.
+#                           reconciled against the [shifter_layers]
+#                           classification in .importlinter.
 #     sonar               : whether a change participates in SonarCloud scope.
 #     responsibilities    : lint / security / test -> the blocking job ids
 #                           that enforce each. A unit may leave a
@@ -46,6 +46,10 @@ force_full_matrix:
   # Local composite actions are CI control plane called by the workflows.
   - .github/actions/**
   - .github/quality-path-filters.yaml
+  # zizmor audits the workflows, the composite actions, and Dependabot
+  # configuration in the workflow-lint job (ADR-004-R1, ADR-037-R1).
+  - .github/zizmor.yml
+  - .github/dependabot.yml
   # The Python packages extend this shared Ruff policy (ADR-012).
   - ruff.toml
   # The root uv workspace and its lock resolve every member package (#3061).
@@ -133,7 +137,8 @@ quality_units:
     responsibilities:
       lint: [bootstrap-lint]
       security: [bootstrap-sast]
-      test: [bootstrap-tests]
+      # admission-apiserver applies the dedicated foundation policy to a real API server.
+      test: [bootstrap-tests, admission-apiserver]
 
   - id: gcp_scripts
     paths:
@@ -143,15 +148,6 @@ quality_units:
       lint: [gcp-scripts-lint]
       security: [gcp-scripts-sast]
       test: [gcp-scripts-tests]
-
-  - id: check_layer_imports
-    paths:
-      - scripts/check_layer_imports/**
-    sonar: true
-    responsibilities:
-      lint: [check-layer-imports-lint]
-      security: [check-layer-imports-sast]
-      test: [check-layer-imports-tests]
 
   - id: check_rds_pending_modifications
     paths:
@@ -367,7 +363,6 @@ exclusions:
       - .github/actionlint.yaml
       - .github/codeql/**
       - .github/copilot-instructions.md
-      - .github/dependabot.yml
       - .github/pull_request_template.md
       - .gitignore
       - .gitguardian.yaml

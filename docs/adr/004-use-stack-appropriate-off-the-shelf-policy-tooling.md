@@ -18,7 +18,10 @@ in adr_guard.
 
 ### ADR-004-R1
 
-GitHub Actions workflows are linted with actionlint.
+GitHub Actions workflows are linted with actionlint. zizmor audits the
+workflows, the composite actions, and the Dependabot configuration with the
+pedantic persona. .github/zizmor.yml holds its configuration. Every zizmor
+finding blocks the workflow-lint CI job.
 
 ### ADR-004-R2
 
@@ -57,7 +60,10 @@ values-aws-dev.yaml, values-aws-prod.yaml, values-gcp-dev.yaml,
 values-gcp-prod.yaml). The k8s-schema job runs kubeconform -strict with the
 default Kubernetes schemas and a CRD catalog pinned to one commit for the GKE
 custom resources. The chart-lint-security job runs helm lint and kube-linter on
-the same renders. Both catch regressions in the manifests that actually deploy.
+the same renders. It also runs conftest with the Rego policy in
+platform/charts/policy (ADR-006-R2, ADR-006-R3) on each render, and
+conftest verify on the policy tests. These jobs catch regressions in the
+manifests that actually deploy.
 
 ### ADR-004-R6
 
@@ -598,7 +604,7 @@ PATH is covered, across the union of its matching units, by a BLOCKING lint AND
 security AND test job (an advisory / `continue-on-error` / always-run / missing
 job never satisfies a responsibility), and unit `packages` reconcile both
 directions against the #1523 first-party classification in
-`scripts/check_layer_imports/layer_imports.yaml`; (3) routing reachability - a
+the `[shifter_layers]` section of `.importlinter`; (3) routing reachability - a
 representative change to each unit makes its declared jobs run in the real
 `_quality.yml` (proven by semantic `if:` evaluation, not substring match), while
 a docs-only change selects no production job. Genuine ownership gaps are
@@ -684,6 +690,9 @@ GEN-002 (Executable Architecture Governance). Established by #247.
 - `.tflint.hcl`
 - `.gitleaks.toml`
 - `.kube-linter.yaml`
+- `.github/zizmor.yml`
+- `platform/charts/policy/pod_security.rego`
+- `platform/charts/policy/network_policy.rego`
 - `.pre-commit-config.yaml`
 - `.github/quality-path-filters.yaml`
 - `.github/actions/install-shellcheck/action.yml`

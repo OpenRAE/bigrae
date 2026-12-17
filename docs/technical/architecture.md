@@ -557,8 +557,8 @@ See [disposable workers](shifter_platform/disposable-workers.md) for contracts, 
 ## Package and dependency ownership
 
 The authoritative dependency map is
-[layer_imports.yaml](https://github.com/Brad-Edwards/bigrae/blob/dev/scripts/check_layer_imports/layer_imports.yaml),
-backed by `.importlinter` and model-boundary checks. The following is its reader's map.
+[`.importlinter`](https://github.com/OpenRAE/bigrae/blob/dev/.importlinter).
+Import Linter enforces it, and model-boundary checks complement it. The following is its reader's map.
 Inside `engine`, imports are at module level and the package has no import cycle (ADR-001-R5).
 
 Inside `cms`, imports are at module level and the package has no import cycle (ADR-001-R6).

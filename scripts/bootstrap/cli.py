@@ -542,6 +542,10 @@ Examples:
     _add_gdc_bootstrap_subparser(subparsers)
     _add_gcp_images_subparser(subparsers)
     add_lifecycle_subparsers(subparsers)
+    onprem = subparsers.add_parser("onprem-bootstrap", help="Bootstrap the dedicated platform foundation only")
+    onprem.add_argument("--inputs", required=True, help="Private input directory containing bigrae.yaml")
+    onprem.add_argument("--release", required=True, help="Approved complete foundation release directory")
+    onprem.add_argument("--state", required=True, help="Retained private operator custody directory")
     foundation = subparsers.add_parser(
         "gcp-foundation",
         help="Bootstrap GCP state, purpose identities, the deployment config bucket, and the image network",
@@ -694,6 +698,45 @@ _COMMAND_HANDLERS = {
 }
 
 
+def _handle_onprem_bootstrap(args: argparse.Namespace) -> None:
+    """Run the dedicated foundation bootstrap and report a value-free reason on refusal."""
+    from installation.errors import InstallationConfigError
+    from pydantic import ValidationError
+
+    from gcp_inputs import DeploymentInputError
+    from gcp_process import GcpCommandError
+    from gcp_provenance import ProvenanceError
+    from onprem_access import confined_path, operator_root
+    from onprem_bootstrap import run_bootstrap
+    from onprem_state import recorded_stage
+
+    # Foundation refusals and installation contract errors are value-free by design.
+    # Other reasons are fixed categories; they never echo input values or child output.
+    reasons = (
+        (DeploymentInputError, None),
+        (InstallationConfigError, None),
+        (GcpCommandError, "a host or cluster command failed"),
+        (ProvenanceError, "release provenance verification failed"),
+        (ValidationError, "an input does not match its schema"),
+        (OSError, "a local file operation failed"),
+        (ValueError, "an input value is invalid"),
+    )
+    state = None
+    try:
+        root = operator_root()
+        inputs, release, state = (confined_path(value, root) for value in (args.inputs, args.release, args.state))
+        run_bootstrap(inputs, release, state)
+    except tuple(kind for kind, _ in reasons) as exc:
+        reason = next(text or str(exc) for kind, text in reasons if isinstance(exc, kind))
+        error("Dedicated foundation bootstrap failed; readiness remains closed.")
+        error("Reason: " + reason)
+        stage = None if state is None else recorded_stage(state)
+        if stage is not None:
+            error("Last recorded stage: " + stage)
+        raise SystemExit(1) from None
+    success("Dedicated platform foundation checks passed; application support remains unavailable.")
+
+
 def main(
     *,
     dependency_checker: Callable[..., None] | None = None,
@@ -701,6 +744,9 @@ def main(
 ) -> None:
     """Parse arguments and dispatch through injectable external operations."""
     args = _build_parser().parse_args()
+    if args.command == "onprem-bootstrap":
+        _handle_onprem_bootstrap(args)
+        return
     if args.command in LIFECYCLE_COMMANDS:
         # GitHub-less lifecycle commands check their own tools and never need gh or git.
         dispatch_lifecycle(args)

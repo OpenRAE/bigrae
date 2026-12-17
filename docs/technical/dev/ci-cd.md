@@ -142,15 +142,15 @@ deploy. This keeps a deploy dispatch from building or deploying the provisioner
 image when the top-level Quality job is legitimately skipped.
 
 - **ADR conformance**: `python3 scripts/adr_guard/adr_guard.py --all --level ci`
-  Includes `adr-registry`, `layer-imports`, `cross-layer-model-imports`, and
-  `cloud-factory-seam` (ADR-005-R1 cloud adapter parity).
+  Includes `adr-registry`, `installed-apps-classified`, `import-graph-coverage`,
+  and `cloud-factory-seam` (ADR-005-R1 cloud adapter parity).
 - **Workflow linting**: `actionlint`
 - **Terraform linting**: `tflint` with `tflint-ruleset-google` plugin
   The repo currently runs a narrow TFLint profile that excludes existing
   version/provider and unused-declaration debt until that backlog is burned down.
   The Google plugin adds GCP-specific rules (invalid machine types, deprecated
   attributes, etc.).
-- **Python import contracts**: `lint-imports --config ../../.importlinter` for the platform, and `lint-imports --config .importlinter` for the provisioner
+- **Python import contracts**: `lint-imports --config ../../.importlinter` for the platform, `lint-imports --config .importlinter` for the provisioner, and `lint-imports` for the packer preparation worker. These contracts enforce every layer import rule (ADR-001).
 - **Python linting**: `ruff check`, `ruff format --check`, and isolated `ruff check --select PLC0415 --ignore-noqa` checks (no function-local import in the platform packages or the provisioner, ADR-001-R5 and ADR-001-R6)
 - **K8s schema validation**: `kubeconform` validates Kubernetes manifests against
   official schemas, pinned to the target GKE version.
@@ -241,6 +241,15 @@ deployment target or provider deploy inputs.
 Workflows choose one runner class per job. Portable quality jobs, release jobs,
 and GCP image jobs run on `ubuntu-latest`. No GitHub workflow uses a
 self-hosted runner on AWS (#2573) or GCP (#2672).
+
+### Docker Hub images
+
+Jobs pull Docker Hub images through Google's public mirror, `mirror.gcr.io`.
+The composite action `.github/actions/docker-hub-mirror` sets the Docker daemon `registry-mirrors` value.
+Each job that pulls a Docker Hub image runs this action after checkout.
+The runner pulls service container images before the first step, so those images name `mirror.gcr.io` directly.
+The release BuildKit builder uses the same mirror.
+Digest-pinned references resolve to the same image content through the mirror.
 
 ## Viewing Logs
 

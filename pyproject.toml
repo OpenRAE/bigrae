@@ -9,7 +9,6 @@
 members = [
     "scripts/assert_portal_inspection",
     "scripts/bootstrap",
-    "scripts/check_layer_imports",
     "scripts/check_rds_pending_modifications",
     "scripts/gcp",
     "scripts/handle_sd_replacement",

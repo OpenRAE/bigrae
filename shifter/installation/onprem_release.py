@@ -58,6 +58,15 @@ class DedicatedComponents(_ContractModel):
     guacamole_client: ArtifactPin
 
 
+class FoundationArtifacts(_ContractModel):
+    """Complete offline RKE2 payload and reviewed system-workload contracts."""
+
+    rke2_images: ArtifactPin
+    system_configuration: ArtifactPin
+    probe_image: ArtifactPin | None = None
+    coredns_chart: ArtifactPin | None = None
+
+
 class OnpremReleaseManifest(_ContractModel):
     """Release-owned pins, independent of operator host intent and qualification."""
 
@@ -67,6 +76,7 @@ class OnpremReleaseManifest(_ContractModel):
     backend: Literal["onprem"]
     profile: Literal["dedicated"]
     components: DedicatedComponents
+    foundation: FoundationArtifacts | None = None
 
 
 def _unique_mapping(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -93,4 +103,6 @@ def parse_release_manifest(text: str) -> OnpremReleaseManifest:
 
 def render_release_manifest(manifest: OnpremReleaseManifest) -> str:
     """Render deterministic bytes for release distribution and digest binding."""
-    return json.dumps(manifest.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True) + "\n"
+    return (
+        json.dumps(manifest.model_dump(mode="json", by_alias=True, exclude_none=True), indent=2, sort_keys=True) + "\n"
+    )

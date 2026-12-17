@@ -53,7 +53,7 @@ jobs:
       build_id: ${{ steps.build_id.outputs.build_id }}
     permissions:
       contents: read
-      id-token: write
+      id-token: write  # Gets the OIDC token for GCP workload identity.
     defaults:
       run:
         working-directory: shifter/packer
@@ -349,7 +349,7 @@ jobs:
     needs: build
     permissions:
       contents: read
-      id-token: write
+      id-token: write  # The called validation job uses GCP workload identity.
     uses: ./.github/workflows/packer-gcp-validate.yml
     # A called workflow reads a secret of its gcp-image-validate Environment only
     # when the caller passes that name; otherwise it resolves to an empty string.
@@ -373,9 +373,9 @@ jobs:
     environment: gcp-image-build
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-      packages: write
+      id-token: write  # Gets the OIDC token for GCP workload identity and attestation signing.
+      attestations: write  # Writes the build provenance attestation.
+      packages: write  # Pushes the image artifact to GHCR.
     env:
       IMAGE_TYPE: ${{ inputs.image_type }}
       BUILT_IMAGE_NAME: ${{ needs.build.outputs.image_name }}
@@ -590,7 +590,7 @@ jobs:
     environment: gcp-image-build
     permissions:
       contents: read
-      id-token: write
+      id-token: write  # Gets the OIDC token for GCP workload identity.
     steps:
       - name: Reject non-protected dispatch refs
         run: |

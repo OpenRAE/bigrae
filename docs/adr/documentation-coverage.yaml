@@ -96,7 +96,6 @@
       ],
       "drift_sources": [
         ".importlinter",
-        "scripts/check_layer_imports/layer_imports.yaml",
         "shifter/shifter_platform/config/api_urls.py",
         "shifter/shifter_platform/config/_raes_settings.py",
         "shifter/shifter_platform/cms/scenarios/inbox_packs/manifest.yaml",
@@ -371,6 +370,21 @@
         "shifter/installation/settings_onprem.py",
         "shifter/installation/onprem_inventory.py",
         "shifter/installation/onprem_release.py"
+      ]
+    },
+    {
+      "id": "dedicated-platform-foundation",
+      "title": "Dedicated platform foundation bootstrap",
+      "requirement": "GEN-002",
+      "user_docs": [
+        "how-to/bootstrap-onprem-foundation.md"
+      ],
+      "technical_docs": [
+        "technical/dev/onprem-platform-foundation.md"
+      ],
+      "drift_sources": [
+        "scripts/bootstrap/onprem_*.py",
+        "scripts/bootstrap/onprem/**"
       ]
     }
   ]
