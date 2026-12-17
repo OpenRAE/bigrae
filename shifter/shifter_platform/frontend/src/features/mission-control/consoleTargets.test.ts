@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { InstancePresentation, RangePresentation } from "@/api/types";
 
-import { consoleTargetsOf, isConsoleCapable } from "./consoleTargets";
+import { consoleTargetsOf, instanceRoleLabel, isConsoleCapable } from "./consoleTargets";
 
 function instance(overrides: Partial<InstancePresentation> = {}): InstancePresentation {
   return {
@@ -51,5 +51,16 @@ describe("consoleTargetsOf", () => {
   it("returns an empty list when there is no range yet", () => {
     expect(consoleTargetsOf(null)).toEqual([]);
     expect(consoleTargetsOf(undefined)).toEqual([]);
+  });
+});
+
+describe("instanceRoleLabel", () => {
+  it.each([
+    ["attacker", "Attacker"],
+    ["victim", "Victim"],
+    ["dc", "DC"],
+    ["ngfw", "NGFW"],
+  ] as const)("labels the %s role as %s", (role, label) => {
+    expect(instanceRoleLabel(role)).toBe(label);
   });
 });
