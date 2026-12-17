@@ -48,6 +48,9 @@ records P01 schema, capability, release, and security boundaries before implemen
 
 ## Find implementation history
 
+The [native RAES lifecycle preflight (#2069)](raes-native-lifecycle-preflight-2069.md)
+records existing AWS realization, SDL permission prerequisites, native member contracts, and governed power-operation boundaries.
+
 The [GitHub tenant deployment preflight (#2672)](deploy-to-tenant-preflight-2672.md)
 records the existing AWS/GCP boundaries and conditions for the pending deployment decision.
 The [GitHub tenant deployment retirement design (#2672)](deploy-to-tenant-retirement-design-2672.md)
