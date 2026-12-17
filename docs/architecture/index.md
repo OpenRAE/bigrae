@@ -26,6 +26,7 @@ Read the [decision guide](../adr/README.md), source code, and current handbook t
 | --- | --- |
 | How does the current system work? | [Current architecture](../technical/architecture.md): maintained explanation with source and qualification limits |
 | Which design boundary applies? | [External runtime design](external-scenario-runtime-design.md): durable explanation; runtime support still needs evidence |
+| Where should infrastructure rules run? | [Infrastructure policy preflight (#2877)](infrastructure-policy-preflight-2877.md): tool ownership, preserved behavior tests, and migration boundaries |
 | Which decision is accepted? | [ADR-070](../adr/070-github-less-gcp-deployment.md): release-based GCP deployment decision |
 | Which decision was superseded? | [ADR-067](../adr/067-model-access-enforcement-optional.md) links its replacement, [ADR-068](../adr/068-model-access-broker-parked.md) |
 | What is required? | [Requirement reference](../requirements/README.md): normative statements and traceability; `ACTIVE` does not mean delivered |

@@ -40,7 +40,7 @@ The prerequisites column lists additional tools or services.
 | GCP scripts | `uv run pytest tests/` in `scripts/gcp` | None (unit selection) | Tests (gcp scripts) | no |
 | OpenVPN | `uv run pytest tests/` in `shifter/engine/openvpn` | None | Tests (openvpn) | no |
 | Ops helper scripts | `uv run pytest tests/` in each `scripts/<helper>` | None | Tests (`<helper>`) | no |
-| Stack-smoke helpers | `python3 -m unittest discover -s scripts/stack-smoke -p 'test_*.py'` | None | Lint and security (stack smoke) | no |
+| Stack-smoke helpers | `uv run --no-project --python 3.12 --with tree-sitter==0.27.0 --with tree-sitter-bash==0.25.1 --with websockets==12.0 python -m unittest discover -s scripts/stack-smoke -p 'test_*.py'` | uv | Lint and security (stack smoke) | no |
 | UAT harness units | `uv run pytest tests/ -q` in each `uat/<harness>` | None | Tests (`<harness>`) | no |
 | Terraform contracts | `terraform init -backend=false`, then `terraform test`, in the suite directory | Terraform | Contract test (`<suite>`) | no |
 
@@ -356,3 +356,25 @@ The PowerShell behavior tests need `pwsh`. They skip locally without it and fail
 Before the tests, CI installs the plugins with `shifter/packer/scripts/bake/install-packer-plugins.sh`.
 Lint and command-shim tests do not prove provisioning behavior or qualify an image.
 Built-image behavior still requires image qualification.
+
+### Platform infrastructure checks
+
+No platform (Django) test asserts on the text of an infrastructure file ([#2877](https://github.com/OpenRAE/bigrae/issues/2877)).
+Each rule is in the tool or suite that owns the file type:
+
+| File type | Check | CI job |
+| --- | --- | --- |
+| Dockerfile | Trivy, with the repository checks in `scripts/trivy-checks/dockerfile/`. `SHIFTER-DS-001`: `uv export` gives a frozen, hashed runtime lock. `pip install` verifies the hashes of that export, in the same RUN, joined only by `&&`, with no other package operand. The check reads the executed program of each command. Every other use of a Python installer fails. A command that hides another command fails: a nested shell, `eval`, `env -S`, backticks, a nested command substitution, an installer in a substitution or `find -exec`, and `python -c` code that names an installer. A program from a variable or a copied script is out of reach of a static check; the built-image check covers it. `SHIFTER-DS-002`: `compilemessages` runs before `collectstatic` in the same RUN, joined only by `&&` (ADR-016-R3) | Lint and security (container inputs) |
+| Stack-smoke shell harness | ShellCheck, and syntax-tree rules in `scripts/stack-smoke/lint_harness.py`: image user, production posture, no session minting, no session value in a process argv or environment, and required security operations | Lint and security (stack smoke) |
+| Stack-smoke helpers, probes, runtime dependency check, and log filter | Behavior tests in `scripts/stack-smoke/test_*.py` | Lint and security (stack smoke) |
+| Built portal image | The stack smoke runs `runtime_dependencies.py` in the image: each installed distribution is in the production export at the exported version, and the cloud SDKs are present. It also checks the compiled message catalogs and the default worker heartbeats | Stack smoke (built image) |
+| Built deployer image | `runtime_dependencies.py` runs in the deployer image: each installed distribution is in the production export at the exported version | Tests (GCP deployer image) |
+| Docker Compose (local stack) | `scripts/compose-checks/` reads the model from `docker compose config` and tests the CTF scheduler service | Lint and security (container inputs) |
+| GCP post-deploy smoke wrapper | `scripts/gcp/tests/test_smoke_test_gcp.py` runs `scripts/smoke-test-gcp.sh` against a kubectl double and requires the Job and Secret cleanup | Tests (gcp scripts) |
+| OpenFGA integration harness | The harness runs against command doubles, in `tests/test_openfga_integration_harness.py` | Tests (shifter_platform, PostgreSQL `n`/6) |
+| Helm chart | Rendered-object tests in `platform/charts/shifter/tests/`, and admission tests that evaluate the rendered CEL | Tests (charts), Tests (admission policies on kube-apiserver), Tests (shifter_platform, PostgreSQL `n`/6) |
+| GitHub workflow | actionlint, and the workflow model in `scripts/adr_guard/`, including the OpenFGA conformance and browser gate steps and the smoke and image check steps | Lint (GitHub Actions), Tests (adr_guard), Architecture (adr conformance) |
+| Container entrypoint | The entrypoint runs against command doubles, in `tests/test_entrypoint_native_sql.py` | Tests (shifter_platform, PostgreSQL `n`/6) |
+
+The Trivy check tests need `trivy` and fail without it.
+Run them with `python3 -m unittest discover -s scripts/trivy-checks/tests -p 'test_*.py'`.

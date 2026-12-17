@@ -85,6 +85,12 @@ _QUALITY_ADVISORY_JOBS = frozenset(
 )
 
 
+def _quality_job_steps(job: object) -> list[dict[str, object]]:
+    """Return a job's mapping steps, or [] when it declares none."""
+    steps = job.get("steps") if isinstance(job, dict) else None
+    return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+
+
 def _quality_job_blocking(jobref: _QualityJobRef, jobs: _QualityJobs) -> tuple[bool, str]:
     """Return ``(is_blocking, why_not)`` for a declared job reference: only a
     present, non-advisory, non-continue-on-error job can own a responsibility."""
@@ -94,6 +100,9 @@ def _quality_job_blocking(jobref: _QualityJobRef, jobs: _QualityJobs) -> tuple[b
         why = "advisory"
     elif _dw_truthy(jobs[jobref.job].get("continue-on-error")):
         why = "continue-on-error"
+    elif any(_dw_truthy(step.get("continue-on-error")) for step in _quality_job_steps(jobs[jobref.job])):
+        # A step that cannot fail lets the job pass with its check skipped (#2877).
+        why = "continue-on-error step in"
     else:
         why = ""
     return (not why, why)
